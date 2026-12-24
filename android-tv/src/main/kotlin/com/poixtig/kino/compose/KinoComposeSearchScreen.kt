@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -376,28 +378,14 @@ internal fun KinoComposeSearchScreen(
                     ) {
                         rowKeys.forEachIndexed { colIdx, keyLabel ->
                             val isFirst = rowIdx == 0 && colIdx == 0
-                            TvObsidianFocusSurface(
+                            SearchKeypadCell(
+                                label = keyLabel,
+                                focusRequester = if (isFirst) firstKeyRequester else null,
                                 onClick = { actions.onInputKey(keyLabel) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(35.dp),
-                                focusRequester = if (isFirst) firstKeyRequester else null,
-                                cornerRadius = 9.dp,
-                                restColor = KinoComposeTokens.GlassLow,
-                                restStroke = KinoComposeTokens.StrokeHairline,
-                                focusScale = 1.05f,
-                                contentPadding = PaddingValues(0.dp),
-                            ) { focused ->
-                                BasicText(
-                                    text = keyLabel,
-                                    style = TextStyle(
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
-                            }
+                            )
                         }
                     }
                 }
@@ -812,5 +800,47 @@ private fun HotSearchRankCard(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+private val KeypadCellShape = RoundedCornerShape(9.dp)
+
+@Composable
+private fun SearchKeypadCell(
+    label: String,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(KeypadCellShape)
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow, KeypadCellShape)
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
+                shape = KeypadCellShape,
+            )
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                fontFeatureSettings = "tnum",
+            ),
+        )
     }
 }

@@ -904,9 +904,16 @@ internal object SourceController {
                     }
                 }
                 CspEngine.syncAllPluginActivities(a)
-                val actResp: String?
+                var actResp: String?
                 var detailFallback = false
-                if (eng.supportsCustomAction()) {
+                if (preferDetail) {
+                    actResp = eng.detailAction(action)
+                    detailFallback = true
+                    if (actResp.isNullOrBlank() && eng.supportsCustomAction()) {
+                        actResp = eng.action(action)
+                        detailFallback = false
+                    }
+                } else if (eng.supportsCustomAction()) {
                     actResp = eng.action(action)
                 } else {
                     actResp = eng.detailAction(action)
@@ -932,31 +939,30 @@ internal object SourceController {
                             if (usedDetailFallback) {
                                 if (list.videos.size == 1) {
                                     val v = list.videos[0]
-                                    for (line in v.lines) {
-                                        if ("Config".equals(line.name, ignoreCase = true) &&
-                                            line.episodes.isNotEmpty()
-                                        ) {
-                                            if (line.episodes.size == 1) {
-                                                invokeConfigPlayerAction(a, site, line.name, line.episodes[0].url)
-                                            } else {
-                                                val epNames = Array(line.episodes.size) { i ->
-                                                    line.episodes[i].name
-                                                }
-                                                AppDialog.Builder(a)
-                                                    .setTitle(if (!v.title.isNullOrEmpty()) v.title else site.name)
-                                                    .setItems(epNames) { _, idx ->
-                                                        invokeConfigPlayerAction(
-                                                            a,
-                                                            site,
-                                                            line.name,
-                                                            line.episodes[idx].url
-                                                        )
-                                                    }
-                                                    .setNegativeButton("关闭", null)
-                                                    .show()
+                                    val targetLine = v.lines.firstOrNull {
+                                        "Config".equals(it.name, ignoreCase = true) && it.episodes.isNotEmpty()
+                                    } ?: v.lines.firstOrNull { it.episodes.isNotEmpty() }
+                                    if (targetLine != null) {
+                                        if (targetLine.episodes.size == 1) {
+                                            invokeConfigPlayerAction(a, site, targetLine.name, targetLine.episodes[0].url)
+                                        } else {
+                                            val epNames = Array(targetLine.episodes.size) { i ->
+                                                targetLine.episodes[i].name
                                             }
-                                            return@post
+                                            AppDialog.Builder(a)
+                                                .setTitle(if (!v.title.isNullOrEmpty()) v.title else site.name)
+                                                .setItems(epNames) { _, idx ->
+                                                    invokeConfigPlayerAction(
+                                                        a,
+                                                        site,
+                                                        targetLine.name,
+                                                        targetLine.episodes[idx].url
+                                                    )
+                                                }
+                                                .setNegativeButton("关闭", null)
+                                                .show()
                                         }
+                                        return@post
                                     }
                                 }
                                 return@post

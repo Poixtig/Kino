@@ -758,6 +758,11 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         tvDirectEntryMode = directEntry
         val idx = TvSettingsRegistry.resolveCategoryIndex(categoryIdOrLegacy)
         if (a.isTvDevice()) {
+            if (targetRowTag.isNullOrBlank() &&
+                com.poixtig.kino.compose.KinoComposeSettingsScreen.tryRefreshInPlace(a, idx)
+            ) {
+                return
+            }
             a.renderDirectTvPage()
             val mounted = com.poixtig.kino.compose.KinoComposeSettingsScreen.mount(
                 settings = this,
@@ -1444,10 +1449,78 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     private fun addTvHomeSectionsCapsuleCard() {
+        if (composeRowSink != null) {
+            link(
+                "首页精选栏目显示",
+                TvHomeSections.summaryLabel(a),
+                TvHomeSections.SETTINGS_GROUP_TAG,
+            ) {
+                val specs = TvHomeSections.ALL_SPECS
+                val labels = Array(specs.size) { i ->
+                    val sp = specs[i]
+                    val on = TvHomeSections.isVisible(a, sp.id)
+                    if (on) "✓  ${sp.title}" else "○  ${sp.title}"
+                }
+                AppDialog.Builder(a)
+                    .setTitle("首页精选栏目显示")
+                    .setMessage("点击任意栏目即可切换显示或隐藏（至少保留 1 个栏目）")
+                    .setItems(labels) { d, which ->
+                        d.dismiss()
+                        if (which in specs.indices) {
+                            val sp = specs[which]
+                            val next = !TvHomeSections.isVisible(a, sp.id)
+                            if (!TvHomeSections.setVisible(a, sp.id, next)) {
+                                a.toast("至少需要保留 1 个首页栏目")
+                            } else {
+                                a.toast(if (next) "已开启「${sp.title}」" else "已隐藏「${sp.title}」")
+                                a.refresh()
+                            }
+                        }
+                    }
+                    .setNegativeButton("关闭", null)
+                    .show()
+            }
+            return
+        }
         TvAppearanceStudioSupport.addTvHomeSectionsCapsuleCard(this)
     }
 
     private fun addTvBackgroundStudioInline(compact: Boolean) {
+        if (composeRowSink != null) {
+            val mode = HomeAmbient.effectiveBgMode(a)
+            val modeLabel = when (mode) {
+                Prefs.BG_MODE_DARK -> "纯黑影院背景"
+                Prefs.BG_MODE_WALLPAPER -> "自定义壁纸背景"
+                Prefs.BG_MODE_GRADIENT -> "静态柔光渐变"
+                else -> "跟随海报柔光（推荐）"
+            }
+            link("背景柔光与壁纸", modeLabel, "settings-wallpaper") {
+                val items = arrayOf(
+                    "跟随海报柔光（推荐）",
+                    "静态柔光渐变",
+                    "纯黑影院背景",
+                    "使用自定义壁纸",
+                    "从本地导入壁纸图片",
+                    "通过图片网址导入壁纸",
+                )
+                AppDialog.Builder(a)
+                    .setTitle("背景柔光与壁纸")
+                    .setItems(items) { d, which ->
+                        d.dismiss()
+                        when (which) {
+                            0 -> applyTvBackgroundMode(Prefs.BG_MODE_ADAPTIVE)
+                            1 -> applyTvBackgroundMode(Prefs.BG_MODE_GRADIENT)
+                            2 -> applyTvBackgroundMode(Prefs.BG_MODE_DARK)
+                            3 -> applyTvBackgroundMode(Prefs.BG_MODE_WALLPAPER)
+                            4 -> pick(43, "image/*", false)
+                            5 -> wallpaperUrl()
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            return
+        }
         TvAppearanceStudioSupport.addTvBackgroundStudioInline(this, compact)
     }
 

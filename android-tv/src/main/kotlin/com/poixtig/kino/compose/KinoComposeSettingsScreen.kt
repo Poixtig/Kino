@@ -87,6 +87,22 @@ internal sealed class ComposeSettingRow {
  */
 internal object KinoComposeSettingsScreen {
 
+    private var activeViewRef: java.lang.ref.WeakReference<android.view.View>? = null
+    private var activeRefreshFn: ((Int?) -> Unit)? = null
+
+    fun tryRefreshInPlace(a: MainActivity, requestedCatIdx: Int?): Boolean {
+        val root = a.root ?: return false
+        val view = activeViewRef?.get() ?: return false
+        if (view.parent !== root || !view.isAttachedToWindow) {
+            activeViewRef = null
+            activeRefreshFn = null
+            return false
+        }
+        val fn = activeRefreshFn ?: return false
+        fn(requestedCatIdx)
+        return true
+    }
+
     fun mount(
         settings: SettingsScreen,
         initialCategoryIndex: Int,
@@ -99,7 +115,10 @@ internal object KinoComposeSettingsScreen {
         val rowsState = mutableStateOf(collectRows(selectedCatState.intValue))
         val refreshTick = mutableIntStateOf(0)
 
-        fun refreshCurrentCategory() {
+        fun refreshCurrentCategory(overrideCatIdx: Int? = null) {
+            if (overrideCatIdx != null && overrideCatIdx in 0 until TvSettingsRegistry.CATEGORY_COUNT) {
+                selectedCatState.intValue = overrideCatIdx
+            }
             rowsState.value = collectRows(selectedCatState.intValue)
             refreshTick.intValue++
         }
@@ -138,6 +157,8 @@ internal object KinoComposeSettingsScreen {
             }
             cv.tag = "primary"
             root.addView(cv, FrameLayout.LayoutParams(-1, -1))
+            activeViewRef = java.lang.ref.WeakReference(cv)
+            activeRefreshFn = { catOverride -> refreshCurrentCategory(catOverride) }
             a.scroll?.visibility = View.GONE
             a.body?.visibility = View.GONE
             a.tvInitialFocus = cv
@@ -247,6 +268,7 @@ private fun SettingsSplitPaneContent(
             categories.forEachIndexed { idx, spec ->
                 SettingsSidebarItem(
                     activity = activity,
+                    categoryIndex = idx,
                     title = spec.title,
                     selected = idx == selectedCatIndex,
                     focusRequester = sidebarRequesters[idx],
@@ -333,6 +355,7 @@ private fun SettingsSplitPaneContent(
                         is ComposeSettingRow.Action -> {
                             SettingsActionRowCard(
                                 activity = activity,
+                                rowKey = row.key,
                                 title = row.title,
                                 subtitle = row.subtitle,
                                 focusRequester = req,
@@ -342,6 +365,7 @@ private fun SettingsSplitPaneContent(
                         is ComposeSettingRow.Toggle -> {
                             SettingsToggleRowCard(
                                 activity = activity,
+                                rowKey = row.key,
                                 title = row.title,
                                 subtitle = row.subtitle,
                                 checked = row.checked,
@@ -359,6 +383,7 @@ private fun SettingsSplitPaneContent(
 @Composable
 private fun SettingsSidebarItem(
     activity: MainActivity,
+    categoryIndex: Int,
     title: String,
     selected: Boolean,
     focusRequester: FocusRequester,
@@ -401,7 +426,15 @@ private fun SettingsSidebarItem(
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        KinoSettingIconTile(
+            glyph = categoryGlyphForIndex(categoryIndex),
+            focused = focused,
+            tileSize = 30.dp,
+            iconSize = 16.dp,
+            onLightFocus = true,
+        )
         BasicText(
             text = title,
             maxLines = 1,
@@ -418,6 +451,7 @@ private fun SettingsSidebarItem(
 @Composable
 private fun SettingsActionRowCard(
     activity: MainActivity,
+    rowKey: String,
     title: String,
     subtitle: String,
     focusRequester: FocusRequester?,
@@ -453,9 +487,16 @@ private fun SettingsActionRowCard(
                     onClick()
                 },
             )
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        KinoSettingIconTile(
+            glyph = settingGlyphForRow(rowKey, title),
+            focused = focused,
+            tileSize = 36.dp,
+            iconSize = 19.dp,
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             BasicText(
                 text = title,
@@ -483,6 +524,7 @@ private fun SettingsActionRowCard(
 @Composable
 private fun SettingsToggleRowCard(
     activity: MainActivity,
+    rowKey: String,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -524,9 +566,16 @@ private fun SettingsToggleRowCard(
                     onToggle()
                 },
             )
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        KinoSettingIconTile(
+            glyph = settingGlyphForRow(rowKey, title),
+            focused = focused,
+            tileSize = 36.dp,
+            iconSize = 19.dp,
+        )
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             BasicText(
                 text = title,

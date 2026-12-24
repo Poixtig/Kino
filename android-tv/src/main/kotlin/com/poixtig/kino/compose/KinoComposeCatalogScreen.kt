@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
@@ -136,7 +141,15 @@ private fun CatalogCategoriesContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 48.dp, vertical = 28.dp),
+            .padding(horizontal = 48.dp, vertical = 28.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
+                    onBack()
+                    true
+                } else {
+                    false
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         CatalogHeaderRow(
@@ -188,7 +201,15 @@ private fun CatalogVideosContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 48.dp, vertical = 24.dp),
+            .padding(horizontal = 48.dp, vertical = 24.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
+                    onBack()
+                    true
+                } else {
+                    false
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         CatalogHeaderRow(

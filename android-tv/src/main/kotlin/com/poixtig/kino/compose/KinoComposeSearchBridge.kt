@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.MutableState
@@ -17,12 +18,18 @@ import com.poixtig.kino.TvCuratedHome
 import com.poixtig.kino.TvEpisodeFirstPaint
 
 /**
- * Bridges [GlobalSearchScreen] multi-source search coordinator, Pinyin keyboard state,
- * phone QR input, group filter, and search history to [KinoComposeSearchScreen] on Android TV.
+ * High-performance Compose TV bridge for [GlobalSearchScreen].
+ * Coalesces multi-source arrival bursts (180ms) and caches history/trending lists so
+ * 50+ concurrent spider searches never stall the TV UI thread.
  */
 internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private val uiState: MutableState<KinoComposeSearchUiState> = mutableStateOf(KinoComposeSearchUiState())
     private var composeView: ComposeView? = null
+    private var cachedRecent: List<String> = emptyList()
+    private var cachedTrending: List<String> = emptyList()
+    private var historyDirty: Boolean = true
+    private var lastSyncMs: Long = 0L
+    private var pendingSync: Runnable? = null
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -34,6 +41,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         if (!a.isTvDevice()) return
         val root = a.root ?: return
         if (composeView != null && composeView?.parent === root) {
+            historyDirty = true
             sync()
             return
         }
@@ -46,9 +54,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             },
             onSetQueryText = { text ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                kb.set(text)
-                host.changed(true)
-                sync()
+                if (kb.query() != text) {
+                    kb.set(text)
+                    host.changed(true)
+                    sync()
+                }
             },
             onBackspace = {
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
@@ -63,7 +73,8 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 sync()
             },
             onSubmit = {
-                host.submit(false)
+                historyDirty = true
+                host.submit(true)
                 sync()
             },
             onOpenQr = {
@@ -75,6 +86,8 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             onClearHistory = {
                 if (!a.privateMode && a.prefs != null) {
                     a.prefs.edit().putString(Prefs.GLOBAL_SEARCH_HISTORY, "[]").apply()
+                    cachedRecent = emptyList()
+                    historyDirty = false
                     sync()
                 }
             },
@@ -90,9 +103,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             },
             onPickQueryAndSearch = { query ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
+                host.pendingSearch?.let { host.a.ui?.removeCallbacks(it) }
+                host.pendingSearch = null
                 kb.set(query)
-                host.changed(true)
-                host.submit(false)
+                historyDirty = true
+                host.submit(true)
                 sync()
             },
             onSelectFilter = { key ->
@@ -103,12 +118,13 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 TvEpisodeFirstPaint.fromClick {
                     if (host.submitted.isNotBlank()) {
                         host.saveHistory(host.submitted)
+                        historyDirty = true
                     }
                     a.openListing(site, video)
                 }
             },
             onLoadMore = {
-                host.moreResults?.performClick()
+                host.shownLimit = (host.shownLimit.coerceAtLeast(24) + 24)
                 sync()
             },
             onRetryFailed = {
@@ -128,20 +144,80 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         a.body?.visibility = View.GONE
         composeView = cv
         a.tvInitialFocus = cv
+        historyDirty = true
+        cachedTrending = loadTrendingSnapshot()
         sync()
+    }
+
+    fun requestSync(immediate: Boolean = false) {
+        val ui = host.a.ui ?: return
+        if (immediate) {
+            pendingSync?.let { ui.removeCallbacks(it) }
+            pendingSync = null
+            sync()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val elapsed = now - lastSyncMs
+        val isDone = host.sourceCount > 0 && host.finished >= host.sourceCount
+        if (isDone || elapsed >= 180L) {
+            pendingSync?.let { ui.removeCallbacks(it) }
+            pendingSync = null
+            sync()
+            return
+        }
+        if (pendingSync != null) return
+        val delayMs = (180L - elapsed).coerceIn(40L, 180L)
+        val task = Runnable {
+            pendingSync = null
+            if (isMounted()) sync()
+        }
+        pendingSync = task
+        ui.postDelayed(task, delayMs)
+    }
+
+    private fun loadTrendingSnapshot(): List<String> {
+        val snap = TvCuratedHome.peekOrSeed(host.a)
+        val out = ArrayList<String>(12)
+        val seen = HashSet<String>()
+        fun push(list: List<com.poixtig.kino.Cms.Video>?) {
+            if (list == null) return
+            for (v in list) {
+                val t = (v.title ?: "").trim()
+                if (t.length in 1..18 && seen.add(t)) {
+                    out.add(t)
+                    if (out.size >= 12) return
+                }
+            }
+        }
+        if (snap != null) {
+            push(snap.hotDramas)
+            push(snap.hotMovies)
+            push(snap.hotAnime)
+        }
+        if (out.isEmpty()) {
+            out.addAll(listOf("庆余年", "繁花", "漫长的季节", "唐朝诡事录", "鬼灭之刃", "葬送的芙莉莲"))
+        }
+        return out
     }
 
     fun sync() {
         val a = host.a
         if (!a.isTvDevice() || composeView == null) return
+        lastSyncMs = SystemClock.uptimeMillis()
         val kb = host.keyboard
-        val recent = try {
-            KinoSearchGroupAndHistory.loadHistory(a, host.current())
-        } catch (_: Throwable) {
-            emptyList()
+        if (historyDirty) {
+            historyDirty = false
+            cachedRecent = try {
+                KinoSearchGroupAndHistory.loadHistory(a, host.current())
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+        if (cachedTrending.isEmpty()) {
+            cachedTrending = loadTrendingSnapshot()
         }
 
-        // Build source filter tabs with tnum hit counts
         val filterTabs = ArrayList<ComposeSearchFilterTab>()
         var totalHits = 0
         var failedSources = false
@@ -166,7 +242,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         } else {
             emptyList()
         }
-        val visibleLimit = host.shownLimit.coerceAtLeast(20)
+        val visibleLimit = host.shownLimit.coerceAtLeast(24)
         val cards = ArrayList<ComposeSearchResultCard>(minOf(ranked.size, visibleLimit))
         for (i in 0 until minOf(ranked.size, visibleLimit)) {
             val hit = ranked[i]
@@ -199,31 +275,8 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             totalSources = host.sourceCount,
             totalHits = totalHits,
             candidates = kb?.candidates() ?: emptyList(),
-            recentQueries = recent,
-            trendingQueries = run {
-                val snap = TvCuratedHome.peekOrSeed(host.a)
-                val out = ArrayList<String>(12)
-                val seen = HashSet<String>()
-                fun push(list: List<com.poixtig.kino.Cms.Video>?) {
-                    if (list == null) return
-                    for (v in list) {
-                        val t = (v.title ?: "").trim()
-                        if (t.length in 1..18 && seen.add(t)) {
-                            out.add(t)
-                            if (out.size >= 12) return
-                        }
-                    }
-                }
-                if (snap != null) {
-                    push(snap.hotDramas)
-                    push(snap.hotMovies)
-                    push(snap.hotAnime)
-                }
-                if (out.isEmpty()) {
-                    out.addAll(listOf("庆余年", "繁花", "漫长的季节", "唐朝诡事录", "鬼灭之刃", "葬送的芙莉莲"))
-                }
-                out
-            },
+            recentQueries = cachedRecent,
+            trendingQueries = cachedTrending,
             filters = filterTabs,
             activeFilterKey = host.activeFilter,
             items = cards,

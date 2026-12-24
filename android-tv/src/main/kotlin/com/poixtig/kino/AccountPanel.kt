@@ -243,10 +243,17 @@ object AccountPanel {
             || name.contains("我的网盘")
             || name.contains("我的┃网盘")
             || name.contains("我的丨网盘")
+            || api.contains("csp_config")
+            || api.contains("csp_setting")
             || name.contains("配置中心")
             || name.contains("配置丨中心")
             || name.contains("配置┃中心")
+            || name.contains("网盘设置")
+            || name.contains("云盘设置")
+            || name.contains("网盘扫码")
+            || name.contains("扫码登录")
             || (name.contains("配置") && name.contains("中心"))
+            || (name.contains("设置") && (name.contains("网盘") || name.contains("云盘") || name.contains("摸鱼") || name.contains("配置")))
     }
 
     /**

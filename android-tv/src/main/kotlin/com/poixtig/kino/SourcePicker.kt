@@ -63,6 +63,10 @@ object SourcePicker {
 
     @JvmStatic
     fun manage(a: MainActivity) {
+        if (a.isTvDevice()) {
+            show(a)
+            return
+        }
         SourceSiteManager.manage(a)
     }
 

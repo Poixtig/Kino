@@ -5,7 +5,10 @@ package com.poixtig.kino.compose
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -146,6 +150,7 @@ internal class KinoComposeHomeActions(
  *   the Library header on the left; clicking a category with sub-categories expands inline sub-category
  *   filter rows right underneath with zero focus loss.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun KinoComposeHomeScreen(
     activity: MainActivity,
@@ -333,17 +338,17 @@ internal fun KinoComposeHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Minimal bottom-edge hairline melt only (zero dark scrim over poster artwork)
+                // Ultra-light bottom-edge feather only (keeps 100% of Hero poster bright & vivid)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(110.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
-                                0.75f to Color(0x5208090D),
-                                1.0f to Color(0xCC08090D),
+                                0.70f to Color(0x3808090D),
+                                1.0f to Color(0x9E08090D),
                             ),
                         ),
                 )
@@ -359,7 +364,29 @@ internal fun KinoComposeHomeScreen(
             }
         }
 
+        // Viewport-aware BringIntoViewSpec: when Hero CTA at bottom of Page 1 receives focus,
+        // it is already inside the viewport -> return 0f so Page 1 stays 100% full-screen & bright!
+        val homeTvBringIntoView = remember {
+            object : BringIntoViewSpec {
+                override fun calculateScrollDistance(
+                    offset: Float,
+                    size: Float,
+                    containerSize: Float,
+                ): Float {
+                    val margin = 32f
+                    val itemEnd = offset + size
+                    return when {
+                        offset >= margin && itemEnd <= containerSize - margin -> 0f
+                        size >= containerSize - margin * 2 && offset <= margin && itemEnd >= containerSize - margin -> 0f
+                        offset < margin -> offset - margin
+                        else -> itemEnd - (containerSize - margin)
+                    }
+                }
+            }
+        }
+
         // Foreground scrollable content
+        CompositionLocalProvider(LocalBringIntoViewSpec provides homeTvBringIntoView) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -459,14 +486,14 @@ internal fun KinoComposeHomeScreen(
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .fillMaxWidth(0.58f)
+                                .fillMaxWidth(0.60f)
                                 .padding(
                                     start = leftPad,
                                     end = rightPad,
                                     top = topPad + 24.dp,
-                                    bottom = 48.dp,
+                                    bottom = 36.dp,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
                         ) {
                             BasicText(
                                 text = activeHeroModel.eyebrow,
@@ -543,7 +570,12 @@ internal fun KinoComposeHomeScreen(
                                     invertOnFocus = true,
                                     focusScale = 1.035f,
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
-                                    onFocused = { notifyFocus("hero-cta") },
+                                    onFocused = {
+                                        notifyFocus("hero-cta")
+                                        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                            coroutineScope.launch { listState.animateScrollToItem(0, 0) }
+                                        }
+                                    },
                                     modifier = Modifier.onPreviewKeyEvent { ev ->
                                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
@@ -1098,6 +1130,7 @@ internal fun KinoComposeHomeScreen(
                     }
                 }
             }
+        }
         }
     }
 }

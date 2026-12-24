@@ -1796,8 +1796,11 @@ class GlobalSearchScreen(
             query == keyboard?.query()?.trim()
 
     fun renderCandidates() {
+        if (composeBridge.isMounted()) {
+            composeBridge.requestSync(immediate = true)
+            return
+        }
         KinoSearchKeyboardController.renderCandidates(this)
-        composeBridge.sync()
     }
 
     fun effectiveSearchTerm(): String {
@@ -1845,6 +1848,10 @@ class GlobalSearchScreen(
         updateResultHeader()
         status?.text = "正在联想搜索 · $query"
         tvHeaderTitle?.text = "正在搜索「$query」"
+        if (composeBridge.isMounted()) {
+            composeBridge.requestSync(immediate = true)
+            return
+        }
         val searchTask = Runnable {
             pendingSearch = null
             if (current() && keyboard != null) {
@@ -2003,11 +2010,10 @@ class GlobalSearchScreen(
 
     fun renderFilters() {
         if (composeBridge.isMounted()) {
-            composeBridge.sync()
+            composeBridge.requestSync(immediate = false)
             return
         }
         KinoSearchResultsController.renderFilters(this)
-        composeBridge.sync()
     }
 
     fun addFilter(label: String, key: String) {
@@ -2047,7 +2053,7 @@ class GlobalSearchScreen(
 
     fun renderResults() {
         if (composeBridge.isMounted()) {
-            composeBridge.sync()
+            composeBridge.requestSync(immediate = false)
             return
         }
         KinoSearchResultsController.renderTvResults(this)
@@ -2055,11 +2061,10 @@ class GlobalSearchScreen(
 
     fun renderTvResults() {
         if (composeBridge.isMounted()) {
-            composeBridge.sync()
+            composeBridge.requestSync(immediate = false)
             return
         }
         KinoSearchResultsController.renderTvResults(this)
-        composeBridge.sync()
     }
 
     fun formatCardMeta(video: Cms.Video, site: Cms.Site): String =
@@ -2094,6 +2099,10 @@ class GlobalSearchScreen(
     }
 
     fun showHistory() {
+        if (composeBridge.isMounted()) {
+            composeBridge.requestSync(immediate = true)
+            return
+        }
         TvSearchDiscoverySupport.showTvHistory(this)
     }
 

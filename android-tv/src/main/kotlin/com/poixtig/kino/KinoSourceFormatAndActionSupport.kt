@@ -77,7 +77,13 @@ internal object KinoSourceFormatAndActionSupport {
             return true
         }
         val rawUrl = result.optString("url", "").trim()
-        if (rawUrl.isNotEmpty() && rawUrl.contains("/proxy")) {
+        if (rawUrl.isNotEmpty() && (rawUrl.contains("/proxy") || rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
+            return true
+        }
+        if (result.optString("qrcode", "").trim().isNotEmpty() ||
+            result.optString("imageUrl", "").trim().isNotEmpty() ||
+            result.optString("image", "").trim().isNotEmpty()
+        ) {
             return true
         }
         return result.has("actionId") &&

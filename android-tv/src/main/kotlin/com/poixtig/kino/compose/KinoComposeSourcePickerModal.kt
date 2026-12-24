@@ -11,6 +11,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +20,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -33,7 +37,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,15 +69,12 @@ import com.poixtig.kino.TvSourceHealthTools
 import kotlinx.coroutines.delay
 
 /**
- * Pure Jetpack Compose TV modal for [SourcePicker] (unified site switcher, group filter,
- * one-click delete, one-click reorder, one-click clean/verify, warehouse switcher, and subscriptions).
- * Optimized for zero per-card animation/layer overhead so large 100+ site catalogs scroll at 60fps.
+ * Unified Split-Pane Apple TV+ x Infuse Obsidian Glass Source Workbench for [SourcePicker].
+ * - Single unified entry point for switching, batch multi-select (batch pin / batch group / batch delete),
+ *   reordering, warehouse switching, subscriptions, health verify/clean, and trash restore.
+ * - Opens scrolled and focused directly on the currently active source with zero per-card animation lag.
  */
 internal object KinoComposeSourcePickerModal {
-
-    private const val MODE_SWITCH = 0
-    private const val MODE_DELETE = 1
-    private const val MODE_MANAGE = 2
 
     fun show(
         a: MainActivity,
@@ -89,12 +89,16 @@ internal object KinoComposeSourcePickerModal {
             "全部"
         }
         val selectedGroupState = mutableStateOf(initialGroup)
-        val actionModeState = mutableIntStateOf(MODE_SWITCH)
+        val batchModeState = mutableStateOf(false)
+        val selectedKeysState = mutableStateOf<Set<String>>(emptySet())
+        val pickingBatchGroupState = mutableStateOf(false)
 
         fun reloadSnapshotInPlace() {
             KinoSourcePickerSnapshotCache.invalidatePickerCache()
             val fresh = KinoSourcePickerSnapshotCache.obtainSnapshot(a)
             snapState.value = fresh
+            val validKeys = fresh.allRows.map { it.key }.toSet()
+            selectedKeysState.value = selectedKeysState.value.intersect(validKeys)
             if (selectedGroupState.value != "全部" && !fresh.rowsByGroup.containsKey(selectedGroupState.value)) {
                 selectedGroupState.value = "全部"
             }
@@ -109,7 +113,9 @@ internal object KinoComposeSourcePickerModal {
         val cv = KinoComposeHostBridge.createComposeView(a) {
             val snap = snapState.value
             val activeGroup = selectedGroupState.value
-            val actionMode = actionModeState.intValue
+            val batchMode = batchModeState.value
+            val selectedKeys = selectedKeysState.value
+            val pickingBatchGroup = pickingBatchGroupState.value
             val rows = remember(snap, activeGroup) {
                 if (activeGroup == "全部") {
                     snap.allRows
@@ -117,49 +123,113 @@ internal object KinoComposeSourcePickerModal {
                     snap.rowsByGroup[activeGroup].orEmpty()
                 }
             }
+            val targetGroups = remember(snap) {
+                val base = snap.filterGroups.filter { it != "全部" }.toMutableList()
+                for (preset in listOf("电影", "剧集", "动漫", "综艺", "网盘", "4K", "备用")) {
+                    if (preset !in base) base.add(preset)
+                }
+                base
+            }
             val warehouseName = a.config?.warehouse?.trim().orEmpty()
-            SourcePickerModalContent(
+            SourceWorkbenchContent(
                 activity = a,
                 warehouseName = warehouseName,
                 siteCount = snap.siteCount,
                 groups = snap.filterGroups,
                 groupCounts = snap.groupCounts,
+                targetGroups = targetGroups,
                 activeGroup = activeGroup,
-                actionMode = actionMode,
+                batchMode = batchMode,
+                selectedKeys = selectedKeys,
+                pickingBatchGroup = pickingBatchGroup,
                 rows = rows,
                 multiGroupAllView = activeGroup == "全部" && snap.multiGroupAllView,
-                onSelectGroup = { selectedGroupState.value = it },
-                onToggleDeleteMode = {
-                    actionModeState.intValue = if (actionModeState.intValue == MODE_DELETE) MODE_SWITCH else MODE_DELETE
+                onSelectGroup = {
+                    selectedGroupState.value = it
+                    pickingBatchGroupState.value = false
                 },
-                onToggleManageMode = {
-                    actionModeState.intValue = if (actionModeState.intValue == MODE_MANAGE) MODE_SWITCH else MODE_MANAGE
+                onToggleBatchMode = {
+                    val next = !batchModeState.value
+                    batchModeState.value = next
+                    pickingBatchGroupState.value = false
+                    if (!next) selectedKeysState.value = emptySet()
+                },
+                onSelectAllInGroup = {
+                    val groupKeys = rows.map { it.key }.toSet()
+                    if (groupKeys.isNotEmpty() && groupKeys.all { it in selectedKeysState.value }) {
+                        selectedKeysState.value = selectedKeysState.value - groupKeys
+                    } else {
+                        selectedKeysState.value = selectedKeysState.value + groupKeys
+                    }
+                },
+                onClearSelection = {
+                    selectedKeysState.value = emptySet()
+                    pickingBatchGroupState.value = false
+                },
+                onBatchPin = {
+                    val picked = selectedKeysState.value
+                    if (picked.isEmpty()) {
+                        a.toast("请先勾选要置顶的片源")
+                    } else {
+                        val allKeys = snap.allRows.map { it.key }
+                        val pinned = allKeys.filter { it in picked }
+                        val rest = allKeys.filter { it !in picked }
+                        if (SourceSiteManager.reorderSitesProgrammatic(a, pinned + rest)) {
+                            a.toast("已置顶 ${pinned.size} 个片源")
+                            selectedKeysState.value = emptySet()
+                            pickingBatchGroupState.value = false
+                            reloadSnapshotInPlace()
+                        }
+                    }
+                },
+                onBatchDelete = {
+                    val picked = selectedKeysState.value.toList()
+                    if (picked.isEmpty()) {
+                        a.toast("请先勾选要删除的片源")
+                    } else {
+                        val removed = SourceSiteManager.removeSitesProgrammatic(a, picked)
+                        if (removed > 0) {
+                            a.toast("已删除 $removed 个片源，可在左侧回收站恢复")
+                            selectedKeysState.value = emptySet()
+                            pickingBatchGroupState.value = false
+                            reloadSnapshotInPlace()
+                        } else {
+                            a.toast("未能删除所选片源")
+                        }
+                    }
+                },
+                onToggleBatchGroupPicker = {
+                    if (selectedKeysState.value.isEmpty()) {
+                        a.toast("请先勾选要分组的片源")
+                    } else {
+                        pickingBatchGroupState.value = !pickingBatchGroupState.value
+                    }
+                },
+                onApplyBatchGroup = { newGroup ->
+                    val picked = selectedKeysState.value.toList()
+                    if (picked.isNotEmpty()) {
+                        val updated = SourcePicker.setSiteGroupProgrammatic(a, picked, newGroup)
+                        if (updated > 0) {
+                            a.toast("已将 $updated 个片源归入「$newGroup」")
+                            selectedKeysState.value = emptySet()
+                            pickingBatchGroupState.value = false
+                            reloadSnapshotInPlace()
+                        }
+                    }
                 },
                 onClickSite = { row ->
-                    when (actionMode) {
-                        MODE_DELETE -> {
-                            val removed = SourceSiteManager.removeSitesProgrammatic(a, listOf(row.key))
-                            if (removed > 0) {
-                                a.toast("已删除「${row.name}」，可在回收站恢复")
-                                reloadSnapshotInPlace()
-                            } else {
-                                a.toast("未能删除「${row.name}」")
-                            }
-                        }
-                        MODE_MANAGE -> {
-                            dlg.dismiss()
-                            a.config?.let { cfg -> SourceSiteManager.showSiteActionMenu(a, cfg, row.site, activeGroup) }
-                        }
-                        else -> {
-                            KinoSourcePickerSubscriptionActions.handleSiteCardSelected(
-                                a,
-                                dlg,
-                                origin,
-                                null,
-                                row,
-                                activeGroup,
-                            )
-                        }
+                    if (batchMode) {
+                        val cur = selectedKeysState.value
+                        selectedKeysState.value = if (row.key in cur) cur - row.key else cur + row.key
+                    } else {
+                        KinoSourcePickerSubscriptionActions.handleSiteCardSelected(
+                            a,
+                            dlg,
+                            origin,
+                            null,
+                            row,
+                            activeGroup,
+                        )
                     }
                 },
                 onOpenReorder = {
@@ -227,20 +297,35 @@ internal object KinoComposeSourcePickerModal {
     }
 }
 
+private val WorkbenchModalShape = RoundedCornerShape(22.dp)
+private val SidebarPanelShape = RoundedCornerShape(16.dp)
+private val SidebarItemShape = RoundedCornerShape(10.dp)
+private val SourceCardShape = RoundedCornerShape(12.dp)
+private val ModePillShape = RoundedCornerShape(999.dp)
+private val BatchBarShape = RoundedCornerShape(12.dp)
+
 @Composable
-private fun SourcePickerModalContent(
+private fun SourceWorkbenchContent(
     activity: MainActivity,
     warehouseName: String,
     siteCount: Int,
     groups: List<String>,
     groupCounts: Map<String, Int>,
+    targetGroups: List<String>,
     activeGroup: String,
-    actionMode: Int,
+    batchMode: Boolean,
+    selectedKeys: Set<String>,
+    pickingBatchGroup: Boolean,
     rows: List<SourcePicker.SiteRow>,
     multiGroupAllView: Boolean,
     onSelectGroup: (String) -> Unit,
-    onToggleDeleteMode: () -> Unit,
-    onToggleManageMode: () -> Unit,
+    onToggleBatchMode: () -> Unit,
+    onSelectAllInGroup: () -> Unit,
+    onClearSelection: () -> Unit,
+    onBatchPin: () -> Unit,
+    onBatchDelete: () -> Unit,
+    onToggleBatchGroupPicker: () -> Unit,
+    onApplyBatchGroup: (String) -> Unit,
     onClickSite: (SourcePicker.SiteRow) -> Unit,
     onOpenReorder: () -> Unit,
     onOpenClean: () -> Unit,
@@ -252,14 +337,15 @@ private fun SourcePickerModalContent(
     onDismiss: () -> Unit,
 ) {
     val activeIdx = remember(rows) { rows.indexOfFirst { it.current }.coerceAtLeast(0) }
-    val initialScrollIdx = remember(activeIdx) { (activeIdx - 4).coerceAtLeast(0) }
+    val initialScrollIdx = remember(activeIdx) { (activeIdx - 3).coerceAtLeast(0) }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialScrollIdx)
     val initialRequester = remember { FocusRequester() }
-    var focusedOnce by remember(activeGroup) { mutableStateOf(false) }
+    val batchBarRequester = remember { FocusRequester() }
+    var focusedOnce by remember { mutableStateOf(false) }
 
-    LaunchedEffect(rows.isNotEmpty(), activeGroup, activeIdx) {
+    LaunchedEffect(rows.isNotEmpty()) {
         if (rows.isNotEmpty() && !focusedOnce) {
-            gridState.scrollToItem((activeIdx - 4).coerceAtLeast(0))
+            gridState.scrollToItem((activeIdx - 3).coerceAtLeast(0))
             for (attempt in 0 until 8) {
                 delay(if (attempt == 0) 32L else 40L)
                 val ok = runCatching {
@@ -274,21 +360,27 @@ private fun SourcePickerModalContent(
         }
     }
 
-    val deleteMode = actionMode == 1
-    val manageMode = actionMode == 2
+    val allInGroupSelected = rows.isNotEmpty() && rows.all { it.key in selectedKeys }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
+            .background(Color(0xCE04070D))
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                    if (deleteMode) {
-                        onToggleDeleteMode()
-                    } else if (manageMode) {
-                        onToggleManageMode()
+                    if (pickingBatchGroup) {
+                        onToggleBatchGroupPicker()
+                    } else if (batchMode) {
+                        onToggleBatchMode()
                     } else {
                         onDismiss()
+                    }
+                    true
+                } else if (ev.type == KeyEventType.KeyUp && ev.key == Key.Menu) {
+                    if (!batchMode) {
+                        onToggleBatchMode()
+                    } else {
+                        runCatching { batchBarRequester.requestFocus() }
                     }
                     true
                 } else {
@@ -297,140 +389,294 @@ private fun SourcePickerModalContent(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .fillMaxHeight(0.84f)
-                .clip(RoundedCornerShape(22.dp))
+                .fillMaxWidth(0.90f)
+                .fillMaxHeight(0.86f)
+                .clip(WorkbenchModalShape)
                 .background(KinoComposeTokens.BgElevated)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
-                .padding(horizontal = 24.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .border(1.dp, KinoComposeTokens.StrokeSpecular, WorkbenchModalShape)
+                .padding(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Title Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            // ==================== LEFT SIDEBAR: Groups & Quick Management ====================
+            Column(
+                modifier = Modifier
+                    .width(214.dp)
+                    .fillMaxHeight()
+                    .clip(SidebarPanelShape)
+                    .background(KinoComposeTokens.BgSurface)
+                    .border(1.dp, KinoComposeTokens.StrokeHairline, SidebarPanelShape)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     BasicText(
-                        text = if (warehouseName.isNotBlank()) "片源切换 · $warehouseName" else "片源切换",
+                        text = "片源管理",
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
                             color = KinoComposeTokens.TextPrimary,
-                            fontSize = 18.sp,
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                         ),
                     )
                     BasicText(
-                        text = when {
-                            deleteMode -> "一键删除模式：点击任意片源立即移除（按返回退出删除模式，可在回收站恢复）"
-                            manageMode -> "站点管理模式：点击任意片源可编辑名称、分组、置顶或隐藏"
-                            else -> "共 $siteCount 条可用线路 · 确认键即时切换"
-                        },
+                        text = if (warehouseName.isNotBlank()) "$warehouseName · $siteCount 源" else "共 $siteCount 条可用线路",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = if (deleteMode) Color(0xFFFF8A80) else KinoComposeTokens.TextSecondary,
-                            fontSize = 12.sp,
+                            color = KinoComposeTokens.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = "tnum",
                         ),
                     )
                 }
-                TvComposeFilterChip(label = "✕ 关闭", selected = false, onClick = onDismiss)
-            }
 
-            // Action Toolbar (scrollable so nothing ever crowds or clips)
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 2.dp),
-            ) {
-                item(key = "tool-delete") {
-                    TvComposeFilterChip(
-                        label = if (deleteMode) "退出删除" else "一键删除",
-                        selected = deleteMode,
-                        onClick = onToggleDeleteMode,
-                    )
-                }
-                item(key = "tool-reorder") {
-                    TvComposeFilterChip(label = "一键调序", selected = false, onClick = onOpenReorder)
-                }
-                item(key = "tool-clean") {
-                    TvComposeFilterChip(label = "一键清理", selected = false, onClick = onOpenClean)
-                }
-                item(key = "tool-verify") {
-                    TvComposeFilterChip(label = "一键核验", selected = false, onClick = onOpenVerify)
-                }
-                item(key = "tool-manage") {
-                    TvComposeFilterChip(
-                        label = if (manageMode) "完成管理" else "管理站点",
-                        selected = manageMode,
-                        onClick = onToggleManageMode,
-                    )
-                }
-                item(key = "tool-restore") {
-                    TvComposeFilterChip(label = "回收站", selected = false, onClick = onOpenRestore)
-                }
-                item(key = "tool-import") {
-                    TvComposeFilterChip(label = "导入片源", selected = false, onClick = onOpenImport)
-                }
-                item(key = "tool-subs") {
-                    TvComposeFilterChip(label = "订阅列表", selected = false, onClick = onOpenSavedConfigs)
-                }
-                item(key = "tool-warehouse") {
-                    TvComposeFilterChip(label = "切换仓库", selected = false, onClick = onOpenWarehouses)
-                }
-            }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(KinoComposeTokens.StrokeHairline),
+                )
 
-            // Group filter chips
-            if (groups.size > 1) {
-                LazyRow(
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // Vertical Group List
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(groups, key = { _, g -> "grp-$g" }) { _, g ->
+                    itemsIndexed(groups, key = { _, g -> "side-grp-$g" }) { _, g ->
                         val count = groupCounts[g] ?: 0
-                        TvComposeFilterChip(
-                            label = "$g $count",
+                        SidebarNavItem(
+                            label = g,
+                            trailing = count.toString(),
                             selected = activeGroup == g,
+                            onFocused = { if (activeGroup != g) onSelectGroup(g) },
                             onClick = { onSelectGroup(g) },
                         )
                     }
                 }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(KinoComposeTokens.StrokeHairline),
+                )
+
+                // Compact Management Shortcuts (3 clean pairs)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        SidebarMiniAction("导入片源", Modifier.weight(1f), onOpenImport)
+                        SidebarMiniAction("切换仓库", Modifier.weight(1f), onOpenWarehouses)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        SidebarMiniAction("订阅列表", Modifier.weight(1f), onOpenSavedConfigs)
+                        SidebarMiniAction("回收站", Modifier.weight(1f), onOpenRestore)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        SidebarMiniAction("一键核验", Modifier.weight(1f), onOpenVerify)
+                        SidebarMiniAction("一键清理", Modifier.weight(1f), onOpenClean)
+                    }
+                }
             }
 
-            // Ultra-lightweight 4-column Site Grid (zero per-card scale animations or GPU layers)
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (rows.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            // ==================== RIGHT STAGE: Simple Header + Optional Batch Bar + 3-Col Grid ====================
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Header Strip (only 3 crystal-clear actions: Batch Multi-Select / Reorder / Close)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         BasicText(
-                            text = "当前分组暂无片源，请点击上方「导入片源」添加配置。",
-                            style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 14.sp),
+                            text = if (activeGroup == "全部") "全部片源 (${rows.size})" else "$activeGroup (${rows.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                color = KinoComposeTokens.TextPrimary,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                        BasicText(
+                            text = if (batchMode) {
+                                "已勾选 ${selectedKeys.size} 个 · 点卡片勾选，按菜单键直达操作栏，按返回键退出"
+                            } else {
+                                "已定位到当前片源 · 确认键即时切换，按菜单键或点右侧「批量操作」可多选"
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                color = if (batchMode) Color(0xFF7DD3FC) else KinoComposeTokens.TextSecondary,
+                                fontSize = 11.5.sp,
+                            ),
                         )
                     }
-                } else {
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize(),
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        itemsIndexed(rows, key = { _, r -> r.key }) { idx, row ->
-                            SourceSiteGridCard(
-                                row = row,
-                                subtitle = if (multiGroupAllView) row.subtitleMultiGroup else row.subtitleSingleGroup,
-                                deleteMode = deleteMode,
-                                manageMode = manageMode,
-                                focusRequester = if (idx == activeIdx) initialRequester else null,
-                                onClick = {
-                                    TvFocusSound.onConfirmKey(activity)
-                                    onClickSite(row)
-                                },
+                        CompactModePill(
+                            label = if (batchMode) "完成批量" else "批量操作",
+                            active = batchMode,
+                            activeBg = Color(0x3638BDF8),
+                            onClick = onToggleBatchMode,
+                        )
+                        CompactModePill(
+                            label = "自由调序",
+                            active = false,
+                            activeBg = KinoComposeTokens.GlassHigh,
+                            onClick = onOpenReorder,
+                        )
+                        CompactModePill(
+                            label = "✕",
+                            active = false,
+                            activeBg = KinoComposeTokens.GlassHigh,
+                            onClick = onDismiss,
+                        )
+                    }
+                }
+
+                // In-Place Batch Operations Bar (appears cleanly only when batchMode is active)
+                if (batchMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(BatchBarShape)
+                            .background(Color(0x221E293B))
+                            .border(1.dp, Color(0x4438BDF8), BatchBarShape)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            item("b-all") {
+                                CompactModePill(
+                                    label = if (allInGroupSelected) "取消全选本组" else "全选本组",
+                                    active = allInGroupSelected,
+                                    activeBg = KinoComposeTokens.GlassHigh,
+                                    focusRequester = batchBarRequester,
+                                    onClick = onSelectAllInGroup,
+                                )
+                            }
+                            item("b-pin") {
+                                CompactModePill(
+                                    label = if (selectedKeys.isNotEmpty()) "批量置顶 (${selectedKeys.size})" else "批量置顶",
+                                    active = false,
+                                    activeBg = Color(0x3338BDF8),
+                                    onClick = onBatchPin,
+                                )
+                            }
+                            item("b-grp") {
+                                CompactModePill(
+                                    label = if (selectedKeys.isNotEmpty()) "批量分组 (${selectedKeys.size})" else "批量分组",
+                                    active = pickingBatchGroup,
+                                    activeBg = Color(0x33F5C451),
+                                    onClick = onToggleBatchGroupPicker,
+                                )
+                            }
+                            item("b-del") {
+                                CompactModePill(
+                                    label = if (selectedKeys.isNotEmpty()) "批量删除 (${selectedKeys.size})" else "批量删除",
+                                    active = selectedKeys.isNotEmpty(),
+                                    activeBg = Color(0x44FF453A),
+                                    onClick = onBatchDelete,
+                                )
+                            }
+                            if (selectedKeys.isNotEmpty()) {
+                                item("b-clr") {
+                                    CompactModePill(
+                                        label = "清空勾选",
+                                        active = false,
+                                        activeBg = KinoComposeTokens.GlassLow,
+                                        onClick = onClearSelection,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Inline target group picker when "批量分组" is tapped
+                        if (pickingBatchGroup) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item("bg-lbl") {
+                                    BasicText(
+                                        text = "归入分组：",
+                                        style = TextStyle(
+                                            color = KinoComposeTokens.CinemaGold,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    )
+                                }
+                                itemsIndexed(targetGroups, key = { _, g -> "tgrp-$g" }) { _, g ->
+                                    CompactModePill(
+                                        label = g,
+                                        active = false,
+                                        activeBg = KinoComposeTokens.GlassHigh,
+                                        onClick = { onApplyBatchGroup(g) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3-Column Lightweight Rich Source Cards
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (rows.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            BasicText(
+                                text = "当前分组暂无片源，请在左侧点击「导入片源」或「切换仓库」",
+                                style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 14.sp),
                             )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(3),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            itemsIndexed(rows, key = { _, r -> r.key }) { idx, row ->
+                                SourceWorkbenchCard(
+                                    row = row,
+                                    subtitle = if (multiGroupAllView) row.subtitleMultiGroup else row.subtitleSingleGroup,
+                                    batchMode = batchMode,
+                                    checked = row.key in selectedKeys,
+                                    focusRequester = if (idx == activeIdx) initialRequester else null,
+                                    onClick = {
+                                        TvFocusSound.onConfirmKey(activity)
+                                        onClickSite(row)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -439,49 +685,225 @@ private fun SourcePickerModalContent(
     }
 }
 
-private val SourceCardShape = RoundedCornerShape(12.dp)
+@Composable
+private fun SidebarNavItem(
+    label: String,
+    trailing: String,
+    selected: Boolean,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val bg = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        selected -> KinoComposeTokens.GlassHigh
+        else -> Color.Transparent
+    }
+    val stroke = when {
+        focused -> KinoComposeTokens.FocusRimWhite
+        selected -> KinoComposeTokens.StrokeSpecular
+        else -> Color.Transparent
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SidebarItemShape)
+            .background(bg, SidebarItemShape)
+            .border(1.dp, stroke, SidebarItemShape)
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocused()
+            }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        BasicText(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontSize = 13.sp,
+                fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+            ),
+            modifier = Modifier.weight(1f),
+        )
+        BasicText(
+            text = trailing,
+            maxLines = 1,
+            style = TextStyle(
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextMuted,
+            ),
+        )
+    }
+}
 
 @Composable
-private fun SourceSiteGridCard(
+private fun SidebarMiniAction(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(SidebarItemShape)
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow, SidebarItemShape)
+            .border(1.dp, if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline, SidebarItemShape)
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontSize = 11.5.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun CompactModePill(
+    label: String,
+    active: Boolean,
+    activeBg: Color,
+    focusRequester: FocusRequester? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val bg = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        active -> activeBg
+        else -> KinoComposeTokens.GlassLow
+    }
+    val stroke = when {
+        focused -> KinoComposeTokens.FocusRimWhite
+        active -> KinoComposeTokens.StrokeSpecular
+        else -> KinoComposeTokens.StrokeHairline
+    }
+    Box(
+        modifier = Modifier
+            .clip(ModePillShape)
+            .background(bg, ModePillShape)
+            .border(1.dp, stroke, ModePillShape)
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            maxLines = 1,
+            style = TextStyle(
+                fontSize = 12.sp,
+                fontWeight = if (focused || active) FontWeight.Bold else FontWeight.Medium,
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SourceWorkbenchCard(
     row: SourcePicker.SiteRow,
     subtitle: String,
-    deleteMode: Boolean,
-    manageMode: Boolean,
+    batchMode: Boolean,
+    checked: Boolean,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
     val bgColor = when {
-        focused && deleteMode -> Color(0x55FF3B30)
-        focused -> KinoComposeTokens.SurfaceGlassHigh
-        row.current -> Color(0x2838BDF8)
-        else -> KinoComposeTokens.SurfaceGlassLow
+        focused -> KinoComposeTokens.FocusFillPearl
+        checked -> Color(0x3338BDF8)
+        row.current -> Color(0x28F5C451)
+        else -> KinoComposeTokens.GlassLow
     }
     val borderColor = when {
-        focused && deleteMode -> Color(0xFFFF6961)
-        focused -> Color.White
-        row.current -> Color(0x8838BDF8)
+        focused -> KinoComposeTokens.FocusRimWhite
+        checked -> Color(0xCC38BDF8)
+        row.current -> KinoComposeTokens.CinemaGold
         else -> KinoComposeTokens.StrokeHairline
+    }
+    val dotColor = when {
+        focused -> KinoComposeTokens.TextOnFocus
+        row.current -> KinoComposeTokens.CinemaGold
+        else -> Color(0xFF34D399)
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(SourceCardShape)
             .background(bgColor, SourceCardShape)
-            .border(width = if (focused) 1.6.dp else 1.dp, color = borderColor, shape = SourceCardShape)
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .border(if (focused || checked || row.current) 1.5.dp else 1.dp, borderColor, SourceCardShape)
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (row.current) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (batchMode) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            when {
+                                checked && focused -> KinoComposeTokens.TextOnFocus
+                                checked -> Color(0xFF38BDF8)
+                                else -> Color.Transparent
+                            },
+                        )
+                        .border(
+                            1.2.dp,
+                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) Color(0xFF38BDF8) else KinoComposeTokens.StrokeSpecular,
+                            RoundedCornerShape(4.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (checked) {
+                        BasicText(
+                            text = "✓",
+                            style = TextStyle(
+                                color = if (focused) KinoComposeTokens.FocusFillPearl else Color(0xFF06101B),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                }
+            } else {
                 Box(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF38BDF8)),
+                        .background(dotColor),
                 )
             }
             BasicText(
@@ -489,34 +911,32 @@ private fun SourceSiteGridCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = KinoComposeTokens.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = if (row.current || focused) FontWeight.Bold else FontWeight.Medium,
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (focused || row.current || checked) FontWeight.Bold else FontWeight.SemiBold,
                 ),
                 modifier = Modifier.weight(1f),
             )
-            if (deleteMode) {
+            if (!batchMode && row.current) {
                 BasicText(
-                    text = "删除",
-                    style = TextStyle(color = Color(0xFFFF8A80), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                )
-            } else if (manageMode) {
-                BasicText(
-                    text = "管理",
-                    style = TextStyle(color = KinoComposeTokens.CinemaGold, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                    text = "当前",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.CinemaGold,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
                 )
             }
         }
-        if (subtitle.isNotBlank()) {
-            BasicText(
-                text = subtitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                    color = if (focused) Color(0xDDF1F5F9) else KinoComposeTokens.TextTertiary,
-                    fontSize = 11.5.sp,
-                ),
-            )
-        }
+        BasicText(
+            text = subtitle.ifBlank { "可用线路" },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                color = if (focused) KinoComposeTokens.TextOnFocus.copy(alpha = 0.72f) else KinoComposeTokens.TextMuted,
+                fontSize = 11.sp,
+            ),
+        )
     }
 }

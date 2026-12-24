@@ -111,7 +111,7 @@ internal object KinoComposeAccountModal {
                         a,
                         null,
                         spec,
-                        null,
+                        AccountPanel.findConfigCenterSite(a),
                         Runnable { refreshTick.intValue++ },
                         null,
                     )

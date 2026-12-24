@@ -47,24 +47,23 @@ internal object KinoSourceActionAndAutoUpdater {
             return true
         }
 
-        if ("webview" == type ||
-            "url" == type ||
-            ("qrcode" != type &&
-                json.optString("imageUrl", "").trim().isEmpty() &&
-                a.isTvDevice() &&
-                TvLanConfigBridge.isLocalProxyConfigUrl(json.optString("url", "").trim()))
-        ) {
-            val targetUrl = json.optString("url", "").trim()
-            if (TvLanConfigBridge.isLocalProxyConfigUrl(targetUrl)) {
-                a.showLanProxyConfigQr(targetUrl, title)
-                return true
-            }
-            return false
+        val rawUrl = json.optString("url", "").trim()
+        val rawQrText = json.optString("qrcode", "").trim()
+        val rawQrImg = json.optString("imageUrl", json.optString("image", "")).trim()
+        if (rawUrl.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(rawUrl)) {
+            a.showLanProxyConfigQr(rawUrl, title)
+            return true
         }
 
-        if ("qrcode" == type || json.optString("imageUrl", "").trim().isNotEmpty()) {
-            val qrImgUrl = json.optString("imageUrl", "").trim()
-            val qrText = json.optString("url", json.optString("qrcode", "")).trim()
+        if ("qrcode" == type ||
+            "webview" == type ||
+            "url" == type ||
+            rawQrImg.isNotEmpty() ||
+            rawQrText.isNotEmpty() ||
+            (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))
+        ) {
+            val qrImgUrl = rawQrImg
+            val qrText = if (rawQrText.isNotEmpty()) rawQrText else rawUrl
             if (qrText.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(qrText)) {
                 a.showLanProxyConfigQr(qrText, title)
                 return true

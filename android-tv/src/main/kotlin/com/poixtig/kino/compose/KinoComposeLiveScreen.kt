@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
@@ -39,6 +44,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.TextStyle
@@ -128,7 +134,15 @@ internal fun KinoComposeLiveScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 44.dp, vertical = 24.dp),
+            .padding(horizontal = 44.dp, vertical = 24.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
+                    actions.onBack()
+                    true
+                } else {
+                    false
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Header Row
@@ -308,7 +322,13 @@ internal fun KinoComposeLiveScreen(
                         TvObsidianFocusSurface(
                             onClick = { actions.onSelectGroup(grp.index) },
                             focusRequester = if (idx == 0) firstGroupRequester else null,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged {
+                                    if (it.hasFocus && !grp.selected) {
+                                        actions.onSelectGroup(grp.index)
+                                    }
+                                },
                             cornerRadius = 12.dp,
                             restColor = if (grp.selected) KinoComposeTokens.GlassHigh else Color.Transparent,
                             restStroke = if (grp.selected) KinoComposeTokens.StrokeSpecular else Color.Transparent,

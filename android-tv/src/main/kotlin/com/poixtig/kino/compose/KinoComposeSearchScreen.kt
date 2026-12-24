@@ -39,6 +39,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +79,7 @@ internal data class KinoComposeSearchUiState(
     val totalHits: Int = 0,
     val candidates: List<PinyinKeyboardModel.Candidate> = emptyList(),
     val recentQueries: List<String> = emptyList(),
+    val trendingQueries: List<String> = emptyList(),
     val filters: List<ComposeSearchFilterTab> = emptyList(),
     val activeFilterKey: String = "",
     val items: List<ComposeSearchResultCard> = emptyList(),
@@ -146,7 +152,17 @@ internal fun KinoComposeSearchScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 36.dp, vertical = 26.dp),
+            .padding(horizontal = 36.dp, vertical = 26.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.Back || ev.key == Key.Escape)
+                ) {
+                    activity.onBackPressed()
+                    true
+                } else {
+                    false
+                }
+            },
         horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         // Left Pane: Search Input + Pinyin Candidates + Spring Keyboard + Recent History
@@ -357,8 +373,7 @@ internal fun KinoComposeSearchScreen(
                     ),
                 )
                 LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -369,6 +384,34 @@ internal fun KinoComposeSearchScreen(
                             label = recent,
                             selected = false,
                             onClick = { actions.onPickRecent(recent) },
+                        )
+                    }
+                }
+            }
+
+            // Trending Hot Search Words Strip (最近热门)
+            if (state.trendingQueries.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                BasicText(
+                    text = "最近热门",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KinoComposeTokens.CinemaGold,
+                    ),
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(
+                        items = state.trendingQueries.take(12),
+                        key = { idx, q -> "hot:$q:$idx" },
+                    ) { _, hot ->
+                        TvComposeFilterChip(
+                            label = hot,
+                            selected = false,
+                            onClick = { actions.onPickRecent(hot) },
                         )
                     }
                 }

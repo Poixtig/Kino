@@ -1833,12 +1833,12 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         @JvmStatic
         fun resolvePersistentLogoMode(prefs: SharedPreferences?): Int {
-            if (prefs == null) return 0
+            if (prefs == null) return 2
             if (prefs.contains(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE)) {
-                val m = prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE, 0)
-                return if (m in 0..2) m else 0
+                val m = prefs.getInt(Prefs.TV_PLAYBACK_TITLE_LOGO_MODE, 2)
+                return if (m in 0..2) m else 2
             }
-            return if (prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, false)) 2 else 0
+            return if (prefs.getBoolean(Prefs.TV_PLAYBACK_TITLE_LOGO_ENABLED, true)) 2 else 0
         }
 
         @JvmStatic

@@ -65,6 +65,7 @@ import com.poixtig.kino.MainActivity
 import com.poixtig.kino.SourcePicker
 import com.poixtig.kino.SourceSiteManager
 import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvSourceHealthTools
 import com.poixtig.kino.TvFocusSound
 import kotlinx.coroutines.delay
 
@@ -130,6 +131,10 @@ internal object KinoComposeSourcePickerModal {
                         )
                     }
                 },
+                onOpenVerify = {
+                    dlg.dismiss()
+                    TvSourceHealthTools.showVerifyDialog(a) { a.refresh() }
+                },
                 onOpenImport = {
                     dlg.dismiss()
                     a.importDialog()
@@ -187,6 +192,7 @@ private fun SourcePickerModalContent(
     onSelectGroup: (String) -> Unit,
     onToggleManageMode: () -> Unit,
     onClickSite: (SourcePicker.SiteRow) -> Unit,
+    onOpenVerify: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenWarehouses: () -> Unit,
     onOpenSavedConfigs: () -> Unit,
@@ -252,6 +258,7 @@ private fun SourcePickerModalContent(
                         style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.sp),
                     )
                 }
+                TvComposeFilterChip(label = "一键核验", selected = false, onClick = onOpenVerify)
                 TvComposeFilterChip(label = "导入片源", selected = false, onClick = onOpenImport)
                 TvComposeFilterChip(label = "订阅列表", selected = false, onClick = onOpenSavedConfigs)
                 TvComposeFilterChip(label = "切换仓库", selected = false, onClick = onOpenWarehouses)

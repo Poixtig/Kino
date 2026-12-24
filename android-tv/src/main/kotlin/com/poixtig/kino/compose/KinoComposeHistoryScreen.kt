@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -53,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.CloudSyncDialog
 import com.poixtig.kino.MainActivity
 import com.poixtig.kino.TvHistoryPage
+import com.poixtig.kino.Favorites
+import com.poixtig.kino.Prefs
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
 
@@ -68,6 +72,7 @@ internal object KinoComposeHistoryScreen {
         onOpenEntry: (WatchHistory.Entry) -> Unit,
         onManageEntry: (WatchHistory.Entry) -> Unit,
         onClearAll: () -> Unit,
+        initialTab: Int = 0,
     ) {
         if (a.isFinishing || a.isDestroyed) return
         val corrupted = WatchHistory.isCorrupted() || a.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)
@@ -89,6 +94,7 @@ internal object KinoComposeHistoryScreen {
                 onManageEntry = onManageEntry,
                 onClearAll = onClearAll,
                 onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
+                initialTab = initialTab,
             )
         }
         root.addView(
@@ -112,9 +118,15 @@ internal object KinoComposeHistoryScreen {
         onManageEntry: (WatchHistory.Entry) -> Unit,
         onClearAll: () -> Unit,
         onCloudSync: () -> Unit,
+        initialTab: Int = 0,
     ) {
         val firstCardFocus = remember { FocusRequester() }
         val backFocus = remember { FocusRequester() }
+        var activeTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+        var favRefreshTick by remember { mutableIntStateOf(0) }
+        val favEntries = remember(favRefreshTick, activeTab) {
+            runCatching { Favorites.read(a.prefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
+        }
 
         LaunchedEffect(entries.size) {
             delay(48L)
@@ -164,7 +176,9 @@ internal object KinoComposeHistoryScreen {
                         ),
                     )
                     BasicText(
-                        text = if (entries.isEmpty()) {
+                        text = if (activeTab == 1) {
+                            "${favEntries.size} 部收藏 · 确认打开详情，按菜单键取消收藏"
+                        } else if (entries.isEmpty()) {
                             "暂无记录"
                         } else {
                             "${entries.size} 部观看记录 · 确认继续观看，按菜单键管理单条"
@@ -175,10 +189,20 @@ internal object KinoComposeHistoryScreen {
                         ),
                     )
                 }
+                HistoryPillButton(
+                    text = if (activeTab == 0) "观看历史 (${entries.size})" else "观看历史",
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                )
+                HistoryPillButton(
+                    text = if (activeTab == 1) "我的收藏 (${favEntries.size})" else "我的收藏",
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                )
                 if (!privateMode) {
                     HistoryPillButton(text = "云同步", onClick = onCloudSync)
                 }
-                if (entries.isNotEmpty() || corrupted) {
+                if (activeTab == 0 && (entries.isNotEmpty() || corrupted)) {
                     HistoryPillButton(
                         text = if (corrupted) "重置历史" else "清空历史",
                         danger = true,
@@ -189,7 +213,57 @@ internal object KinoComposeHistoryScreen {
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            if (entries.isEmpty()) {
+            if (activeTab == 1) {
+                if (favEntries.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            text = "暂无收藏内容，在详情页点击收藏后会显示在这里",
+                            style = TextStyle(color = Color(0xFFB7C2D4), fontSize = 15.sp),
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(5),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        itemsIndexed(
+                            items = favEntries,
+                            key = { idx, item -> "fav_${item.key()}_$idx" },
+                        ) { _, fav ->
+                            val pseudo = remember(fav) {
+                                WatchHistory.Entry().apply {
+                                    title = fav.title
+                                    poster = fav.poster
+                                    episode = "收藏"
+                                }
+                            }
+                            HistoryPosterCard(
+                                a = a,
+                                entry = pseudo,
+                                onClick = {
+                                    val site = a.config?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
+                                    a.openListing(site, fav.video())
+                                },
+                                onManage = {
+                                    val updated = Favorites.toggle(
+                                        a.prefs.getString(Prefs.FAVORITES, ""),
+                                        fav.site,
+                                        fav.video(),
+                                    )
+                                    a.prefs.edit().putString(Prefs.FAVORITES, updated).apply()
+                                    favRefreshTick++
+                                },
+                            )
+                        }
+                    }
+                }
+            } else if (entries.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -213,11 +287,11 @@ internal object KinoComposeHistoryScreen {
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
+                    columns = GridCells.Fixed(5),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     itemsIndexed(
                         items = entries,
@@ -264,6 +338,7 @@ internal object KinoComposeHistoryScreen {
 
         Column(
             modifier = modifier
+                .zIndex(if (focused) 1f else 0f)
                 .graphicsLayer {
                     val s = if (focused) 1.045f else 1f
                     scaleX = s
@@ -349,6 +424,7 @@ internal object KinoComposeHistoryScreen {
     private fun HistoryPillButton(
         text: String,
         modifier: Modifier = Modifier,
+        selected: Boolean = false,
         danger: Boolean = false,
         onClick: () -> Unit,
     ) {
@@ -357,12 +433,14 @@ internal object KinoComposeHistoryScreen {
         val bg = when {
             focused && danger -> Color(0xFFD84A4A)
             focused -> Color(0xFFF2F5FA)
+            selected -> Color(0x3DFFFFFF)
             danger -> Color(0x33D84A4A)
             else -> Color(0x1EFFFFFF)
         }
         val fg = when {
             focused && danger -> Color.White
             focused -> Color(0xFF0C1018)
+            selected -> Color.White
             danger -> Color(0xFFFFB2B2)
             else -> Color(0xFFE7ECF5)
         }

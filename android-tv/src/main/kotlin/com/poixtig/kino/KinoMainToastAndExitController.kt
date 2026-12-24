@@ -58,15 +58,7 @@ internal object KinoMainToastAndExitController {
     fun confirmExitApp(a: MainActivity?) {
         if (a == null || a.isFinishing) return
         a.ui.removeCallbacks(a.pendingExitConfirmation)
-        val now = SystemClock.uptimeMillis()
-        if (lastHomeExitBackMs > 0L && now - lastHomeExitBackMs <= HOME_DOUBLE_BACK_EXIT_WINDOW_MS) {
-            lastHomeExitBackMs = 0L
-            a.releasePlayer()
-            a.exitApp()
-            return
-        }
-        lastHomeExitBackMs = now
-        toast(a, "再按一次返回退出应用")
+        showExitConfirmation(a)
     }
 
     @JvmStatic
@@ -80,6 +72,7 @@ internal object KinoMainToastAndExitController {
                 a.releasePlayer()
                 a.exitApp()
             }
+            .setNegativeButton("取消", null)
             .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
             .show()
         val exitBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)

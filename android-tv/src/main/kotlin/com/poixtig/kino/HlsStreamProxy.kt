@@ -33,7 +33,7 @@ import java.util.regex.Pattern
 object HlsStreamProxy {
     private val QUERY_OR_HASH_PAT = Pattern.compile("[?#]")
 
-    @JvmField val PROBE_LIMIT: Int = 64 * 1024
+    @JvmField val PROBE_LIMIT: Int = 256 * 1024
     @JvmField val TS_PACKET_SIZE: Int = 188
 
     private const val MAX_SESSIONS = 64
@@ -424,9 +424,10 @@ object HlsStreamProxy {
 
                 val finalUrl = resp.request.url.toString()
                 val lowerPath = QUERY_OR_HASH_PAT.split(finalUrl, 2)[0].lowercase(Locale.ROOT)
+                val nonZeroRange = range != null && !range.trim().startsWith("bytes=0-", ignoreCase = true)
                 val skipProbe =
                     raw ||
-                        range != null ||
+                        nonZeroRange ||
                         lowerPath.endsWith(".m4s") ||
                         lowerPath.endsWith(".mp4") ||
                         lowerPath.endsWith(".key") ||

@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -54,6 +55,7 @@ import com.poixtig.kino.ImmersivePoster
 import com.poixtig.kino.MainActivity
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal data class ComposeHomeHistoryCard(
     val entry: WatchHistory.Entry,
@@ -162,9 +164,9 @@ internal fun KinoComposeHomeScreen(
     var heroIndex by remember { mutableIntStateOf(0) }
     var activeHeroLogoUrl by remember { mutableStateOf("") }
 
-    val leftPad = state.leftInsetDp.dp
-    val rightPad = state.rightInsetDp.dp
-    val topPad = state.topInsetDp.dp
+    val leftPad = state.leftInsetDp.coerceAtLeast(48).dp
+    val rightPad = state.rightInsetDp.coerceAtLeast(48).dp
+    val topPad = state.topInsetDp.coerceAtLeast(68).dp
 
     val safeHeroIndex = if (state.heroItems.isEmpty()) 0 else heroIndex.mod(state.heroItems.size)
     val activeHeroVideo = state.heroItems.getOrNull(safeHeroIndex)
@@ -235,24 +237,55 @@ internal fun KinoComposeHomeScreen(
         }
     }
 
-    // Exact focus restoration when returning from Detail or clicking Library categories/filters
+    val coroutineScope = rememberCoroutineScope()
+    val hasHeroItem = !state.privateMode && activeHeroModel != null && activeHeroVideo != null
+    val hasRow1Item = !state.privateMode && (state.continueWatching.isNotEmpty() || state.hotDramas.isNotEmpty())
+    val curatedShelfCount = if (state.privateMode) 0 else state.mergedShelves.count { it.leftItems.isNotEmpty() || it.rightItems.isNotEmpty() }
+    val libraryWorkbenchIndex = (if (hasHeroItem) 1 else 0) + (if (hasRow1Item) 1 else 0) + curatedShelfCount
+    val libraryRowsStartIndex = libraryWorkbenchIndex + 1 +
+        (if (state.errorDetail.isNotBlank()) 1 else 0) +
+        (if (state.statusText.isNotBlank() && state.libraryVideos.isEmpty() && !state.loading) 1 else 0)
+
+    // Exact scroll + focus restoration when returning from Detail/Playback or clicking Library categories/filters
     LaunchedEffect(state.restoreFocusSerial) {
         if (state.restoreFocusSerial > 0) {
             val savedKey = state.lastFocusedKey
+            if (savedKey.startsWith("lib-")) {
+                val parts = savedKey.split("-")
+                val rowIdx = if (parts.size >= 4) parts[parts.size - 2].toIntOrNull() else null
+                val targetIndex = if (rowIdx != null && rowIdx >= 0) {
+                    (libraryRowsStartIndex + rowIdx).coerceAtLeast(libraryWorkbenchIndex)
+                } else {
+                    libraryWorkbenchIndex
+                }
+                runCatching { listState.scrollToItem(targetIndex) }
+                delay(45L)
+            } else if (savedKey.startsWith("cat-") || savedKey.startsWith("flt-")) {
+                runCatching { listState.scrollToItem(libraryWorkbenchIndex) }
+                delay(45L)
+            }
             var restored = focusRegistry[savedKey]?.let { req ->
                 runCatching { req.requestFocus(); true }.getOrDefault(false)
             } ?: false
             if (!restored) {
-                delay(45L)
+                delay(55L)
                 restored = focusRegistry[savedKey]?.let { req ->
                     runCatching { req.requestFocus(); true }.getOrDefault(false)
                 } ?: false
             }
-            if (!restored && savedKey == "hero-cta") {
+            if (!restored && savedKey.startsWith("lib-")) {
+                runCatching { sourceBtnRequester.requestFocus() }
+            } else if (!restored && savedKey == "hero-cta") {
                 runCatching { heroCtaRequester.requestFocus() }
             }
         }
     }
+
+    // Triple-tap Up / Down quick-jump navigation (3x Up: library -> library tabs -> top; 3x Down: above library -> library tabs)
+    var upTapCount by remember { mutableIntStateOf(0) }
+    var lastUpTapMs by remember { mutableStateOf(0L) }
+    var downTapCount by remember { mutableIntStateOf(0) }
+    var lastDownTapMs by remember { mutableStateOf(0L) }
 
     val libraryRows = remember(state.libraryVideos, state.columns) {
         val cols = state.columns.coerceIn(4, 6)
@@ -324,7 +357,71 @@ internal fun KinoComposeHomeScreen(
         // Foreground scrollable content
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val now = android.os.SystemClock.uptimeMillis()
+                    when (ev.key) {
+                        Key.DirectionUp -> {
+                            downTapCount = 0
+                            upTapCount = if (now - lastUpTapMs <= 750L) upTapCount + 1 else 1
+                            lastUpTapMs = now
+                            if (upTapCount >= 3) {
+                                upTapCount = 0
+                                val curIdx = listState.firstVisibleItemIndex
+                                if (curIdx > libraryWorkbenchIndex) {
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(libraryWorkbenchIndex, 0)
+                                        delay(40L)
+                                        val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
+                                        val ok = focusRegistry[activeCatKey]?.let {
+                                            runCatching { it.requestFocus(); true }.getOrDefault(false)
+                                        } ?: false
+                                        if (!ok) runCatching { sourceBtnRequester.requestFocus() }
+                                    }
+                                    true
+                                } else if (curIdx > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(0, 0)
+                                        delay(40L)
+                                        runCatching { heroCtaRequester.requestFocus() }
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            } else {
+                                false
+                            }
+                        }
+                        Key.DirectionDown -> {
+                            upTapCount = 0
+                            downTapCount = if (now - lastDownTapMs <= 750L) downTapCount + 1 else 1
+                            lastDownTapMs = now
+                            if (downTapCount >= 3 && listState.firstVisibleItemIndex < libraryWorkbenchIndex) {
+                                downTapCount = 0
+                                coroutineScope.launch {
+                                    listState.animateScrollToItem(libraryWorkbenchIndex, 0)
+                                    delay(40L)
+                                    val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
+                                    val ok = focusRegistry[activeCatKey]?.let {
+                                        runCatching { it.requestFocus(); true }.getOrDefault(false)
+                                    } ?: false
+                                    if (!ok) runCatching { sourceBtnRequester.requestFocus() }
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        else -> {
+                            upTapCount = 0
+                            downTapCount = 0
+                            false
+                        }
+                    }
+                },
             contentPadding = PaddingValues(bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -334,17 +431,17 @@ internal fun KinoComposeHomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(400.dp + topPad),
+                            .height(452.dp + topPad),
                     ) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .fillMaxWidth(0.54f)
+                                .fillMaxWidth(0.58f)
                                 .padding(
                                     start = leftPad,
                                     end = rightPad,
-                                    top = topPad + 16.dp,
-                                    bottom = 18.dp,
+                                    top = topPad + 24.dp,
+                                    bottom = 24.dp,
                                 ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {

@@ -204,11 +204,18 @@ internal fun KinoComposeDetailScreen(
     // Episode filter mode: 0 = All, 1 = Unwatched, 2 = Watched
     var filterMode by remember(state.activeLineIndex) { mutableIntStateOf(0) }
 
-    LaunchedEffect(state.title) {
+    LaunchedEffect(state.site?.key, state.video?.id, state.title) {
         if (!initialFocusGranted && state.title.isNotBlank()) {
-            runCatching {
-                playFocusRequester.requestFocus()
-                initialFocusGranted = true
+            for (attempt in 0 until 6) {
+                if (attempt > 0) kotlinx.coroutines.delay(45L)
+                val ok = runCatching {
+                    playFocusRequester.requestFocus()
+                    true
+                }.getOrDefault(false)
+                if (ok) {
+                    initialFocusGranted = true
+                    break
+                }
             }
         }
     }
@@ -270,11 +277,20 @@ internal fun KinoComposeDetailScreen(
         state.playLabel.trim().trimStart('▶', '▸', '►', '▷', ' ').ifBlank { "立即播放" }
     }
 
+    var inBelowHeroZone by remember { mutableStateOf(false) }
+
     val snapBackToTopHero: () -> Unit = {
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4) {
             coroutineScope.launch {
-                listState.scrollToItem(0, 0)
+                listState.animateScrollToItem(0, 0)
             }
+        }
+    }
+
+    val onActionRailFocused: () -> Unit = {
+        if (inBelowHeroZone) {
+            inBelowHeroZone = false
+            snapBackToTopHero()
         }
     }
 
@@ -491,8 +507,8 @@ internal fun KinoComposeDetailScreen(
                             restStroke = KinoComposeTokens.StrokeSpecular,
                             invertOnFocus = true,
                             focusScale = 1.035f,
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                            onFocused = snapBackToTopHero,
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+                            onFocused = onActionRailFocused,
                             modifier = lockUpModifier,
                         ) { focused ->
                             BasicText(
@@ -512,8 +528,8 @@ internal fun KinoComposeDetailScreen(
                             restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
                             invertOnFocus = true,
                             focusScale = 1.035f,
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                            onFocused = snapBackToTopHero,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                            onFocused = onActionRailFocused,
                             modifier = lockUpModifier,
                         ) { focused ->
                             BasicText(
@@ -535,7 +551,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "选集列表",
                                 onClick = jumpDirectlyToEpisodes,
-                                onFocused = snapBackToTopHero,
+                                    onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -544,7 +560,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "切换季数",
                                 onClick = actions.onSeasons,
-                                onFocused = snapBackToTopHero,
+                                    onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -553,7 +569,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "全源搜索",
                                 onClick = actions.onAllSourceSearch,
-                                onFocused = snapBackToTopHero,
+                                    onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -562,7 +578,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "刮削信息",
                                 onClick = actions.onScrape,
-                                onFocused = snapBackToTopHero,
+                                    onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -571,7 +587,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "完整简介",
                                 onClick = actions.onSynopsis,
-                                onFocused = snapBackToTopHero,
+                                    onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -596,6 +612,7 @@ internal fun KinoComposeDetailScreen(
                                     label = src.label,
                                     countText = src.badge,
                                     selected = src.selected,
+                                    onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectSource(src.index) },
                                 )
                             }
@@ -678,6 +695,7 @@ internal fun KinoComposeDetailScreen(
                                 label = if (state.descending) "倒序" else "正序",
                                 selected = false,
                                 onClick = actions.onToggleSort,
+                                modifier = Modifier.padding(end = 12.dp),
                             )
                         }
 
@@ -736,7 +754,7 @@ internal fun KinoComposeDetailScreen(
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) inBelowHeroZone = true },
                                 )
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
@@ -911,7 +929,11 @@ private fun CinemaEpisodeStillCard(
                         item.episode,
                         item.scrapedEpisode,
                     )
-                    ComposeEpisodeMetaCache.put(metaKey, resolved)
+                    if (!resolved.temporarilyUnavailable &&
+                        (resolved.stillUrl.isNotBlank() || resolved.overview.isNotBlank())
+                    ) {
+                        ComposeEpisodeMetaCache.put(metaKey, resolved)
+                    }
                     activity.ui?.post {
                         if (!cancelled) {
                             episodeMeta = resolved

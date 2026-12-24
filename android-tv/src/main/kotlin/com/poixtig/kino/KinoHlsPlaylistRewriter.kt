@@ -17,7 +17,7 @@ import kotlin.math.min
  * per-segment allocations on large VOD M3U8 playlists.
  */
 object KinoHlsPlaylistRewriter {
-    private const val PROBE_LIMIT = 64 * 1024
+    private const val PROBE_LIMIT = 256 * 1024
     private const val TS_PACKET_SIZE = 188
     private val URI_ATTR: Pattern = Pattern.compile("URI=\"([^\"]+)\"")
     private val EXTINF_DURATION: Pattern = Pattern.compile("^#EXTINF:([0-9]+(?:\\.[0-9]+)?)")
@@ -75,7 +75,8 @@ object KinoHlsPlaylistRewriter {
         val limit = min(buf.size, min(length, PROBE_LIMIT))
         if (limit >= TS_PACKET_SIZE + 1) {
             val nativeOff = com.poixtig.kino.media.KinoHlsNativeBridge.tryFindTsSyncOffset(buf, limit)
-            if (nativeOff >= 0) return nativeOff
+            if (nativeOff > 0) return nativeOff
+            if (nativeOff == 0 && (buf[0].toInt() and 0xFF) == 0x47) return 0
         }
         if (limit >= TS_PACKET_SIZE * 2 + 1) {
             val maxStart = limit - TS_PACKET_SIZE * 2 - 1

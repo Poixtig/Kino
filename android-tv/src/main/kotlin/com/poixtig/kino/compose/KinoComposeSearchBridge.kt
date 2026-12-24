@@ -12,6 +12,7 @@ import com.poixtig.kino.KinoSearchGroupAndHistory
 import com.poixtig.kino.KinoSearchResultsController
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.SourceDisplayName
+import com.poixtig.kino.TvCuratedHome
 import com.poixtig.kino.TvEpisodeFirstPaint
 
 /**
@@ -55,7 +56,8 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 sync()
             },
             onSubmit = {
-                host.submit(true)
+                // Keep focus inside Compose search UI instead of shifting to hidden legacy View
+                host.submit(false)
                 sync()
             },
             onToggleExactMatch = {
@@ -179,6 +181,31 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             totalHits = totalHits,
             candidates = kb?.candidates() ?: emptyList(),
             recentQueries = recent,
+
+            trendingQueries = run {
+                val snap = TvCuratedHome.peekOrSeed(host.a)
+                val out = ArrayList<String>(12)
+                val seen = HashSet<String>()
+                fun push(list: List<com.poixtig.kino.Cms.Video>?) {
+                    if (list == null) return
+                    for (v in list) {
+                        val t = (v.title ?: "").trim()
+                        if (t.length in 1..18 && seen.add(t)) {
+                            out.add(t)
+                            if (out.size >= 12) return
+                        }
+                    }
+                }
+                if (snap != null) {
+                    push(snap.dramas)
+                    push(snap.movies)
+                    push(snap.anime)
+                }
+                if (out.isEmpty()) {
+                    out.addAll(listOf("庆余年", "繁花", "漫长的季节", "唐朝诡事录", "鬼灭之刃", "葬送的芙莉莲"))
+                }
+                out
+            },
             filters = filterTabs,
             activeFilterKey = host.activeFilter,
             items = cards,

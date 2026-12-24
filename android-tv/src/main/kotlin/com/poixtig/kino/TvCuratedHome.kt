@@ -294,16 +294,8 @@ internal object TvCuratedHome {
                             )
                     }
                 )
-                // AniList trending anime (public GraphQL API, no key required)
-                tasks.add(
-                    CURATED_POOL.submit {
-                        val gql = JSONObject().put(
-                            "query",
-                            "query { Page(page: 1, perPage: 18) { media(type: ANIME, sort: [TRENDING_DESC, POPULARITY_DESC]) { id title { native romaji english } synonyms coverImage { extraLarge large } bannerImage averageScore seasonYear genres episodes } } }"
-                        ).toString()
-                        bodies[aniListIdx] = httpPostJson("https://graphql.anilist.co", gql)
-                    }
-                )
+                // AniList dropped to avoid duplicate English/Romanji titles; TMDB (zh-CN) + Douban provide unified Chinese anime titles.
+                bodies[aniListIdx] = ""
                 // IMDb popular movies chart (JSON-LD extraction)
                 tasks.add(
                     CURATED_POOL.submit {
@@ -378,11 +370,8 @@ internal object TvCuratedHome {
                         18
                     )
                 val tmdbDramasParsed = parseTmdbListJson(bodies[tmdbDramasIdx], tmdbImgBase, TAG_DRAMA)
-                val dramas =
-                    interleaveVideoLists(
-                        listOf(doubanDramas, tmdbDramasParsed),
-                        24
-                    )
+                // Douban primary, TMDB supplementary appended after Douban with title deduplication
+                val dramas = appendUniqueVideos(doubanDramas, tmdbDramasParsed, 24)
                 val doubanMovies =
                     interleaveVideoLists(
                         listOf(
@@ -420,28 +409,20 @@ internal object TvCuratedHome {
                     )
 
                 val doubanAnime = parseCollectionVideos(bodies[8], TAG_ANIME)
-                val aniListParsed = parseAniListAnimeJson(bodies[aniListIdx])
                 val tmdbAnimeParsed = parseTmdbListJson(bodies[tmdbAnimeIdx], tmdbImgBase, TAG_ANIME)
                 val animeIntlSource: String
                 val bangumiAnime: List<Cms.Video> = when {
-                    aniListParsed.isNotEmpty() -> {
-                        animeIntlSource = "AniList"
-                        aniListParsed
-                    }
                     tmdbAnimeParsed.isNotEmpty() -> {
                         animeIntlSource = "TMDB"
                         tmdbAnimeParsed
                     }
                     else -> {
-                        animeIntlSource = "AniList"
+                        animeIntlSource = "豆瓣"
                         doubanAnime
                     }
                 }
-                val anime =
-                    interleaveVideoLists(
-                        listOf(doubanAnime, aniListParsed, tmdbAnimeParsed),
-                        24
-                    )
+                // TMDB (zh-CN) primary for anime, supplemented by Douban Chinese anime (deduplicated)
+                val anime = appendUniqueVideos(tmdbAnimeParsed, doubanAnime, 24)
 
                 val doubanVariety = parseCollectionVideos(bodies[9], TAG_VARIETY)
                 val doubanForeignVariety = parseCollectionVideos(bodies[10], TAG_VARIETY)
@@ -519,6 +500,25 @@ internal object TvCuratedHome {
     }
 
     @JvmStatic
+    private fun appendUniqueVideos(
+        primary: List<Cms.Video>,
+        supplement: List<Cms.Video>,
+        limit: Int
+    ): MutableList<Cms.Video> {
+        val out = ArrayList<Cms.Video>(limit)
+        val seen = HashSet<String>()
+        for (list in listOf(primary, supplement)) {
+            for (v in list) {
+                if (out.size >= limit) return out
+                val key = TvTitleNormalizer.normalizeTitleForBackdrop(v.title)
+                    .ifBlank { (v.title ?: "").trim().lowercase() }
+                if (key.isEmpty() || !seen.add(key)) continue
+                out.add(v)
+            }
+        }
+        return out
+    }
+
     fun interleaveVideoLists(
         sources: List<List<Cms.Video>?>?,
         limit: Int

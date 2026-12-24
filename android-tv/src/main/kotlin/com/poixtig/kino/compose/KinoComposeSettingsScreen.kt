@@ -193,7 +193,17 @@ private fun SettingsSplitPaneContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 42.dp, vertical = 28.dp),
+            .padding(horizontal = 42.dp, vertical = 28.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp &&
+                    (ev.key == Key.Back || ev.key == Key.Escape)
+                ) {
+                    onBack()
+                    true
+                } else {
+                    false
+                }
+            },
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         // Left category rail

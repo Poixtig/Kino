@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,7 +54,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -147,17 +151,26 @@ internal object KinoComposeScrapeModal {
                 statusText = "正在检索「$baseQuery」$seasonHint…",
                 candidates = emptyList(),
             )
-            a.worker.execute {
-                val found = TvSeriesScrapeDialog.searchAllCandidates(a, baseQuery, preferAnime, resolvedSeason)
-                a.ui.post {
-                    if (a.isFinishing || ticket != a.generation || mySeq != searchSeq) return@post
-                    uiState.value = uiState.value.copy(
-                        loading = false,
-                        candidates = found,
-                        statusText = if (found.isEmpty()) "未找到匹配条目，可尝试精简片名重新搜索。" else "共匹配 ${found.size} 条结果，确认键立即绑定",
-                    )
-                }
-            }
+            val t = Thread(
+                {
+                    val found = try {
+                        TvSeriesScrapeDialog.searchAllCandidates(a, baseQuery, preferAnime, resolvedSeason)
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                    a.ui.post {
+                        if (a.isFinishing || ticket != a.generation || mySeq != searchSeq) return@post
+                        uiState.value = uiState.value.copy(
+                            loading = false,
+                            candidates = found,
+                            statusText = if (found.isEmpty()) "未找到匹配条目，可尝试精简片名重新搜索。" else "共匹配 ${found.size} 条结果，确认键立即绑定",
+                        )
+                    }
+                },
+                "kino-scrape-search",
+            )
+            t.isDaemon = true
+            t.start()
         }
 
         val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
@@ -205,12 +218,23 @@ internal object KinoComposeScrapeModal {
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            win.setSoftInputMode(
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN,
+            )
             if (a.isTvDevice()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
         }
-        executeSearch(defaultQuery, inferredSeason)
+        a.ui.postDelayed(
+            {
+                if (dlg.isShowing && !a.isFinishing && ticket == a.generation && searchSeq == 0) {
+                    executeSearch(defaultQuery, inferredSeason)
+                }
+            },
+            150L,
+        )
         return dlg
     }
 }
@@ -228,8 +252,12 @@ private fun ScrapeModalContent(
     onOpenAdvancedTools: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val fieldRequester = remember { FocusRequester() }
     val searchBtnRequester = remember { FocusRequester() }
     val firstCandRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var fieldFocused by remember { mutableStateOf(false) }
+    var userEdited by remember { mutableStateOf(false) }
     var focusedOnce by remember { mutableStateOf(false) }
 
     val filtered = remember(state.candidates, state.filterKind) {
@@ -241,16 +269,23 @@ private fun ScrapeModalContent(
     }
 
     LaunchedEffect(Unit) {
-        delay(40L)
+        delay(90L)
         try {
             searchBtnRequester.requestFocus()
         } catch (_: Throwable) {
         }
+        delay(120L)
+        if (!fieldFocused && !focusedOnce && !userEdited) {
+            try {
+                searchBtnRequester.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
     }
     LaunchedEffect(filtered.isNotEmpty()) {
-        if (filtered.isNotEmpty() && !focusedOnce) {
+        if (filtered.isNotEmpty() && !focusedOnce && !fieldFocused && !userEdited) {
             focusedOnce = true
-            delay(32L)
+            delay(40L)
             try {
                 firstCandRequester.requestFocus()
             } catch (_: Throwable) {
@@ -323,24 +358,60 @@ private fun ScrapeModalContent(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(KinoComposeTokens.SurfaceGlassLow)
-                        .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(12.dp))
+                        .background(if (fieldFocused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)
+                        .border(
+                            width = if (fieldFocused) 1.6.dp else 1.dp,
+                            color = if (fieldFocused) Color.White else KinoComposeTokens.StrokeHairline,
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            userEdited = true
+                            try {
+                                fieldRequester.requestFocus()
+                            } catch (_: Throwable) {
+                            }
+                            keyboardController?.show()
+                        }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     BasicTextField(
                         value = state.query,
-                        onValueChange = onQueryChange,
+                        onValueChange = {
+                            userEdited = true
+                            onQueryChange(it)
+                        },
                         singleLine = true,
                         cursorBrush = SolidColor(Color.White),
                         textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp),
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                keyboardController?.hide()
+                                onSearch()
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(fieldRequester)
+                            .onFocusChanged {
+                                fieldFocused = it.isFocused
+                                if (it.isFocused) userEdited = true
+                            },
                     )
                 }
                 TvComposeFilterChip(
                     label = "搜索",
                     selected = true,
                     focusRequester = searchBtnRequester,
-                    onClick = onSearch,
+                    onClick = {
+                        keyboardController?.hide()
+                        userEdited = false
+                        focusedOnce = false
+                        onSearch()
+                    },
                 )
             }
 
@@ -388,7 +459,7 @@ private fun ScrapeModalContent(
                             ScrapeCandidateRow(
                                 activity = activity,
                                 cand = cand,
-                                isCurrent = state.currentSourceId.isNotBlank() && state.currentSourceId == cand.subjectId,
+                                isCurrent = state.currentSourceId.isNotBlank() && (state.currentSourceId == cand.subjectId || state.currentSourceId == "${cand.source}:${cand.subjectId}"),
                                 seasonFilter = state.seasonFilter,
                                 focusRequester = if (idx == 0) firstCandRequester else null,
                                 onClick = {

@@ -611,8 +611,16 @@ internal class HomeDock(host: MainActivity) {
         }
     }
 
+    private fun isComposeTopNavMounted(): Boolean =
+        composeTopNavHost?.isMounted() == true
+
     private fun scheduleTopIdleHide() {
         if (!tvTopLabeled) return
+        if (isComposeTopNavMounted()) {
+            rail.visibility = View.GONE
+            topScrim?.visibility = View.GONE
+            return
+        }
         a.ui.removeCallbacks(topIdleHideRunnable)
         if (!topFocused) {
             a.ui.postDelayed(topIdleHideRunnable, 3500L)
@@ -621,6 +629,13 @@ internal class HomeDock(host: MainActivity) {
 
     private fun revealTopBarNow() {
         if (!tvTopLabeled) return
+        if (isComposeTopNavMounted()) {
+            rail.visibility = View.GONE
+            rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            topScrim?.visibility = View.GONE
+            composeTopNavHost?.requestFocusOnBar()
+            return
+        }
         a.ui.removeCallbacks(topIdleHideRunnable)
         topIdleHidden = false
         rail.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -778,6 +793,12 @@ internal class HomeDock(host: MainActivity) {
     }
 
     private fun updateTopTargetState(scrollY: Int, allowAnimate: Boolean) {
+        if (isComposeTopNavMounted()) {
+            rail.visibility = View.GONE
+            rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            topScrim?.visibility = View.GONE
+            return
+        }
         val scrollCompact = resolveTopCompactTarget(
             topCompactTarget,
             scrollY,
@@ -845,6 +866,13 @@ internal class HomeDock(host: MainActivity) {
             max(0.46f, computeTopScrimAlpha(0f))
         } else {
             computeTopScrimAlpha(p) * fade
+        }
+
+        if (isComposeTopNavMounted()) {
+            rail.visibility = View.GONE
+            rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            topScrim?.visibility = View.GONE
+            return
         }
 
         val scrim = topScrim

@@ -329,6 +329,14 @@ private fun KinoComposeTopNavBar(
                     .background(KinoComposeTokens.SurfaceGlassLow)
                     .border(1.dp, KinoComposeTokens.StrokeHairline, CircleShape)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .onFocusChanged { rowFocus ->
+                        if (rowFocus.hasFocus) {
+                            onFocusStateChanged(true)
+                        } else {
+                            focusedIndex = -1
+                            onFocusStateChanged(false)
+                        }
+                    }
                     .onPreviewKeyEvent { keyEvent ->
                         if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         val curIdx = if (focusedIndex in state.items.indices) focusedIndex else state.activeIndex
@@ -381,7 +389,6 @@ private fun KinoComposeTopNavBar(
                                 onFocusStateChanged(true)
                             } else if (focusedIndex == idx) {
                                 focusedIndex = -1
-                                onFocusStateChanged(false)
                             }
                         },
                         onClick = {

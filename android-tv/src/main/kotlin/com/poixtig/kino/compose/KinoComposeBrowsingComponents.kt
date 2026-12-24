@@ -248,6 +248,7 @@ internal fun KinoClearLogoTitle(
     logoUrl: String,
     fallbackTitle: String,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     var logoBitmap by remember(logoUrl) { mutableStateOf<Bitmap?>(null) }
     val ownerToken = remember(logoUrl) { Any() }
@@ -287,17 +288,20 @@ internal fun KinoClearLogoTitle(
             contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
             modifier = modifier
-                .heightIn(min = 44.dp, max = 88.dp)
-                .widthIn(max = 420.dp),
+                .heightIn(
+                    min = if (compact) 24.dp else 44.dp,
+                    max = if (compact) 40.dp else 88.dp,
+                )
+                .widthIn(max = if (compact) 280.dp else 420.dp),
         )
     } else {
         BasicText(
             text = fallbackTitle.ifBlank { "精选推荐" },
-            maxLines = 2,
+            maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = 36.sp,
-                lineHeight = 42.sp,
+                fontSize = if (compact) 18.sp else 36.sp,
+                lineHeight = if (compact) 24.sp else 42.sp,
                 fontWeight = FontWeight.Bold,
                 color = KinoComposeTokens.TextPrimary,
             ),

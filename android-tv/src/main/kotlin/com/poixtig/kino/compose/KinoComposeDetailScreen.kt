@@ -278,19 +278,31 @@ internal fun KinoComposeDetailScreen(
     }
 
     var inBelowHeroZone by remember { mutableStateOf(false) }
+    var actionRailHasFocus by remember { mutableStateOf(true) }
+
+    LaunchedEffect(actionRailHasFocus, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (actionRailHasFocus && !inBelowHeroZone && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+            listState.scrollToItem(0, 0)
+        }
+    }
 
     val snapBackToTopHero: () -> Unit = {
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4) {
+        actionRailHasFocus = true
+        inBelowHeroZone = false
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             coroutineScope.launch {
-                listState.animateScrollToItem(0, 0)
+                listState.scrollToItem(0, 0)
             }
         }
     }
 
     val onActionRailFocused: () -> Unit = {
-        if (inBelowHeroZone) {
-            inBelowHeroZone = false
-            snapBackToTopHero()
+        actionRailHasFocus = true
+        inBelowHeroZone = false
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            coroutineScope.launch {
+                listState.scrollToItem(0, 0)
+            }
         }
     }
 
@@ -612,7 +624,7 @@ internal fun KinoComposeDetailScreen(
                                     label = src.label,
                                     countText = src.badge,
                                     selected = src.selected,
-                                    onFocused = { inBelowHeroZone = true },
+                                    onFocused = { inBelowHeroZone = true; actionRailHasFocus = false },
                                     onClick = { actions.onSelectSource(src.index) },
                                 )
                             }
@@ -754,7 +766,7 @@ internal fun KinoComposeDetailScreen(
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
                                     },
-                                    modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) inBelowHeroZone = true },
+                                    modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) inBelowHeroZone = true; actionRailHasFocus = false },
                                 )
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
@@ -858,15 +870,11 @@ internal fun KinoComposeDetailScreen(
                     )
                     .padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 18.dp),
             ) {
-                BasicText(
-                    text = state.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KinoComposeTokens.TextPrimary,
-                    ),
+                KinoClearLogoTitle(
+                    activity = activity,
+                    logoUrl = state.logoUrl,
+                    fallbackTitle = state.title,
+                    compact = true,
                 )
             }
         }

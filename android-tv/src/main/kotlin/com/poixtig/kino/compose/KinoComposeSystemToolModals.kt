@@ -57,6 +57,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,7 +155,7 @@ internal object KinoComposeSystemToolModals {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 480.dp, max = if (spec.wide) 780.dp else 640.dp)
-                        .heightIn(max = 580.dp)
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF4121722))
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))

@@ -1,33 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.SeekBar
-import android.widget.TextView
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Apple TV+ style seek time needle:
- * - Ultra-slim vertical light needle pinned directly to the timeline thumb X.
- * - Compact frosted-obsidian pill containing ONLY the tabular seek timecode.
- * - Synchronized fade-in / fade-out across needle, pill, and fullscreen light rail
- *   (no floating orphan needle when the rail dismisses, no 0-alpha flash on re-tap).
- * - Lock-step zero-lag horizontal tracking during continuous key-repeat, with a short
- *   55ms glide only on discrete single-tap jumps.
+ * S2 Sequential Cinema Filmstrip + Vernier Time Ruler seek HUD (Obsidian Pearl palette):
+ * - 5-slot chronological filmstrip (earlier left -> active center highlighted -> later right)
+ *   with smooth spring-damped rolling and per-frame timestamps.
+ * - Arrowless tabular readout (`current / total` + monochrome pearl-white delta pill).
+ * - Vernier time ruler with 5s/10s/30s ticks, timestamp labels, origin-to-target pearl span,
+ *   fixed luminous center pin, and integrated full-movie bottom progress hairline.
+ * - Pure Canvas vector drawing (zero blur shaders, ARM32/Mali-G52 60fps safe).
  */
 internal class TvSeekTimeNeedle(
     private val host: MainActivity,
@@ -39,30 +47,16 @@ internal class TvSeekTimeNeedle(
     private val visible = Rect()
     private val origin = IntArray(2)
     private val decorOrigin = IntArray(2)
-    private val railLoc = IntArray(2)
-    private val layerLoc = IntArray(2)
     private val fadeInterp = DecelerateInterpolator(1.6f)
-    private val glideInterp = DecelerateInterpolator(1.4f)
 
-    private var lightRail: SeekBar? = null
-    private var lightTimeLeft: TextView? = null
-    private var lightTimeRight: TextView? = null
-
-    private var timePill: TextView? = null
-    private var lightNeedle: View? = null
+    private var vernierView: FilmstripVernierOverlayView? = null
 
     private var active: Boolean = false
     private var shown: Boolean = false
     private var position: Int = 0
+    private var originPosition: Int = 0
     private var duration: Int = 0
-    private var lastUpdateUptimeMs: Long = 0L
-
-    private var lastPlacedPos: Int = -1
-    private var lastPlacedDur: Int = -1
-    private var lastPlacedRailLeft: Int = Int.MIN_VALUE
-    private var lastPlacedRailTop: Int = Int.MIN_VALUE
-    private var lastPlacedRailW: Int = -1
-    private var lastPlacedNormalMode: Boolean = false
+    private var lastDir: Int = 1
 
     private val delayedEndTask = Runnable { end() }
 
@@ -71,23 +65,37 @@ internal class TvSeekTimeNeedle(
             end()
             return
         }
-        val now = SystemClock.uptimeMillis()
-        val rapidRepeat = shown && lastUpdateUptimeMs > 0L && (now - lastUpdateUptimeMs) < 180L
-        lastUpdateUptimeMs = now
-
         ui.removeCallbacks(delayedEndTask)
-        this.duration = durationMs
-        this.position = positionMs.coerceIn(0, durationMs)
+        val clamped = positionMs.coerceIn(0, durationMs)
         if (!active) {
             active = true
+            val currentPos = try {
+                host.player?.getCurrentPosition()?.coerceIn(0, durationMs) ?: clamped
+            } catch (_: Throwable) {
+                clamped
+            }
+            originPosition = currentPos
             layer.viewTreeObserver.addOnPreDrawListener(this)
+        }
+        val prevPos = this.position
+        this.duration = durationMs
+        this.position = clamped
+        if (clamped != prevPos) {
+            lastDir = if (clamped >= prevPos) 1 else -1
         }
         if (timeline.max != duration) timeline.max = duration
         if (timeline.progress != this.position) timeline.progress = this.position
 
-        ensureViews()
-        timePill?.text = formatClock(this.position)
-        place(force = false, rapidRepeat = rapidRepeat)
+        ensureView()
+        val view = vernierView ?: return
+        view.updateTarget(
+            targetSec = this.position / 1000f,
+            originSec = this.originPosition / 1000f,
+            durationSec = this.duration / 1000f,
+            dir = this.lastDir,
+            snap = !shown || host.reduced,
+        )
+        place()
     }
 
     fun scheduleEnd(delayMs: Long) {
@@ -100,68 +108,51 @@ internal class TvSeekTimeNeedle(
         if (!active && !shown) return
         active = false
         shown = false
-        lastUpdateUptimeMs = 0L
         layer.viewTreeObserver.removeOnPreDrawListener(this)
-        resetPlacedCache()
-
-        // Fade ALL active seek elements together so the bottom light rail never vanishes
-        // before the needle/pill above it.
-        fadeOutView(timePill)
-        fadeOutView(lightNeedle)
-        fadeOutView(lightRail)
-        fadeOutView(lightTimeLeft)
-        fadeOutView(lightTimeRight)
+        fadeOutView(vernierView)
     }
 
     fun close() {
         ui.removeCallbacks(delayedEndTask)
         active = false
         shown = false
-        lastUpdateUptimeMs = 0L
         layer.viewTreeObserver.removeOnPreDrawListener(this)
-        removeViewSafe(timePill)
-        removeViewSafe(lightNeedle)
-        removeViewSafe(lightRail)
-        removeViewSafe(lightTimeLeft)
-        removeViewSafe(lightTimeRight)
-        timePill = null
-        lightNeedle = null
-        lightRail = null
-        lightTimeLeft = null
-        lightTimeRight = null
+        vernierView?.let { v ->
+            v.animate().cancel()
+            v.stopAnimation()
+            layer.removeView(v)
+        }
+        vernierView = null
     }
 
     override fun onPreDraw(): Boolean {
         if (active) {
-            place(force = false, rapidRepeat = true)
+            place()
         }
         return true
     }
 
-    private fun removeViewSafe(v: View?) {
-        if (v == null) return
-        v.animate().cancel()
-        layer.removeView(v)
-    }
-
-    private fun fadeOutView(v: View?) {
-        if (v == null) return
-        v.animate().cancel()
-        if (v.visibility != View.VISIBLE || v.alpha <= 0.01f || host.reduced) {
-            v.visibility = View.INVISIBLE
-            v.alpha = 0f
-            return
-        }
-        v.animate()
-            .alpha(0f)
-            .setDuration(150L)
-            .setInterpolator(fadeInterp)
-            .withEndAction {
-                if (!active) {
-                    v.visibility = View.INVISIBLE
+    private fun ensureView() {
+        if (vernierView == null) {
+            val view = FilmstripVernierOverlayView(host).apply {
+                tag = "tv-seek-filmstrip-vernier"
+                visibility = View.INVISIBLE
+                alpha = 0f
+                isClickable = false
+                isFocusable = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    elevation = 0f
                 }
             }
-            .start()
+            layer.addView(
+                view,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    host.dp(196f),
+                ),
+            )
+            vernierView = view
+        }
     }
 
     private fun fadeInView(v: View) {
@@ -169,175 +160,47 @@ internal class TvSeekTimeNeedle(
         val alreadyVisible = v.visibility == View.VISIBLE && v.alpha > 0.02f
         if (v.visibility != View.VISIBLE) {
             v.visibility = View.VISIBLE
-            if (!alreadyVisible) v.alpha = 0f
+            if (!alreadyVisible) {
+                v.alpha = 0f
+                v.translationY = host.dp(10f).toFloat()
+            }
         }
         if (host.reduced) {
             v.alpha = 1f
-        } else if (v.alpha < 0.99f) {
-            val remainingMs = ((1f - v.alpha) * 110L).toLong().coerceIn(35L, 110L)
+            v.translationY = 0f
+        } else if (v.alpha < 0.99f || abs(v.translationY) > 0.5f) {
+            val remainingMs = ((1f - v.alpha) * 160L).toLong().coerceIn(50L, 160L)
             v.animate()
                 .alpha(1f)
+                .translationY(0f)
                 .setDuration(remainingMs)
                 .setInterpolator(fadeInterp)
                 .start()
         }
     }
 
-    private fun hideLightRailImmediate() {
-        listOf(lightRail, lightTimeLeft, lightTimeRight).forEach { v ->
-            if (v != null) {
-                v.animate().cancel()
-                v.visibility = View.INVISIBLE
-                v.alpha = 0f
-            }
+    private fun fadeOutView(v: FilmstripVernierOverlayView?) {
+        if (v == null) return
+        v.animate().cancel()
+        if (v.visibility != View.VISIBLE || v.alpha <= 0.01f || host.reduced) {
+            v.stopAnimation()
+            v.visibility = View.INVISIBLE
+            v.alpha = 0f
+            return
         }
-    }
-
-    private fun resetPlacedCache() {
-        lastPlacedPos = -1
-        lastPlacedDur = -1
-        lastPlacedRailLeft = Int.MIN_VALUE
-        lastPlacedRailTop = Int.MIN_VALUE
-        lastPlacedRailW = -1
-        lastPlacedNormalMode = false
-    }
-
-    private fun ensureViews() {
-        if (timePill == null) {
-            val pillBg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = host.dp(999f).toFloat()
-                setColor(0xeb0d0f15.toInt())
-                setStroke(maxOf(1, host.dp(1f)), 0x38ffffff)
-            }
-            val pill = TextView(host).apply {
-                tag = "tv-seek-time-pill"
-                background = pillBg
-                setTextColor(Color.WHITE)
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
-                includeFontPadding = false
-                maxLines = 1
-                gravity = Gravity.CENTER
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    fontFeatureSettings = "tnum"
-                    elevation = 0f
+        v.animate()
+            .alpha(0f)
+            .translationY(host.dp(8f).toFloat())
+            .setDuration(170L)
+            .setInterpolator(fadeInterp)
+            .withEndAction {
+                if (!active) {
+                    v.stopAnimation()
+                    v.visibility = View.INVISIBLE
+                    v.translationY = 0f
                 }
-                val hPad = host.dp(12f)
-                val vPad = host.dp(5f)
-                setPadding(hPad, vPad, hPad, vPad)
-                visibility = View.INVISIBLE
-                alpha = 0f
-                isClickable = false
-                isFocusable = false
             }
-            layer.addView(
-                pill,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            timePill = pill
-        }
-
-        if (lightNeedle == null) {
-            val needleBg = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xeeffffff.toInt(), 0xffffffff.toInt(), 0x38ffffff),
-            ).apply {
-                cornerRadius = host.dp(1f).toFloat()
-            }
-            val needleW = maxOf(2, host.dp(1.6f))
-            val needleH = host.dp(15f)
-            val needle = View(host).apply {
-                tag = "tv-seek-time-needle"
-                background = needleBg
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    elevation = 0f
-                }
-                visibility = View.INVISIBLE
-                alpha = 0f
-                isClickable = false
-                isFocusable = false
-            }
-            layer.addView(needle, FrameLayout.LayoutParams(needleW, needleH))
-            lightNeedle = needle
-        }
-    }
-
-    private fun ensureLightRail() {
-        if (lightRail == null) {
-            val rail = SeekBar(host).apply {
-                tag = "tv-seek-light-rail"
-                isEnabled = false
-                isFocusable = false
-                isClickable = false
-                splitTrack = false
-                val hPad = host.dp(4f)
-                setPadding(hPad, 0, hPad, 0)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    elevation = 0f
-                }
-                visibility = View.INVISIBLE
-                alpha = 0f
-            }
-            PlaybackControls.styleTvTimeline(host, rail, true)
-            layer.addView(
-                rail,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    host.dp(18f),
-                ),
-            )
-            lightRail = rail
-        }
-        if (lightTimeLeft == null) {
-            lightTimeLeft = TextView(host).apply {
-                tag = "tv-seek-light-time-left"
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(0xebffffff.toInt())
-                includeFontPadding = false
-                maxLines = 1
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    fontFeatureSettings = "tnum"
-                }
-                setShadowLayer(4f, 0f, 1.5f, 0xdd000000.toInt())
-                visibility = View.INVISIBLE
-                alpha = 0f
-            }
-            layer.addView(
-                lightTimeLeft,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-        }
-        if (lightTimeRight == null) {
-            lightTimeRight = TextView(host).apply {
-                tag = "tv-seek-light-time-right"
-                textSize = 11.5f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(0xb8ffffff.toInt())
-                includeFontPadding = false
-                maxLines = 1
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    fontFeatureSettings = "tnum"
-                }
-                setShadowLayer(4f, 0f, 1.5f, 0xdd000000.toInt())
-                visibility = View.INVISIBLE
-                alpha = 0f
-            }
-            layer.addView(
-                lightTimeRight,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-        }
+            .start()
     }
 
     private fun safeBounds() {
@@ -370,7 +233,7 @@ internal class TvSeekTimeNeedle(
                 return
             }
         }
-        val margin = PlayerChrome.vp(host, 20f)
+        val margin = PlayerChrome.vp(host, 18f)
         if (safe.width() <= margin * 2 || safe.height() <= margin * 2) {
             safe.setEmpty()
             return
@@ -378,178 +241,501 @@ internal class TvSeekTimeNeedle(
         safe.inset(margin, margin)
     }
 
-    private fun normalRailVisible(): Boolean {
-        val chrome = host.playerChrome ?: return false
-        if (!host.controlsVisible || chrome.progressOnlyMode || timeline.visibility != View.VISIBLE) {
-            return false
-        }
-        var current: View? = timeline
-        while (current != null && current !== layer) {
-            if (current.visibility != View.VISIBLE || current.alpha < 0.05f) return false
-            current = current.parent as? View
-        }
-        return current === layer && timeline.width > 0 && timeline.height > 0
-    }
-
-    private fun place(force: Boolean, rapidRepeat: Boolean) {
-        val pill = timePill ?: return
-        val needle = lightNeedle ?: return
+    private fun place() {
+        val view = vernierView ?: return
         if (!active || duration <= 0 || layer.width <= 0 || layer.height <= 0) return
-
         safeBounds()
         if (safe.isEmpty) return
 
-        val normalMode = normalRailVisible()
-        val railLeftPx: Int
-        val railTopPx: Int
-        val railWidthPx: Int
-        val trackPadLeft: Int
-        val trackPadRight: Int
-
-        if (normalMode) {
-            hideLightRailImmediate()
-            timeline.getLocationInWindow(railLoc)
-            layer.getLocationInWindow(layerLoc)
-            railLeftPx = railLoc[0] - layerLoc[0]
-            railTopPx = railLoc[1] - layerLoc[1]
-            railWidthPx = timeline.width
-            trackPadLeft = timeline.paddingLeft
-            trackPadRight = timeline.paddingRight
-        } else {
-            ensureLightRail()
-            val rail = lightRail!!
-            val leftLabel = lightTimeLeft!!
-            val rightLabel = lightTimeRight!!
-
-            val railH = host.dp(18f)
-            val railW = safe.width()
-            railLeftPx = safe.left
-            railTopPx = safe.bottom - railH - host.dp(22f)
-            railWidthPx = railW
-            trackPadLeft = rail.paddingLeft
-            trackPadRight = rail.paddingRight
-
-            val lp = rail.layoutParams
-            if (lp.width != railW || lp.height != railH) {
-                lp.width = railW
-                lp.height = railH
-                rail.layoutParams = lp
-            }
-            if (rail.max != duration) rail.max = duration
-            if (rail.progress != position) rail.progress = position
-            rail.x = railLeftPx.toFloat()
-            rail.y = railTopPx.toFloat()
-
-            leftLabel.text = formatClock(position)
-            rightLabel.text = "-${formatClock(maxOf(0, duration - position))}"
-            leftLabel.measure(
-                View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            rightLabel.measure(
-                View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            val labelY = (railTopPx + railH + host.dp(3f)).toFloat()
-            leftLabel.x = railLeftPx.toFloat()
-            leftLabel.y = labelY
-            rightLabel.x = (railLeftPx + railW - rightLabel.measuredWidth).toFloat()
-            rightLabel.y = labelY
-
-            if (!shown || rail.visibility != View.VISIBLE || rail.alpha < 0.99f) {
-                fadeInView(rail)
-                fadeInView(leftLabel)
-                fadeInView(rightLabel)
-            }
+        val desiredW = (safe.width() * 0.84f).roundToInt().coerceAtLeast(host.dp(360f))
+        val desiredH = host.dp(192f).coerceAtMost((safe.height() * 0.42f).roundToInt().coerceAtLeast(host.dp(156f)))
+        val lp = view.layoutParams
+        if (lp.width != desiredW || lp.height != desiredH) {
+            lp.width = desiredW
+            lp.height = desiredH
+            view.layoutParams = lp
         }
+        val leftX = safe.left + (safe.width() - desiredW) / 2f
+        val topY = (safe.bottom - desiredH - host.dp(6f)).toFloat().coerceAtLeast(safe.top.toFloat())
+        view.x = leftX
+        view.y = topY
 
-        if (!force &&
-            shown &&
-            position == lastPlacedPos &&
-            duration == lastPlacedDur &&
-            normalMode == lastPlacedNormalMode &&
-            railLeftPx == lastPlacedRailLeft &&
-            railTopPx == lastPlacedRailTop &&
-            railWidthPx == lastPlacedRailW
-        ) {
-            return
-        }
-
-        pill.measure(
-            View.MeasureSpec.makeMeasureSpec(safe.width(), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        val pillW = maxOf(pill.measuredWidth, host.dp(56f))
-        val pillH = maxOf(pill.measuredHeight, host.dp(26f))
-        val needleW = needle.layoutParams.width.coerceAtLeast(2)
-        val needleH = needle.layoutParams.height.coerceAtLeast(host.dp(12f))
-
-        val usableTrackW = maxOf(1, railWidthPx - trackPadLeft - trackPadRight)
-        val fraction = (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-        val thumbCenterX = (railLeftPx + trackPadLeft + usableTrackW * fraction).roundToInt()
-
-        // Vertical hairline needle stays dead-center on thumbCenterX;
-        // Time pill clamps cleanly within safe.left..safe.right.
-        val needleX = (thumbCenterX - needleW / 2f).coerceIn(safe.left.toFloat(), (safe.right - needleW).toFloat())
-        val needleY = maxOf(safe.top.toFloat(), (railTopPx + host.dp(2f) - needleH).toFloat())
-
-        val pillGap = host.dp(2f)
-        val pillX = (thumbCenterX - pillW / 2f).coerceIn(safe.left.toFloat(), maxOf(safe.left, safe.right - pillW).toFloat())
-        val pillY = maxOf(safe.top.toFloat(), needleY - pillGap - pillH)
-
-        // Always set Y directly so vertical layout never drifts or collides with X/alpha animators.
-        pill.y = pillY
-        needle.y = needleY
-
-        val modeSwitched = shown && normalMode != lastPlacedNormalMode
-        if (!shown || pill.visibility != View.VISIBLE) {
-            // First appearance or resuming mid-fadeout: snap X directly and fade in smoothly from current alpha.
-            pill.x = pillX
-            needle.x = needleX
-            fadeInView(pill)
-            fadeInView(needle)
+        if (!shown || view.visibility != View.VISIBLE || view.alpha < 0.99f) {
+            fadeInView(view)
             shown = true
-        } else if (host.reduced || rapidRepeat || modeSwitched || abs(needle.x - needleX) < 3f) {
-            // Continuous key-repeat or tiny step: stay pixel-locked to the SeekBar thumb with zero lag.
-            pill.animate().cancel()
-            needle.animate().cancel()
-            pill.x = pillX
-            needle.x = needleX
-            pill.alpha = 1f
-            needle.alpha = 1f
-        } else {
-            // Discrete single-tap jump: crisp 55ms horizontal glide.
-            pill.alpha = 1f
-            needle.alpha = 1f
-            pill.animate()
-                .x(pillX)
-                .setDuration(55L)
-                .setInterpolator(glideInterp)
-                .start()
-            needle.animate()
-                .x(needleX)
-                .setDuration(55L)
-                .setInterpolator(glideInterp)
-                .start()
         }
-
-        lastPlacedPos = position
-        lastPlacedDur = duration
-        lastPlacedRailLeft = railLeftPx
-        lastPlacedRailTop = railTopPx
-        lastPlacedRailW = railWidthPx
-        lastPlacedNormalMode = normalMode
     }
 
-    private fun formatClock(ms: Int): String {
-        val totalSec = maxOf(0, ms / 1000)
-        val hours = totalSec / 3600
-        val mins = (totalSec % 3600) / 60
-        val secs = totalSec % 60
-        return if (hours > 0) {
-            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
-        } else {
-            String.format(Locale.US, "%02d:%02d", mins, secs)
+    /**
+     * Self-contained 60fps Canvas view rendering the S2 Obsidian Pearl Filmstrip + Vernier Ruler.
+     */
+    private class FilmstripVernierOverlayView(
+        private val activity: MainActivity,
+    ) : View(activity as Context) {
+        private var targetSec: Float = 0f
+        private var displaySec: Float = 0f
+        private var originSec: Float = 0f
+        private var durationSec: Float = 1f
+        private var lastDir: Int = 1
+        private var animRunning: Boolean = false
+        private var lastFrameMs: Long = 0L
+
+        private val rectTmp = RectF()
+        private val frameRect = RectF()
+        private val badgeRect = RectF()
+
+        private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val boxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xD20E1018.toInt()
+            style = Paint.Style.FILL
+        }
+        private val boxStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x2BFFFFFF
+            style = Paint.Style.STROKE
+        }
+        private val spanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val tickTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xCCF5F5F7.toInt()
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        private val mainTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF5F5F7.toInt()
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.LEFT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        private val totalTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x73F5F5F7
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        private val deltaTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        private val deltaPillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x20FFFFFF
+            style = Paint.Style.FILL
+        }
+        private val deltaPillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x48FFFFFF
+            style = Paint.Style.STROKE
+        }
+        private val frameFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val frameStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val frameTagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xBA07090E.toInt()
+            style = Paint.Style.FILL
+        }
+        private val frameTagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        private val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF5F5F7.toInt()
+            style = Paint.Style.FILL
+        }
+        private val progressTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x22FFFFFF
+            style = Paint.Style.FILL
+        }
+        private val progressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF5F5F7.toInt()
+            style = Paint.Style.FILL
+        }
+
+        private val animTicker = Runnable {
+            val now = SystemClock.uptimeMillis()
+            val dt = ((now - lastFrameMs).coerceIn(8L, 40L)) / 16f
+            lastFrameMs = now
+            val diff = targetSec - displaySec
+            if (abs(diff) < 0.05f || activity.reduced) {
+                displaySec = targetSec
+                animRunning = false
+                invalidate()
+            } else {
+                val factor = (0.28f * dt).coerceIn(0.18f, 0.55f)
+                displaySec += diff * factor
+                invalidate()
+                if (animRunning && isAttachedToWindow) {
+                    postOnAnimation(animTicker)
+                }
+            }
+        }
+
+        fun updateTarget(
+            targetSec: Float,
+            originSec: Float,
+            durationSec: Float,
+            dir: Int,
+            snap: Boolean,
+        ) {
+            this.targetSec = targetSec
+            this.originSec = originSec
+            this.durationSec = max(1f, durationSec)
+            this.lastDir = dir
+            if (snap) {
+                this.displaySec = targetSec
+                animRunning = false
+                removeCallbacks(animTicker)
+                invalidate()
+            } else {
+                if (!animRunning) {
+                    animRunning = true
+                    lastFrameMs = SystemClock.uptimeMillis()
+                    postOnAnimation(animTicker)
+                }
+                invalidate()
+            }
+        }
+
+        fun stopAnimation() {
+            animRunning = false
+            removeCallbacks(animTicker)
+        }
+
+        override fun onDetachedFromWindow() {
+            stopAnimation()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val dp1 = activity.dp(1f).toFloat().coerceAtLeast(1f)
+            val vernierH = dp1 * 48f
+            val readoutH = dp1 * 28f
+            val stripGap = dp1 * 8f
+            val vernierTop = h - vernierH
+            val readoutCenterY = vernierTop - dp1 * 15f
+            val stripBottom = vernierTop - readoutH - dp1 * 6f
+            val stripTop = max(dp1 * 4f, stripBottom - dp1 * 96f)
+            val stripH = max(dp1 * 62f, stripBottom - stripTop)
+
+            // 1. Sequential 5-slot Cinema Filmstrip (left = earlier, center = active, right = later)
+            drawFilmstrip(canvas, w, stripTop, stripH, dp1)
+
+            // 2. Arrowless Time Readout (`00:42:10 / 01:58:00` + `+10s` Pearl Pill)
+            drawReadoutRow(canvas, w, readoutCenterY, dp1)
+
+            // 3. Obsidian Pearl Vernier Ruler + Center Pin + Bottom Full-Movie Progress Hairline
+            drawVernierRuler(canvas, w, vernierTop, vernierH, dp1)
+        }
+
+        private fun drawFilmstrip(
+            canvas: Canvas,
+            w: Float,
+            topY: Float,
+            stripH: Float,
+            dp1: Float,
+        ) {
+            val stepSec = 10
+            val baseH = min(stripH * 0.84f, dp1 * 76f)
+            val baseW = baseH * (16f / 9f)
+            val gap = dp1 * 10f
+            val pitch = baseW + gap
+            val centerX = w * 0.5f
+
+            val minSlot = floor(displaySec / stepSec).toInt() - 3
+            val maxSlot = ceil(displaySec / stepSec).toInt() + 3
+
+            // Collect slots sorted outer-to-inner so center active frame paints cleanly on top
+            val slots = ArrayList<Int>(8)
+            for (slot in minSlot..maxSlot) {
+                val sec = slot * stepSec
+                if (sec < 0 || sec > durationSec.toInt()) continue
+                slots.add(slot)
+            }
+            slots.sortByDescending { abs((it * stepSec - displaySec) / stepSec) }
+
+            frameTagTextPaint.textSize = dp1 * 9.5f
+            val cornerR = dp1 * 7f
+
+            for (slot in slots) {
+                val frameSec = slot * stepSec
+                val offsetSlots = (frameSec - displaySec) / stepSec
+                val cx = centerX + offsetSlots * pitch
+                val dist = abs(offsetSlots)
+                if (cx + baseW < 0f || cx - baseW > w) continue
+
+                val edgeFade = (1f - (abs(cx - centerX) / (w * 0.52f))).coerceIn(0f, 1f)
+                val focus = (1f - dist * 1.15f).coerceIn(0f, 1f)
+                val alphaFactor = ((0.38f + 0.62f * focus) * edgeFade).coerceIn(0f, 1f)
+                if (alphaFactor <= 0.02f) continue
+
+                val scale = 0.88f + 0.15f * focus
+                val fw = baseW * scale
+                val fh = baseH * scale
+                val fx = cx - fw * 0.5f
+                val fy = topY + (stripH - fh) * 0.5f
+                frameRect.set(fx, fy, fx + fw, fy + fh)
+
+                // Subtle timeline-synced obsidian cinema frame gradient (distinct per timestamp)
+                val prog = (frameSec / durationSec).coerceIn(0f, 1f)
+                val wave = (0.5f + 0.5f * sin(prog * 18.0 + frameSec * 0.03).toFloat())
+                val cTop = blendArgb(0xFF141824.toInt(), 0xFF1F2636.toInt(), wave)
+                val cBot = blendArgb(0xFF0A0C12.toInt(), 0xFF171B26.toInt(), 1f - wave)
+                frameFillPaint.shader = LinearGradient(
+                    fx, fy, fx + fw, fy + fh,
+                    cTop, cBot,
+                    Shader.TileMode.CLAMP,
+                )
+                frameFillPaint.alpha = (255 * alphaFactor).roundToInt()
+                canvas.drawRoundRect(frameRect, cornerR, cornerR, frameFillPaint)
+                frameFillPaint.shader = null
+
+                // Subtle film sprocket dots along top & bottom inside each frame
+                tickPaint.color = 0xFFF5F5F7.toInt()
+                tickPaint.alpha = ((28 + 38 * focus) * edgeFade).roundToInt()
+                val dotW = dp1 * 4f
+                val dotH = dp1 * 1.8f
+                var dx = fx + dp1 * 8f
+                while (dx < fx + fw - dp1 * 10f) {
+                    canvas.drawRect(dx, fy + dp1 * 3f, dx + dotW, fy + dp1 * 3f + dotH, tickPaint)
+                    canvas.drawRect(dx, fy + fh - dp1 * 5f, dx + dotW, fy + fh - dp1 * 5f + dotH, tickPaint)
+                    dx += dp1 * 14f
+                }
+
+                // Per-frame chronological timestamp chip (bottom-right)
+                val label = formatShortClock(frameSec)
+                val tw = frameTagTextPaint.measureText(label) + dp1 * 9f
+                val th = dp1 * 14f
+                badgeRect.set(
+                    fx + fw - tw - dp1 * 5f,
+                    fy + fh - th - dp1 * 6f,
+                    fx + fw - dp1 * 5f,
+                    fy + fh - dp1 * 6f,
+                )
+                frameTagBgPaint.alpha = (190 * alphaFactor).roundToInt()
+                canvas.drawRoundRect(badgeRect, dp1 * 3.5f, dp1 * 3.5f, frameTagBgPaint)
+
+                frameTagTextPaint.color = 0xFFF5F5F7.toInt()
+                frameTagTextPaint.alpha = ((175 + 80 * focus) * edgeFade).roundToInt()
+                val fm = frameTagTextPaint.fontMetrics
+                val textY = badgeRect.centerY() - (fm.ascent + fm.descent) * 0.5f
+                canvas.drawText(label, badgeRect.centerX(), textY, frameTagTextPaint)
+
+                // Crisp obsidian pearl rim on active center frame
+                frameStrokePaint.strokeWidth = if (focus > 0.5f) dp1 * 1.8f else dp1 * 1f
+                frameStrokePaint.color = 0xFFF5F5F7.toInt()
+                frameStrokePaint.alpha = if (focus > 0.5f) {
+                    (230 * edgeFade).roundToInt()
+                } else {
+                    (46 * edgeFade).roundToInt()
+                }
+                canvas.drawRoundRect(frameRect, cornerR, cornerR, frameStrokePaint)
+            }
+        }
+
+        private fun drawReadoutRow(
+            canvas: Canvas,
+            w: Float,
+            centerY: Float,
+            dp1: Float,
+        ) {
+            val curText = formatFullClock(targetSec.roundToInt())
+            val totalText = "/ ${formatFullClock(durationSec.roundToInt())}"
+            val deltaSec = (targetSec - originSec).roundToInt()
+            val shownDelta = if (deltaSec == 0) lastDir * 10 else deltaSec
+            val deltaText = formatDelta(shownDelta)
+
+            mainTimePaint.textSize = dp1 * 16.5f
+            totalTimePaint.textSize = dp1 * 12f
+            deltaTextPaint.textSize = dp1 * 11.5f
+
+            val curW = mainTimePaint.measureText(curText)
+            val totW = totalTimePaint.measureText(totalText)
+            val pillW = deltaTextPaint.measureText(deltaText) + dp1 * 16f
+            val pillH = dp1 * 20f
+            val gap1 = dp1 * 7f
+            val gap2 = dp1 * 10f
+            val totalRowW = curW + gap1 + totW + gap2 + pillW
+            var x = (w - totalRowW) * 0.5f
+
+            val curFm = mainTimePaint.fontMetrics
+            val baseline = centerY - (curFm.ascent + curFm.descent) * 0.5f
+            canvas.drawText(curText, x, baseline, mainTimePaint)
+            x += curW + gap1
+
+            canvas.drawText(totalText, x, baseline, totalTimePaint)
+            x += totW + gap2
+
+            badgeRect.set(x, centerY - pillH * 0.5f, x + pillW, centerY + pillH * 0.5f)
+            deltaPillStrokePaint.strokeWidth = dp1 * 1f
+            canvas.drawRoundRect(badgeRect, pillH * 0.5f, pillH * 0.5f, deltaPillFillPaint)
+            canvas.drawRoundRect(badgeRect, pillH * 0.5f, pillH * 0.5f, deltaPillStrokePaint)
+
+            val dFm = deltaTextPaint.fontMetrics
+            val dBaseline = badgeRect.centerY() - (dFm.ascent + dFm.descent) * 0.5f
+            canvas.drawText(deltaText, badgeRect.centerX(), dBaseline, deltaTextPaint)
+        }
+
+        private fun drawVernierRuler(
+            canvas: Canvas,
+            w: Float,
+            topY: Float,
+            boxH: Float,
+            dp1: Float,
+        ) {
+            val radius = dp1 * 11f
+            rectTmp.set(0f, topY, w, topY + boxH)
+            canvas.drawRoundRect(rectTmp, radius, radius, boxFillPaint)
+
+            val save = canvas.save()
+            canvas.clipRect(rectTmp)
+
+            val center = w * 0.5f
+            val pxPerSec = dp1 * 4.4f
+
+            // Highlight traveled span from originSec to displaySec in Obsidian Pearl
+            val xOrig = center + (originSec - displaySec) * pxPerSec
+            val spanL = max(0f, min(xOrig, center))
+            val spanR = min(w, max(xOrig, center))
+            if (spanR - spanL > 1f) {
+                spanPaint.shader = LinearGradient(
+                    spanL, topY, spanR, topY,
+                    if (lastDir >= 0) 0x0BF5F5F7 else 0x38F5F5F7,
+                    if (lastDir >= 0) 0x38F5F5F7 else 0x0BF5F5F7,
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRect(spanL, topY + dp1 * 3f, spanR, topY + boxH - dp1 * 4f, spanPaint)
+                spanPaint.shader = null
+            }
+
+            // Rolling ticks every 5s / 10s / 30s with timestamps above 30s major ticks
+            val minSec = (floor((displaySec - center / pxPerSec) / 5f).toInt() * 5) - 5
+            val maxSec = (ceil((displaySec + center / pxPerSec) / 5f).toInt() * 5) + 5
+            val maxDurSec = durationSec.toInt()
+            tickTextPaint.textSize = dp1 * 9.5f
+
+            var s = minSec
+            while (s <= maxSec) {
+                if (s in 0..maxDurSec) {
+                    val x = center + (s - displaySec) * pxPerSec
+                    if (x in -dp1 * 20f..(w + dp1 * 20f)) {
+                        val major = s % 30 == 0
+                        val mid = s % 10 == 0
+                        val tickH = dp1 * (if (major) 15f else if (mid) 10f else 5f)
+                        val tickW = dp1 * (if (major) 1.8f else 1f)
+                        val near = (1f - abs(x - center) / (w * 0.46f)).coerceIn(0f, 1f)
+                        val alphaF = if (major) (0.35f + 0.58f * near) else if (mid) (0.28f * near) else (0.16f * near)
+                        tickPaint.color = 0xFFF5F5F7.toInt()
+                        tickPaint.alpha = (255 * alphaF).roundToInt()
+                        val tickBottom = topY + boxH - dp1 * 6f
+                        canvas.drawRect(x - tickW * 0.5f, tickBottom - tickH, x + tickW * 0.5f, tickBottom, tickPaint)
+
+                        if (major && near > 0.08f) {
+                            tickTextPaint.alpha = ((95 + 145 * near)).roundToInt()
+                            canvas.drawText(formatShortClock(s), x, topY + dp1 * 14f, tickTextPaint)
+                        }
+                    }
+                }
+                s += 5
+            }
+
+            // Origin anchor dot
+            if (xOrig > dp1 * 12f && xOrig < w - dp1 * 12f && abs(xOrig - center) > dp1 * 6f) {
+                pinPaint.alpha = 215
+                canvas.drawCircle(xOrig, topY + boxH - dp1 * 9f, dp1 * 2.5f, pinPaint)
+            }
+
+            // Fixed luminous center pin
+            pinPaint.alpha = 255
+            val pinW = dp1 * 2f
+            canvas.drawRoundRect(
+                center - pinW * 0.5f,
+                topY + dp1 * 4f,
+                center + pinW * 0.5f,
+                topY + boxH - dp1 * 6f,
+                dp1,
+                dp1,
+                pinPaint,
+            )
+
+            // Bottom integrated full-movie progress hairline
+            val railH = dp1 * 2.5f
+            val railTop = topY + boxH - railH
+            canvas.drawRect(0f, railTop, w, topY + boxH, progressTrackPaint)
+            val progressFrac = (displaySec / durationSec).coerceIn(0f, 1f)
+            canvas.drawRect(0f, railTop, w * progressFrac, topY + boxH, progressFillPaint)
+
+            canvas.restoreToCount(save)
+
+            // Outer hairline border
+            boxStrokePaint.strokeWidth = dp1 * 1f
+            canvas.drawRoundRect(rectTmp, radius, radius, boxStrokePaint)
+        }
+
+        private fun blendArgb(c1: Int, c2: Int, t: Float): Int {
+            val k = t.coerceIn(0f, 1f)
+            val r = (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).roundToInt()
+            val g = (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).roundToInt()
+            val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).roundToInt()
+            return Color.argb(255, r, g, b)
+        }
+
+        private fun formatShortClock(sec: Int): String {
+            val s = max(0, sec)
+            val h = s / 3600
+            val m = (s % 3600) / 60
+            val r = s % 60
+            return if (h > 0) {
+                String.format(Locale.US, "%d:%02d:%02d", h, m, r)
+            } else {
+                String.format(Locale.US, "%02d:%02d", m, r)
+            }
+        }
+
+        private fun formatFullClock(sec: Int): String {
+            val s = max(0, sec)
+            val h = s / 3600
+            val m = (s % 3600) / 60
+            val r = s % 60
+            return if (h > 0) {
+                String.format(Locale.US, "%02d:%02d:%02d", h, m, r)
+            } else {
+                String.format(Locale.US, "%02d:%02d", m, r)
+            }
+        }
+
+        private fun formatDelta(deltaSec: Int): String {
+            val sign = if (deltaSec >= 0) "+" else "-"
+            val absSec = abs(deltaSec)
+            return if (absSec >= 60) {
+                val m = absSec / 60
+                val r = absSec % 60
+                if (r == 0) "${sign}${m}m" else "${sign}${m}m${r}s"
+            } else {
+                "${sign}${absSec}s"
+            }
         }
     }
 }

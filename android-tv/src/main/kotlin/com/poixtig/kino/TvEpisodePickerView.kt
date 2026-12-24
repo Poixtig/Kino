@@ -54,9 +54,15 @@ internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayou
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val wanted = maxOf(host.dp(140f), host.windowHeight() - host.dp(180f))
-        val height = resolveSize(wanted, heightSpec)
-        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        val maxCap = maxOf(host.dp(180f), (host.windowHeight() * 0.58f).toInt())
+        val specMode = MeasureSpec.getMode(heightSpec)
+        val specSize = MeasureSpec.getSize(heightSpec)
+        val upperBound = if (specMode == MeasureSpec.UNSPECIFIED) maxCap else minOf(maxCap, specSize)
+        super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(upperBound, MeasureSpec.AT_MOST))
+        val desired = measuredHeight.coerceIn(minOf(host.dp(180f), upperBound), upperBound)
+        if (desired != measuredHeight) {
+            super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(desired, MeasureSpec.EXACTLY))
+        }
     }
 
     fun firstEpisodeButton(parent: ViewGroup): View? {

@@ -11,6 +11,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -18,9 +19,9 @@ import kotlin.math.roundToInt
  * TV playback long-press (3s) DPAD_UP / DPAD_DOWN episode switch overlay.
  *
  * Short presses (< [Controller.HOLD_SHOW_DELAY_MS]) fall back seamlessly to the original
- * DPAD_UP / DPAD_DOWN action. Holding for 3 seconds renders a centered circular countdown ring with
- * a continuously rotating orbital arc and 3-2-1 countdown before switching episodes. Zero
- * per-frame allocations and zero `Canvas.saveLayer` calls for API 23+ GPU safety.
+ * DPAD_UP / DPAD_DOWN action. Holding renders a sleek top-edge obsidian pearl pill with a
+ * center-expanding symmetrical light filament so the main video area remains unobstructed.
+ * Zero per-frame allocations and zero `Canvas.saveLayer` calls for API 23+ GPU safety.
  */
 class EpisodeHoldSwitchOverlay(
     context: Context?,
@@ -174,44 +175,68 @@ class EpisodeHoldSwitchOverlay(
 
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val innerCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val progressGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val spinnerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val orbHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val countdownPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val tipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val arrowPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val hintPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
     private val cardRect = RectF()
-    private val ringRect = RectF()
-    private val outerSpinRect = RectF()
-    private val countdownFm = Paint.FontMetrics()
+    private val barRect = RectF()
+    private val glowRect = RectF()
+    private val titleFm = Paint.FontMetrics()
+    private val revealInterpolator = DecelerateInterpolator(1.6f)
 
-    private var cachedSubInput: String = ""
-    private var cachedSubEllipsized: String = ""
-    private var cachedSubMaxWidth: Float = -1f
+    private var cachedPrimaryInput: String = ""
+    private var cachedPrimaryEllipsized: String = ""
+    private var cachedPrimaryMaxWidth: Float = -1f
+
+    private fun showPillAnimated() {
+        if (visibility == VISIBLE) return
+        animate().cancel()
+        visibility = VISIBLE
+        if (reducedMotion) {
+            alpha = 1f
+            translationY = 0f
+        } else {
+            alpha = 0f
+            translationY = -12f * density
+            animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(180L)
+                .setInterpolator(revealInterpolator)
+                .start()
+        }
+    }
+
+    private fun hidePillImmediate() {
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        if (visibility != GONE) {
+            visibility = GONE
+        }
+    }
 
     private val frameLoop: Runnable =
         object : Runnable {
             override fun run() {
                 if (!controller.isTracking) {
-                    visibility = GONE
+                    hidePillImmediate()
                     return
                 }
                 val tick = controller.onTick(SystemClock.uptimeMillis())
                 if (tick == Controller.TICK_COMMIT) {
                     val dir = controller.direction
-                    visibility = GONE
+                    hidePillImmediate()
                     listener?.onCommit(dir)
                     return
                 }
                 if (tick == Controller.TICK_SHOWING) {
-                    if (visibility != VISIBLE) {
-                        visibility = VISIBLE
-                    }
+                    showPillAnimated()
                     invalidate()
                 }
                 postOnAnimation(this)
@@ -229,16 +254,13 @@ class EpisodeHoldSwitchOverlay(
             density,
             cardPaint,
             borderPaint,
-            innerCirclePaint,
+            highlightPaint,
             trackPaint,
+            progressGlowPaint,
             progressPaint,
-            spinnerPaint,
-            orbPaint,
-            orbHaloPaint,
-            countdownPaint,
+            tipPaint,
             titlePaint,
-            subPaint,
-            arrowPaint,
+            hintPaint,
         )
     }
 
@@ -261,9 +283,9 @@ class EpisodeHoldSwitchOverlay(
         if (!controller.begin(keyCode, downTimeMs, now, hasTarget, targetLabel)) {
             return false
         }
-        cachedSubInput = ""
-        cachedSubEllipsized = ""
-        visibility = GONE
+        cachedPrimaryInput = ""
+        cachedPrimaryEllipsized = ""
+        hidePillImmediate()
         postOnAnimation(frameLoop)
         return true
     }
@@ -274,12 +296,10 @@ class EpisodeHoldSwitchOverlay(
         if (tick == Controller.TICK_COMMIT) {
             removeCallbacks(frameLoop)
             val dir = controller.direction
-            visibility = GONE
+            hidePillImmediate()
             listener?.onCommit(dir)
         } else if (tick == Controller.TICK_SHOWING) {
-            if (visibility != VISIBLE) {
-                visibility = VISIBLE
-            }
+            showPillAnimated()
             invalidate()
         }
     }
@@ -288,7 +308,7 @@ class EpisodeHoldSwitchOverlay(
         val result = controller.onKeyUp(keyCode, canceled, SystemClock.uptimeMillis())
         if (result != Controller.UP_IGNORED) {
             removeCallbacks(frameLoop)
-            visibility = GONE
+            hidePillImmediate()
         }
         return result
     }
@@ -296,14 +316,13 @@ class EpisodeHoldSwitchOverlay(
     fun cancel() {
         removeCallbacks(frameLoop)
         controller.cancel()
-        if (visibility != GONE) {
-            visibility = GONE
-        }
+        hidePillImmediate()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(frameLoop)
         controller.cancel()
+        animate().cancel()
         super.onDetachedFromWindow()
     }
 
@@ -313,17 +332,19 @@ class EpisodeHoldSwitchOverlay(
         val h = height
         if (w <= 0 || h <= 0) return
 
-        val subRaw =
-            KinoEpisodeHoldRendererSupport.resolveSubtitleRaw(
+        val primaryRaw =
+            KinoEpisodeHoldRendererSupport.resolvePrimaryRaw(
                 controller.hasTarget(),
+                controller.direction,
                 controller.targetLabel,
             )
-        val maxSubWidth = w - 28f * density
-        if (subRaw != cachedSubInput || abs(maxSubWidth - cachedSubMaxWidth) > 0.5f) {
-            cachedSubInput = subRaw
-            cachedSubMaxWidth = maxSubWidth
-            cachedSubEllipsized =
-                TextUtils.ellipsize(subRaw, subPaint, maxSubWidth, TextUtils.TruncateAt.END)
+        val hintW = hintPaint.measureText(KinoEpisodeHoldRendererSupport.resolveHintText(controller.hasTarget()))
+        val maxPrimaryWidth = (w - 44f * density - hintW).coerceAtLeast(80f * density)
+        if (primaryRaw != cachedPrimaryInput || abs(maxPrimaryWidth - cachedPrimaryMaxWidth) > 0.5f) {
+            cachedPrimaryInput = primaryRaw
+            cachedPrimaryMaxWidth = maxPrimaryWidth
+            cachedPrimaryEllipsized =
+                TextUtils.ellipsize(primaryRaw, titlePaint, maxPrimaryWidth, TextUtils.TruncateAt.END)
                     .toString()
         }
         KinoEpisodeHoldRendererSupport.drawOverlay(
@@ -331,25 +352,21 @@ class EpisodeHoldSwitchOverlay(
             w,
             h,
             density,
-            reducedMotion,
             controller,
             cardPaint,
             borderPaint,
-            innerCirclePaint,
+            highlightPaint,
             trackPaint,
+            progressGlowPaint,
             progressPaint,
-            spinnerPaint,
-            orbPaint,
-            orbHaloPaint,
-            countdownPaint,
+            tipPaint,
             titlePaint,
-            subPaint,
-            arrowPaint,
+            hintPaint,
             cardRect,
-            ringRect,
-            outerSpinRect,
-            countdownFm,
-            cachedSubEllipsized,
+            barRect,
+            glowRect,
+            titleFm,
+            cachedPrimaryEllipsized,
         )
     }
 
@@ -357,13 +374,13 @@ class EpisodeHoldSwitchOverlay(
         @JvmStatic
         fun preferredWidthPx(context: Context?): Int {
             val d = context?.resources?.displayMetrics?.density ?: 1f
-            return (236f * d).roundToInt()
+            return (348f * d).roundToInt()
         }
 
         @JvmStatic
         fun preferredHeightPx(context: Context?): Int {
             val d = context?.resources?.displayMetrics?.density ?: 1f
-            return (212f * d).roundToInt()
+            return (48f * d).roundToInt()
         }
 
         @JvmStatic

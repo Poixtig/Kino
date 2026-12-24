@@ -308,7 +308,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             if (visibleRect.height() > 0) min(a.windowHeight(), visibleRect.height()) else a.windowHeight()
         val marginH =
             if (a.isTvDevice()) a.dp(min(72, max(24, visibleW / 14)).toFloat()) else a.dp(32f)
-        val defaultOuterMarginY = a.dp(if (a.isTvDevice()) 48f else 80f)
+        val defaultOuterMarginY = a.dp(if (a.isTvDevice()) 72f else 80f)
         val maxWidthPx =
             if (spec.maxWidthDp > 0) a.dp((spec.maxWidthDp).toFloat())
             else a.dp((if (spec.wide) 840 else if (spec.view == null) 520 else 660).toFloat())
@@ -465,13 +465,23 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         if (spec.disableContentScroll) {
             panel.clipChildren = false
             panel.clipToPadding = false
+            val safeBodyCapH = max(a.dp(96f), bodyCapH - a.dp(16f))
             panel.addView(
                 content,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    min(bodyCapH, max(a.dp(24f), content.measuredHeight))
+                    min(safeBodyCapH, max(a.dp(24f), content.measuredHeight))
                 )
             )
+            content.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
+                val measured = max(a.dp(24f), b - t)
+                val desired = min(safeBodyCapH, measured)
+                val clp = content.layoutParams
+                if (clp != null && clp.height != desired) {
+                    clp.height = desired
+                    content.layoutParams = clp
+                }
+            }
         } else {
             val scroller = TvScrollView(a).apply {
                 isVerticalScrollBarEnabled = useWheelReader

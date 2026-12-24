@@ -965,8 +965,10 @@ internal class PlayerChrome @JvmOverloads constructor(
             FrameLayout.LayoutParams(
                 EpisodeHoldSwitchOverlay.preferredWidthPx(a),
                 EpisodeHoldSwitchOverlay.preferredHeightPx(a),
-                Gravity.CENTER
-            )
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = a.dp(22)
+            }
         )
 
         firstPlayGestureHintSlot = FrameLayout(a)
@@ -1392,7 +1394,11 @@ internal class PlayerChrome @JvmOverloads constructor(
         )
         if (width > 0 && height > 0) {
             startSpecBanner.setMiniModeSuppressed(a.miniMode)
-            val specEnabled = !automaticEpisode && PlayerHudPrefs.isStartSpecHudEnabled(a)
+            val specEnabled = !a.isTvDevice() && !automaticEpisode && PlayerHudPrefs.isStartSpecHudEnabled(a)
+            if (a.isTvDevice()) {
+                startSpecBanner.cancel()
+                startSpecBanner.visibility = View.GONE
+            }
             startSpecBanner.scheduleIfReady(
                 trackBadges,
                 width,

@@ -606,7 +606,7 @@ object TvDetailHost {
         host.clipToPadding = false
         host.setPadding(0, a.dp(2f), 0, a.dp(6f))
         if (epCount > 16) {
-            host.minimumHeight = maxOf(a.dp(280f), a.windowHeight() - a.dp(220f))
+            host.minimumHeight = minOf(a.dp(260f), (a.windowHeight() * 0.45f).toInt())
         }
 
         val playingLine =

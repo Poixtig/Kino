@@ -1044,6 +1044,9 @@ internal class HomeDock(host: MainActivity) {
 
     fun key(event: KeyEvent?): Boolean {
         if (event == null) return false
+        // When Jetpack Compose top nav bar is mounted, let Compose's onPreviewKeyEvent handle
+        // horizontal/down/back/confirm keys directly instead of routing to the hidden legacy rail.
+        if (isComposeTopNavMounted()) return false
         val focused = a.currentFocus
         if (!contains(focused)) return false
         val key = event.keyCode

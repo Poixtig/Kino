@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -292,17 +293,18 @@ internal fun KinoComposeHomeScreen(
         state.libraryVideos.chunked(cols)
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas),
     ) {
-        // Full-bleed root-level Official 16:9 Cinema Hero Backdrop (tall & vivid so entire artwork shines)
+        val heroViewportHeight = maxHeight.coerceAtLeast(480.dp)
+        // Full-bleed root-level Official 16:9 Cinema Hero Backdrop filling the entire TV viewport
         if (!state.privateMode && activeHeroVideo != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(460.dp + topPad)
+                    .height(heroViewportHeight)
                     .align(Alignment.TopCenter),
             ) {
                 KinoHeroBackdropImage(
@@ -431,7 +433,7 @@ internal fun KinoComposeHomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(452.dp + topPad),
+                            .height(heroViewportHeight),
                     ) {
                         Column(
                             modifier = Modifier
@@ -441,7 +443,7 @@ internal fun KinoComposeHomeScreen(
                                     start = leftPad,
                                     end = rightPad,
                                     top = topPad + 24.dp,
-                                    bottom = 24.dp,
+                                    bottom = 48.dp,
                                 ),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {

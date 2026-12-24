@@ -6,93 +6,77 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.text.TextPaint
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Zero-allocation paint configuration and 60fps canvas renderer extracted from
- * [EpisodeHoldSwitchOverlay].
+ * Zero-allocation paint configuration and 60fps canvas renderer for the E3 top-edge dynamic
+ * pearl light-bar variant of [EpisodeHoldSwitchOverlay].
  */
 internal object KinoEpisodeHoldRendererSupport {
-    private const val SPIN_PERIOD_MS = 1050f
-    private val COUNTDOWN_LABELS = arrayOf("1", "1", "2", "3")
-
     @JvmStatic
     fun initPaints(
         density: Float,
         cardPaint: Paint,
         borderPaint: Paint,
-        innerCirclePaint: Paint,
+        highlightPaint: Paint,
         trackPaint: Paint,
+        progressGlowPaint: Paint,
         progressPaint: Paint,
-        spinnerPaint: Paint,
-        orbPaint: Paint,
-        orbHaloPaint: Paint,
-        countdownPaint: TextPaint,
+        tipPaint: Paint,
         titlePaint: TextPaint,
-        subPaint: TextPaint,
-        arrowPaint: TextPaint,
+        hintPaint: TextPaint,
     ) {
         fun dp(v: Float): Float = v * density
 
         cardPaint.style = Paint.Style.FILL
-        cardPaint.color = 0xeb16161a.toInt()
+        cardPaint.color = 0xE60D0F16.toInt()
 
         borderPaint.style = Paint.Style.STROKE
-        borderPaint.strokeWidth = maxOf(1f, dp(1.1f))
-        borderPaint.color = 0x40ffffff
+        borderPaint.strokeWidth = maxOf(1f, dp(1f))
+        borderPaint.color = 0x33FFFFFF
 
-        innerCirclePaint.style = Paint.Style.FILL
-        innerCirclePaint.color = 0x800e0e11.toInt()
+        highlightPaint.style = Paint.Style.STROKE
+        highlightPaint.strokeWidth = maxOf(1f, dp(0.8f))
+        highlightPaint.color = 0x22FFFFFF
 
-        trackPaint.style = Paint.Style.STROKE
-        trackPaint.strokeWidth = dp(4.8f)
-        trackPaint.color = 0x2effffff
+        trackPaint.style = Paint.Style.FILL
+        trackPaint.color = 0x24FFFFFF
 
-        progressPaint.style = Paint.Style.STROKE
-        progressPaint.strokeWidth = dp(5.2f)
-        progressPaint.strokeCap = Paint.Cap.ROUND
-        progressPaint.color = 0xFFF2F4F8.toInt()
+        progressGlowPaint.style = Paint.Style.FILL
+        progressGlowPaint.color = 0x4DFFFFFF
 
-        spinnerPaint.style = Paint.Style.STROKE
-        spinnerPaint.strokeWidth = dp(2.6f)
-        spinnerPaint.strokeCap = Paint.Cap.ROUND
-        spinnerPaint.color = 0xd8f5f5f7.toInt()
+        progressPaint.style = Paint.Style.FILL
+        progressPaint.color = 0xFFFFFFFF.toInt()
 
-        orbPaint.style = Paint.Style.FILL
-        orbPaint.color = 0xfff0fdf4.toInt()
+        tipPaint.style = Paint.Style.FILL
+        tipPaint.color = 0xFFFFFFFF.toInt()
 
-        orbHaloPaint.style = Paint.Style.FILL
-        orbHaloPaint.color = 0x55FFFFFF
-
-        countdownPaint.color = 0xffffffff.toInt()
-        countdownPaint.textAlign = Paint.Align.CENTER
-        countdownPaint.textSize = dp(34f)
-        countdownPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-
-        titlePaint.color = 0xfff8fafc.toInt()
-        titlePaint.textAlign = Paint.Align.CENTER
-        titlePaint.textSize = dp(15f)
+        titlePaint.color = 0xFFF5F5F7.toInt()
+        titlePaint.textAlign = Paint.Align.LEFT
+        titlePaint.textSize = dp(13.5f)
         titlePaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
 
-        subPaint.color = 0xbce2e8f0.toInt()
-        subPaint.textAlign = Paint.Align.CENTER
-        subPaint.textSize = dp(12f)
-        subPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-
-        arrowPaint.color = 0xaa94a3b8.toInt()
-        arrowPaint.textAlign = Paint.Align.CENTER
-        arrowPaint.textSize = dp(11f)
-        arrowPaint.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        hintPaint.color = 0x80F5F5F7.toInt()
+        hintPaint.textAlign = Paint.Align.LEFT
+        hintPaint.textSize = dp(11.5f)
+        hintPaint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     }
 
     @JvmStatic
-    fun resolveSubtitleRaw(hasTarget: Boolean, target: String?): String =
-        when {
-            !hasTarget -> "松开返回播放"
-            !target.isNullOrEmpty() -> "$target · 松开取消"
-            else -> "继续按住切换 · 松开取消"
+    fun resolvePrimaryRaw(
+        hasTarget: Boolean,
+        direction: Int,
+        target: String?,
+    ): String {
+        if (!hasTarget) {
+            return if (direction < 0) "已是第一集" else "已是最后一集"
         }
+        val base = if (direction < 0) "切换上一集" else "切换下一集"
+        return if (!target.isNullOrEmpty()) "$base · $target" else base
+    }
+
+    @JvmStatic
+    fun resolveHintText(hasTarget: Boolean): String =
+        if (hasTarget) "松开取消" else "松开返回"
 
     @JvmStatic
     fun drawOverlay(
@@ -100,91 +84,108 @@ internal object KinoEpisodeHoldRendererSupport {
         w: Int,
         h: Int,
         density: Float,
-        reducedMotion: Boolean,
         controller: EpisodeHoldSwitchOverlay.Controller,
         cardPaint: Paint,
         borderPaint: Paint,
-        innerCirclePaint: Paint,
+        highlightPaint: Paint,
         trackPaint: Paint,
+        progressGlowPaint: Paint,
         progressPaint: Paint,
-        spinnerPaint: Paint,
-        orbPaint: Paint,
-        orbHaloPaint: Paint,
-        countdownPaint: TextPaint,
+        tipPaint: Paint,
         titlePaint: TextPaint,
-        subPaint: TextPaint,
-        arrowPaint: TextPaint,
+        hintPaint: TextPaint,
         cardRect: RectF,
-        ringRect: RectF,
-        outerSpinRect: RectF,
-        countdownFm: Paint.FontMetrics,
-        subEllipsized: String,
+        barRect: RectF,
+        glowRect: RectF,
+        titleFm: Paint.FontMetrics,
+        primaryEllipsized: String,
     ) {
         fun dp(v: Float): Float = v * density
 
-        val inset = dp(1f)
+        val inset = dp(1.5f)
         cardRect.set(inset, inset, w - inset, h - inset)
-        val radius = dp(24f)
-        canvas.drawRoundRect(cardRect, radius, radius, cardPaint)
-        canvas.drawRoundRect(cardRect, radius, radius, borderPaint)
+        val pillRadius = cardRect.height() * 0.5f
 
-        val hasTarget = controller.hasTarget()
-        progressPaint.color = if (hasTarget) 0xFFF2F4F8.toInt() else 0xff8e8e93.toInt()
-        spinnerPaint.color = if (hasTarget) 0xe0f5f5f7.toInt() else 0xb8d1d1d6.toInt()
-        orbHaloPaint.color = if (hasTarget) 0x55FFFFFF else 0x38ffffff
+        // Obsidian pearl glass capsule
+        canvas.drawRoundRect(cardRect, pillRadius, pillRadius, cardPaint)
+        canvas.drawRoundRect(cardRect, pillRadius, pillRadius, borderPaint)
 
-        val cx = w * 0.5f
-        val cy = dp(78f)
-        val ringRadius = dp(44f)
-        val outerSpinRadius = ringRadius + dp(8f)
-
-        val arrow = if (controller.direction < 0) "▲" else "▼"
-        canvas.drawText(arrow, cx, dp(19f), arrowPaint)
-
-        canvas.drawCircle(cx, cy, ringRadius - dp(2.5f), innerCirclePaint)
-        ringRect.set(cx - ringRadius, cy - ringRadius, cx + ringRadius, cy + ringRadius)
-        canvas.drawArc(ringRect, 0f, 360f, false, trackPaint)
-
-        val progress = controller.progressFraction()
-        val sweepAngle = 360f * progress
-        if (sweepAngle > 0.5f) {
-            canvas.drawArc(ringRect, -90f, sweepAngle, false, progressPaint)
+        // Subtle top rim sheen
+        val sheenInset = pillRadius * 0.72f
+        val sheenY = cardRect.top + dp(1.2f)
+        if (cardRect.right - sheenInset > cardRect.left + sheenInset) {
+            canvas.drawLine(
+                cardRect.left + sheenInset,
+                sheenY,
+                cardRect.right - sheenInset,
+                sheenY,
+                highlightPaint,
+            )
         }
 
-        outerSpinRect.set(
-            cx - outerSpinRadius,
-            cy - outerSpinRadius,
-            cx + outerSpinRadius,
-            cy + outerSpinRadius,
-        )
-        val spinAngle =
-            if (reducedMotion) {
-                -90f + sweepAngle
-            } else {
-                ((controller.elapsedMs % SPIN_PERIOD_MS.toLong()) / SPIN_PERIOD_MS) * 360f - 90f
+        val hasTarget = controller.hasTarget()
+        val hintText = resolveHintText(hasTarget)
+
+        val primaryW = titlePaint.measureText(primaryEllipsized)
+        val hintW = hintPaint.measureText(hintText)
+        val gap = dp(9f)
+        val totalTextW = primaryW + gap + hintW
+        val startX = (w - totalTextW) * 0.5f
+
+        titlePaint.getFontMetrics(titleFm)
+        // Sit text comfortably above the bottom symmetrical light filament
+        val textCenterY = cardRect.top + (cardRect.height() - dp(7f)) * 0.5f
+        val baseline = textCenterY - (titleFm.ascent + titleFm.descent) * 0.5f
+
+        titlePaint.color = if (hasTarget) 0xFFF5F5F7.toInt() else 0xFFD1D5DB.toInt()
+        canvas.drawText(primaryEllipsized, startX, baseline, titlePaint)
+        canvas.drawText(hintText, startX + primaryW + gap, baseline, hintPaint)
+
+        // Bottom symmetrical center-expanding light bar
+        val trackPadX = dp(22f)
+        val trackH = dp(2.5f)
+        val trackBottom = cardRect.bottom - dp(4.5f)
+        val trackTop = trackBottom - trackH
+        val trackLeft = cardRect.left + trackPadX
+        val trackRight = cardRect.right - trackPadX
+        val trackW = (trackRight - trackLeft).coerceAtLeast(0f)
+        val trackR = trackH * 0.5f
+
+        barRect.set(trackLeft, trackTop, trackRight, trackBottom)
+        canvas.drawRoundRect(barRect, trackR, trackR, trackPaint)
+
+        val progress = controller.progressFraction()
+        if (progress > 0.005f && trackW > 0f) {
+            val cx = w * 0.5f
+            val halfSpan = (trackW * 0.5f) * progress
+            val fillLeft = cx - halfSpan
+            val fillRight = cx + halfSpan
+
+            progressGlowPaint.color = if (hasTarget) 0x52FFFFFF else 0x2E9CA3AF
+            progressPaint.color = if (hasTarget) 0xFFFFFFFF.toInt() else 0xFF9CA3AF.toInt()
+
+            // Soft luminous halo behind the expanding filament
+            val glowPadY = dp(1.8f)
+            val glowPadX = dp(2.2f)
+            glowRect.set(
+                (fillLeft - glowPadX).coerceAtLeast(trackLeft),
+                trackTop - glowPadY,
+                (fillRight + glowPadX).coerceAtMost(trackRight),
+                trackBottom + glowPadY,
+            )
+            canvas.drawRoundRect(glowRect, glowRect.height() * 0.5f, glowRect.height() * 0.5f, progressGlowPaint)
+
+            // Crisp pearl white core filament
+            barRect.set(fillLeft, trackTop, fillRight, trackBottom)
+            canvas.drawRoundRect(barRect, trackR, trackR, progressPaint)
+
+            // Subtle bright tips at both expanding ends
+            if (hasTarget && halfSpan > dp(4f)) {
+                val tipR = dp(1.8f)
+                val tipCy = (trackTop + trackBottom) * 0.5f
+                canvas.drawCircle(fillLeft, tipCy, tipR, tipPaint)
+                canvas.drawCircle(fillRight, tipCy, tipR, tipPaint)
             }
-        canvas.drawArc(outerSpinRect, spinAngle, 86f, false, spinnerPaint)
-
-        val tipRad = Math.toRadians((spinAngle + 86f).toDouble())
-        val tipX = cx + cos(tipRad).toFloat() * outerSpinRadius
-        val tipY = cy + sin(tipRad).toFloat() * outerSpinRadius
-        canvas.drawCircle(tipX, tipY, dp(5.2f), orbHaloPaint)
-        canvas.drawCircle(tipX, tipY, dp(2.7f), orbPaint)
-
-        val sec = controller.countdownSeconds().coerceIn(0, 3)
-        val secText = COUNTDOWN_LABELS[sec]
-        countdownPaint.getFontMetrics(countdownFm)
-        val textBaseline = cy - (countdownFm.ascent + countdownFm.descent) * 0.5f
-        canvas.drawText(secText, cx, textBaseline, countdownPaint)
-
-        val title =
-            if (!hasTarget) {
-                if (controller.direction < 0) "已是第一集" else "已是最后一集"
-            } else {
-                if (controller.direction < 0) "切换上一集" else "切换下一集"
-            }
-        titlePaint.color = if (hasTarget) 0xfff8fafc.toInt() else 0xfff5f5f7.toInt()
-        canvas.drawText(title, cx, dp(164f), titlePaint)
-        canvas.drawText(subEllipsized, cx, dp(188f), subPaint)
+        }
     }
 }

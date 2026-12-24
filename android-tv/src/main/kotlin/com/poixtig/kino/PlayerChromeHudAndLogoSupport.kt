@@ -133,6 +133,11 @@ internal object PlayerChromeHudAndLogoSupport {
     @JvmStatic
     fun renderBadgePills(c: PlayerChrome, badges: List<String>?) {
         val badgeRow = c.badgeRow ?: return
+        if (c.modernTv) {
+            badgeRow.removeAllViews()
+            badgeRow.visibility = View.GONE
+            return
+        }
         val safeBadges = badges ?: emptyList()
         val a = c.a
         val u = PlayerChrome.modernUnit(a)

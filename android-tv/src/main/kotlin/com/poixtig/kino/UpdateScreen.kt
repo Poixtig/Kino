@@ -68,6 +68,7 @@ internal class UpdateScreen(
     private var channelValueView: TextView? = null
     private var currentRawNotes: String = ""
     private var composeUiState: MutableState<KinoComposeUpdateUiState>? = null
+    private var composeHostView: View? = null
 
     internal class PreviewNotes(
         overview: String?,
@@ -122,6 +123,7 @@ internal class UpdateScreen(
                     onChannelClick = { channelDialog() },
                 )
             }
+        composeHostView = composeView
         a.root?.addView(composeView, FrameLayout.LayoutParams(-1, -1))
         a.tvInitialFocus = composeView
         refresh()
@@ -823,10 +825,31 @@ internal class UpdateScreen(
         confirmDlg.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
     }
 
+    private fun grantInstallerUriPermissions(intent: Intent) {
+        try {
+            val resolved = a.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            for (info in resolved) {
+                val pkg = info.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    try {
+                        a.grantUriPermission(
+                            pkg,
+                            UpdateApkProvider.URI,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    } catch (_: RuntimeException) {
+                    }
+                }
+            }
+        } catch (_: RuntimeException) {
+        }
+    }
+
     private fun launchSystemInstaller(): Boolean {
         val order = installActionOrder(Build.VERSION.SDK_INT)
         for (action in order) {
             val intent = if (Intent.ACTION_VIEW == action) viewInstallIntent() else installIntent()
+            grantInstallerUriPermissions(intent)
             try {
                 @Suppress("DEPRECATION")
                 a.startActivityForResult(intent, INSTALL)
@@ -836,6 +859,7 @@ internal class UpdateScreen(
         }
         return try {
             val detached = viewInstallIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            grantInstallerUriPermissions(detached)
             a.startActivity(detached)
             true
         } catch (_: RuntimeException) {
@@ -912,13 +936,15 @@ internal class UpdateScreen(
                 a.ui.post {
                     updates.busy = false
                     val st = status
+                    val hostAttached =
+                        (composeHostView?.isAttachedToWindow == true) ||
+                            (st != null && st.isAttachedToWindow)
                     if (!a.foreground ||
                         a.isFinishing ||
                         a.isDestroyed ||
                         epoch != a.generation ||
                         updates.cancelled() ||
-                        st == null ||
-                        !st.isAttachedToWindow
+                        !hostAttached
                     ) {
                         updates.message = "校验完成，回到软件更新页后可继续安装"
                         return@post

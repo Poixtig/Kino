@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -542,7 +543,7 @@ internal object KinoComposeUtilityModals {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 840.dp)
-                        .heightIn(max = 560.dp)
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
                         .clip(RoundedCornerShape(22.dp))
                         .background(Color(0xF4121722))
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))

@@ -53,6 +53,7 @@ internal class TvSeekTimeNeedle(
 
     private var active: Boolean = false
     private var shown: Boolean = false
+    private var fadingIn: Boolean = false
     private var position: Int = 0
     private var originPosition: Int = 0
     private var duration: Int = 0
@@ -108,6 +109,7 @@ internal class TvSeekTimeNeedle(
         if (!active && !shown) return
         active = false
         shown = false
+        fadingIn = false
         layer.viewTreeObserver.removeOnPreDrawListener(this)
         fadeOutView(vernierView)
     }
@@ -116,6 +118,7 @@ internal class TvSeekTimeNeedle(
         ui.removeCallbacks(delayedEndTask)
         active = false
         shown = false
+        fadingIn = false
         layer.viewTreeObserver.removeOnPreDrawListener(this)
         vernierView?.let { v ->
             v.animate().cancel()
@@ -141,7 +144,7 @@ internal class TvSeekTimeNeedle(
                 isClickable = false
                 isFocusable = false
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    elevation = 0f
+                    elevation = host.dp(24f).toFloat()
                 }
             }
             layer.addView(
@@ -156,7 +159,12 @@ internal class TvSeekTimeNeedle(
     }
 
     private fun fadeInView(v: View) {
+        if (fadingIn && v.visibility == View.VISIBLE) return
         v.animate().cancel()
+        v.bringToFront()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            v.elevation = host.dp(24f).toFloat()
+        }
         val alreadyVisible = v.visibility == View.VISIBLE && v.alpha > 0.02f
         if (v.visibility != View.VISIBLE) {
             v.visibility = View.VISIBLE
@@ -166,16 +174,21 @@ internal class TvSeekTimeNeedle(
             }
         }
         if (host.reduced) {
+            fadingIn = false
             v.alpha = 1f
             v.translationY = 0f
         } else if (v.alpha < 0.99f || abs(v.translationY) > 0.5f) {
-            val remainingMs = ((1f - v.alpha) * 160L).toLong().coerceIn(50L, 160L)
+            fadingIn = true
+            val remainingMs = ((1f - v.alpha) * 140L).toLong().coerceIn(50L, 140L)
             v.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .setDuration(remainingMs)
                 .setInterpolator(fadeInterp)
+                .withEndAction { fadingIn = false }
                 .start()
+        } else {
+            fadingIn = false
         }
     }
 
@@ -260,7 +273,7 @@ internal class TvSeekTimeNeedle(
         view.x = leftX
         view.y = topY
 
-        if (!shown || view.visibility != View.VISIBLE || view.alpha < 0.99f) {
+        if (!shown || view.visibility != View.VISIBLE || (!fadingIn && view.alpha < 0.99f)) {
             fadeInView(view)
             shown = true
         }

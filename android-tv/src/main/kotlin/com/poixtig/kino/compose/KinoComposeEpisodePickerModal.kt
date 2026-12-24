@@ -108,16 +108,12 @@ internal object KinoComposeEpisodePickerModal {
                         target.media?.remove("_isoPlaylistLabel")
                     } catch (_: Throwable) {
                     }
-                    if (a.playbackControls != null && a.playbackControls?.video === video) {
+                    if (a.playbackControls != null && a.playbackControls?.video === video && a.playbackLayer != null) {
                         PlaybackControls.markSleepTimerInPlaceSwitch()
                         a.changeEpisode(site, video, line, target, 0)
                     } else {
-                        a.open(
-                            MainActivity.Screen {
-                                a.play(site, video, line, target, 0)
-                            },
-                            false,
-                        )
+                        a.resumeAt = 0
+                        a.resolvePlayer(site, video, line, target)
                     }
                 },
                 onBack = {

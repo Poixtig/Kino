@@ -139,7 +139,13 @@ internal object KinoComposeAllSourceSearchModal {
                     failures = true
                 }
                 if (res.videos.isNotEmpty()) {
-                    val hits = TvSearchMatcher.rankSiteVideos(query, res.site, res.videos, false)
+                    val rawSiteHits = ArrayList<TvSearchMatcher.Hit>(res.videos.size)
+                    for (v in res.videos) {
+                        if (TvSearchMatcher.isSourceVideo(v)) {
+                            rawSiteHits.add(TvSearchMatcher.Hit(res.site, v))
+                        }
+                    }
+                    val hits = TvSearchMatcher.filterAndRankHits(rawSiteHits, query, false)
                     totalHits += hits.size
                     if (activeFilter.isEmpty() || activeFilter == res.site.key) {
                         allHits.addAll(hits)
@@ -155,7 +161,9 @@ internal object KinoComposeAllSourceSearchModal {
                     }
                 }
             }
-            allHits.sortWith(TvSearchMatcher.HIT_COMPARATOR)
+            val rankedAllHits = TvSearchMatcher.filterAndRankHits(allHits, query, false)
+            allHits.clear()
+            allHits.addAll(rankedAllHits)
             tabs.add(0, ComposeAllSourceFilterTab("", "全部", totalHits))
 
             val cards = allHits.map { hit ->
@@ -185,7 +193,7 @@ internal object KinoComposeAllSourceSearchModal {
         }
 
         fun startSearch(sitesToQuery: List<Cms.Site>) {
-            coordinator?.cancel()
+            coordinator?.close()
             val serial = ++searchSerial
             if (sitesToQuery.isEmpty()) {
                 uiState.value = uiState.value.copy(
@@ -260,7 +268,7 @@ internal object KinoComposeAllSourceSearchModal {
                 },
                 onPickResult = { site, video ->
                     closed = true
-                    coordinator?.cancel()
+                    coordinator?.close()
                     dlg.dismiss()
                     callback?.onSelected(site, video)
                 },
@@ -287,7 +295,7 @@ internal object KinoComposeAllSourceSearchModal {
         )
         dlg.setOnDismissListener {
             closed = true
-            coordinator?.cancel()
+            coordinator?.close()
             focusToken?.restore()
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "detail-all-source-search")

@@ -120,7 +120,11 @@ internal object KinoComposeScrapeModal {
                 query = defaultQuery,
                 seasonFilter = inferredSeason,
                 currentMatchedTitle = record.matchedTitle,
-                currentSourceId = record.tmdbId.ifBlank { record.doubanId.ifBlank { record.bangumiId } },
+                currentSourceId = if (record.metadataSource.isNotBlank() && record.subjectId.isNotBlank()) {
+                    "${record.metadataSource}:${record.subjectId}"
+                } else {
+                    record.subjectId
+                },
                 statusText = "正在检索「$defaultQuery」…",
                 loading = true,
             ),

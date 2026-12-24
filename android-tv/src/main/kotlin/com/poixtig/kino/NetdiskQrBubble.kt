@@ -545,7 +545,7 @@ internal object NetdiskQrBubble {
                     }
                 }
             } catch (err: Throwable) {
-                val msg = if (!err.message.isNullOrEmpty()) err.message else "获取官方二维码失败"
+                val msg = err.message?.takeIf { it.isNotEmpty() } ?: "获取官方二维码失败"
                 a.ui.post {
                     if (active !== session) return@post
                     session.updateStatus(msg)
@@ -624,7 +624,7 @@ internal object NetdiskQrBubble {
                     }
                 }
             } catch (err: Throwable) {
-                val msg = if (!err.message.isNullOrEmpty()) err.message else "获取 UC TV 二维码失败"
+                val msg = err.message?.takeIf { it.isNotEmpty() } ?: "获取 UC TV 二维码失败"
                 a.ui.post {
                     if (active !== session) return@post
                     session.updateStatus(msg)

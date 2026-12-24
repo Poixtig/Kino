@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.app.Dialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
@@ -54,7 +55,7 @@ object CloudSyncDialog {
         }
     }
     private val IN_FLIGHT = AtomicBoolean(false)
-    private var activeDialogRef: WeakReference<AppDialog>? = null
+    private var activeDialogRef: WeakReference<Dialog>? = null
     private var activeDialogOwnerRef: WeakReference<MainActivity>? = null
     private var lastExitPushActivityRef: WeakReference<MainActivity>? = null
 

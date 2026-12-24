@@ -309,8 +309,7 @@ internal class TvEpisodeMetadata private constructor(
                     boundRec != null && (
                         extractBoundTmdbId(boundRec).isNotEmpty() ||
                             boundRec.matchedTitle.isNotBlank() ||
-                            boundRec.doubanId.isNotBlank() ||
-                            boundRec.bangumiId.isNotBlank()
+                            boundRec.subjectId.isNotBlank()
                         )
                 // Retrieve verified rows before a fresh search/cross-provider lookup can time out,
                 // unless a manual override is bound (which must always take precedence over stale cache).

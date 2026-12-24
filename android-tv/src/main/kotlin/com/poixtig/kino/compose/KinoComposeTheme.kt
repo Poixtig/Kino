@@ -51,17 +51,21 @@ internal object KinoComposeTokens {
     val GlassLow = Color(TvDesignTokens.SURFACE_GLASS_LOW)
     val GlassMid = Color(TvDesignTokens.SURFACE_GLASS_MID)
     val GlassHigh = Color(TvDesignTokens.SURFACE_GLASS_HIGH)
+    val SurfaceGlassLow = GlassLow
+    val SurfaceGlassHigh = GlassHigh
     val PanelTop = Color(TvDesignTokens.GLASS_PANEL_CINEMA_TOP)
     val PanelBottom = Color(TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM)
 
     val StrokeHairline = Color(TvDesignTokens.STROKE_HAIRLINE)
     val StrokeSpecular = Color(TvDesignTokens.STROKE_SPECULAR)
+    val StrokeStrong = StrokeSpecular
     val FocusFillPearl = Color(TvDesignTokens.FOCUS_FILL_PEARL)
     val FocusRimWhite = Color(TvDesignTokens.FOCUS_RIM_WHITE)
 
     val TextPrimary = Color(TvDesignTokens.TEXT_PRIMARY)
     val TextSecondary = Color(TvDesignTokens.TEXT_SECONDARY)
     val TextMuted = Color(TvDesignTokens.TEXT_TERTIARY)
+    val TextTertiary = TextMuted
     val TextOnFocus = Color(TvDesignTokens.TEXT_ON_FOCUS)
 
     val CinemaGold = Color(0xFFFFD84A)

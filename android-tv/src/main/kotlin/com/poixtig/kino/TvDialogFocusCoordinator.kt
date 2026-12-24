@@ -31,14 +31,21 @@ internal object TvDialogFocusCoordinator {
         originView: View?,
         originTag: String?,
         @JvmField val originGeneration: Int,
+        activity: MainActivity? = null,
     ) {
         @JvmField val dialogRef: WeakReference<Dialog?> = WeakReference(dialog)
         @JvmField val parentDialogRef: WeakReference<Dialog>? =
             if (parentDialog == null) null else WeakReference(parentDialog)
         @JvmField val originViewRef: WeakReference<View>? =
             if (originView == null) null else WeakReference(originView)
+        @JvmField val activityRef: WeakReference<MainActivity>? =
+            if (activity == null) null else WeakReference(activity)
         @JvmField val originTag: String = originTag ?: ""
         @JvmField var dismissed: Boolean = false
+
+        fun restore(suppressRestore: Boolean = false) {
+            TvDialogFocusCoordinator.onDismiss(activityRef?.get(), dialogRef.get(), this, suppressRestore)
+        }
     }
 
     private val STACKS = WeakHashMap<MainActivity, ArrayDeque<WeakReference<Dialog>>>()
@@ -178,7 +185,22 @@ internal object TvDialogFocusCoordinator {
             if (existing == null || existing === dialog) it.remove()
         }
         stack.push(WeakReference(dialog))
-        return Token(dialog, parent, origin, tag, a.generation)
+        return Token(dialog, parent, origin, tag, a.generation, a)
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun acquire(
+        a: MainActivity?,
+        dialog: Dialog?,
+        explicitOrigin: View? = null,
+        fallbackTag: String? = null,
+    ): Token = captureAndRegister(a, dialog, explicitOrigin, fallbackTag)
+
+    @JvmStatic
+    @JvmOverloads
+    fun release(token: Token?, suppressRestore: Boolean = false) {
+        token?.restore(suppressRestore)
     }
 
     private fun isViewVisible(v: View?): Boolean {

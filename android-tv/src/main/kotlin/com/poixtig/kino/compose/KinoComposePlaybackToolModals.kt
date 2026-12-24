@@ -428,12 +428,12 @@ internal object KinoComposePlaybackToolModals {
                                 onFocused = {
                                     if (activeIdx != idx) {
                                         activeIdx = idx
-                                        onSelect.run(idx)
+                                        onSelect.accept(idx)
                                     }
                                 },
                                 onClick = {
                                     activeIdx = idx
-                                    onSelect.run(idx)
+                                    onSelect.accept(idx)
                                     dismiss()
                                 },
                             )

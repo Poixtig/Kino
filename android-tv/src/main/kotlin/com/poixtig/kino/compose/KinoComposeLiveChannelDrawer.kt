@@ -146,7 +146,14 @@ internal object KinoComposeLiveChannelDrawer {
                     LiveController.chooseLiveStream(a)
                 },
                 onOpenQrReorder = { groupName ->
-                    TvLiveChannelDrawer.showOrderQrDialog(a, groupName)
+                    val groupChannels = a.liveSession?.groups
+                        ?.firstOrNull { it.name == groupName }
+                        ?.channels
+                        ?: emptyList()
+                    TvLiveChannelDrawer.showOrderQrDialog(a, groupName, groupChannels) {
+                        a.liveSession?.let { LivePreferences.refreshSession(a, it) }
+                        groupsRefreshTick.intValue++
+                    }
                 },
                 onClose = { dlg.dismiss() },
             )

@@ -405,7 +405,7 @@ private fun SourceWorkbenchContent(
                     .width(214.dp)
                     .fillMaxHeight()
                     .clip(SidebarPanelShape)
-                    .background(KinoComposeTokens.BgSurface)
+                    .background(KinoComposeTokens.SurfaceGlassLow)
                     .border(1.dp, KinoComposeTokens.StrokeHairline, SidebarPanelShape)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

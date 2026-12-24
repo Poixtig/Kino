@@ -2134,17 +2134,17 @@ public class MainActivity : Activity() {
                 }
                 val sinceKeyMs = SystemClock.uptimeMillis() - lastUserInteractionUptimeMs
                 if (lastUserInteractionUptimeMs > 0L &&
-                    sinceKeyMs in 0L until 3500L &&
-                    tvBackgroundServiceDeferCount < 6
+                    sinceKeyMs in 0L until 1800L &&
+                    tvBackgroundServiceDeferCount < 2
                 ) {
                     tvBackgroundServiceDeferCount++
-                    ui.postDelayed(this, 3000L)
+                    ui.postDelayed(this, 1500L)
                     return
                 }
                 tvBackgroundServiceDeferCount = 0
                 if (isTvDevice() &&
                     !privateMode &&
-                    (::prefs.isInitialized && prefs.getBoolean(Prefs.COMPANION_AUTO_START, false))
+                    (!::prefs.isInitialized || prefs.getBoolean(Prefs.COMPANION_AUTO_START, true))
                 ) {
                     KinoCompanionServer.start(this@MainActivity)
                 }
@@ -2160,7 +2160,7 @@ public class MainActivity : Activity() {
         if (!layoutReady) {
             tvBackgroundServiceDeferCount = 0
             ui.removeCallbacks(deferredTvBackgroundServices)
-            ui.postDelayed(deferredTvBackgroundServices, 5000L)
+            ui.postDelayed(deferredTvBackgroundServices, 1500L)
         }
         UpdateManager.get(this).listen {
             updateScreen?.refresh()
@@ -2189,7 +2189,7 @@ public class MainActivity : Activity() {
         if (!layoutReady) {
             tvBackgroundServiceDeferCount = 0
             ui.removeCallbacks(deferredTvBackgroundServices)
-            ui.postDelayed(deferredTvBackgroundServices, 5000L)
+            ui.postDelayed(deferredTvBackgroundServices, 1500L)
         }
         if (layoutReady && !privateMode) {
             SourceController.runDailyAutoUpdateIfNeeded(this, false)

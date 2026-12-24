@@ -337,32 +337,19 @@ private fun DanmuSettingsContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x1CFFFFFF))
-                            .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                    ) {
-                        BasicTextField(
-                            value = serverUrlsText,
-                            onValueChange = { serverUrlsText = it },
-                            singleLine = true,
-                            cursorBrush = SolidColor(Color.White),
-                            textStyle = TextStyle(
-                                color = KinoComposeTokens.TextPrimary,
-                                fontSize = 14.sp,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (serverUrlsText.isEmpty()) {
-                            BasicText(
-                                text = "留空则仅使用片源自带弹幕与本地弹幕",
-                                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 13.5.sp),
-                            )
-                        }
-                    }
+                    KinoComposeQrInputField(
+                        activity = activity,
+                        value = serverUrlsText,
+                        onValueChange = { serverUrlsText = it },
+                        promptTitle = "自定义弹幕服务地址",
+                        placeholder = "留空则仅使用片源自带弹幕与本地弹幕",
+                        registerWhenUnfocused = true,
+                        onSubmit = {
+                            update { serverUrls = serverUrlsText.trim() }
+                            activity.toast("已保存弹幕服务配置")
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
                     TvComposeFilterChip(
                         label = "保存地址",
                         selected = true,

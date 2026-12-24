@@ -156,8 +156,6 @@ internal fun KinoComposeSearchScreen(
     val firstKeyRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
     var initialFocused by remember { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
-    var inputFocused by remember { mutableStateOf(false) }
     var liveSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -179,7 +177,7 @@ internal fun KinoComposeSearchScreen(
         }
         delay(170L)
         val fetched = withContext(Dispatchers.IO) {
-            runCatching { KinoSearchSuggestClient.fetch(q, 10) }.getOrDefault(emptyList())
+            runCatching { KinoSearchSuggestClient.fetch(activity, q, 10) }.getOrDefault(emptyList())
         }
         liveSuggestions = fetched
     }
@@ -223,73 +221,22 @@ internal fun KinoComposeSearchScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. Editable Input Box (supports TV IME, hardware keyboard, voice, QR, and A-Z keypad)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (inputFocused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow)
-                    .border(
-                        width = if (inputFocused) 1.6.dp else 1.dp,
-                        color = if (inputFocused) Color.White else KinoComposeTokens.StrokeSpecular,
-                        shape = RoundedCornerShape(12.dp),
-                    )
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicTextField(
-                        value = state.query,
-                        onValueChange = { actions.onSetQueryText(it) },
-                        singleLine = true,
-                        cursorBrush = SolidColor(Color.White),
-                        textStyle = TextStyle(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = KinoComposeTokens.TextPrimary,
-                        ),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { actions.onSubmit() }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { inputFocused = it.isFocused }
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when (ev.key) {
-                                    Key.Enter, Key.NumPadEnter -> {
-                                        actions.onSubmit()
-                                        true
-                                    }
-                                    Key.DirectionDown -> {
-                                        focusManager.moveFocus(FocusDirection.Down)
-                                        true
-                                    }
-                                    Key.DirectionRight -> {
-                                        if (state.query.isEmpty()) {
-                                            focusManager.moveFocus(FocusDirection.Right)
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    else -> false
-                                }
-                            },
-                        decorationBox = { inner ->
-                            if (state.query.isBlank()) {
-                                BasicText(
-                                    text = "输入片名、拼音或首字母",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontSize = 15.sp,
-                                        color = KinoComposeTokens.TextMuted,
-                                    ),
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                    if (state.composition.isNotBlank()) {
+            // 1. Double-Click IME Input Box + Inline Phone QR Button (paired together on Row 1)
+            KinoComposeQrInputField(
+                activity = activity,
+                value = state.query,
+                onValueChange = { actions.onSetQueryText(it) },
+                promptTitle = "全局搜索片名",
+                placeholder = "双击调输入法 / 扫码输入",
+                doubleClickIme = true,
+                registerWhenUnfocused = true,
+                qrButtonLabel = "扫码",
+                companionTab = "search",
+                onOpenQr = actions.onOpenQr,
+                onSubmit = actions.onSubmit,
+                imeAction = ImeAction.Search,
+                subContent = if (state.composition.isNotBlank()) {
+                    {
                         BasicText(
                             text = "拼音：${state.composition}",
                             maxLines = 1,
@@ -301,10 +248,12 @@ internal fun KinoComposeSearchScreen(
                             ),
                         )
                     }
-                }
-            }
+                } else {
+                    null
+                },
+            )
 
-            // 2. Primary Action Row: Search / Backspace / Clear / Phone QR Input
+            // 2. Primary Search Action Row: Search + Fuzzy/Exact Match + Group Scope
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -312,26 +261,20 @@ internal fun KinoComposeSearchScreen(
                 SearchActionKey(
                     label = "搜索",
                     primary = true,
-                    modifier = Modifier.weight(1.25f),
+                    modifier = Modifier.weight(1.1f),
                     onClick = actions.onSubmit,
                 )
                 SearchActionKey(
-                    label = "退格",
-                    primary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onBackspace,
+                    label = if (state.exactMatch) "精确匹配" else "模糊匹配",
+                    primary = state.exactMatch,
+                    modifier = Modifier.weight(1.15f),
+                    onClick = actions.onToggleExactMatch,
                 )
                 SearchActionKey(
-                    label = "清空",
+                    label = state.groupLabel,
                     primary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onClear,
-                )
-                SearchActionKey(
-                    label = "扫码",
-                    primary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onOpenQr,
+                    modifier = Modifier.weight(1.15f),
+                    onClick = actions.onChooseGroup,
                 )
             }
 
@@ -394,22 +337,22 @@ internal fun KinoComposeSearchScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // 5. Compact Bottom Utility Row: Exact/Fuzzy + Group Scope
+            // 5. Compact Bottom Utility Row: Backspace + Clear
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SearchActionKey(
-                    label = if (state.exactMatch) "精确匹配" else "模糊匹配",
-                    primary = state.exactMatch,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onToggleExactMatch,
-                )
-                SearchActionKey(
-                    label = state.groupLabel,
+                    label = "退格",
                     primary = false,
                     modifier = Modifier.weight(1f),
-                    onClick = actions.onChooseGroup,
+                    onClick = actions.onBackspace,
+                )
+                SearchActionKey(
+                    label = "清空",
+                    primary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = actions.onClear,
                 )
             }
         }

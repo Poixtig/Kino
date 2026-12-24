@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.poixtig.kino.GlobalSearchScreen
 import com.poixtig.kino.KinoSearchGroupAndHistory
 import com.poixtig.kino.KinoSearchResultsController
+import com.poixtig.kino.KinoSearchSuggestClient
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.SourceDisplayName
@@ -147,6 +148,27 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         historyDirty = true
         cachedTrending = loadTrendingSnapshot()
         sync()
+        refreshOnlineTrendingAsync()
+    }
+
+    private fun refreshOnlineTrendingAsync() {
+        val a = host.a
+        if (a.privateMode) return
+        Thread(
+            {
+                val online = runCatching { KinoSearchSuggestClient.fetchHotTrending(a, 12) }
+                    .getOrDefault(emptyList())
+                if (online.isNotEmpty()) {
+                    a.ui?.post {
+                        if (isMounted()) {
+                            cachedTrending = online
+                            sync()
+                        }
+                    }
+                }
+            },
+            "kino-search-hot",
+        ).apply { isDaemon = true }.start()
     }
 
     fun requestSync(immediate: Boolean = false) {

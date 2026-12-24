@@ -8,6 +8,9 @@ import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -292,6 +297,11 @@ internal object KinoComposeSourcePickerModal {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
+            win.decorView.post {
+                cv.isFocusable = true
+                cv.isFocusableInTouchMode = true
+                cv.requestFocus()
+            }
         }
         return dlg
     }
@@ -340,21 +350,42 @@ private fun SourceWorkbenchContent(
     val initialScrollIdx = remember(activeIdx) { (activeIdx - 3).coerceAtLeast(0) }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialScrollIdx)
     val initialRequester = remember { FocusRequester() }
+    val firstGroupRequester = remember { FocusRequester() }
     val batchBarRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
+    var anyChildFocused by remember { mutableStateOf(false) }
+    var entered by remember { mutableStateOf(false) }
+    val enterProgress by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "sourceWorkbenchEnter",
+    )
 
-    LaunchedEffect(rows.isNotEmpty()) {
-        if (rows.isNotEmpty() && !focusedOnce) {
-            gridState.scrollToItem((activeIdx - 3).coerceAtLeast(0))
-            for (attempt in 0 until 8) {
-                delay(if (attempt == 0) 32L else 40L)
-                val ok = runCatching {
-                    initialRequester.requestFocus()
-                    true
-                }.getOrDefault(false)
-                if (ok) {
+    LaunchedEffect(Unit) {
+        entered = true
+    }
+
+    LaunchedEffect(rows.isNotEmpty(), activeIdx) {
+        if (!focusedOnce) {
+            if (rows.isNotEmpty()) {
+                runCatching { gridState.scrollToItem((activeIdx - 3).coerceAtLeast(0)) }
+                withFrameNanos { }
+                for (attempt in 0 until 10) {
+                    delay(if (attempt == 0) 24L else 36L)
+                    val ok = runCatching {
+                        initialRequester.requestFocus()
+                        true
+                    }.getOrDefault(false)
+                    if (ok) {
+                        focusedOnce = true
+                        break
+                    }
+                }
+            }
+            if (!focusedOnce) {
+                runCatching {
+                    firstGroupRequester.requestFocus()
                     focusedOnce = true
-                    break
                 }
             }
         }
@@ -365,8 +396,17 @@ private fun SourceWorkbenchContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xCE04070D))
+            .background(Color(0xCE04070D).copy(alpha = 0.82f * enterProgress))
+            .onFocusChanged { anyChildFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && !anyChildFocused &&
+                    (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
+                        ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
+                ) {
+                    val recovered = runCatching { initialRequester.requestFocus(); true }.getOrDefault(false) ||
+                        runCatching { firstGroupRequester.requestFocus(); true }.getOrDefault(false)
+                    if (recovered) return@onPreviewKeyEvent true
+                }
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     if (pickingBatchGroup) {
                         onToggleBatchGroupPicker()
@@ -393,6 +433,12 @@ private fun SourceWorkbenchContent(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .fillMaxHeight(0.86f)
+                .graphicsLayer {
+                    val s = 0.965f + 0.035f * enterProgress
+                    scaleX = s
+                    scaleY = s
+                    alpha = enterProgress
+                }
                 .clip(WorkbenchModalShape)
                 .background(KinoComposeTokens.BgElevated)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, WorkbenchModalShape)
@@ -447,12 +493,13 @@ private fun SourceWorkbenchContent(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(groups, key = { _, g -> "side-grp-$g" }) { _, g ->
+                    itemsIndexed(groups, key = { _, g -> "side-grp-$g" }) { idx, g ->
                         val count = groupCounts[g] ?: 0
                         SidebarNavItem(
                             label = g,
                             trailing = count.toString(),
                             selected = activeGroup == g,
+                            focusRequester = if (idx == 0) firstGroupRequester else null,
                             onFocused = { if (activeGroup != g) onSelectGroup(g) },
                             onClick = { onSelectGroup(g) },
                         )
@@ -690,6 +737,7 @@ private fun SidebarNavItem(
     label: String,
     trailing: String,
     selected: Boolean,
+    focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -701,7 +749,7 @@ private fun SidebarNavItem(
         else -> Color.Transparent
     }
     val stroke = when {
-        focused -> KinoComposeTokens.FocusRimWhite
+        focused -> Color.White
         selected -> KinoComposeTokens.StrokeSpecular
         else -> Color.Transparent
     }
@@ -710,7 +758,8 @@ private fun SidebarNavItem(
             .fillMaxWidth()
             .clip(SidebarItemShape)
             .background(bg, SidebarItemShape)
-            .border(1.dp, stroke, SidebarItemShape)
+            .border(if (focused) 2.dp else 1.dp, stroke, SidebarItemShape)
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged {
                 focused = it.hasFocus
                 if (it.hasFocus) onFocused()
@@ -850,12 +899,21 @@ private fun SourceWorkbenchCard(
         else -> Color(0xFF34D399)
     }
 
+    val cardScale by animateFloatAsState(
+        targetValue = if (focused) 1.032f else 1f,
+        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        label = "sourceCardScale",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(SourceCardShape)
             .background(bgColor, SourceCardShape)
-            .border(if (focused || checked || row.current) 1.5.dp else 1.dp, borderColor, SourceCardShape)
+            .border(if (focused) 2.4.dp else if (checked || row.current) 1.5.dp else 1.dp, if (focused) Color.White else borderColor, SourceCardShape)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)

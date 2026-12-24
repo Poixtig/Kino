@@ -153,7 +153,7 @@ class SearchCoordinator @JvmOverloads constructor(
             if (maxHttp <= 0) break
             val job = jobs[nextHttpJob++]
             if (!usesHttpPool(job.site) || job.done.get()) continue
-            if (isSiteWedged(job.site.key)) {
+            if (isSiteWedged(job.site.key) || isSiteInErrorCooldown(job.site.key)) {
                 job.finish(Collections.emptyList(), Outcome.BUSY)
                 continue
             }
@@ -174,7 +174,7 @@ class SearchCoordinator @JvmOverloads constructor(
                 nextPluginJob++
                 continue
             }
-            if (isSiteWedged(job.site.key)) {
+            if (isSiteWedged(job.site.key) || isSiteInErrorCooldown(job.site.key)) {
                 nextPluginJob++
                 job.finish(Collections.emptyList(), Outcome.BUSY)
                 continue
@@ -286,8 +286,10 @@ class SearchCoordinator @JvmOverloads constructor(
                         }
                     }
                 }
+                clearSiteErrorCooldown(site.key)
                 finish(videos, if (videos.isEmpty()) Outcome.EMPTY else Outcome.RESULT)
             } catch (error: Throwable) {
+                recordSiteErrorIfNeeded(site.key, error)
                 if (error is OutOfMemoryError) {
                     oomAborted = true
                     val hook = onLowMemoryHook
@@ -406,8 +408,41 @@ class SearchCoordinator @JvmOverloads constructor(
 
         private val WEDGED_SITES = ConcurrentHashMap<String, AtomicInteger>()
         private val WEDGED_AT_NANOS = ConcurrentHashMap<String, Long>()
+        private val ERROR_COOLDOWN_UNTIL_NANOS = ConcurrentHashMap<String, Long>()
+        private val CONSECUTIVE_ERRORS = ConcurrentHashMap<String, AtomicInteger>()
         private val ACTIVE_COORDINATORS = CopyOnWriteArraySet<SearchCoordinator>()
         private val WEDGED_SITE_TTL_NANOS = TimeUnit.SECONDS.toNanos(15)
+        private val ERROR_COOLDOWN_TTL_NANOS = TimeUnit.SECONDS.toNanos(45)
+
+        private fun isSiteInErrorCooldown(key: String?): Boolean {
+            if (key.isNullOrEmpty()) return false
+            val until = ERROR_COOLDOWN_UNTIL_NANOS[key] ?: return false
+            if (System.nanoTime() < until) return true
+            ERROR_COOLDOWN_UNTIL_NANOS.remove(key, until)
+            return false
+        }
+
+        private fun clearSiteErrorCooldown(key: String?) {
+            if (key.isNullOrEmpty()) return
+            CONSECUTIVE_ERRORS.remove(key)
+            ERROR_COOLDOWN_UNTIL_NANOS.remove(key)
+        }
+
+        private fun recordSiteErrorIfNeeded(key: String?, error: Throwable) {
+            if (key.isNullOrEmpty()) return
+            val msg = error.message.orEmpty()
+            val isServerOrSpiderFault = error is ArrayIndexOutOfBoundsException ||
+                error is IndexOutOfBoundsException ||
+                msg.contains("HTTP 500") ||
+                msg.contains("HTTP 502") ||
+                msg.contains("HTTP 503") ||
+                msg.contains("status 500")
+            if (!isServerOrSpiderFault) return
+            val hits = CONSECUTIVE_ERRORS.computeIfAbsent(key) { AtomicInteger(0) }.incrementAndGet()
+            if (hits >= 2) {
+                ERROR_COOLDOWN_UNTIL_NANOS[key] = System.nanoTime() + ERROR_COOLDOWN_TTL_NANOS
+            }
+        }
 
         private val NETWORK: ThreadPoolExecutor = ThreadPoolExecutor(
             6,

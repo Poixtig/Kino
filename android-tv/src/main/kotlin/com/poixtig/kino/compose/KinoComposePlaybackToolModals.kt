@@ -266,23 +266,16 @@ internal object KinoComposePlaybackToolModals {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x1EFFFFFF))
-                            .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                    ) {
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                            cursorBrush = SolidColor(Color.White),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    KinoComposeQrInputField(
+                        activity = a,
+                        value = query,
+                        onValueChange = { query = it },
+                        promptTitle = "在线字幕搜索片名",
+                        placeholder = "输入片名或手机扫码输入",
+                        registerWhenUnfocused = true,
+                        onSubmit = { if (!loading) runSearch(query) },
+                        modifier = Modifier.weight(1f),
+                    )
                     ModalPillButton(
                         text = if (loading) "搜索中…" else "搜索",
                         primary = true,
@@ -655,23 +648,16 @@ internal object KinoComposePlaybackToolModals {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0x1EFFFFFF))
-                                .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                        ) {
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                                cursorBrush = SolidColor(Color.White),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        KinoComposeQrInputField(
+                            activity = a,
+                            value = query,
+                            onValueChange = { query = it },
+                            promptTitle = "手动搜索弹幕片名",
+                            placeholder = "输入作品名称或扫码输入",
+                            registerWhenUnfocused = true,
+                            onSubmit = { doSearch(query) },
+                            modifier = Modifier.weight(1f),
+                        )
                         ModalPillButton(
                             text = "搜索",
                             primary = true,

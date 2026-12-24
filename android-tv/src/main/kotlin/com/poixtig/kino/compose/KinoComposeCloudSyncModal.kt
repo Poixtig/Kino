@@ -78,6 +78,7 @@ internal object KinoComposeCloudSyncModal {
         var focusToken: TvDialogFocusCoordinator.Token? = null
         val cv = KinoComposeHostBridge.createComposeView(a) {
             CloudSyncModalContent(
+                activity = a,
                 initialUrl = initialUrl,
                 initialUser = initialUser,
                 initialAuto = initialAuto,
@@ -127,6 +128,7 @@ internal object KinoComposeCloudSyncModal {
 
 @Composable
 private fun CloudSyncModalContent(
+    activity: MainActivity,
     initialUrl: String,
     initialUser: String,
     initialAuto: Boolean,
@@ -193,9 +195,10 @@ private fun CloudSyncModalContent(
                 TvComposeFilterChip(label = "✕ 关闭", selected = false, onClick = onDismiss)
             }
 
-            CloudInputField(label = "WebDAV 目录或文件地址", value = url, onValueChange = { url = it })
-            CloudInputField(label = "账号 / 用户名（无认证可留空）", value = user, onValueChange = { user = it })
+            CloudInputField(activity = activity, label = "WebDAV 目录或文件地址", value = url, onValueChange = { url = it })
+            CloudInputField(activity = activity, label = "账号 / 用户名（无认证可留空）", value = user, onValueChange = { user = it })
             CloudInputField(
+                activity = activity,
                 label = "密码 / 应用专用密码（留空保持原密码）",
                 value = pass,
                 password = true,
@@ -241,6 +244,7 @@ private fun CloudSyncModalContent(
 
 @Composable
 private fun CloudInputField(
+    activity: MainActivity,
     label: String,
     value: String,
     password: Boolean = false,
@@ -251,23 +255,13 @@ private fun CloudInputField(
             text = label,
             style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.sp),
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(KinoComposeTokens.SurfaceGlassLow)
-                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                cursorBrush = SolidColor(Color.White),
-                visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-                textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        KinoComposeQrInputField(
+            activity = activity,
+            value = value,
+            onValueChange = onValueChange,
+            promptTitle = label,
+            placeholder = if (password) "输入密码或手机扫码填入" else "输入内容或手机扫码填入",
+            password = password,
+        )
     }
 }

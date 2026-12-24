@@ -299,7 +299,7 @@ object KinoSearchSuggestionController {
                 val localList = index?.suggestTitles(query, 8, pinyinInput) ?: emptyList()
                 val merged = LinkedHashSet<String>(localList)
                 if (merged.size < 8 && !Thread.currentThread().isInterrupted) {
-                    val online = KinoSearchSuggestClient.fetch(query, 8)
+                    val online = KinoSearchSuggestClient.fetch(a, query, 8)
                     for (item in online) {
                         if (merged.size >= 8) break
                         merged.add(item)

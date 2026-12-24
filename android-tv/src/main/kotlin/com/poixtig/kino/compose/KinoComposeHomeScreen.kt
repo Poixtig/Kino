@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
@@ -306,8 +307,10 @@ internal fun KinoComposeHomeScreen(
     }
     var upTapCount by remember { mutableIntStateOf(0) }
     var lastUpTapMs by remember { mutableStateOf(0L) }
+    var upSeqStartMs by remember { mutableStateOf(0L) }
     var downTapCount by remember { mutableIntStateOf(0) }
     var lastDownTapMs by remember { mutableStateOf(0L) }
+    var downSeqStartMs by remember { mutableStateOf(0L) }
     var lastTripleJumpMs by remember { mutableStateOf(0L) }
 
     val libraryRows = remember(state.libraryVideos, state.columns) {
@@ -393,6 +396,11 @@ internal fun KinoComposeHomeScreen(
                 .fillMaxSize()
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (ev.nativeKeyEvent.repeatCount > 0) {
+                        upTapCount = 0
+                        downTapCount = 0
+                        return@onPreviewKeyEvent false
+                    }
                     val now = android.os.SystemClock.uptimeMillis()
                     val inLibraryHeader = currentFocusKey == "lib-source-btn" ||
                         currentFocusKey == "lib-filter-btn" ||
@@ -404,13 +412,18 @@ internal fun KinoComposeHomeScreen(
                     when (ev.key) {
                         Key.DirectionUp -> {
                             downTapCount = 0
-                            if (now - lastTripleJumpMs < 650L) {
+                            if (now - lastTripleJumpMs < 450L) {
                                 upTapCount = 0
                                 return@onPreviewKeyEvent false
                             }
-                            upTapCount = if (now - lastUpTapMs <= 750L) upTapCount + 1 else 1
+                            if (upTapCount > 0 && now - lastUpTapMs <= 240L && now - upSeqStartMs <= 520L) {
+                                upTapCount++
+                            } else {
+                                upTapCount = 1
+                                upSeqStartMs = now
+                            }
                             lastUpTapMs = now
-                            if (upTapCount >= 3) {
+                            if (upTapCount >= 3 && now - upSeqStartMs <= 520L) {
                                 upTapCount = 0
                                 val curIdx = listState.firstVisibleItemIndex
                                 if (inLibraryGrid || curIdx > libraryWorkbenchIndex) {
@@ -442,13 +455,18 @@ internal fun KinoComposeHomeScreen(
                         }
                         Key.DirectionDown -> {
                             upTapCount = 0
-                            if (now - lastTripleJumpMs < 650L) {
+                            if (now - lastTripleJumpMs < 450L) {
                                 downTapCount = 0
                                 return@onPreviewKeyEvent false
                             }
-                            downTapCount = if (now - lastDownTapMs <= 750L) downTapCount + 1 else 1
+                            if (downTapCount > 0 && now - lastDownTapMs <= 240L && now - downSeqStartMs <= 520L) {
+                                downTapCount++
+                            } else {
+                                downTapCount = 1
+                                downSeqStartMs = now
+                            }
                             lastDownTapMs = now
-                            if (downTapCount >= 3 && !inLibraryGrid && !inLibraryHeader) {
+                            if (downTapCount >= 3 && now - downSeqStartMs <= 520L && !inLibraryGrid && !inLibraryHeader) {
                                 downTapCount = 0
                                 lastTripleJumpMs = now
                                 coroutineScope.launch {

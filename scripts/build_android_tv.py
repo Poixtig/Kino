@@ -181,11 +181,12 @@ def main():
     }
     for abi in ABIS:
         cpp_key = f'lib/{abi}/libc++_shared.so'
-        if cpp_key not in native_files:
-            cpp_src = ndk_dir / 'sysroot/usr/lib' / abi_triples[abi] / 'libc++_shared.so'
-            if not cpp_src.is_file():
-                raise RuntimeError(f'Missing NDK libc++_shared.so: {cpp_src}')
-            native_files[cpp_key] = cpp_src.read_bytes()
+        cpp_src = ndk_dir / 'sysroot/usr/lib' / abi_triples[abi] / 'libc++_shared.so'
+        if not cpp_src.is_file():
+            raise RuntimeError(f'Missing NDK libc++_shared.so: {cpp_src}')
+        # Always use the NDK's libc++_shared.so so newer C++20 symbols (e.g. libmpv's
+        # __from_chars_floating_point on armeabi-v7a) are never shadowed by older bundled copies.
+        native_files[cpp_key] = cpp_src.read_bytes()
 
     python_tv_libs, python_tv_assets = build_tv_python_runtime()
     native_files.update(python_tv_libs)

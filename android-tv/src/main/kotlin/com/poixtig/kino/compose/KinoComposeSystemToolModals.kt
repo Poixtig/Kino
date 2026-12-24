@@ -429,9 +429,9 @@ internal object KinoComposeSystemToolModals {
                         style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 13.sp, lineHeight = 19.sp),
                     )
 
-                    TmdbField("TMDB API Key / Bearer Token", apiKey, "留空则停用 TMDB") { apiKey = it }
-                    TmdbField("可选：TMDB API 反代域名", apiProxy, "留空直连官方接口（内置 DoH 解析）") { apiProxy = it }
-                    TmdbField("可选：TMDB 图片反代域名", imgProxy, "留空直连 image.tmdb.org") { imgProxy = it }
+                    TmdbField(a, "TMDB API Key / Bearer Token", apiKey, "留空则停用 TMDB") { apiKey = it }
+                    TmdbField(a, "可选：TMDB API 反代域名", apiProxy, "留空直连官方接口（内置 DoH 解析）") { apiProxy = it }
+                    TmdbField(a, "可选：TMDB 图片反代域名", imgProxy, "留空直连 image.tmdb.org") { imgProxy = it }
 
                     if (testStatus.isNotBlank()) {
                         BasicText(
@@ -502,46 +502,24 @@ internal object KinoComposeSystemToolModals {
 
     @Composable
     private fun TmdbField(
+        activity: MainActivity,
         label: String,
         value: String,
         placeholder: String,
         onChange: (String) -> Unit,
     ) {
-        var focused by remember { mutableStateOf(false) }
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             BasicText(
                 text = label,
                 style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (focused) Color(0x30FFFFFF) else Color(0x1EFFFFFF))
-                    .border(
-                        if (focused) 2.dp else 1.dp,
-                        if (focused) Color.White else Color(0x30FFFFFF),
-                        RoundedCornerShape(10.dp),
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                if (value.isEmpty()) {
-                    BasicText(
-                        text = placeholder,
-                        style = TextStyle(color = Color(0x66FFFFFF), fontSize = 13.sp),
-                    )
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onChange,
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 13.5.sp),
-                    cursorBrush = SolidColor(Color.White),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focused = it.isFocused },
-                )
-            }
+            KinoComposeQrInputField(
+                activity = activity,
+                value = value,
+                onValueChange = onChange,
+                promptTitle = label,
+                placeholder = placeholder,
+            )
         }
     }
 

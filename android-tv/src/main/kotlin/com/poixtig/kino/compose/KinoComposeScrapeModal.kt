@@ -354,54 +354,24 @@ private fun ScrapeModalContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (fieldFocused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)
-                        .border(
-                            width = if (fieldFocused) 1.6.dp else 1.dp,
-                            color = if (fieldFocused) Color.White else KinoComposeTokens.StrokeHairline,
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) {
-                            userEdited = true
-                            try {
-                                fieldRequester.requestFocus()
-                            } catch (_: Throwable) {
-                            }
-                            keyboardController?.show()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    BasicTextField(
-                        value = state.query,
-                        onValueChange = {
-                            userEdited = true
-                            onQueryChange(it)
-                        },
-                        singleLine = true,
-                        cursorBrush = SolidColor(Color.White),
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.5.sp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(
-                            onSearch = {
-                                keyboardController?.hide()
-                                onSearch()
-                            },
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(fieldRequester)
-                            .onFocusChanged {
-                                fieldFocused = it.isFocused
-                                if (it.isFocused) userEdited = true
-                            },
-                    )
-                }
+                KinoComposeQrInputField(
+                    activity = activity,
+                    value = state.query,
+                    onValueChange = {
+                        userEdited = true
+                        onQueryChange(it)
+                    },
+                    promptTitle = "手动精准刮削片名",
+                    placeholder = "输入准确片名或扫码输入",
+                    registerWhenUnfocused = true,
+                    imeAction = ImeAction.Search,
+                    focusRequester = fieldRequester,
+                    onSubmit = {
+                        keyboardController?.hide()
+                        onSearch()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
                 TvComposeFilterChip(
                     label = "搜索",
                     selected = true,

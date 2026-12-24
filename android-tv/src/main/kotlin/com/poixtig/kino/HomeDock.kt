@@ -633,7 +633,7 @@ internal class HomeDock(host: MainActivity) {
             rail.visibility = View.GONE
             rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             topScrim?.visibility = View.GONE
-            composeTopNavHost?.requestFocusOnBar()
+            composeTopNavHost?.revealAndFocus(homeIndex)
             return
         }
         a.ui.removeCallbacks(topIdleHideRunnable)

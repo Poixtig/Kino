@@ -404,11 +404,15 @@ def main():
         run(exe(SDK, 'zipalign'), '-f', '4', unsigned_apk, aligned_apk)
 
         apk = DIST / package_name(version, 'tv', target_abi)
-        run(
+        key_alias = os.environ.get('KINO_KEY_ALIAS', '').strip()
+        sign_cmd = [
             exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'sign',
-            '--ks', key, '--ks-key-alias', (os.environ.get('KINO_KEY_ALIAS', '').strip() or 'kino'), '--ks-pass', 'env:KINO_KEY_PASSWORD',
-            '--out', apk, aligned_apk,
-        )
+            '--ks', key,
+        ]
+        if key_alias:
+            sign_cmd += ['--ks-key-alias', key_alias]
+        sign_cmd += ['--ks-pass', 'env:KINO_KEY_PASSWORD', '--out', apk, aligned_apk]
+        run(*sign_cmd)
         signature = run(exe(JDK / 'bin', 'java'), '-jar', SDK / 'lib/apksigner.jar', 'verify', '--verbose', '--print-certs', apk, capture=True)
         cert_match = re.search(r'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})', signature)
         signer_sha256 = cert_match.group(1).lower() if cert_match else ''

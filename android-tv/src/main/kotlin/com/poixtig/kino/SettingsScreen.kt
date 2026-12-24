@@ -758,6 +758,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         tvDirectEntryMode = directEntry
         val idx = TvSettingsRegistry.resolveCategoryIndex(categoryIdOrLegacy)
         if (a.isTvDevice()) {
+            a.renderDirectTvPage()
             val mounted = com.poixtig.kino.compose.KinoComposeSettingsScreen.mount(
                 settings = this,
                 initialCategoryIndex = idx,

@@ -9,7 +9,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -188,7 +192,7 @@ private const val EPISODE_GROUP_SIZE = 20
  * - Unclipped FlowRow action/source/line strips (zero left-edge shifting).
  * - Automatic 20-episode range grouping + per-episode TMDB HD stills & episode overviews.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun KinoComposeDetailScreen(
     activity: MainActivity,
@@ -199,14 +203,11 @@ internal fun KinoComposeDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
     val firstEpisodeFocusRequester = remember { FocusRequester() }
-    var initialFocusGranted by remember { mutableStateOf(false) }
+    var initialFocusGranted by remember(state.site?.key, state.video?.id) { mutableStateOf(false) }
 
-    // Episode filter mode: 0 = All, 1 = Unwatched, 2 = Watched
-    var filterMode by remember(state.activeLineIndex) { mutableIntStateOf(0) }
-
-    LaunchedEffect(state.site?.key, state.video?.id, state.title) {
-        if (!initialFocusGranted && state.title.isNotBlank()) {
-            for (attempt in 0 until 6) {
+    LaunchedEffect(state.site?.key, state.video?.id) {
+        if (!initialFocusGranted) {
+            for (attempt in 0 until 8) {
                 if (attempt > 0) kotlinx.coroutines.delay(45L)
                 val ok = runCatching {
                     playFocusRequester.requestFocus()
@@ -241,23 +242,16 @@ internal fun KinoComposeDetailScreen(
         }
     }
 
-    val filteredEpisodes = remember(state.episodes, filterMode, state.descending) {
-        val base = when (filterMode) {
-            1 -> state.episodes.filter { !it.isWatched }
-            2 -> state.episodes.filter { it.isWatched }
-            else -> state.episodes
-        }
-        if (state.descending) base.reversed() else base
+    val filteredEpisodes = remember(state.episodes, state.descending) {
+        if (state.descending) state.episodes.reversed() else state.episodes
     }
-    val watchedCount = remember(state.episodes) { state.episodes.count { it.isWatched } }
-    val unwatchedCount = state.episodes.size - watchedCount
 
     // Automatic 20-episode range grouping for long series (1-20, 21-40, 41-60...)
     val groupCount = remember(filteredEpisodes.size) {
         if (filteredEpisodes.size <= EPISODE_GROUP_SIZE) 1
         else (filteredEpisodes.size + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE
     }
-    var selectedGroup by remember(state.activeLineIndex, filterMode, state.descending) {
+    var selectedGroup by remember(state.activeLineIndex, state.descending) {
         val currentIdx = filteredEpisodes.indexOfFirst { it.isCurrent }
         mutableIntStateOf(if (currentIdx >= 0) currentIdx / EPISODE_GROUP_SIZE else 0)
     }
@@ -277,33 +271,41 @@ internal fun KinoComposeDetailScreen(
         state.playLabel.trim().trimStart('▶', '▸', '►', '▷', ' ').ifBlank { "立即播放" }
     }
 
-    var inBelowHeroZone by remember { mutableStateOf(false) }
-    var actionRailHasFocus by remember { mutableStateOf(true) }
-
-    LaunchedEffect(actionRailHasFocus, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        if (actionRailHasFocus && !inBelowHeroZone && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-            listState.scrollToItem(0, 0)
+    // Viewport-aware TV BringIntoViewSpec applied directly to LazyColumn:
+    // If the focused child is already comfortably inside the viewport, return 0f (ZERO jump/flicker).
+    // Only scroll minimally when the focused child actually crosses near/outside the top or bottom edge.
+    val stableTvBringIntoView = remember {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float,
+            ): Float {
+                val margin = 56f
+                val itemEnd = offset + size
+                return when {
+                    offset >= margin && itemEnd <= containerSize - margin -> 0f
+                    size >= containerSize - margin * 2 && offset <= margin && itemEnd >= containerSize - margin -> 0f
+                    offset < margin -> offset - margin
+                    else -> itemEnd - (containerSize - margin)
+                }
+            }
         }
     }
 
+    var inBelowHeroZone by remember { mutableStateOf(false) }
+
     val snapBackToTopHero: () -> Unit = {
-        actionRailHasFocus = true
         inBelowHeroZone = false
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             coroutineScope.launch {
-                listState.scrollToItem(0, 0)
+                listState.animateScrollToItem(0, 0)
             }
         }
     }
 
     val onActionRailFocused: () -> Unit = {
-        actionRailHasFocus = true
         inBelowHeroZone = false
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-            coroutineScope.launch {
-                listState.scrollToItem(0, 0)
-            }
-        }
     }
 
     // Consume DirectionUp on the top Action Rail and always snap full Hero title + synopsis into view
@@ -388,7 +390,8 @@ internal fun KinoComposeDetailScreen(
             )
         }
 
-        // 2. Scrollable Detail Workbench
+        // 2. Scrollable Detail Workbench (wrapped in stableTvBringIntoView so in-viewport focus moves NEVER jump/flicker)
+        CompositionLocalProvider(LocalBringIntoViewSpec provides stableTvBringIntoView) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -504,24 +507,24 @@ internal fun KinoComposeDetailScreen(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Unclipped FlowRow Action Rail (Up-key locked, never clipped or sliding off-screen)
+                    // Unclipped FlowRow Action Rail (uniform 44dp height + stable LazyColumn BringIntoView -> zero jump/flicker)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         TvObsidianFocusSurface(
-                            onClick = actions.onPlay,
-                            enabled = state.playEnabled,
+                            onClick = { if (state.playEnabled) actions.onPlay() },
+                            enabled = true,
                             focusRequester = playFocusRequester,
                             cornerRadius = 999.dp,
                             restColor = KinoComposeTokens.GlassHigh,
                             restStroke = KinoComposeTokens.StrokeSpecular,
                             invertOnFocus = true,
                             focusScale = 1.035f,
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                             onFocused = onActionRailFocused,
-                            modifier = lockUpModifier,
+                            modifier = lockUpModifier.height(44.dp),
                         ) { focused ->
                             BasicText(
                                 text = "▶  $cleanPlayLabel",
@@ -540,9 +543,9 @@ internal fun KinoComposeDetailScreen(
                             restStroke = if (state.isFavorite) Color(0x80FF453A) else KinoComposeTokens.StrokeHairline,
                             invertOnFocus = true,
                             focusScale = 1.035f,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                             onFocused = onActionRailFocused,
-                            modifier = lockUpModifier,
+                            modifier = lockUpModifier.height(44.dp),
                         ) { focused ->
                             BasicText(
                                 text = if (state.isFavorite) "♥ 已收藏" else "♡ 收藏",
@@ -599,7 +602,7 @@ internal fun KinoComposeDetailScreen(
                             DetailSecondaryActionPill(
                                 label = "完整简介",
                                 onClick = actions.onSynopsis,
-                                    onFocused = onActionRailFocused,
+                                onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,
                             )
                         }
@@ -624,7 +627,7 @@ internal fun KinoComposeDetailScreen(
                                     label = src.label,
                                     countText = src.badge,
                                     selected = src.selected,
-                                    onFocused = { inBelowHeroZone = true; actionRailHasFocus = false },
+                                    onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectSource(src.index) },
                                 )
                             }
@@ -650,6 +653,7 @@ internal fun KinoComposeDetailScreen(
                                     label = line.name,
                                     countText = "${line.episodeCount}",
                                     selected = line.selected,
+                                    onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectLine(line.index) },
                                 )
                             }
@@ -685,29 +689,15 @@ internal fun KinoComposeDetailScreen(
                             TvComposeFilterChip(
                                 label = "全部",
                                 countText = "${state.episodes.size}",
-                                selected = filterMode == 0,
-                                onClick = { filterMode = 0 },
+                                selected = true,
+                                onFocused = { inBelowHeroZone = true },
+                                onClick = { },
                             )
-                            TvComposeFilterChip(
-                                label = "未看",
-                                countText = "$unwatchedCount",
-                                selected = filterMode == 1,
-                                onClick = { filterMode = 1 },
-                            )
-                            TvComposeFilterChip(
-                                label = "已看",
-                                countText = "$watchedCount",
-                                selected = filterMode == 2,
-                                onClick = { filterMode = 2 },
-                            )
-
-                            Spacer(modifier = Modifier.weight(1f))
-
                             TvComposeFilterChip(
                                 label = if (state.descending) "倒序" else "正序",
                                 selected = false,
+                                onFocused = { inBelowHeroZone = true },
                                 onClick = actions.onToggleSort,
-                                modifier = Modifier.padding(end = 12.dp),
                             )
                         }
 
@@ -744,7 +734,7 @@ internal fun KinoComposeDetailScreen(
                     items = episodeRows,
                     key = { rowIdx, row ->
                         val first = row.firstOrNull()
-                        "ep-row-${state.activeLineIndex}-$filterMode-$safeGroup-$rowIdx-${first?.originalIndex ?: 0}"
+                        "ep-row-${state.activeLineIndex}-${state.descending}-$safeGroup-$rowIdx-${first?.originalIndex ?: 0}"
                     },
                 ) { rowIdx, rowEps ->
                     Row(
@@ -766,7 +756,7 @@ internal fun KinoComposeDetailScreen(
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
                                     },
-                                    modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) inBelowHeroZone = true; actionRailHasFocus = false },
+                                    modifier = Modifier.weight(1f).onFocusChanged { if (it.hasFocus) inBelowHeroZone = true },
                                 )
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
@@ -849,6 +839,8 @@ internal fun KinoComposeDetailScreen(
                     }
                 }
             }
+        }
+
         }
 
         // Non-focusable floating top mini title bar when scrolled past Hero header
@@ -1080,7 +1072,8 @@ private fun CinemaEpisodeStillCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 10.dp),
+                .height(68.dp)
+                .padding(horizontal = 11.dp, vertical = 9.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             BasicText(
@@ -1119,13 +1112,13 @@ private fun DetailSecondaryActionPill(
 ) {
     TvObsidianFocusSurface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.height(44.dp),
         cornerRadius = 999.dp,
         restColor = KinoComposeTokens.GlassLow,
         restStroke = KinoComposeTokens.StrokeHairline,
         invertOnFocus = true,
         focusScale = 1.035f,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
         onFocused = onFocused,
     ) { focused ->
         BasicText(

@@ -2125,7 +2125,10 @@ internal class TvDetailScreen(
     }
 
     fun rebuildNameplateBadges() {
-        if (composeBridge.isMounted()) return
+        if (composeBridge.isMounted()) {
+            composeBridge.sync()
+            return
+        }
         KinoDetailNameplateRenderer.rebuildNameplateBadges(this)
     }
 

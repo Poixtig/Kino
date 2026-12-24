@@ -216,18 +216,29 @@ internal fun KinoComposeHomeScreen(
     val backdropVeilAlpha by remember {
         derivedStateOf {
             when {
-                listState.firstVisibleItemIndex == 0 ->
-                    (listState.firstVisibleItemScrollOffset / 380f).coerceIn(0f, 0.92f)
+                listState.firstVisibleItemIndex == 0 -> {
+                    val off = listState.firstVisibleItemScrollOffset
+                    if (off <= 60) 0f else ((off - 60) / 360f).coerceIn(0f, 0.92f)
+                }
                 else -> 0.95f
             }
         }
     }
 
-    // Initial cold-start focus
-    LaunchedEffect(state.heroItems.isNotEmpty(), state.categories.isNotEmpty(), state.privateMode) {
-        if (!initialFocusGranted) {
+    // Initial cold-start focus: always land on full-screen Hero CTA first so Page 1 opens as pure full-screen poster
+    var heroInitialSnapped by remember { mutableStateOf(false) }
+    LaunchedEffect(state.heroItems.isNotEmpty(), state.categories.isNotEmpty(), state.privateMode, state.restoreFocusSerial) {
+        if (state.restoreFocusSerial > 0 || state.lastFocusedKey.isNotBlank()) {
+            heroInitialSnapped = true
+            initialFocusGranted = true
+        } else if (!state.privateMode && state.heroItems.isNotEmpty() && !heroInitialSnapped) {
+            heroInitialSnapped = true
+            initialFocusGranted = true
+            runCatching { listState.scrollToItem(0, 0) }
+            delay(36L)
+            runCatching { heroCtaRequester.requestFocus() }
+        } else if (!initialFocusGranted && state.privateMode) {
             val target = when {
-                !state.privateMode && state.heroItems.isNotEmpty() -> heroCtaRequester
                 state.categories.isNotEmpty() -> requesterFor("cat-${state.categories.first().id}")
                 else -> sourceBtnRequester
             }
@@ -282,11 +293,17 @@ internal fun KinoComposeHomeScreen(
         }
     }
 
-    // Triple-tap Up / Down quick-jump navigation (3x Up: library -> library tabs -> top; 3x Down: above library -> library tabs)
+    // Triple-tap Up / Down quick-jump navigation (3x Up: library grid -> library tabs -> top; 3x Down: above library -> library tabs)
+    var currentFocusKey by remember { mutableStateOf("") }
+    val notifyFocus: (String) -> Unit = { key ->
+        currentFocusKey = key
+        actions.onFocusKeyChanged(key)
+    }
     var upTapCount by remember { mutableIntStateOf(0) }
     var lastUpTapMs by remember { mutableStateOf(0L) }
     var downTapCount by remember { mutableIntStateOf(0) }
     var lastDownTapMs by remember { mutableStateOf(0L) }
+    var lastTripleJumpMs by remember { mutableStateOf(0L) }
 
     val libraryRows = remember(state.libraryVideos, state.columns) {
         val cols = state.columns.coerceIn(4, 6)
@@ -316,31 +333,17 @@ internal fun KinoComposeHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                // Ultra-light lower-left legibility veil (keeps the entire 16:9 HD poster vivid & unobstructed)
+                // Minimal bottom-edge hairline melt only (zero dark scrim over poster artwork)
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to Color(0x6208090D),
-                                0.22f to Color(0x2208090D),
-                                0.38f to Color.Transparent,
-                                1.0f to Color.Transparent,
-                            ),
-                        ),
-                )
-
-                // Clean bottom feather melt into obsidian canvas
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x1E08090D),
-                                0.14f to Color.Transparent,
-                                0.72f to Color.Transparent,
-                                0.90f to Color(0xA608090D),
-                                1.0f to KinoComposeTokens.BgCanvas,
+                                0.0f to Color.Transparent,
+                                0.75f to Color(0x5208090D),
+                                1.0f to Color(0xCC08090D),
                             ),
                         ),
                 )
@@ -364,18 +367,30 @@ internal fun KinoComposeHomeScreen(
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val now = android.os.SystemClock.uptimeMillis()
+                    val inLibraryHeader = currentFocusKey == "lib-source-btn" ||
+                        currentFocusKey == "lib-filter-btn" ||
+                        currentFocusKey == "lib-filter-clear" ||
+                        currentFocusKey.startsWith("cat-") ||
+                        currentFocusKey.startsWith("flt-") ||
+                        currentFocusKey.startsWith("filter-")
+                    val inLibraryGrid = currentFocusKey.startsWith("lib-") && !inLibraryHeader
                     when (ev.key) {
                         Key.DirectionUp -> {
                             downTapCount = 0
+                            if (now - lastTripleJumpMs < 650L) {
+                                upTapCount = 0
+                                return@onPreviewKeyEvent false
+                            }
                             upTapCount = if (now - lastUpTapMs <= 750L) upTapCount + 1 else 1
                             lastUpTapMs = now
                             if (upTapCount >= 3) {
                                 upTapCount = 0
                                 val curIdx = listState.firstVisibleItemIndex
-                                if (curIdx > libraryWorkbenchIndex) {
+                                if (inLibraryGrid || curIdx > libraryWorkbenchIndex) {
+                                    lastTripleJumpMs = now
                                     coroutineScope.launch {
                                         listState.animateScrollToItem(libraryWorkbenchIndex, 0)
-                                        delay(40L)
+                                        delay(50L)
                                         val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
                                         val ok = focusRegistry[activeCatKey]?.let {
                                             runCatching { it.requestFocus(); true }.getOrDefault(false)
@@ -383,10 +398,11 @@ internal fun KinoComposeHomeScreen(
                                         if (!ok) runCatching { sourceBtnRequester.requestFocus() }
                                     }
                                     true
-                                } else if (curIdx > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                } else if (inLibraryHeader || curIdx > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                    lastTripleJumpMs = now
                                     coroutineScope.launch {
                                         listState.animateScrollToItem(0, 0)
-                                        delay(40L)
+                                        delay(50L)
                                         runCatching { heroCtaRequester.requestFocus() }
                                     }
                                     true
@@ -399,13 +415,18 @@ internal fun KinoComposeHomeScreen(
                         }
                         Key.DirectionDown -> {
                             upTapCount = 0
+                            if (now - lastTripleJumpMs < 650L) {
+                                downTapCount = 0
+                                return@onPreviewKeyEvent false
+                            }
                             downTapCount = if (now - lastDownTapMs <= 750L) downTapCount + 1 else 1
                             lastDownTapMs = now
-                            if (downTapCount >= 3 && listState.firstVisibleItemIndex < libraryWorkbenchIndex) {
+                            if (downTapCount >= 3 && !inLibraryGrid && !inLibraryHeader) {
                                 downTapCount = 0
+                                lastTripleJumpMs = now
                                 coroutineScope.launch {
                                     listState.animateScrollToItem(libraryWorkbenchIndex, 0)
-                                    delay(40L)
+                                    delay(50L)
                                     val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
                                     val ok = focusRegistry[activeCatKey]?.let {
                                         runCatching { it.requestFocus(); true }.getOrDefault(false)
@@ -522,7 +543,7 @@ internal fun KinoComposeHomeScreen(
                                     invertOnFocus = true,
                                     focusScale = 1.035f,
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
-                                    onFocused = { actions.onFocusKeyChanged("hero-cta") },
+                                    onFocused = { notifyFocus("hero-cta") },
                                     modifier = Modifier.onPreviewKeyEvent { ev ->
                                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
@@ -630,7 +651,7 @@ internal fun KinoComposeHomeScreen(
                                             progressFraction = card.progressFraction,
                                             cardWidth = 138.dp,
                                             focusRequester = requesterFor(fKey),
-                                            onFocused = { actions.onFocusKeyChanged(fKey) },
+                                            onFocused = { notifyFocus(fKey) },
                                             onClick = { actions.onOpenHistory(card.entry, fKey) },
                                         )
                                     }
@@ -676,7 +697,7 @@ internal fun KinoComposeHomeScreen(
                                             bottomBadge = video.year,
                                             cardWidth = 138.dp,
                                             focusRequester = requesterFor(fKey),
-                                            onFocused = { actions.onFocusKeyChanged(fKey) },
+                                            onFocused = { notifyFocus(fKey) },
                                             onClick = { actions.onOpenCurated(video, fKey) },
                                         )
                                     }
@@ -720,7 +741,7 @@ internal fun KinoComposeHomeScreen(
                                         bottomBadge = video.year,
                                         cardWidth = 140.dp,
                                         focusRequester = requesterFor(fKey),
-                                        onFocused = { actions.onFocusKeyChanged(fKey) },
+                                        onFocused = { notifyFocus(fKey) },
                                         onClick = { actions.onOpenCurated(video, fKey) },
                                     )
                                 }
@@ -800,7 +821,7 @@ internal fun KinoComposeHomeScreen(
                                 label = "切换来源",
                                 selected = false,
                                 focusRequester = sourceBtnRequester,
-                                onFocused = { actions.onFocusKeyChanged("lib-source-btn") },
+                                onFocused = { notifyFocus("lib-source-btn") },
                                 onClick = actions.onOpenSourcePicker,
                             )
                         }
@@ -817,7 +838,7 @@ internal fun KinoComposeHomeScreen(
                                     label = filterLabel,
                                     selected = state.activeFilterCount > 0 || state.subCategoriesExpanded,
                                     focusRequester = filterBtnRequester,
-                                    onFocused = { actions.onFocusKeyChanged("lib-filter-btn") },
+                                    onFocused = { notifyFocus("lib-filter-btn") },
                                     onClick = actions.onToggleSubCategories,
                                 )
                             }
@@ -849,7 +870,7 @@ internal fun KinoComposeHomeScreen(
                                 label = labelWithHint,
                                 selected = isSelected,
                                 focusRequester = requesterFor(fKey),
-                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                onFocused = { notifyFocus(fKey) },
                                 onClick = { actions.onSelectCategory(cat.id) },
                             )
                         }
@@ -897,7 +918,7 @@ internal fun KinoComposeHomeScreen(
                                                 label = ch.label,
                                                 selected = group.selectedValue == ch.value,
                                                 focusRequester = requesterFor(fKey),
-                                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                                onFocused = { notifyFocus(fKey) },
                                                 onClick = { actions.onSelectFilterChoice(group.key, ch.value) },
                                             )
                                         }
@@ -914,7 +935,7 @@ internal fun KinoComposeHomeScreen(
                                         label = "清空筛选",
                                         selected = false,
                                         focusRequester = requesterFor("lib-filter-clear"),
-                                        onFocused = { actions.onFocusKeyChanged("lib-filter-clear") },
+                                        onFocused = { notifyFocus("lib-filter-clear") },
                                         onClick = actions.onClearFilters,
                                     )
                                 }
@@ -1018,7 +1039,7 @@ internal fun KinoComposeHomeScreen(
                 items = libraryRows,
                 key = { rowIdx, row -> "lib-row-$rowIdx-${row.firstOrNull()?.id.orEmpty()}" },
             ) { rowIdx, rowVideos ->
-                if (rowIdx >= libraryRows.size - 2 && state.hasMore && !state.loading) {
+                if (rowIdx >= libraryRows.size - 3 && state.hasMore && !state.loading) {
                     LaunchedEffect(state.page, state.libraryVideos.size) {
                         actions.onLoadMore()
                     }
@@ -1040,7 +1061,7 @@ internal fun KinoComposeHomeScreen(
                                 topBadge = video.remarks,
                                 bottomBadge = video.year,
                                 focusRequester = requesterFor(fKey),
-                                onFocused = { actions.onFocusKeyChanged(fKey) },
+                                onFocused = { notifyFocus(fKey) },
                                 onClick = { actions.onOpenLibraryVideo(video, fKey) },
                                 modifier = Modifier.weight(1f),
                             )
@@ -1051,9 +1072,14 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 8. Pagination Footer
+            // 8. Seamless Auto-Pagination Footer (no "加载下一页" button)
             if (state.hasMore || state.loading) {
                 item(key = "home-library-footer") {
+                    if (state.hasMore && !state.loading) {
+                        LaunchedEffect(state.page, state.libraryVideos.size) {
+                            actions.onLoadMore()
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1068,23 +1094,6 @@ internal fun KinoComposeHomeScreen(
                                     color = KinoComposeTokens.TextMuted,
                                 ),
                             )
-                        } else {
-                            TvObsidianFocusSurface(
-                                onClick = actions.onLoadMore,
-                                cornerRadius = 999.dp,
-                                restColor = KinoComposeTokens.GlassMid,
-                                restStroke = KinoComposeTokens.StrokeHairline,
-                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
-                            ) { focused ->
-                                BasicText(
-                                    text = "加载下一页",
-                                    style = TextStyle(
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                    ),
-                                )
-                            }
                         }
                     }
                 }

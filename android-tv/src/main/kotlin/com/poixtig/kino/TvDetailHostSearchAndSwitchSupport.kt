@@ -295,7 +295,19 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
             }
         if (bindFirstPlayable) {
-            allSources = TvDetailHost.cardSearchSites(a, allSources, primaryKey)
+            val rawAll = allSources
+            val prioritized = TvDetailHost.cardSearchSites(a, rawAll, primaryKey)
+            // Keep prioritized order (selected source first) and append any remaining searchable sites so
+            // curated/hot items ALWAYS perform a full-source search rather than locking to only the selected source.
+            val merged = ArrayList<Cms.Site>(rawAll.size)
+            val seen = HashSet<String>(rawAll.size * 2)
+            for (site in prioritized) {
+                if (site != null && site.key != null && seen.add(site.key)) merged.add(site)
+            }
+            for (site in rawAll) {
+                if (site != null && site.key != null && seen.add(site.key)) merged.add(site)
+            }
+            allSources = merged
         }
         val orderedSites =
             TvDetailHost.selectPreSearchSources(
@@ -304,7 +316,11 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 excludeKey,
                 if (bindFirstPlayable) allSources.size else TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES
             )
-        val firstBatchSize = min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
+        // Curated/hot cards search ALL available sources concurrently (with selected source prioritized first),
+        // instead of stopping at the first 16 or closing on first bind.
+        val firstBatchSize =
+            if (bindFirstPlayable) orderedSites.size
+            else min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
         val targetSites = orderedSites.subList(0, firstBatchSize)
         val remainingSites = orderedSites.subList(firstBatchSize, orderedSites.size)
         if (targetSites.isEmpty()) {
@@ -326,11 +342,11 @@ internal object TvDetailHostSearchAndSwitchSupport {
         val expandSearch = arrayOfNulls<Runnable>(1)
         val expanded = booleanArrayOf(false)
         val onBound = Runnable {
-            val coord = session.coordinator
-            if (expanded[0] && coord != null) {
-                coord.close()
-                val count = session.snapshot(activeSite[0]?.key).size
-                ui.setPreSearchStatus(if (count == 0) "" else "已聚合 $count 个同名片源")
+            val count = session.snapshot(activeSite[0]?.key).size
+            if (session.completedCount < session.totalPlanned) {
+                ui.setPreSearchStatus("已优先匹配，正在继续全源搜索 (${session.completedCount}/${session.totalPlanned})…")
+            } else {
+                ui.setPreSearchStatus(if (count == 0) "" else "已全源聚合 $count 个同名片源")
             }
             onBoundCallback?.run()
         }
@@ -363,15 +379,21 @@ internal object TvDetailHostSearchAndSwitchSupport {
             }
             val snap = session.candidates(activeSite[0]?.key)
             var nextCand: TvDetailHost.SourceCandidate? = null
+            var primaryCand: TvDetailHost.SourceCandidate? = null
             for (c in snap) {
                 if (c == null || c.site == null || c.site.key == null) continue
                 if (failedBindKeys.contains(c.key())) continue
-                if (Cms.hasReadyLines(c.effectiveVideo())) {
-                    nextCand = c
+                if (primaryKey.isNotEmpty() && c.site.key == primaryKey) {
+                    primaryCand = c
                     break
                 }
-                if (nextCand == null) nextCand = c
+                if (Cms.hasReadyLines(c.effectiveVideo()) && nextCand == null) {
+                    nextCand = c
+                } else if (nextCand == null) {
+                    nextCand = c
+                }
             }
+            if (primaryCand != null) nextCand = primaryCand
             if (nextCand != null) {
                 val chosenCand = nextCand
                 val expectedAttemptSerial = activeSourceRequestSerial[0] + 1
@@ -594,7 +616,7 @@ internal object TvDetailHostSearchAndSwitchSupport {
             }
         val firstSessionMs: Long =
             if (bindFirstPlayable) {
-                ((targetSites.size + 3L) / 4L) * firstRequestMs + 2_000L
+                min(22_000L, max(8_000L, ((targetSites.size + 5L) / 6L) * firstRequestMs + 2_500L))
             } else {
                 TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS.toLong()
             }

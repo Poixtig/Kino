@@ -135,8 +135,10 @@ internal class KinoDetailStateController(
             ?.takeIf { it in 1.0..10.0 }
             ?.let { String.format(Locale.US, "%.1f", it) }
             .orEmpty()
+        val officialDouban = host.officialDetails?.doubanScore ?: 0.0
         val doubanVal = when {
             host.resolvedDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", host.resolvedDouban)
+            officialDouban in 2.0..9.9 -> String.format(Locale.US, "%.1f", officialDouban)
             overrideScore.isNotBlank() -> overrideScore
             v.doubanScore.isNotBlank() && v.doubanScore != "0" && v.doubanScore != "0.0" -> v.doubanScore.trim()
             else -> ""
@@ -162,8 +164,17 @@ internal class KinoDetailStateController(
 
         val factParts = ArrayList<String>(4)
         if (year.isNotBlank()) factParts.add(year)
-        if (v.area.isNotBlank()) factParts.add(v.area.trim())
-        if (v.genre.isNotBlank()) factParts.add(v.genre.trim())
+        if (v.area.isNotBlank()) {
+            val cleanArea = v.area.split(',', '，', '/', '、', '·')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(2)
+                .joinToString(" / ")
+            if (cleanArea.isNotBlank()) factParts.add(cleanArea)
+        }
+        val cleanGenre = formatCleanGenres(v.genre)
+        if (cleanGenre.isNotBlank()) factParts.add(cleanGenre)
         if (host.detectedSeasonCount > 1) factParts.add("共 ${host.detectedSeasonCount} 季")
         val factLine = factParts.joinToString(" · ")
 
@@ -318,6 +329,19 @@ internal class KinoDetailStateController(
             scrapeRevision = host.scrapeRevision,
             refreshSerial = ++serial,
         )
+    }
+
+    private fun formatCleanGenres(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val tokens = raw.split(',', '，', '/', '、', '·', '|', ';', '；', ' ')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.length <= 12 }
+            .distinct()
+        if (tokens.isEmpty()) return ""
+        val noisy = setOf("漫画改", "轻小说改", "小说改", "游戏改", "续作", "原创", "漫改", "轻改", "番剧", "动漫", "动画片")
+        val preferred = tokens.filterNot { it in noisy }
+        val chosen = (if (preferred.isNotEmpty()) preferred else tokens).take(3)
+        return chosen.joinToString(" / ")
     }
 
     private fun pickPreferredChineseSynopsis(vararg candidates: String?): String {

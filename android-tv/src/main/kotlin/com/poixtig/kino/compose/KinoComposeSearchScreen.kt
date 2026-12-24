@@ -10,6 +10,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,8 +28,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,21 +45,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
+import com.poixtig.kino.KinoSearchSuggestClient
 import com.poixtig.kino.MainActivity
 import com.poixtig.kino.PinyinKeyboardModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 internal data class ComposeSearchFilterTab(
     val key: String,
@@ -73,6 +89,7 @@ internal data class KinoComposeSearchUiState(
     val composition: String = "",
     val submitted: String = "",
     val exactMatch: Boolean = false,
+    val groupLabel: String = "全部分组",
     val searching: Boolean = false,
     val finishedSources: Int = 0,
     val totalSources: Int = 0,
@@ -91,12 +108,16 @@ internal data class KinoComposeSearchUiState(
 
 internal class KinoComposeSearchActions(
     val onInputKey: (String) -> Unit,
+    val onSetQueryText: (String) -> Unit,
     val onBackspace: () -> Unit,
     val onClear: () -> Unit,
     val onSubmit: () -> Unit,
+    val onOpenQr: () -> Unit,
+    val onChooseGroup: () -> Unit,
+    val onClearHistory: () -> Unit,
     val onToggleExactMatch: () -> Unit,
     val onPickCandidate: (PinyinKeyboardModel.Candidate) -> Unit,
-    val onPickRecent: (String) -> Unit,
+    val onPickQueryAndSearch: (String) -> Unit,
     val onSelectFilter: (String) -> Unit,
     val onOpenResult: (Cms.Site, Cms.Video) -> Unit,
     val onLoadMore: () -> Unit,
@@ -113,11 +134,16 @@ private val TV_SEARCH_KEYS: List<String> = listOf(
 )
 
 /**
- * Full Jetpack Compose Android TV Global Search screen.
- * Two-pane Apple TV+ x Infuse obsidian design with spring-focus Pinyin keyboard,
- * focus-restoring source filter strip, and 4-column poster wall.
+ * Full Jetpack Compose Android TV Global Search screen modeled on the classic high-efficiency
+ * TV search workbench:
+ * - Compact left keyboard column that fits cleanly inside 540dp TV viewports with zero clipping,
+ *   featuring editable IME text box, Phone QR input, Pinyin candidates, 6x6 A-Z/0-9 keypad,
+ *   and Exact/Fuzzy + Group scope controls.
+ * - Dynamic right panel that is never blank: shows live online title autocomplete suggestions
+ *   (iQIYI + Douban via [KinoSearchSuggestClient]), recent history with one-click clear,
+ *   ranked trending hot picks before search, and source-filtered 4-column poster results after search.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun KinoComposeSearchScreen(
     activity: MainActivity,
@@ -127,14 +153,32 @@ internal fun KinoComposeSearchScreen(
     val firstKeyRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
     var initialFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var inputFocused by remember { mutableStateOf(false) }
+    var liveSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         if (!initialFocused) {
+            delay(30L)
             runCatching {
                 firstKeyRequester.requestFocus()
                 initialFocused = true
             }
         }
+    }
+
+    // Debounced live online title autocomplete (Douban + iQIYI) as user types Pinyin or Chinese
+    LaunchedEffect(state.query) {
+        val q = state.query.trim()
+        if (q.isEmpty()) {
+            liveSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(170L)
+        val fetched = withContext(Dispatchers.IO) {
+            runCatching { KinoSearchSuggestClient.fetch(q, 10) }.getOrDefault(emptyList())
+        }
+        liveSuggestions = fetched
     }
 
     val progressTarget = if (state.totalSources > 0) {
@@ -152,7 +196,7 @@ internal fun KinoComposeSearchScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 36.dp, vertical = 26.dp)
+            .padding(horizontal = 32.dp, vertical = 22.dp)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp &&
                     (ev.key == Key.Back || ev.key == Key.Escape)
@@ -163,139 +207,136 @@ internal fun KinoComposeSearchScreen(
                     false
                 }
             },
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Left Pane: Search Input + Pinyin Candidates + Spring Keyboard + Recent History
+        // ==================== LEFT PANE: Compact Input & Keypad (Zero Overflow on 540dp) ====================
         Column(
             modifier = Modifier
-                .width(326.dp)
+                .width(332.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(20.dp))
                 .background(KinoComposeTokens.PanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Query Capsule
-            Column(
+            // 1. Editable Input Box (supports TV IME, hardware keyboard, voice, QR, and A-Z keypad)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(KinoComposeTokens.GlassLow)
-                    .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val displayQuery = state.query.ifBlank { "输入片名或拼音首字母" }
-                BasicText(
-                    text = displayQuery,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (state.query.isBlank()) KinoComposeTokens.TextMuted else KinoComposeTokens.TextPrimary,
-                    ),
-                )
-                if (state.composition.isNotBlank()) {
-                    BasicText(
-                        text = "拼音：${state.composition}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = KinoComposeTokens.TextSecondary,
-                        ),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (inputFocused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow)
+                    .border(
+                        width = if (inputFocused) 1.6.dp else 1.dp,
+                        color = if (inputFocused) Color.White else KinoComposeTokens.StrokeSpecular,
+                        shape = RoundedCornerShape(12.dp),
                     )
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = { actions.onSetQueryText(it) },
+                        singleLine = true,
+                        cursorBrush = SolidColor(Color.White),
+                        textStyle = TextStyle(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KinoComposeTokens.TextPrimary,
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { actions.onSubmit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { inputFocused = it.isFocused }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.Enter, Key.NumPadEnter -> {
+                                        actions.onSubmit()
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        focusManager.moveFocus(FocusDirection.Down)
+                                        true
+                                    }
+                                    Key.DirectionRight -> {
+                                        if (state.query.isEmpty()) {
+                                            focusManager.moveFocus(FocusDirection.Right)
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    else -> false
+                                }
+                            },
+                        decorationBox = { inner ->
+                            if (state.query.isBlank()) {
+                                BasicText(
+                                    text = "输入片名、拼音或首字母",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        fontSize = 15.sp,
+                                        color = KinoComposeTokens.TextMuted,
+                                    ),
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                    if (state.composition.isNotBlank()) {
+                        BasicText(
+                            text = "拼音：${state.composition}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = KinoComposeTokens.CinemaGold,
+                            ),
+                        )
+                    }
                 }
             }
 
-            // Action Row: Search / Backspace / Clear / Exact Match
+            // 2. Primary Action Row: Search / Backspace / Clear / Phone QR Input
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                TvObsidianFocusSurface(
-                    onClick = actions.onSubmit,
+                SearchActionKey(
+                    label = "搜索",
+                    primary = true,
                     modifier = Modifier.weight(1.25f),
-                    cornerRadius = 11.dp,
-                    restColor = KinoComposeTokens.GlassHigh,
-                    restStroke = KinoComposeTokens.StrokeSpecular,
-                    contentPadding = PaddingValues(vertical = 9.dp),
-                ) { focused ->
-                    BasicText(
-                        text = "搜索",
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                        ),
-                    )
-                }
-                TvObsidianFocusSurface(
+                    onClick = actions.onSubmit,
+                )
+                SearchActionKey(
+                    label = "退格",
+                    primary = false,
+                    modifier = Modifier.weight(1f),
                     onClick = actions.onBackspace,
+                )
+                SearchActionKey(
+                    label = "清空",
+                    primary = false,
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 11.dp,
-                    restColor = KinoComposeTokens.GlassLow,
-                    restStroke = KinoComposeTokens.StrokeHairline,
-                    contentPadding = PaddingValues(vertical = 9.dp),
-                ) { focused ->
-                    BasicText(
-                        text = "退格",
-                        style = TextStyle(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
-                        ),
-                    )
-                }
-                TvObsidianFocusSurface(
                     onClick = actions.onClear,
+                )
+                SearchActionKey(
+                    label = "扫码",
+                    primary = false,
                     modifier = Modifier.weight(1f),
-                    cornerRadius = 11.dp,
-                    restColor = KinoComposeTokens.GlassLow,
-                    restStroke = KinoComposeTokens.StrokeHairline,
-                    contentPadding = PaddingValues(vertical = 9.dp),
-                ) { focused ->
-                    BasicText(
-                        text = "清空",
-                        style = TextStyle(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
-                        ),
-                    )
-                }
-                TvObsidianFocusSurface(
-                    onClick = actions.onToggleExactMatch,
-                    modifier = Modifier.weight(1f),
-                    cornerRadius = 11.dp,
-                    restColor = if (state.exactMatch) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow,
-                    restStroke = if (state.exactMatch) KinoComposeTokens.StrokeSpecular else KinoComposeTokens.StrokeHairline,
-                    contentPadding = PaddingValues(vertical = 9.dp),
-                ) { focused ->
-                    BasicText(
-                        text = if (state.exactMatch) "精确" else "模糊",
-                        style = TextStyle(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = when {
-                                focused -> KinoComposeTokens.TextOnFocus
-                                state.exactMatch -> KinoComposeTokens.TextPrimary
-                                else -> KinoComposeTokens.TextSecondary
-                            },
-                        ),
-                    )
-                }
+                    onClick = actions.onOpenQr,
+                )
             }
 
-            // Pinyin Candidates Strip (when composing)
+            // 3. Pinyin Candidate Strip (shown when composing Pinyin)
             if (state.candidates.isNotEmpty()) {
                 LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     itemsIndexed(
                         items = state.candidates.take(12),
@@ -303,15 +344,16 @@ internal fun KinoComposeSearchScreen(
                     ) { _, candidate ->
                         TvObsidianFocusSurface(
                             onClick = { actions.onPickCandidate(candidate) },
-                            cornerRadius = 10.dp,
+                            cornerRadius = 9.dp,
                             restColor = KinoComposeTokens.GlassMid,
                             restStroke = KinoComposeTokens.StrokeHairline,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            focusScale = 1.04f,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
                         ) { focused ->
                             BasicText(
                                 text = candidate.text,
                                 style = TextStyle(
-                                    fontSize = 14.sp,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                                 ),
@@ -321,16 +363,16 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            // 6x6 Spring-Focus A-Z / 0-9 Keyboard Grid
+            // 4. Compact 6x6 A-Z / 0-9 Keypad (34dp key height -> zero vertical clipping on 540dp TV)
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 val rows = remember { TV_SEARCH_KEYS.chunked(6) }
                 rows.forEachIndexed { rowIdx, rowKeys ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         rowKeys.forEachIndexed { colIdx, keyLabel ->
                             val isFirst = rowIdx == 0 && colIdx == 0
@@ -338,18 +380,18 @@ internal fun KinoComposeSearchScreen(
                                 onClick = { actions.onInputKey(keyLabel) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(40.dp),
+                                    .height(35.dp),
                                 focusRequester = if (isFirst) firstKeyRequester else null,
-                                cornerRadius = 10.dp,
+                                cornerRadius = 9.dp,
                                 restColor = KinoComposeTokens.GlassLow,
                                 restStroke = KinoComposeTokens.StrokeHairline,
-                                focusScale = 1.08f,
+                                focusScale = 1.05f,
                                 contentPadding = PaddingValues(0.dp),
                             ) { focused ->
                                 BasicText(
                                     text = keyLabel,
                                     style = TextStyle(
-                                        fontSize = 14.5.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                                         fontFeatureSettings = "tnum",
@@ -361,72 +403,37 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            // Recent Searches Strip
-            if (state.recentQueries.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                BasicText(
-                    text = "最近搜索",
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KinoComposeTokens.TextMuted,
-                    ),
-                )
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(
-                        items = state.recentQueries.take(10),
-                        key = { idx, q -> "recent:$q:$idx" },
-                    ) { _, recent ->
-                        TvComposeFilterChip(
-                            label = recent,
-                            selected = false,
-                            onClick = { actions.onPickRecent(recent) },
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.weight(1f))
 
-            // Trending Hot Search Words Strip (最近热门)
-            if (state.trendingQueries.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                BasicText(
-                    text = "最近热门",
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KinoComposeTokens.CinemaGold,
-                    ),
+            // 5. Compact Bottom Utility Row: Exact/Fuzzy + Group Scope
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SearchActionKey(
+                    label = if (state.exactMatch) "精确匹配" else "模糊匹配",
+                    primary = state.exactMatch,
+                    modifier = Modifier.weight(1f),
+                    onClick = actions.onToggleExactMatch,
                 )
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(
-                        items = state.trendingQueries.take(12),
-                        key = { idx, q -> "hot:$q:$idx" },
-                    ) { _, hot ->
-                        TvComposeFilterChip(
-                            label = hot,
-                            selected = false,
-                            onClick = { actions.onPickRecent(hot) },
-                        )
-                    }
-                }
+                SearchActionKey(
+                    label = state.groupLabel,
+                    primary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = actions.onChooseGroup,
+                )
             }
         }
 
-        // Right Pane: Header + Source Filters + 4-Column Spring Poster Wall
+        // ==================== RIGHT PANE: Live Suggestions + Discovery / Results ====================
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Header & Progress
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Header & Live Progress
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -437,7 +444,7 @@ internal fun KinoComposeSearchScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            fontSize = 22.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                             color = KinoComposeTokens.TextPrimary,
                         ),
@@ -470,12 +477,40 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            // Source Filter Pills (with focusRestorer)
+            // Live Online Title Autocomplete Strip (always available while typing!)
+            if (liveSuggestions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BasicText(
+                        text = "搜索联想",
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KinoComposeTokens.CinemaGold,
+                        ),
+                    )
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(
+                            items = liveSuggestions,
+                            key = { idx, s -> "sug:$s:$idx" },
+                        ) { _, title ->
+                            TvComposeFilterChip(
+                                label = title,
+                                selected = false,
+                                onClick = { actions.onPickQueryAndSearch(title) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Source Filter Pills (when results exist)
             if (state.filters.isNotEmpty() && state.submitted.isNotBlank()) {
                 LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
                         items = state.filters,
@@ -491,36 +526,89 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            // Results Wall or Idle/Empty State
+            // Main Right Body: Discovery (Recent + Hot Grid) OR Results Poster Wall
             if (state.submitted.isBlank()) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(KinoComposeTokens.GlassLow)
-                        .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
-                        .padding(28.dp),
-                    contentAlignment = Alignment.Center,
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 2.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        BasicText(
-                            text = "全片源即时聚合搜索",
-                            style = TextStyle(
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KinoComposeTokens.TextPrimary,
-                            ),
-                        )
-                        BasicText(
-                            text = "在左侧输入片名或拼音首字母，按“搜索”即可同时检索已启用的全部来源。",
-                            style = TextStyle(
-                                fontSize = 13.5.sp,
-                                color = KinoComposeTokens.TextSecondary,
-                            ),
-                        )
+                    // Recent Searches
+                    if (state.recentQueries.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                BasicText(
+                                    text = "最近搜索",
+                                    style = TextStyle(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = KinoComposeTokens.TextPrimary,
+                                    ),
+                                )
+                                TvComposeFilterChip(
+                                    label = "清空历史",
+                                    selected = false,
+                                    onClick = actions.onClearHistory,
+                                )
+                            }
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                state.recentQueries.take(8).forEach { recent ->
+                                    TvComposeFilterChip(
+                                        label = recent,
+                                        selected = false,
+                                        onClick = { actions.onPickQueryAndSearch(recent) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Trending Hot Search Grid (2-column ranked cards)
+                    if (state.trendingQueries.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BasicText(
+                                text = "大家都在搜",
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KinoComposeTokens.TextPrimary,
+                                ),
+                            )
+                            val hotRows = remember(state.trendingQueries) {
+                                state.trendingQueries.take(12).chunked(2)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                hotRows.forEachIndexed { rIdx, pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        pair.forEachIndexed { cIdx, title ->
+                                            val rank = rIdx * 2 + cIdx + 1
+                                            HotSearchRankCard(
+                                                rank = rank,
+                                                title = title,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { actions.onPickQueryAndSearch(title) },
+                                            )
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             } else if (state.items.isEmpty()) {
@@ -538,7 +626,7 @@ internal fun KinoComposeSearchScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         BasicText(
-                            text = if (state.searching) "正在并发检索片源…" else "未找到匹配影片",
+                            text = if (state.searching) "正在并发检索全部片源…" else "未找到匹配影片",
                             style = TextStyle(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -578,11 +666,10 @@ internal fun KinoComposeSearchScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     state = gridState,
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp, start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp, start = 2.dp, end = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     itemsIndexed(
                         items = state.items,
@@ -608,9 +695,9 @@ internal fun KinoComposeSearchScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 10.dp),
+                                    .padding(top = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 if (state.canLoadMore) {
                                     TvObsidianFocusSurface(
@@ -618,7 +705,7 @@ internal fun KinoComposeSearchScreen(
                                         cornerRadius = 999.dp,
                                         restColor = KinoComposeTokens.GlassMid,
                                         restStroke = KinoComposeTokens.StrokeSpecular,
-                                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+                                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 9.dp),
                                     ) { focused ->
                                         BasicText(
                                             text = state.loadMoreLabel,
@@ -642,6 +729,88 @@ internal fun KinoComposeSearchScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SearchActionKey(
+    label: String,
+    primary: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    TvObsidianFocusSurface(
+        onClick = onClick,
+        modifier = modifier,
+        cornerRadius = 10.dp,
+        restColor = if (primary) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow,
+        restStroke = if (primary) KinoComposeTokens.StrokeSpecular else KinoComposeTokens.StrokeHairline,
+        focusScale = 1.04f,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+    ) { focused ->
+        BasicText(
+            text = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontSize = 12.5.sp,
+                fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium,
+                color = when {
+                    focused -> KinoComposeTokens.TextOnFocus
+                    primary -> KinoComposeTokens.TextPrimary
+                    else -> KinoComposeTokens.TextSecondary
+                },
+            ),
+        )
+    }
+}
+
+@Composable
+private fun HotSearchRankCard(
+    rank: Int,
+    title: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    TvObsidianFocusSurface(
+        onClick = onClick,
+        modifier = modifier,
+        cornerRadius = 12.dp,
+        restColor = KinoComposeTokens.GlassLow,
+        restStroke = KinoComposeTokens.StrokeHairline,
+        focusScale = 1.025f,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) { focused ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BasicText(
+                text = rank.toString().padStart(2, '0'),
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    color = when {
+                        focused -> KinoComposeTokens.TextOnFocus
+                        rank <= 3 -> KinoComposeTokens.CinemaGold
+                        else -> KinoComposeTokens.TextMuted
+                    },
+                ),
+            )
+            BasicText(
+                text = title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                ),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

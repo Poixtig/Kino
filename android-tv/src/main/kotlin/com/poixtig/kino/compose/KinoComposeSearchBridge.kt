@@ -10,14 +10,15 @@ import androidx.compose.ui.platform.ComposeView
 import com.poixtig.kino.GlobalSearchScreen
 import com.poixtig.kino.KinoSearchGroupAndHistory
 import com.poixtig.kino.KinoSearchResultsController
+import com.poixtig.kino.Prefs
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.SourceDisplayName
 import com.poixtig.kino.TvCuratedHome
 import com.poixtig.kino.TvEpisodeFirstPaint
 
 /**
- * Bridges [GlobalSearchScreen] multi-source search coordinator & Pinyin keyboard state
- * to [KinoComposeSearchScreen] on Android TV.
+ * Bridges [GlobalSearchScreen] multi-source search coordinator, Pinyin keyboard state,
+ * phone QR input, group filter, and search history to [KinoComposeSearchScreen] on Android TV.
  */
 internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private val uiState: MutableState<KinoComposeSearchUiState> = mutableStateOf(KinoComposeSearchUiState())
@@ -43,6 +44,12 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 host.changed(true)
                 sync()
             },
+            onSetQueryText = { text ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                kb.set(text)
+                host.changed(true)
+                sync()
+            },
             onBackspace = {
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
                 kb.backspace()
@@ -56,9 +63,20 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 sync()
             },
             onSubmit = {
-                // Keep focus inside Compose search UI instead of shifting to hidden legacy View
                 host.submit(false)
                 sync()
+            },
+            onOpenQr = {
+                host.showQrDialog(false)
+            },
+            onChooseGroup = {
+                KinoSearchGroupAndHistory.chooseSearchGroup(host)
+            },
+            onClearHistory = {
+                if (!a.privateMode && a.prefs != null) {
+                    a.prefs.edit().putString(Prefs.GLOBAL_SEARCH_HISTORY, "[]").apply()
+                    sync()
+                }
             },
             onToggleExactMatch = {
                 host.setExactMatchMode(!host.exactMatchMode)
@@ -70,11 +88,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 host.changed(true)
                 sync()
             },
-            onPickRecent = { query ->
+            onPickQueryAndSearch = { query ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
                 kb.set(query)
                 host.changed(true)
-                host.submit(true)
+                host.submit(false)
                 sync()
             },
             onSelectFilter = { key ->
@@ -143,7 +161,6 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             }
         }
 
-        // Collect currently visible ranked cards from GlobalSearchScreen
         val ranked = if (host.submitted.isNotBlank()) {
             KinoSearchResultsController.collectRankedHitsForFilter(host, host.activeFilter)
         } else {
@@ -168,6 +185,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         val canLoadMore = host.moreResults?.visibility == View.VISIBLE
         val moreLabel = host.moreResults?.text?.toString().orEmpty().ifBlank { "展开更多结果" }
         val hintText = host.resultHint?.text?.toString().orEmpty()
+        val groupLabel = host.groupScopeButton?.text?.toString().orEmpty().ifBlank { "全部分组" }
 
         uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),
@@ -175,13 +193,13 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             composition = kb?.composition().orEmpty(),
             submitted = host.submitted,
             exactMatch = host.exactMatchMode,
+            groupLabel = groupLabel,
             searching = host.submitted.isNotBlank() && host.finished < host.sourceCount,
             finishedSources = host.finished,
             totalSources = host.sourceCount,
             totalHits = totalHits,
             candidates = kb?.candidates() ?: emptyList(),
             recentQueries = recent,
-
             trendingQueries = run {
                 val snap = TvCuratedHome.peekOrSeed(host.a)
                 val out = ArrayList<String>(12)

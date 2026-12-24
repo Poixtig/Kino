@@ -60,6 +60,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,20 +153,31 @@ internal object KinoComposeSystemToolModals {
                     if (dialog.isShowing) dialog.dismiss()
                 },
             ) {
+                val isCompactConfirm = itemsList.isEmpty() && !spec.wide && (spec.message?.length ?: 0) <= 90
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 480.dp, max = if (spec.wide) 780.dp else 640.dp)
+                        .widthIn(
+                            min = if (isCompactConfirm) 336.dp else 440.dp,
+                            max = if (isCompactConfirm) 412.dp else if (spec.wide) 740.dp else 560.dp,
+                        )
                         .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF4121722))
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
-                        .padding(24.dp),
+                        .padding(horizontal = if (isCompactConfirm) 28.dp else 24.dp, vertical = 22.dp),
+                    horizontalAlignment = if (isCompactConfirm) Alignment.CenterHorizontally else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (!spec.title.isNullOrBlank()) {
                         BasicText(
                             text = spec.title.orEmpty(),
-                            style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = if (isCompactConfirm) 19.sp else 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = if (isCompactConfirm) TextAlign.Center else TextAlign.Start,
+                            ),
+                            modifier = if (isCompactConfirm) Modifier.fillMaxWidth() else Modifier,
                         )
                     }
                     if (!spec.message.isNullOrBlank()) {
@@ -176,10 +188,17 @@ internal object KinoComposeSystemToolModals {
                                 .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState())
                                 .let { if (focusMsg) it.focusRequester(firstFocus).focusable() else it },
+                            horizontalAlignment = if (isCompactConfirm) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
                             BasicText(
                                 text = spec.message.orEmpty(),
-                                style = TextStyle(color = Color(0xFFCED7E6), fontSize = 14.5.sp, lineHeight = 22.sp),
+                                style = TextStyle(
+                                    color = Color(0xFFCED7E6),
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 22.sp,
+                                    textAlign = if (isCompactConfirm) TextAlign.Center else TextAlign.Start,
+                                ),
+                                modifier = if (isCompactConfirm) Modifier.fillMaxWidth() else Modifier,
                             )
                         }
                     }
@@ -206,9 +225,10 @@ internal object KinoComposeSystemToolModals {
                         }
                     }
                     if (orderedCodes.isNotEmpty()) {
+                        if (isCompactConfirm) Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = if (isCompactConfirm) Arrangement.Center else Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             orderedCodes.forEachIndexed { idx, code ->

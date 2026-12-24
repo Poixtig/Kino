@@ -240,7 +240,7 @@ internal fun KinoComposeHomeScreen(
     val coroutineScope = rememberCoroutineScope()
     val hasHeroItem = !state.privateMode && activeHeroModel != null && activeHeroVideo != null
     val hasRow1Item = !state.privateMode && (state.continueWatching.isNotEmpty() || state.hotDramas.isNotEmpty())
-    val curatedShelfCount = if (state.privateMode) 0 else state.mergedShelves.count { it.leftItems.isNotEmpty() || it.rightItems.isNotEmpty() }
+    val curatedShelfCount = if (state.privateMode) 0 else state.mergedShelves.count { it.items.isNotEmpty() }
     val libraryWorkbenchIndex = (if (hasHeroItem) 1 else 0) + (if (hasRow1Item) 1 else 0) + curatedShelfCount
     val libraryRowsStartIndex = libraryWorkbenchIndex + 1 +
         (if (state.errorDetail.isNotBlank()) 1 else 0) +

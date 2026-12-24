@@ -197,9 +197,9 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                     }
                 }
                 if (snap != null) {
-                    push(snap.dramas)
-                    push(snap.movies)
-                    push(snap.anime)
+                    push(snap.hotDramas)
+                    push(snap.hotMovies)
+                    push(snap.hotAnime)
                 }
                 if (out.isEmpty()) {
                     out.addAll(listOf("庆余年", "繁花", "漫长的季节", "唐朝诡事录", "鬼灭之刃", "葬送的芙莉莲"))

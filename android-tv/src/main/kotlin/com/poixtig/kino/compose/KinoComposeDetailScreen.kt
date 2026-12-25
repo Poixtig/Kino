@@ -251,10 +251,10 @@ internal fun KinoComposeDetailScreen(
         if (filteredEpisodes.size <= EPISODE_GROUP_SIZE) 1
         else (filteredEpisodes.size + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE
     }
-    var showAllEpisodes by remember(state.video.id, state.activeLineIndex, state.descending) {
+    var showAllEpisodes by remember(state.video?.id, state.activeLineIndex, state.descending) {
         mutableStateOf(false)
     }
-    var selectedGroup by remember(state.video.id, state.activeLineIndex, state.descending) {
+    var selectedGroup by remember(state.video?.id, state.activeLineIndex, state.descending) {
         val currentIdx = filteredEpisodes.indexOfFirst { it.isCurrent }
         mutableIntStateOf(if (currentIdx >= 0) currentIdx / EPISODE_GROUP_SIZE else 0)
     }

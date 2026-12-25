@@ -127,7 +127,7 @@ object TvTmdbArtworkClient {
         @JvmField val seasonSpans: List<SeasonSpan> =
             if (seasonSpans == null) Collections.emptyList()
             else Collections.unmodifiableList(ArrayList(seasonSpans))
-        @JvmField val overview: String = overview?.trim() ?: 
+        @JvmField val overview: String = overview?.trim() ?: ""
 
         fun hasBackdrop(): Boolean = backdropUrl.isNotEmpty()
 
@@ -153,7 +153,7 @@ object TvTmdbArtworkClient {
                 seasonEpisodeCount,
                 seasonPosterUrl,
                 seasonSpans,
-                root.optString("overview", "").trim()
+                overview
             )
     }
 
@@ -1822,7 +1822,8 @@ object TvTmdbArtworkClient {
                 seasonVoteAverage,
                 seasonEpisodeCount,
                 seasonPosterUrl,
-                seasonSpans
+                seasonSpans,
+                root.optString("overview", "").trim()
             )
         } catch (_: Exception) {
             null

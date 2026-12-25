@@ -115,11 +115,24 @@ internal object KinoComposePlaybackToolModals {
                 if (dlg.isShowing) dlg.dismiss()
             }
         }
+        composeView.isFocusable = false
+        composeView.isFocusableInTouchMode = false
+        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dlg.setContentView(composeView)
+        dlg.onWindowFocusGained = {
+            composeView.post {
+                composeView.getChildAt(0)?.requestFocus()
+            }
+        }
+        dlg.setOnShowListener {
+            composeView.post {
+                composeView.getChildAt(0)?.requestFocus()
+            }
+        }
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "playback-tool-compose")
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
@@ -980,26 +993,28 @@ internal object KinoComposePlaybackToolModals {
         primary: Boolean = false,
         selected: Boolean = false,
         danger: Boolean = false,
+        forceFocusedVisual: Boolean = false,
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
+        val showFocused = focused || forceFocusedVisual
         val shape = RoundedCornerShape(999.dp)
         val scale by animateFloatAsState(
-            targetValue = if (focused) 1.02f else 1f,
+            targetValue = if (showFocused) 1.015f else 1f,
             animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
             label = "modalPillScale",
         )
         val bg = when {
-            focused && danger -> Color(0xFFD84A4A)
-            focused -> Color(0xFFF4F6FA)
+            showFocused && danger -> Color(0xFFD84A4A)
+            showFocused -> Color(0xFFF4F6FA)
             primary -> KinoComposeTokens.LiquidGlassButtonPrimary
             selected -> Color(0x33FFFFFF)
             danger -> Color(0x2AD84A4A)
             else -> KinoComposeTokens.LiquidGlassButtonRest
         }
         val fg = when {
-            focused && danger -> Color.White
-            focused -> Color(0xFF0C1018)
+            showFocused && danger -> Color.White
+            showFocused -> Color(0xFF0C1018)
             danger -> Color(0xFFFFB2B2)
             else -> Color(0xFFF2F5FA)
         }
@@ -1012,8 +1027,8 @@ internal object KinoComposePlaybackToolModals {
                 .clip(shape)
                 .background(bg)
                 .border(
-                    width = if (focused || selected) 1.5.dp else 1.dp,
-                    color = if (focused) Color.White else if (selected) Color(0x88FFFFFF) else Color(0x38FFFFFF),
+                    width = if (showFocused || selected) 1.5.dp else 1.dp,
+                    color = if (showFocused) Color.White else if (selected) Color(0x88FFFFFF) else Color(0x38FFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused || it.hasFocus }
@@ -1041,34 +1056,27 @@ internal object KinoComposePlaybackToolModals {
         subtitle: String,
         modifier: Modifier = Modifier,
         selected: Boolean = false,
+        forceFocusedVisual: Boolean = false,
         onFocused: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
+        val showFocused = focused || forceFocusedVisual
         val shape = RoundedCornerShape(14.dp)
-        val scale by animateFloatAsState(
-            targetValue = if (focused) 1.0f else 1f,
-            animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
-            label = "modalRowScale",
-        )
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .clip(shape)
                 .background(
                     when {
-                        focused -> Color(0xFFF4F6FA)
-                        selected -> Color(0x32FFFFFF)
-                        else -> Color(0x1EFFFFFF)
+                        showFocused -> Color(0xFFF4F6FA)
+                        selected -> Color(0x2EFFFFFF)
+                        else -> Color(0x1AFFFFFF)
                     },
                 )
                 .border(
-                    width = if (focused) 1.5.dp else 1.dp,
-                    color = if (focused) Color.White else if (selected) Color(0x55FFFFFF) else Color(0x2EFFFFFF),
+                    width = if (showFocused) 1.5.dp else 1.dp,
+                    color = if (showFocused) Color.White else if (selected) Color(0x55FFFFFF) else Color(0x28FFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged {
@@ -1092,7 +1100,7 @@ internal object KinoComposePlaybackToolModals {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xFF0C1018) else Color.White,
+                        color = if (showFocused) Color(0xFF0C1018) else Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
@@ -1103,7 +1111,7 @@ internal object KinoComposePlaybackToolModals {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = if (focused) Color(0xFF3A4458) else Color(0xFFA0ACC2),
+                            color = if (showFocused) Color(0xFF3A4458) else Color(0xFFA0ACC2),
                             fontSize = 12.sp,
                         ),
                     )

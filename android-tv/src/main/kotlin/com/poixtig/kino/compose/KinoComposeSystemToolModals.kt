@@ -120,9 +120,14 @@ internal object KinoComposeSystemToolModals {
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dlg.setContentView(composeView)
+        dlg.onWindowFocusGained = {
+            composeView.post {
+                composeView.getChildAt(0)?.requestFocus()
+            }
+        }
         dlg.setOnShowListener {
             composeView.post {
-                composeView.getChildAt(0)?.requestFocusFromTouch()
+                composeView.getChildAt(0)?.requestFocus()
             }
         }
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "system-tool-compose")
@@ -160,21 +165,23 @@ internal object KinoComposeSystemToolModals {
         }
 
         var hostViewRef: ViewGroup? = null
+        val windowFocusTick = mutableIntStateOf(0)
         val composeView = KinoComposeHostBridge.createComposeView(a) {
             val firstFocus = remember { FocusRequester() }
             val anyFocused = remember { mutableStateOf(false) }
             val inputModeManager = LocalInputModeManager.current
             val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIdx)
-            LaunchedEffect(Unit) {
+            val kick = windowFocusTick.intValue
+            LaunchedEffect(kick) {
                 if (itemsList.isNotEmpty()) {
                     runCatching { listState.scrollToItem(initialItemIdx) }
                 }
-                val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
+                val retryDelays = longArrayOf(16L, 64L, 150L, 280L)
                 for (waitMs in retryDelays) {
                     delay(waitMs)
                     if (anyFocused.value) break
                     runCatching {
-                        hostViewRef?.getChildAt(0)?.requestFocusFromTouch()
+                        hostViewRef?.getChildAt(0)?.requestFocus()
                         inputModeManager.requestInputMode(InputMode.Keyboard)
                         firstFocus.requestFocus()
                     }
@@ -246,9 +253,8 @@ internal object KinoComposeSystemToolModals {
                             state = listState,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
-                                .clipToBounds(),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                .weight(1f, fill = false),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(itemsList) { idx, label ->
@@ -259,6 +265,7 @@ internal object KinoComposeSystemToolModals {
                                     title = label,
                                     subtitle = if (idx == spec.selected) "当前已选" else "",
                                     selected = idx == spec.selected,
+                                    forceFocusedVisual = isInitial && !anyFocused.value,
                                     modifier = (if (isInitial) Modifier.focusRequester(firstFocus) else Modifier)
                                         .onPreviewKeyEvent { ev ->
                                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -293,6 +300,7 @@ internal object KinoComposeSystemToolModals {
                                 KinoComposePlaybackToolModals.ModalPillButton(
                                     text = label,
                                     primary = code == -1,
+                                    forceFocusedVisual = shouldFocus && !anyFocused.value,
                                     modifier = if (shouldFocus) baseBtnMod.focusRequester(firstFocus) else baseBtnMod,
                                     onClick = {
                                         if (dialog.isShowing) dialog.dismiss()
@@ -314,9 +322,16 @@ internal object KinoComposeSystemToolModals {
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dialog.setContentView(composeView)
+        dialog.onWindowFocusGained = {
+            composeView.post {
+                composeView.getChildAt(0)?.requestFocus()
+                windowFocusTick.intValue++
+            }
+        }
         dialog.setOnShowListener {
             composeView.post {
-                composeView.getChildAt(0)?.requestFocusFromTouch()
+                composeView.getChildAt(0)?.requestFocus()
+                windowFocusTick.intValue++
             }
         }
     }
@@ -848,6 +863,7 @@ internal object KinoComposeSystemToolModals {
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "扫码导出",
                             primary = true,
+                            forceFocusedVisual = !anyFocused.value,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)

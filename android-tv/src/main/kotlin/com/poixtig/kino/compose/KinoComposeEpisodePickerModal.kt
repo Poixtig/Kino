@@ -148,7 +148,7 @@ internal object KinoComposeEpisodePickerModal {
                 fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
                 isPlaybackActive = isPlaybackActive,
-                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocusFromTouch() },
+                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocus() },
                 onSelectEpisode = { idx ->
                     val target = episodes.getOrNull(idx) ?: return@EpisodePickerModalContent
                     dlg.dismiss()
@@ -184,7 +184,7 @@ internal object KinoComposeEpisodePickerModal {
         )
         dlg.setOnShowListener {
             cv.post {
-                cv.getChildAt(0)?.requestFocusFromTouch()
+                cv.getChildAt(0)?.requestFocus()
             }
         }
         dlg.window?.let { w ->

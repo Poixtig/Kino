@@ -45,7 +45,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -59,6 +62,7 @@ import com.poixtig.kino.MainActivity
 import com.poixtig.kino.PlayerBubble
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.TvRemoteDialog
 import kotlinx.coroutines.delay
 
 /**
@@ -78,7 +82,7 @@ internal object KinoComposePlayerBubble {
         message: String?,
         onCancelBack: Runnable?,
     ): Dialog {
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = TvRemoteDialog(a)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -86,6 +90,8 @@ internal object KinoComposePlayerBubble {
         var actionInvoked = false
         var backInvoked = false
         var focusToken: TvDialogFocusCoordinator.Token? = null
+        var hostViewRef: ViewGroup? = null
+        val windowFocusTick = mutableIntStateOf(0)
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
             PlayerBubbleOverlayContent(
@@ -95,6 +101,8 @@ internal object KinoComposePlayerBubble {
                 message = message?.trim().orEmpty(),
                 rows = rows,
                 initialFocusActionIndex = initialFocusActionIndex,
+                windowFocusTick = windowFocusTick.intValue,
+                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocus() },
                 onSelectAction = { actionIdx ->
                     actionInvoked = true
                     dlg.dismiss()
@@ -107,6 +115,10 @@ internal object KinoComposePlayerBubble {
             )
         }
 
+        hostViewRef = cv
+        cv.isFocusable = false
+        cv.isFocusableInTouchMode = false
+        cv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         dlg.setContentView(
             cv,
             ViewGroup.LayoutParams(
@@ -114,9 +126,22 @@ internal object KinoComposePlayerBubble {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        dlg.onWindowFocusGained = {
+            cv.post {
+                cv.getChildAt(0)?.requestFocus()
+                windowFocusTick.intValue++
+            }
+        }
+        dlg.setOnShowListener {
+            cv.post {
+                cv.getChildAt(0)?.requestFocus()
+                windowFocusTick.intValue++
+            }
+        }
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             w.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -143,6 +168,8 @@ private fun PlayerBubbleOverlayContent(
     message: String,
     rows: List<PlayerBubble.Row>,
     initialFocusActionIndex: Int,
+    windowFocusTick: Int,
+    requestHostFocus: () -> Unit,
     onSelectAction: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -157,14 +184,21 @@ private fun PlayerBubbleOverlayContent(
         }
     }
     val targetFocusRequester = remember(focusIndex) { FocusRequester() }
+    val anyFocused = remember { mutableStateOf(false) }
+    val inputModeManager = LocalInputModeManager.current
 
-    LaunchedEffect(focusIndex, rows.size) {
+    LaunchedEffect(focusIndex, rows.size, windowFocusTick) {
         if (rows.isNotEmpty()) {
-            listState.scrollToItem((focusIndex - 2).coerceAtLeast(0))
-            delay(50)
-            try {
-                targetFocusRequester.requestFocus()
-            } catch (_: Throwable) {
+            runCatching { listState.scrollToItem((focusIndex - 2).coerceAtLeast(0)) }
+            val retryDelays = longArrayOf(16L, 64L, 150L, 280L)
+            for (waitMs in retryDelays) {
+                delay(waitMs)
+                if (anyFocused.value) break
+                runCatching {
+                    requestHostFocus()
+                    inputModeManager.requestInputMode(InputMode.Keyboard)
+                    targetFocusRequester.requestFocus()
+                }
             }
         }
     }
@@ -172,12 +206,7 @@ private fun PlayerBubbleOverlayContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x5A000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onBack,
-            )
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp &&
                     (ev.key == Key.Back || ev.key == Key.Escape)
@@ -198,11 +227,7 @@ private fun PlayerBubbleOverlayContent(
                 .clip(RoundedCornerShape(24.dp))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(24.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -269,8 +294,8 @@ private fun PlayerBubbleOverlayContent(
             val lastActionIdx = remember(rows) { rows.indexOfLast { !it.header } }
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
-                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 itemsIndexed(rows) { index, row ->
@@ -292,6 +317,7 @@ private fun PlayerBubbleOverlayContent(
                             label = row.label.removePrefix("✓").trim(),
                             checked = row.checked,
                             focusRequester = if (index == focusIndex) targetFocusRequester else null,
+                            forceFocusedVisual = index == focusIndex && !anyFocused.value,
                             isFirst = index == firstActionIdx,
                             isLast = index == lastActionIdx,
                             onClick = { onSelectAction(row.actionIndex) },
@@ -309,24 +335,21 @@ private fun PlayerBubbleOptionRow(
     label: String,
     checked: Boolean,
     focusRequester: FocusRequester?,
+    forceFocusedVisual: Boolean = false,
     isFirst: Boolean = false,
     isLast: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.02f else 1f,
-        animationSpec = tween(110, easing = FastOutSlowInEasing),
-        label = "playerBubbleRowScale",
-    )
+    val showFocused = focused || forceFocusedVisual
     val bg = when {
-        focused -> KinoComposeTokens.FocusFillPearl
+        showFocused -> KinoComposeTokens.FocusFillPearl
         checked -> Color(0x28FFFFFF)
         else -> Color(0x14FFFFFF)
     }
-    val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
+    val textColor = if (showFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
     val borderColor = when {
-        focused -> Color.White
+        showFocused -> Color.White
         checked -> Color(0x66FFFFFF)
         else -> Color(0x18FFFFFF)
     }
@@ -335,14 +358,10 @@ private fun PlayerBubbleOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused }
+            .border(if (showFocused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -350,6 +369,10 @@ private fun PlayerBubbleOptionRow(
                     Key.DirectionDown -> isLast
                     else -> false
                 }
+            }
+            .tvConfirmKey {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -369,7 +392,7 @@ private fun PlayerBubbleOptionRow(
             style = TextStyle(
                 color = textColor,
                 fontSize = 15.sp,
-                fontWeight = if (checked || focused) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (checked || showFocused) FontWeight.SemiBold else FontWeight.Normal,
                 lineHeight = 20.sp,
             ),
             modifier = Modifier.weight(1f),
@@ -378,7 +401,7 @@ private fun PlayerBubbleOptionRow(
             BasicText(
                 text = "✓",
                 style = TextStyle(
-                    color = if (focused) KinoComposeTokens.TextOnFocus else Color(0xFF93C5FD),
+                    color = if (showFocused) KinoComposeTokens.TextOnFocus else Color(0xFF93C5FD),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

@@ -1,3 +1,9 @@
+## v0.2.25 (Build 236)
+- **Instant Frame-0 White Focus & Zero Clipping Across ALL TV Popups & Player Menus**:
+  - Removed `requestFocusFromTouch()` (which forced Android 14 Dialog windows into Touch Mode) and added `TvRemoteDialog.onWindowFocusGained` to request real Compose focus the exact moment the Dialog window gains OS input focus.
+  - Upgraded `KinoComposePlayerBubble` (covering playback `线路`, `字幕`, `音轨`, `弹幕`, `倍速`, `画面比例`, `跳过片头`, `更多`, and Blu-ray playlist menus): removed focus-trapping outer/inner `.clickable(...)` containers, removed `1.02f` row scale overflow, added `LazyColumn` padding, and wired instant white-pill focus highlight on the active item.
+  - Wired `onWindowFocusGained` + instant active-item white-pill highlight + zero bottom clipping across all `AppDialog` modals (`同源系列影片`, `选择季数`, `退出应用`, `软件更新方式`, `运行日志`, and `更多` submenus).
+
 ## v0.2.24 (Build 235)
 - **Root-Cause TV Dialog Focus Fix (`InputMode.Keyboard` + `FOCUS_AFTER_DESCENDANTS`)**: Switched newly opened Compose TV dialogs (`同源系列影片`, `选择季数`, `退出应用`, `软件更新方式`, `选集`, `运行日志`) out of Android's initial Touch Mode via `LocalInputModeManager.requestInputMode(InputMode.Keyboard)` + `getChildAt(0).requestFocusFromTouch()` (removing wrapper `ComposeView` focus stealing), and aligned `ModalListRow` / `ModalPillButton` with `hasFocus` + `tvConfirmKey` so initial focus highlights immediately on open.
 - **Compose Runtime Log Modal**: Migrated Settings `运行日志` on TV to the unified opaque dark obsidian Compose modal with scrollable monospace log viewer and symmetrical 3-button footer (`扫码导出` / `清空记录` / `关闭`) auto-focused on open.

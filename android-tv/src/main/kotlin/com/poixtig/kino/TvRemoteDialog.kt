@@ -7,9 +7,18 @@ import android.view.KeyEvent
 
 /** Includes modal windows in the TV remote's three-Back gesture. */
 internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host) {
+    @JvmField var onWindowFocusGained: (() -> Unit)? = null
+
     override fun onStart() {
         super.onStart()
         TvGlassTier.frostWindow(host, window)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            onWindowFocusGained?.invoke()
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

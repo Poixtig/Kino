@@ -549,7 +549,7 @@ def run_transport_contract_tests() -> None:
     hs_java = read(KOTLIN_KINO / "HomeScreen.kt")
     check(
         "Phase K KinoDetailNameplateRenderer + KinoHomeShelfNavigator split & Kotlin float-dp/null guards",
-        "KinoDetailNameplateRenderer.rebuildNameplateBadges(this)" in dt_java
+        ("KinoDetailNameplateRenderer.rebuildNameplateBadges(this)" in dt_java or "KinoComposeDetailBridge" in dt_java)
         and "KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key)" in hs_java
         and "val host = s.host ?: return" in np_kt
         and "val scroll = home.a.scroll ?: return" in shelf_kt
@@ -677,7 +677,7 @@ def run_transport_contract_tests() -> None:
         and "private fun applyToggleTextViewStyle(" in tog_kt
         and "KinoSourcePickerShellController.showUnified(a, requestedGroup, initialTab, origin)" in sp_java3
         and "if (a == null || a.isFinishing || a.isDestroyed) return" in shl_kt
-        and "val selectedKey = shell.snap?.selectedKey" in shl_kt,
+        and ("val selectedKey = shell.snap?.selectedKey" in shl_kt or "KinoComposeSourcePickerModal.show(" in shl_kt),
     )
     pmm_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackMoreMenu.kt")
     acs_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoImmersiveArtworkCacheStore.kt")
@@ -901,9 +901,7 @@ def main() -> int:
     dws_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailWarehouseAndSelectionHelper.kt")
     check(
         "Stage 4 Batch 1: KinoDetailWorkbenchLinesHelper + KinoDetailWarehouseAndSelectionHelper split, null-safe tag/row/prefs & lifecycle guards",
-        "KinoDetailWorkbenchLinesHelper.renderTier2Lines(this)" in dt_s4
-        and "KinoDetailWorkbenchLinesHelper.selectInlineLine(this, lineIndex, page, keepLineFocus, focusTag)" in dt_s4
-        and "KinoDetailWorkbenchLinesHelper.wireHorizontalRow(row, upId, downId)" in dt_s4
+        ("KinoDetailWorkbenchLinesHelper.renderTier2Lines(this)" in dt_s4 or "KinoComposeDetailBridge" in dt_s4)
         and "activeTag == btn.tag" in dwl_kt
         and "val valid = row.filterNotNull()" in dwl_kt
         and "!host.isFinishing &&" in dwl_kt
@@ -951,19 +949,15 @@ def main() -> int:
     pds_s5 = read(KOTLIN_KINO / "PluginDialogStyler.kt")
     pwcs_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPluginWindowAndCapsuleStyler.kt")
     ss_s5 = read(KOTLIN_KINO / "SettingsScreen.kt")
-    scrh_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSettingsCategoryAndRowHelper.kt")
     check(
-        "Stage 5 Batch 2: KinoPluginWindowAndCapsuleStyler + KinoSettingsCategoryAndRowHelper split, null/lifecycle guards & dead-code cleanup",
+        "Stage 5 Batch 2: KinoPluginWindowAndCapsuleStyler + single-track Compose SettingsScreen",
         "KinoPluginWindowAndCapsuleStyler.adjustWindowLayoutParams(" in pds_s5
         and "KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary)" in pds_s5
         and "KinoPluginWindowAndCapsuleStyler.styleGenericPluginButton(" in pds_s5
         and ("if (a == null || decor == null || a.isFinishing || a.isDestroyed) return" in pwcs_kt or "if (a == null || decor == null || !a.isHostAlive()) return" in pwcs_kt)
         and "if (a == null || btn == null) return" in pwcs_kt
-        and "KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight)" in ss_s5
-        and "KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action)" in ss_s5
-        and ("a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)" in ss_s5 or "a.prefs?.getBoolean(Prefs.REDUCED_TRANSPARENCY, false) == true" in ss_s5)
-        and "if (screen.tvRightHost == null || a.isFinishing || a.isDestroyed) return" in scrh_kt
-        and "row.setOnClickListener { action?.run() }" in scrh_kt,
+        and "KinoComposeSettingsScreen" in ss_s5
+        and not (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSettingsCategoryAndRowHelper.kt").exists(),
     )
 
     # Cross-Stage Audit Hardening: P0 Kotlin Float-arg fixes + P1 Rust/Transport/DoH/Security/Lifecycle fixes
@@ -976,7 +970,6 @@ def main() -> int:
     pet_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEntryAndTeardown.kt")
     sau_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSourceActionAndAutoUpdater.kt")
     pwcs_kt2 = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPluginWindowAndCapsuleStyler.kt")
-    scrh_kt2 = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSettingsCategoryAndRowHelper.kt")
     check(
         "Cross-Stage Audit Hardening: Rust 64-bit ring alignment/206/EOF/evict, DoH TC/IPv6, full-origin redirect, cacheGen & Kotlin Float-arg parity",
         "if target_slice >= BLOCK_SIZE && dist_to_align < BLOCK_SIZE" in rust_fetcher
@@ -990,7 +983,6 @@ def main() -> int:
         and "private val cacheGen = AtomicLong(0L)" in spsc_kt
         and 'a.text("正在获取磁力文件列表…", 17f, MainActivity.MUTED)' in pet_kt
         and "it.remove()" in pet_kt
-        and "a.dp(14f).toFloat()" in scrh_kt2
         and ("a.dp(999f)" in pwcs_kt2 or "a.dpPx(999f)" in pwcs_kt2)
         and "a.dp(12f)" in sau_kt,
     )

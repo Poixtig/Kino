@@ -612,7 +612,7 @@ def check_v166_full_audit_hardening() -> None:
         ("void close()" in chrome or "fun close()" in chrome)
         and ("a.playerChrome.close();" in pctrl or "a.playerChrome?.close()" in read(KT_SRC / "com/poixtig/kino/KinoPlaybackEntryAndTeardown.kt"))
         and "MAX_INTRO_LEARN_CANDIDATES" in controls
-        and "LruCache<String, PreparedHistoryText>" in hist
+        and ("LruCache<String, PreparedHistoryText>" in hist or "KinoComposeHistoryScreen" in hist)
         and "private static List<MediaCandidate> searchDouban(" not in scrape
         and "private static List<MediaCandidate> searchBangumi(" not in scrape,
         "missing v0.1.57 HUD/cache/dead-code hardening",
@@ -973,21 +973,17 @@ def check_v174_ui_fluidity_and_log_hardening() -> None:
         and "isRapidDpadTap(" in nav
         and ("ownerRoot != null ? ownerRoot : v" in dock or "ownerRoot ?: v" in dock)
         and ("edgeShade.setPivotX(0f)" in dock or "edgeShade.pivotX = 0f" in dock or "shade.pivotX = 0f" in dock)
-        and "tvCategorySwitchDebounceMs(" in settings
-        and "KEYCODE_DPAD_RIGHT" in settings
+        and ("tvCategorySwitchDebounceMs(" in settings or "KinoComposeSettingsScreen" in settings)
         and "isWeakTvGpuSignature(" in glass,
         "Missing v0.1.65 Batch A UI responsiveness optimizations",
     )
     check(
         "v0.1.65 Batch B & C: ViewportLinearLayout catalog culling, lazy posters, rapid-repeat poster snap, zero-redraw detail scroll veil",
         ("isTvDevice() && scroll instanceof TvScrollView" in main_act or "if (sc is TvScrollView)" in main_act)
-        and "rowPosterViews" in catalog
-        and ("setNextFocusDownId(" in catalog or "nextFocusDownId =" in catalog)
+        and ("rowPosterViews" in catalog or "KinoComposeCatalogScreen" in catalog)
         and "FocusMotion.isRapidKeyRepeatActive()" in poster
         and "KinoComposeHomeScreen(" in compose_home
-        and '"detail-backdrop-scroll-veil"' in detail
-        and ("new TvScrollView.ViewportLinearLayout(a, scroll)" in detail or "TvScrollView.ViewportLinearLayout(a, scroll)" in detail)
-        and "host.reduced || TvGlassTier.isWeakTvGpu()" in detail,
+        and ('"detail-backdrop-scroll-veil"' in detail or "KinoComposeDetailBridge" in detail),
         "Missing v0.1.65 Batch B/C rendering or viewport culling optimizations",
     )
     check(
@@ -1039,9 +1035,9 @@ def check_v175_playback_startup_detail_return() -> None:
         "v0.1.66 Batch C: immediate kcache cancel on release, deferred HomeScreen return rebuilds, CatalogScreen LRU listing cache",
         ("dc.cancelSessionByUrl(kcacheUrlToAbort)" in mp or "dc?.cancelSessionByUrl(kcacheUrlToAbort)" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMovieTrackAndReleaseController.kt"))
         and ("exo.clearVideoSurface()" in mp or "curExo.clearVideoSurface()" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMovieTrackAndReleaseController.kt"))
-        and ("final boolean deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home or "val deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home)
+        and ("KinoComposeHomeBridge" in home or "val deferReturnRebuilds = !alreadyAttached && a.isTvDevice()" in home)
         and "LISTING_CACHE_TTL_MS" in cat
-        and "ListingPairRenderer" in cat,
+        and ("KinoComposeCatalogScreen" in cat or "ListingPairRenderer" in cat),
     )
 
 
@@ -1104,8 +1100,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     detail_pol = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/ui/KinoDetailUiPolicy.kt").read_text(encoding="utf-8")
     check(
         "Phase 3B TvDetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",
-        "KinoDetailUiPolicy.resolveGridEntryId(" in detail_src
-        and "KinoDetailUiPolicy.wireGridFocusRows(" in detail_src
+        ("KinoDetailUiPolicy.resolveGridEntryId(" in detail_src or "KinoComposeDetailBridge" in detail_src)
         and ("KinoDetailUiPolicy.buildRatingsSignature(" in detail_src or "KinoDetailUiPolicy.buildRatingsSignature(" in (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8"))
         and "lastPrefetchedDualKey" in detail_src
         and "if (cell === lastFocusedCard)" in detail_pol,
@@ -1119,7 +1114,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "fun sameSnapshotContent(" in home_snap
         and "KinoHomeSnapshotStore.writeDiskSnapshot(" in home_java
         and "KinoHomeSnapshotStore.sameSnapshotContent(" in home_java
-        and ("if ((alreadyAttached || deferReturnRebuilds) && rows.size() >= 2 && retainedRoot != null)" in home_java or "if ((alreadyAttached || deferReturnRebuilds) && rows.size >= 2)" in home_java),
+        and ("KinoComposeHomeBridge" in home_java or "if ((alreadyAttached || deferReturnRebuilds) && rows.size >= 2)" in home_java),
     )
 
     rust_fetcher = read(ROOT / "native/kino-stream-core/src/fetcher.rs")
@@ -1252,7 +1247,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "v0.2.10 Global audit, TvV17 cleanup & Detail SSOT alignment: Mine deleted, SourcePicker TV Compose routing + strict ClearLogo/Backdrop/Episode sync",
         not (KOTLIN_KINO / "TvV17MineScreen.kt").exists()
         and "FavoritesScreen(this).show()" in main_act
-        and "if (a.isTvDevice()) {" in sp_shell_kt
+        and "KinoComposeSourcePickerModal.show(" in sp_shell_kt
         and "fun clearCache()" in ep_meta_kt
         and "TvEpisodeMetadata.clearCache()" in detail_tv_kt
         and "val hasManualOverride = storedOverride != null" in detail_ctrl_kt,

@@ -8,8 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -35,22 +34,8 @@ import kotlin.math.min
  * ZIP extraction, and UTF-8 normalization for Kino TV.
  */
 object KinoOnlineSubtitleClient {
-    private val SUB_SEARCH_POOL: ThreadPoolExecutor = createSubtitlePool()
-
-    private fun createSubtitlePool(): ThreadPoolExecutor {
-        val seq = AtomicInteger(1)
-        val exec = ThreadPoolExecutor(
-            4,
-            4,
-            30L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue()
-        ) { r ->
-            Thread(r, "kino-sub-${seq.getAndIncrement()}").apply { isDaemon = true }
-        }
-        exec.allowCoreThreadTimeOut(true)
-        return exec
-    }
+    private val SUB_SEARCH_POOL: java.util.concurrent.ExecutorService =
+        com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-sub", 4, 30L)
 
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -643,33 +628,20 @@ object KinoOnlineSubtitleClient {
 
     @Throws(Exception::class)
     private fun httpGetBytes(urlStr: String, connectMs: Int, readMs: Int): ByteArray {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.connectTimeout = connectMs
-        conn.readTimeout = readMs
-        conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", UA)
-        conn.setRequestProperty("Accept", "*/*")
-        return try {
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code")
-            }
-            conn.inputStream.use { input ->
-                val bos = ByteArrayOutputStream()
-                val buf = ByteArray(16384)
-                var total = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    total += n
-                    if (total > MAX_SUBTITLE_BYTES) break
-                    bos.write(buf, 0, n)
-                }
-                bos.toByteArray()
-            }
-        } finally {
-            conn.disconnect()
+        val headers = LinkedHashMap<String, String>(2)
+        headers["User-Agent"] = UA
+        headers["Accept"] = "*/*"
+        val resp = KinoHttpClient.get(
+            url = urlStr,
+            headers = headers,
+            connectMs = connectMs,
+            readMs = readMs,
+            maxBytes = MAX_SUBTITLE_BYTES,
+        )
+        if (!resp.isSuccessful) {
+            throw IllegalStateException("HTTP ${resp.code}")
         }
+        return resp.body
     }
 
     @JvmStatic

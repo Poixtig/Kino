@@ -21,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** A one-shot, read-only decoder for metadata explicitly attached to the current episode. */
 internal class TvEpisodeStillFrame(
@@ -197,14 +198,14 @@ internal class TvEpisodeStillFrame(
     companion object {
         @JvmStatic
         fun forEpisode(
-            host: MainActivity?,
+            host: KinoAppHost?,
             site: Cms.Site?,
             ep: Cms.Episode?,
             clipUrl: String?,
         ): TvEpisodeStillFrame? {
-            if (host == null || host.switchingPrivacy) return null
-            val source = sourceFor(site, ep, clipUrl, host.privateMode) ?: return null
-            return TvEpisodeStillFrame(host.applicationContext, source)
+            if (host == null || host.isSwitchingPrivacy) return null
+            val source = sourceFor(site, ep, clipUrl, host.isPrivateMode) ?: return null
+            return TvEpisodeStillFrame(host.appContext, source)
         }
 
         @JvmStatic

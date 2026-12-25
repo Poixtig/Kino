@@ -193,13 +193,8 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             provider: KaiserProvider,
         ): Boolean {
             if (directUrl.isNullOrBlank()) return false
-            var conn: java.net.HttpURLConnection? = null
             return try {
-                conn = java.net.URL(directUrl).openConnection() as java.net.HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.connectTimeout = 2500
-                conn.readTimeout = 3500
-                conn.instanceFollowRedirects = true
+                val reqHeaders = LinkedHashMap<String, String>()
                 var hasUa = false
                 var hasReferer = false
                 if (headers != null) {
@@ -207,29 +202,30 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                         if (k.equals("range", ignoreCase = true) || k.equals("host", ignoreCase = true)) continue
                         if (k.equals("user-agent", ignoreCase = true) && v.isNotBlank()) hasUa = true
                         if (k.equals("referer", ignoreCase = true) && v.isNotBlank()) hasReferer = true
-                        conn.setRequestProperty(k, v)
+                        reqHeaders[k] = v
                     }
                 }
                 if (!hasUa) {
-                    conn.setRequestProperty(
-                        "User-Agent",
-                        if (provider == KaiserProvider.UC) UC_DEFAULT_UA else QUARK_DEFAULT_UA,
-                    )
+                    reqHeaders["User-Agent"] =
+                        if (provider == KaiserProvider.UC) UC_DEFAULT_UA else QUARK_DEFAULT_UA
                 }
                 if (!hasReferer) {
-                    conn.setRequestProperty(
-                        "Referer",
-                        if (provider == KaiserProvider.UC) "https://drive.uc.cn/" else "https://pan.quark.cn/",
-                    )
+                    reqHeaders["Referer"] =
+                        if (provider == KaiserProvider.UC) "https://drive.uc.cn/" else "https://pan.quark.cn/"
                 }
-                conn.setRequestProperty("Range", "bytes=0-1")
-                val code = conn.responseCode
-                try { conn.inputStream?.close() } catch (_: Throwable) {}
-                code == 206 || code == 200
+                reqHeaders["Range"] = "bytes=0-1"
+                val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                    url = directUrl,
+                    headers = reqHeaders,
+                    connectMs = 2500,
+                    readMs = 3500,
+                    maxBytes = 2,
+                    followRedirects = true,
+                    includeErrorBody = false,
+                )
+                resp.code == 206 || resp.code == 200
             } catch (_: Throwable) {
                 false
-            } finally {
-                try { conn?.disconnect() } catch (_: Throwable) {}
             }
         }
 
@@ -355,38 +351,35 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
             }
             if (totalBytes <= 0L) {
                 try {
-                    val conn = java.net.URL(probeUrl).openConnection() as java.net.HttpURLConnection
-                    conn.requestMethod = "GET"
-                    conn.connectTimeout = 2500
-                    conn.readTimeout = 3500
-                    conn.instanceFollowRedirects = true
+                    val rb = okhttp3.Request.Builder().url(probeUrl).get()
                     if (headers != null) {
                         for ((k, v) in headers) {
                             if (!k.equals("range", ignoreCase = true) && !k.equals("host", ignoreCase = true)) {
-                                conn.setRequestProperty(k, v)
+                                rb.header(k, v)
                             }
                         }
                     }
-                    conn.setRequestProperty("Range", "bytes=0-0")
-                    val code = conn.responseCode
-                    val finalUrl = conn.url?.toString()
-                    if (!rateLimited && isQuarkRateLimitedUrl(finalUrl)) {
-                        rateLimited = true
-                    }
-                    val cr = conn.getHeaderField("Content-Range")
-                    if (!cr.isNullOrBlank()) {
-                        val slash = cr.lastIndexOf('/')
-                        if (slash > 0 && slash + 1 < cr.length) {
-                            val parsed = cr.substring(slash + 1).trim().toLongOrNull()
-                            if (parsed != null && parsed > 0L) totalBytes = parsed
+                    rb.header("Range", "bytes=0-0")
+                    val client = com.poixtig.kino.core.KinoHttpClient.withTimeouts(2500, 3500, 0, true)
+                    client.newCall(rb.build()).execute().use { resp ->
+                        val code = resp.code
+                        val finalUrl = resp.request.url.toString()
+                        if (!rateLimited && isQuarkRateLimitedUrl(finalUrl)) {
+                            rateLimited = true
+                        }
+                        val cr = resp.header("Content-Range")
+                        if (!cr.isNullOrBlank()) {
+                            val slash = cr.lastIndexOf('/')
+                            if (slash > 0 && slash + 1 < cr.length) {
+                                val parsed = cr.substring(slash + 1).trim().toLongOrNull()
+                                if (parsed != null && parsed > 0L) totalBytes = parsed
+                            }
+                        }
+                        if (totalBytes <= 0L && code == 200) {
+                            val cl = resp.header("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+                            if (cl > 0L) totalBytes = cl
                         }
                     }
-                    if (totalBytes <= 0L && code == 200) {
-                        val cl = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-                        if (cl > 0L) totalBytes = cl
-                    }
-                    try { conn.inputStream?.close() } catch (_: Throwable) {}
-                    conn.disconnect()
                 } catch (_: Throwable) {
                 }
                 if (totalBytes > 0L) {

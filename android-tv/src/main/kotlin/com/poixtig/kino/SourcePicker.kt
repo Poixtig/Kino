@@ -30,6 +30,7 @@ import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.LinkedHashMap
+import com.poixtig.kino.core.KinoAppHost
 
 /** The source chooser stays above the current screen and never creates a second navigation page. */
 object SourcePicker {
@@ -450,7 +451,7 @@ object SourcePicker {
 
     @JvmStatic
     fun makeCardDrawable(
-        a: MainActivity,
+        a: KinoAppHost,
         fill: Int,
         stroke: Int,
         strokeDp: Int,

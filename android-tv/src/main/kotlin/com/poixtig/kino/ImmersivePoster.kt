@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+import android.widget.TextView
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * poster fallback with feathered side edges over an ambient color aura, and scroll-driven blur/veil
  * transitions.
  */
-class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
+class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActivity()) {
     fun interface AmbientListener {
         fun onAmbientChanged(color: Int)
     }
@@ -199,7 +202,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         @JvmField val logoUrl: String = logoUrl ?: ""
     }
 
-    @JvmField val a: MainActivity = host
+    @JvmField val a: KinoAppHost = host
     @JvmField val image: Art
     @JvmField val backdrop: Backdrop
     @JvmField var immersiveMode: Boolean = true
@@ -235,7 +238,12 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         isClickable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         backdrop = Backdrop()
-        val placeholder = a.text("暂无封面", 14f, MainActivity.MUTED)
+        val placeholder = TextView(a.asActivity()).apply {
+            text = "暂无封面"
+            setTextColor(0xffa1a1aa.toInt())
+            textSize = 14f
+            fontFeatureSettings = "kern"
+        }
         placeholder.gravity = Gravity.CENTER
         addView(placeholder, LayoutParams(-1, -1))
         image = Art()
@@ -344,7 +352,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         if (!director.isNullOrBlank()) currentDirector = director.trim()
         currentLikelyTv = likelyTvSeries
 
-        a.poster(currentAddress, image, true)
+        ImageLoader.poster(a, currentAddress, image, true)
         if (resolveWide && currentTitle.isNotEmpty()) {
             resolveHdBackdrop(
                 currentTitle,
@@ -432,7 +440,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                     cleanTitle,
                     currentYear,
                     currentLikelyTv,
-                    a.generation,
+                    a.hostGeneration,
                     null,
                     hdRevision,
                     null,
@@ -535,14 +543,14 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         if (memCached != null && !memCached.isRecycled) {
             applyWideBitmap(memCached)
             val logoToken = ++hdRevision
-            val generation = a.generation
+            val generation = a.hostGeneration
             val cachedBundle = peekResolvedArtwork(a, siteKeySnap, stub)
             val resolvedLogo = cachedBundle?.logoUrl ?: ""
             if (resolvedLogo.isNotEmpty() && onLogoResolved != null) {
-                a.ui.post {
+                a.uiHandler.post {
                     if (logoToken == hdRevision &&
-                        generation == a.generation &&
-                        !a.isFinishing &&
+                        generation == a.hostGeneration &&
+                        a.isHostAlive() &&
                         onLogoResolved != null
                     ) {
                         onLogoResolved?.onLogoResolved(resolvedLogo)
@@ -581,7 +589,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                         cleanTitle,
                         cleanYear,
                         likelyTvSeries,
-                        a.generation,
+                        a.hostGeneration,
                         null,
                         hdRevision,
                         null,
@@ -594,14 +602,14 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             return
         }
         val token = ++hdRevision
-        val generation = a.generation
+        val generation = a.hostGeneration
         // Fast-path: deliver disk/RAM cached ClearLogo immediately before waiting on backdrop I/O!
         val quickDetailLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear)
         if (quickDetailLogo.isNotEmpty() && onLogoResolved != null) {
-            a.ui.post {
+            a.uiHandler.post {
                 if (token == hdRevision &&
-                    generation == a.generation &&
-                    !a.isFinishing &&
+                    generation == a.hostGeneration &&
+                    a.isHostAlive() &&
                     onLogoResolved != null
                 ) {
                     onLogoResolved?.onLogoResolved(quickDetailLogo)
@@ -630,10 +638,10 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             } else {
                 LogoListener { earlyUrl ->
                     if (earlyUrl.isEmpty()) return@LogoListener
-                    a.ui.post {
+                    a.uiHandler.post {
                         if (token == hdRevision &&
-                            generation == a.generation &&
-                            !a.isFinishing &&
+                            generation == a.hostGeneration &&
+                            a.isHostAlive() &&
                             onLogoResolved != null
                         ) {
                             onLogoResolved?.onLogoResolved(earlyUrl)
@@ -642,10 +650,10 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                 }
             }
         HD_POOL.execute {
-            if (token != hdRevision || generation != a.generation) return@execute
+            if (token != hdRevision || generation != a.hostGeneration) return@execute
             try {
                 val ovCheck =
-                    SeriesScrapeStore.load(a, siteKeySnap, videoIdSnap, rawTitle, cleanYear)
+                    SeriesScrapeStore.load(a.asActivity(), siteKeySnap, videoIdSnap, rawTitle, cleanYear)
                 val hasBackdropOverride = ovCheck != null && ovCheck.backdropUrl.isNotEmpty()
                 // Also check if posterUrl itself is an explicit landscape URL cached on disk
                 if (!posterUrl.isNullOrEmpty() &&
@@ -663,10 +671,10 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                                 TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear)
                             }
                         if (directLogo.isNotEmpty() && onLogoResolved != null) {
-                            a.ui.post {
+                            a.uiHandler.post {
                                 if (token == hdRevision &&
-                                    generation == a.generation &&
-                                    !a.isFinishing &&
+                                    generation == a.hostGeneration &&
+                                    a.isHostAlive() &&
                                     onLogoResolved != null
                                 ) {
                                     onLogoResolved?.onLogoResolved(directLogo)
@@ -708,10 +716,10 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                 }
                 val resolvedLogo = res?.logoUrl ?: ""
                 if (resolvedLogo.isNotEmpty() && onLogoResolved != null) {
-                    a.ui.post {
+                    a.uiHandler.post {
                         if (token == hdRevision &&
-                            generation == a.generation &&
-                            !a.isFinishing &&
+                            generation == a.hostGeneration &&
+                            a.isHostAlive() &&
                             onLogoResolved != null
                         ) {
                             onLogoResolved?.onLogoResolved(resolvedLogo)
@@ -747,8 +755,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
     ) {
         val ambient = MobileDetailScreen.extractAmbientColor(wide, 0xff090c14.toInt())
         val softWide = createSoftenedBitmap(wide, 96, 54, 3, 2)
-        a.ui.post {
-            if (token != hdRevision || generation != a.generation || a.isFinishing) {
+        a.uiHandler.post {
+            if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
                 return@post
             }
             backdrop.wideBitmap = wide
@@ -788,9 +796,9 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         val cleanYear = currentYear
         val safeLogo = logoUrl?.trim() ?: ""
         val token = ++hdRevision
-        val generation = a.generation
+        val generation = a.hostGeneration
         HD_POOL.execute {
-            if (token != hdRevision || generation != a.generation || a.isFinishing) {
+            if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
                 return@execute
             }
             try {
@@ -810,14 +818,14 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                         chosenUrl = secondaryUrl
                     }
                 }
-                if (token != hdRevision || generation != a.generation || a.isFinishing) {
+                if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
                     return@execute
                 }
                 if (wide != null && !wide.isRecycled) {
                     if (cleanTitle.isNotEmpty()) {
                         val cacheKey = wideCacheKey(cleanTitle, cleanYear)
                         val fileName = wideDiskFileName(cacheKey)
-                        val diskFile = File(a.cacheDir, fileName)
+                        val diskFile = File(a.asActivity().cacheDir, fileName)
                         if (data != null && data.isNotEmpty()) {
                             writeFileBytesAtomically(diskFile, data)
                             WIDE_DISK_INDEX[fileName] = java.lang.Boolean.TRUE
@@ -841,8 +849,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                     }
                     postWideBitmap(wide, token, generation, expectedTag)
                 } else if (secondaryUrl.isNotEmpty()) {
-                    a.ui.post {
-                        if (token != hdRevision || generation != a.generation || a.isFinishing) {
+                    a.uiHandler.post {
+                        if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
                             return@post
                         }
                         if (backdrop.wideBitmap == null ||
@@ -853,7 +861,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                             backdrop.wideBlurredBitmap = null
                             currentBackdropSourceTag = expectedTag
                             backdrop.invalidate()
-                            a.poster(secondaryUrl, image, true)
+                            ImageLoader.poster(a, secondaryUrl, image, true)
                         }
                     }
                 }
@@ -870,8 +878,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                 if (wide.isRecycled) return@execute
                 val ambient = MobileDetailScreen.extractAmbientColor(wide, 0xff090c14.toInt())
                 val softWide = createSoftenedBitmap(wide, 96, 54, 3, 2)
-                a.ui.post {
-                    if (a.isFinishing || backdrop.wideBitmap !== wide) return@post
+                a.uiHandler.post {
+                    if (!a.isHostAlive() || backdrop.wideBitmap !== wide) return@post
                     backdrop.wideBlurredBitmap = softWide
                     backdrop.ambientColor = ambient
                     onAmbientChanged?.onAmbientChanged(ambient)
@@ -900,7 +908,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         override fun onDraw(canvas: Canvas) {
             if (immersiveMode || drawable == null) return
-            if (useLightweightBackdropDraw(Build.VERSION.SDK_INT, a.reduced)) {
+            if (useLightweightBackdropDraw(Build.VERSION.SDK_INT, a.isReducedMotion)) {
                 super.onDraw(canvas)
                 return
             }
@@ -1045,7 +1053,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         fun setScrollOffset(scrollY: Int) {
             val h = height
-            val collapseRange = if (h > 0) h * 0.42f else a.dp(240f).toFloat()
+            val collapseRange = if (h > 0) h * 0.42f else a.dpPx(240f).toFloat()
             val next = computeBackdropScrollProgress(scrollY, collapseRange)
             val boundarySnap =
                 (next == 0f && scrollProgress != 0f) || (next == 1f && scrollProgress != 1f)
@@ -1344,7 +1352,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun loadCuratedPortrait(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             target: ImageView,
             generation: Int,
@@ -1353,8 +1361,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             if (title.isEmpty()) return
             val year = extractFourDigitYear(item.year)
             CURATED_PORTRAIT_POOL.execute {
-                if (generation != a.generation || a.isFinishing || a.privateMode) return@execute
-                var poster = TmdbArtwork.findPortrait(a, title, year, likelySeries(item))
+                if (generation != a.hostGeneration || !a.isHostAlive() || a.isPrivateMode) return@execute
+                var poster = TmdbArtwork.findPortrait(a.asActivity(), title, year, likelySeries(item))
                 if (poster.isEmpty()) {
                     for (candidate in ImmersiveMetadataScraper.findVerifiedDoubanSubjects(title, year)) {
                         if (candidate.imgUrl.isEmpty()) continue
@@ -1364,8 +1372,8 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                 }
                 if (poster.isEmpty()) return@execute
                 val address = poster
-                a.ui.post {
-                    if (generation != a.generation ||
+                a.uiHandler.post {
+                    if (generation != a.hostGeneration ||
                         !target.isAttachedToWindow ||
                         target.drawable != null
                     ) {
@@ -1380,7 +1388,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                         0,
                         target,
                     ) { bitmap ->
-                        if (generation == a.generation &&
+                        if (generation == a.hostGeneration &&
                             target.isAttachedToWindow &&
                             target.drawable == null
                         ) {
@@ -1554,13 +1562,13 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         }
 
         @JvmStatic
-        fun prewarmOfficialLandscape(a: MainActivity, item: Cms.Video) {
+        fun prewarmOfficialLandscape(a: KinoAppHost, item: Cms.Video) {
             prewarmOfficialLandscape(a, item, 0, 0)
         }
 
         @JvmStatic
         fun prewarmOfficialLandscape(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             viewWidthPx: Int,
             viewHeightPx: Int,
@@ -1570,7 +1578,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun prewarmArtworkAndLogo(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             viewWidthPx: Int,
             viewHeightPx: Int,
@@ -1579,7 +1587,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         }
 
         private fun launchAsyncClearLogoBackfill(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             siteKey: String?,
             cleanTitle: String,
@@ -1612,7 +1620,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun loadOfficialLandscapeInto(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             target: ImageView,
             requestSeq: IntArray,
@@ -1633,7 +1641,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun loadOfficialLandscapeInto(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             target: ImageView,
             requestSeq: IntArray,
@@ -1701,7 +1709,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveWideBitmapAndBundle(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             cleanTitle: String,
             cleanYear: String,
@@ -1711,7 +1719,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveWideBitmapAndBundle(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             siteKey: String?,
             cleanTitle: String,
@@ -1722,7 +1730,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveWideBitmapAndBundle(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             siteKey: String?,
             cleanTitle: String,
@@ -1743,7 +1751,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveWideBitmapAndBundle(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             siteKey: String?,
             cleanTitle: String,
@@ -1755,13 +1763,13 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             val mergedAlts = ImmersiveWideArtworkRace.mergeArtworkAltTitles(item, altTitles)
             val cacheKey = wideCacheKey(cleanTitle, cleanYear)
             val fileName = wideDiskFileName(cacheKey)
-            val diskFile = File(a.cacheDir, fileName)
+            val diskFile = File(a.asActivity().cacheDir, fileName)
 
             var overrideLogo = ""
             var overrideBackdrop = ""
 
             // Tier 0: Saved SeriesScrapeStore override (backdropUrl + logoUrl)
-            val ov = SeriesScrapeStore.load(a, siteKey, item.id, item.title, item.year)
+            val ov = SeriesScrapeStore.load(a.asActivity(), siteKey, item.id, item.title, item.year)
             if (ov != null) {
                 if (ov.logoUrl.isNotEmpty()) overrideLogo = ov.logoUrl
                 if (ov.backdropUrl.isNotEmpty()) overrideBackdrop = ov.backdropUrl
@@ -1773,7 +1781,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             val existingBundle = ARTWORK_BUNDLE_CACHE.get(cacheKey)
             val staleNonTmdbFallback =
                 overrideBackdrop.isEmpty() &&
-                    TvTmdbArtworkClient.hasValidApiKey(a) &&
+                    TvTmdbArtworkClient.hasValidApiKey(a.asActivity()) &&
                     existingBundle != null &&
                     !existingBundle.isTmdbAuthoritative() &&
                     (System.currentTimeMillis() - existingBundle.resolvedAtMs) >
@@ -1839,12 +1847,12 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
             if (wide != null && !wide.isRecycled) {
                 if (resolvedLogo.isEmpty()) {
-                    resolvedLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear)
+                    resolvedLogo = TvClearLogoResolver.peekCachedLogoUrl(a.asActivity(), cleanTitle, cleanYear)
                 }
-                if (resolvedLogo.isEmpty() && TvTmdbArtworkClient.hasValidApiKey(a)) {
+                if (resolvedLogo.isEmpty() && TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
                     val tmdb =
                         TvTmdbArtworkClient.resolveArtwork(
-                            a,
+                            a.asActivity(),
                             item,
                             cleanTitle,
                             cleanYear,
@@ -1869,7 +1877,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                             resolvedLogo,
                         )
                         TvClearLogoResolver.cacheExternalLogoAsync(
-                            a,
+                            a.asActivity(),
                             cleanTitle,
                             cleanYear,
                             resolvedLogo,
@@ -1890,7 +1898,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                         System.currentTimeMillis(),
                         cachedTag,
                     ),
-                    a,
+                    a.asActivity(),
                     true,
                 )
                 return ResolvedWideResult(wide, resolvedBackdrop, resolvedLogo, c0, c1, cachedTag)
@@ -1907,7 +1915,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
             return try {
                 ARTWORK_RACE_FLIGHT.get(flightKey) {
                     ImmersiveWideArtworkRace.resolveWideUncached(
-                        a,
+                        a.asActivity(),
                         item,
                         cleanTitle,
                         cleanYear,
@@ -1950,7 +1958,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun improveCuratedHeroAfterDisplay(
-            a: MainActivity,
+            a: KinoAppHost,
             item: Cms.Video,
             target: ImageView,
             seq: IntArray?,
@@ -1987,13 +1995,13 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveHdPortraitPoster(
-            a: MainActivity,
+            a: KinoAppHost,
             rawTitle: String?,
             rawYear: String?,
             rawActor: String?,
             rawDirector: String?,
             rawPosterUrl: String?,
-            onResolved: MainActivity.Done<Bitmap>?,
+            onResolved: ((Bitmap) -> Unit)?,
         ) {
             KinoImmersiveImageCodec.resolveHdPortraitPoster(
                 a,
@@ -2009,14 +2017,14 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveHdPortraitPoster(
-            a: MainActivity,
+            a: KinoAppHost,
             rawTitle: String?,
             rawYear: String?,
             rawActor: String?,
             rawDirector: String?,
             rawPosterUrl: String?,
             allowThirdPartyLookup: Boolean,
-            onResolved: MainActivity.Done<Bitmap>?,
+            onResolved: ((Bitmap) -> Unit)?,
         ) {
             KinoImmersiveImageCodec.resolveHdPortraitPoster(
                 a,
@@ -2076,9 +2084,9 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveMediaRatings(
-            a: MainActivity,
+            a: KinoAppHost,
             v: Cms.Video,
-            onResolved: MainActivity.Done<Ratings>,
+            onResolved: (Ratings?) -> Unit,
         ) {
             ImmersiveMetadataScraper.resolveMediaRatings(a, v, onResolved)
         }
@@ -2109,9 +2117,9 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun resolveSubjectDetails(
-            a: MainActivity,
+            a: KinoAppHost,
             v: Cms.Video,
-            onResolved: MainActivity.Done<SubjectDetails>,
+            onResolved: (SubjectDetails?) -> Unit,
         ) {
             ImmersiveMetadataScraper.resolveSubjectDetails(a, v, onResolved)
         }

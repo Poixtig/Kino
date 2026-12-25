@@ -401,10 +401,15 @@ class CspEngine @Throws(Exception::class) constructor(
     fun checkSearch(keyword: String?): String = search(keyword, 1, true)
 
     @Throws(Exception::class)
-    private fun search(keyword: String?, page: Int, requireResponse: Boolean): String =
-        call(
-            "search",
-            {
+    private fun search(keyword: String?, page: Int, requireResponse: Boolean): String {
+        val circuitKey = "${site.api.orEmpty()}|${site.key.orEmpty()}"
+        if (!requireResponse && isSearchCircuitOpen(circuitKey)) {
+            return "{\"list\":[]}"
+        }
+        return try {
+            val out = call(
+                "search",
+                {
                 var lastError: Throwable? = null
                 var raw: String? = null
                 if (page <= 1) {
@@ -494,7 +499,18 @@ class CspEngine @Throws(Exception::class) constructor(
                 if (requireResponse) throw IOException("插件未返回搜索响应")
                 "{\"list\":[]}"
             },
-        )
+            )
+            if (out.isNotBlank()) {
+                recordSearchCircuitSuccess(circuitKey)
+            }
+            out
+        } catch (t: Throwable) {
+            if (!requireResponse) {
+                recordSearchCircuitFailure(circuitKey, unwrap(t))
+            }
+            throw t
+        }
+    }
 
     @Throws(Exception::class)
     override fun player(flag: String?, id: String?): String =
@@ -634,7 +650,77 @@ class CspEngine @Throws(Exception::class) constructor(
         }
     }
 
+    private class SearchCircuitState(
+        @JvmField var consecutiveFailures: Int = 0,
+        @JvmField var openUntilElapsedMs: Long = 0L,
+        @JvmField var lastReason: String = "",
+    )
+
     companion object {
+        private const val CIRCUIT_FAST_COOLDOWN_MS = 180_000L
+        private const val CIRCUIT_STD_COOLDOWN_MS = 120_000L
+        private const val CIRCUIT_STD_THRESHOLD = 2
+        private val searchCircuits = ConcurrentHashMap<String, SearchCircuitState>()
+
+        private fun isSearchCircuitOpen(circuitKey: String): Boolean {
+            val state = searchCircuits[circuitKey] ?: return false
+            val now = SystemClock.elapsedRealtime()
+            if (state.openUntilElapsedMs > now) {
+                return true
+            }
+            return false
+        }
+
+        private fun recordSearchCircuitSuccess(circuitKey: String) {
+            val state = searchCircuits[circuitKey] ?: return
+            state.consecutiveFailures = 0
+            state.openUntilElapsedMs = 0L
+            state.lastReason = ""
+        }
+
+        private fun isFastTripSearchError(err: Throwable): Boolean {
+            if (err is ArrayIndexOutOfBoundsException ||
+                err is IndexOutOfBoundsException ||
+                err is NullPointerException ||
+                err is NoClassDefFoundError ||
+                err is ClassNotFoundException ||
+                err is UnsatisfiedLinkError
+            ) {
+                return true
+            }
+            val msg = err.message.orEmpty()
+            return msg.contains("HTTP 403", ignoreCase = true) ||
+                (msg.contains("403") && msg.contains("鉴权")) ||
+                msg.contains("HTTP 401", ignoreCase = true)
+        }
+
+        private fun recordSearchCircuitFailure(circuitKey: String, err: Throwable) {
+            val curScope = RequestScope.current()
+            if (err is InterruptedIOException && curScope != null && curScope.cancelled) {
+                return
+            }
+            var state = searchCircuits[circuitKey]
+            if (state == null) {
+                val created = SearchCircuitState()
+                val prev = searchCircuits.putIfAbsent(circuitKey, created)
+                state = prev ?: created
+            }
+            val now = SystemClock.elapsedRealtime()
+            val fastTrip = isFastTripSearchError(err)
+            state.consecutiveFailures += 1
+            val reason = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(60)}"
+            state.lastReason = reason
+            val shouldOpen = fastTrip || state.consecutiveFailures >= CIRCUIT_STD_THRESHOLD
+            if (shouldOpen && state.openUntilElapsedMs <= now) {
+                val cooldownMs = if (fastTrip) CIRCUIT_FAST_COOLDOWN_MS else CIRCUIT_STD_COOLDOWN_MS
+                state.openUntilElapsedMs = now + cooldownMs
+                AppLog.w(
+                    "CspCircuit",
+                    "open key=$circuitKey fails=${state.consecutiveFailures} cooldownSec=${cooldownMs / 1000L} reason=$reason",
+                )
+            }
+        }
+
         private val RX_MD5_DELIM = Pattern.compile("(?i);md5;")
         private val RX_HTTP_URL = Pattern.compile("(?i)https?://\\S+")
         private val RX_ABI_TOKEN = Pattern.compile("[A-Za-z0-9_-]+")
@@ -2015,7 +2101,7 @@ class CspEngine @Throws(Exception::class) constructor(
                 return localFile
             }
             if (!Cms.isHttp(address)) throw IOException("spider 需要 HTTP(S) 插件地址")
-            val prefs = app.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            val prefs = com.poixtig.kino.core.KinoSettingsRepository.bind(app)
             val onlyHttps = prefs.getBoolean(Prefs.ONLY_ALLOW_HTTPS_PLUGINS, false)
             val isCleartextHttp = address.lowercase(Locale.ROOT).startsWith("http://")
             if (onlyHttps && isCleartextHttp) {

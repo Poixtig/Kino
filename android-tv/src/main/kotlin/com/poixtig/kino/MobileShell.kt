@@ -26,7 +26,7 @@ import kotlin.math.sin
 internal object MobileShell {
     @JvmStatic
     fun bindCardTouchFeedback(
-        a: MainActivity,
+        a: com.poixtig.kino.core.KinoAppHost,
         card: View?,
         normalBg: Drawable?,
         pressedBg: Drawable?
@@ -36,13 +36,13 @@ internal object MobileShell {
             val act = ev.actionMasked
             if (act == MotionEvent.ACTION_DOWN) {
                 if (pressedBg != null) v.background = pressedBg
-                if (!a.reduced) {
+                if (!a.isReducedMotion) {
                     v.animate().cancel()
                     v.animate().scaleX(0.986f).scaleY(0.986f).setDuration(80L).start()
                 }
             } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                 if (normalBg != null) v.background = normalBg
-                if (!a.reduced) {
+                if (!a.isReducedMotion) {
                     v.animate().cancel()
                     v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
                 }
@@ -53,9 +53,9 @@ internal object MobileShell {
 
     /** iOS-style capsule toggle switch (`50dp × 30dp`, emerald/iOS-green track + sliding white thumb). */
     internal class IosSwitchView(
-        private val a: MainActivity,
+        private val a: com.poixtig.kino.core.KinoAppHost,
         initialChecked: Boolean
-    ) : View(a) {
+    ) : View(a.asActivity()) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var checked = initialChecked
         private var progress = if (initialChecked) 1f else 0f
@@ -68,7 +68,7 @@ internal object MobileShell {
             isFocusable = false
         }
 
-        private fun dp(v: Float): Float = a.dp(v).toFloat()
+        private fun dp(v: Float): Float = a.dpPx(v).toFloat()
 
         fun isChecked(): Boolean = checked
 
@@ -160,16 +160,16 @@ internal object MobileShell {
      * bespoke vector glyph per setting item).
      */
     internal class SettingIconView(
-        private val a: MainActivity,
+        private val a: com.poixtig.kino.core.KinoAppHost,
         private val kind: Int
-    ) : View(a) {
+    ) : View(a.asActivity()) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var focusProgress = 0f
         private val tmpRect = RectF()
         private val tmpPath = Path()
         private val tmpPath2 = Path()
 
-        private fun dp(v: Float): Float = a.dp(v).toFloat()
+        private fun dp(v: Float): Float = a.dpPx(v).toFloat()
 
         fun setFocusProgress(p: Float) {
             val clamped = max(0f, min(1f, p))

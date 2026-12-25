@@ -63,7 +63,7 @@ import com.poixtig.kino.ImageLoader
 import com.poixtig.kino.ImmersivePoster
 import com.poixtig.kino.KinoDetailRatingBrandView
 import com.poixtig.kino.KinoObsidianBadges
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvClearLogoResolver
 import com.poixtig.kino.TvDetailScreen
 import java.util.concurrent.ConcurrentHashMap
@@ -75,7 +75,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 internal fun KinoPosterImage(
-    activity: MainActivity,
+    activity: KinoAppHost,
     url: String,
     targetWidthPx: Int,
     targetHeightPx: Int,
@@ -104,7 +104,7 @@ internal fun KinoPosterImage(
                     url,
                     targetWidthPx,
                     targetHeightPx,
-                    activity.generation,
+                    activity.hostGeneration,
                     0,
                     ownerToken,
                     cb,
@@ -115,7 +115,7 @@ internal fun KinoPosterImage(
                     url,
                     targetWidthPx,
                     targetHeightPx,
-                    activity.generation,
+                    activity.hostGeneration,
                     0,
                     ownerToken,
                     cb,
@@ -152,7 +152,7 @@ internal fun KinoPosterImage(
  */
 @Composable
 internal fun KinoHeroBackdropImage(
-    activity: MainActivity,
+    activity: KinoAppHost,
     video: Cms.Video,
     nextVideo: Cms.Video? = null,
     onLogoUrlResolved: (String) -> Unit = {},
@@ -169,7 +169,7 @@ internal fun KinoHeroBackdropImage(
         wideBitmap = null
         onLogoUrlResolved("")
         val seq = intArrayOf(0)
-        val receiver = object : ImageView(activity) {
+        val receiver = object : ImageView(activity.asActivity()) {
             override fun setImageBitmap(bm: Bitmap?) {
                 if (bm != null && !bm.isRecycled) {
                     wideBitmap = bm
@@ -244,7 +244,7 @@ internal fun KinoHeroBackdropImage(
  */
 @Composable
 internal fun KinoClearLogoTitle(
-    activity: MainActivity,
+    activity: KinoAppHost,
     logoUrl: String,
     fallbackTitle: String,
     modifier: Modifier = Modifier,
@@ -262,9 +262,9 @@ internal fun KinoClearLogoTitle(
             ImageLoader.loadTransparentArtworkBitmap(
                 activity,
                 logoUrl,
-                activity.dp(440f),
-                activity.dp(92f),
-                activity.generation,
+                activity.dpPx(440f),
+                activity.dpPx(92f),
+                activity.hostGeneration,
                 0,
                 ownerToken,
                 object : ImageLoader.BitmapCallback {
@@ -329,7 +329,7 @@ internal data class ComposeRatingItem(
 private object NativeRatingBrandBitmapCache {
     private val cache = ConcurrentHashMap<String, Bitmap>()
 
-    fun get(activity: MainActivity, brand: ComposeRatingBrand): Pair<Bitmap?, Dp> {
+    fun get(activity: KinoAppHost, brand: ComposeRatingBrand): Pair<Bitmap?, Dp> {
         val (nativeBrand, widthDp, heightDp) = when (brand) {
             ComposeRatingBrand.DOUBAN -> Triple(TvDetailScreen.RATING_DOUBAN, 19, 19)
             ComposeRatingBrand.IMDB -> Triple(TvDetailScreen.RATING_IMDB, 40, 19)
@@ -338,7 +338,7 @@ private object NativeRatingBrandBitmapCache {
             ComposeRatingBrand.POPCORN -> Triple(TvDetailScreen.RATING_POPCORN, 19, 19)
             ComposeRatingBrand.METACRITIC -> Triple(TvDetailScreen.RATING_MC, 28, 19)
         }
-        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+        val density = activity.asActivity().resources.displayMetrics.density.coerceAtLeast(1f)
         val cacheKey = "${nativeBrand}_${(density * 100).roundToInt()}"
         val existing = cache[cacheKey]
         if (existing != null && !existing.isRecycled) {
@@ -347,7 +347,7 @@ private object NativeRatingBrandBitmapCache {
         val wPx = (widthDp * density).roundToInt().coerceAtLeast(16)
         val hPx = (heightDp * density).roundToInt().coerceAtLeast(16)
         val bmp = try {
-            val view = KinoDetailRatingBrandView(activity, nativeBrand)
+            val view = KinoDetailRatingBrandView(activity.asActivity(), nativeBrand)
             view.measure(
                 View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),
@@ -371,7 +371,7 @@ private object NativeRatingBrandBitmapCache {
  */
 @Composable
 internal fun KinoComposeRatingBadge(
-    activity: MainActivity,
+    activity: KinoAppHost,
     item: ComposeRatingItem,
     modifier: Modifier = Modifier,
 ) {
@@ -427,15 +427,15 @@ private fun normalizeSpecBadgeToken(raw: String): String {
  */
 @Composable
 internal fun KinoComposeOfficialSpecBadge(
-    activity: MainActivity,
+    activity: KinoAppHost,
     token: String,
     heightDp: Dp = 20.dp,
     modifier: Modifier = Modifier,
 ) {
     val displayToken = remember(token) { normalizeSpecBadgeToken(token) }
     val bmp = remember(token, displayToken) {
-        KinoObsidianBadges.loadBitmap(activity, token, 44)
-            ?: KinoObsidianBadges.loadBitmap(activity, displayToken, 44)
+        KinoObsidianBadges.loadBitmap(activity.asActivity(), token, 44)
+            ?: KinoObsidianBadges.loadBitmap(activity.asActivity(), displayToken, 44)
     }
     if (bmp != null && !bmp.isRecycled) {
         Image(
@@ -475,7 +475,7 @@ internal fun KinoComposeOfficialSpecBadge(
  */
 @Composable
 internal fun TvComposePosterCard(
-    activity: MainActivity,
+    activity: KinoAppHost,
     title: String,
     posterUrl: String,
     onClick: () -> Unit,
@@ -699,6 +699,7 @@ internal fun TvComposeFilterChip(
     modifier: Modifier = Modifier,
     countText: String = "",
     focusRequester: FocusRequester? = null,
+    forceFocusedVisual: Boolean = false,
     onFocused: (() -> Unit)? = null,
 ) {
     TvObsidianFocusSurface(
@@ -711,6 +712,7 @@ internal fun TvComposeFilterChip(
         invertOnFocus = true,
         focusScale = 1.035f,
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp),
+        forceFocusedVisual = forceFocusedVisual,
         onFocused = onFocused,
     ) { focused ->
         Row(

@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.CrashReportStore
 import com.poixtig.kino.KinoCompanionServer
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 import kotlinx.coroutines.delay
@@ -72,12 +72,12 @@ import kotlinx.coroutines.delay
 internal object KinoComposeUtilityModals {
 
     private fun createUtilityDialog(
-        a: MainActivity,
+        a: KinoAppHost,
         keepScreenOn: Boolean = false,
         onDismiss: (() -> Unit)? = null,
         content: @Composable (dismiss: () -> Unit) -> Unit,
     ): Dialog {
-        val dlg = TvRemoteDialog(a)
+        val dlg = TvRemoteDialog(a.asActivity())
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
@@ -91,7 +91,7 @@ internal object KinoComposeUtilityModals {
                 WindowManager.LayoutParams.MATCH_PARENT,
             )
         }
-        val composeView = KinoComposeHostBridge.createComposeView(a) {
+        val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
                 if (dlg.isShowing) dlg.dismiss()
             }
@@ -111,7 +111,7 @@ internal object KinoComposeUtilityModals {
     }
 
     fun showSourceCheckProgress(
-        a: MainActivity,
+        a: KinoAppHost,
         title: String,
         subtitle: String,
         progressState: MutableState<String>,
@@ -196,7 +196,7 @@ internal object KinoComposeUtilityModals {
     }
 
     fun showQrCard(
-        a: MainActivity,
+        a: KinoAppHost,
         title: String,
         subtitle: String,
         qrBitmap: Bitmap?,
@@ -382,12 +382,12 @@ internal object KinoComposeUtilityModals {
     }
 
     fun showCompanionQr(
-        a: MainActivity,
+        a: KinoAppHost,
         urls: List<String>,
         renderQr: (String, Int) -> Bitmap?,
     ): Dialog {
         val openedAtMs = System.currentTimeMillis()
-        val qrSizePx = a.dp(210f)
+        val qrSizePx = a.dpPx(210f)
         return createUtilityDialog(a, keepScreenOn = false) { dismiss ->
             var currentIdx by remember { mutableIntStateOf(0) }
             var connected by remember { mutableStateOf(false) }
@@ -511,7 +511,7 @@ internal object KinoComposeUtilityModals {
     }
 
     fun showCrashReportReview(
-        a: MainActivity,
+        a: KinoAppHost,
         reports: List<CrashReportStore.CrashReport>,
         manual: Boolean,
         onQrExport: (List<CrashReportStore.CrashReport>) -> Unit,
@@ -610,7 +610,7 @@ internal object KinoComposeUtilityModals {
                                 onClick = {
                                     val chosen = selectedReports()
                                     if (chosen.isEmpty()) {
-                                        a.toast("请至少勾选一条日志")
+                                        a.showToast("请至少勾选一条日志")
                                     } else {
                                         dismiss()
                                         onSubmitGithub(chosen)
@@ -624,7 +624,7 @@ internal object KinoComposeUtilityModals {
                                 onClick = {
                                     val chosen = selectedReports()
                                     if (chosen.isEmpty()) {
-                                        a.toast("请至少勾选一条日志")
+                                        a.showToast("请至少勾选一条日志")
                                     } else {
                                         dismiss()
                                         onQrExport(chosen)

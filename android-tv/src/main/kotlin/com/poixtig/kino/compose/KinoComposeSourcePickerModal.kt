@@ -65,7 +65,8 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.KinoSourcePickerDepotDialogs
 import com.poixtig.kino.KinoSourcePickerSnapshotCache
 import com.poixtig.kino.KinoSourcePickerSubscriptionActions
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoSourceHost
 import com.poixtig.kino.SourcePicker
 import com.poixtig.kino.SourceSiteManager
 import com.poixtig.kino.TvDialogFocusCoordinator
@@ -82,11 +83,11 @@ import kotlinx.coroutines.delay
 internal object KinoComposeSourcePickerModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoSourceHost,
         requestedGroup: String?,
         origin: SourcePicker.Origin?,
     ): Dialog {
-        val snapState = mutableStateOf(KinoSourcePickerSnapshotCache.obtainSnapshot(a))
+        val snapState = mutableStateOf(a.obtainSourcePickerSnapshot())
         val initialSnap = snapState.value
         val initialGroup = if (!requestedGroup.isNullOrBlank() && initialSnap.rowsByGroup.containsKey(requestedGroup)) {
             requestedGroup
@@ -100,7 +101,7 @@ internal object KinoComposeSourcePickerModal {
 
         fun reloadSnapshotInPlace() {
             KinoSourcePickerSnapshotCache.invalidatePickerCache()
-            val fresh = KinoSourcePickerSnapshotCache.obtainSnapshot(a)
+            val fresh = a.obtainSourcePickerSnapshot()
             snapState.value = fresh
             val validKeys = fresh.allRows.map { it.key }.toSet()
             selectedKeysState.value = selectedKeysState.value.intersect(validKeys)
@@ -109,7 +110,7 @@ internal object KinoComposeSourcePickerModal {
             }
         }
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-source-picker" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -135,7 +136,7 @@ internal object KinoComposeSourcePickerModal {
                 }
                 base
             }
-            val warehouseName = a.config?.warehouse?.trim().orEmpty()
+            val warehouseName = a.currentConfig?.warehouse?.trim().orEmpty()
             SourceWorkbenchContent(
                 activity = a,
                 warehouseName = warehouseName,
@@ -174,13 +175,13 @@ internal object KinoComposeSourcePickerModal {
                 onBatchPin = {
                     val picked = selectedKeysState.value
                     if (picked.isEmpty()) {
-                        a.toast("请先勾选要置顶的片源")
+                        a.showToast("请先勾选要置顶的片源")
                     } else {
                         val allKeys = snap.allRows.map { it.key }
                         val pinned = allKeys.filter { it in picked }
                         val rest = allKeys.filter { it !in picked }
-                        if (SourceSiteManager.reorderSitesProgrammatic(a, pinned + rest)) {
-                            a.toast("已置顶 ${pinned.size} 个片源")
+                        if (a.reorderSourceSites(pinned + rest)) {
+                            a.showToast("已置顶 ${pinned.size} 个片源")
                             selectedKeysState.value = emptySet()
                             pickingBatchGroupState.value = false
                             reloadSnapshotInPlace()
@@ -190,22 +191,22 @@ internal object KinoComposeSourcePickerModal {
                 onBatchDelete = {
                     val picked = selectedKeysState.value.toList()
                     if (picked.isEmpty()) {
-                        a.toast("请先勾选要删除的片源")
+                        a.showToast("请先勾选要删除的片源")
                     } else {
-                        val removed = SourceSiteManager.removeSitesProgrammatic(a, picked)
+                        val removed = a.removeSourceSites(picked)
                         if (removed > 0) {
-                            a.toast("已删除 $removed 个片源，可在左侧回收站恢复")
+                            a.showToast("已删除 $removed 个片源，可在左侧回收站恢复")
                             selectedKeysState.value = emptySet()
                             pickingBatchGroupState.value = false
                             reloadSnapshotInPlace()
                         } else {
-                            a.toast("未能删除所选片源")
+                            a.showToast("未能删除所选片源")
                         }
                     }
                 },
                 onToggleBatchGroupPicker = {
                     if (selectedKeysState.value.isEmpty()) {
-                        a.toast("请先勾选要分组的片源")
+                        a.showToast("请先勾选要分组的片源")
                     } else {
                         pickingBatchGroupState.value = !pickingBatchGroupState.value
                     }
@@ -213,9 +214,9 @@ internal object KinoComposeSourcePickerModal {
                 onApplyBatchGroup = { newGroup ->
                     val picked = selectedKeysState.value.toList()
                     if (picked.isNotEmpty()) {
-                        val updated = SourcePicker.setSiteGroupProgrammatic(a, picked, newGroup)
+                        val updated = a.setSourceSitesGroup(picked, newGroup)
                         if (updated > 0) {
-                            a.toast("已将 $updated 个片源归入「$newGroup」")
+                            a.showToast("已将 $updated 个片源归入「$newGroup」")
                             selectedKeysState.value = emptySet()
                             pickingBatchGroupState.value = false
                             reloadSnapshotInPlace()
@@ -227,53 +228,46 @@ internal object KinoComposeSourcePickerModal {
                         val cur = selectedKeysState.value
                         selectedKeysState.value = if (row.key in cur) cur - row.key else cur + row.key
                     } else {
-                        KinoSourcePickerSubscriptionActions.handleSiteCardSelected(
-                            a,
-                            dlg,
-                            origin,
-                            null,
-                            row,
-                            activeGroup,
-                        )
+                        a.handleSourceSiteSelected(dlg, origin, row, activeGroup)
                     }
                 },
                 onOpenReorder = {
-                    if (a.config == null || a.config!!.sites.isEmpty()) {
-                        a.toast("暂无可调序的线路")
+                    if (a.currentConfig == null || a.currentConfig!!.sites.isEmpty()) {
+                        a.showToast("暂无可调序的线路")
                     } else {
                         dlg.dismiss()
-                        SourceSiteManager.showReorderModeDialog(a, a.config, null)
+                        a.showSourceReorderDialog()
                     }
                 },
                 onOpenClean = {
                     dlg.dismiss()
-                    TvSourceHealthTools.showCleanDialog(a) {
+                    a.showSourceCleanDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
-                        a.refresh()
+                        a.refreshActiveScreen()
                     }
                 },
                 onOpenVerify = {
                     dlg.dismiss()
-                    TvSourceHealthTools.showVerifyDialog(a) {
+                    a.showSourceVerifyDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
-                        a.refresh()
+                        a.refreshActiveScreen()
                     }
                 },
                 onOpenImport = {
                     dlg.dismiss()
-                    a.importDialog()
+                    a.openImportSourceModal()
                 },
                 onOpenWarehouses = {
                     dlg.dismiss()
-                    KinoSourcePickerDepotDialogs.showWarehouses(a)
+                    a.showSourceWarehousesDialog()
                 },
                 onOpenSavedConfigs = {
                     dlg.dismiss()
-                    KinoSourcePickerDepotDialogs.showLegacySavedConfigs(a)
+                    a.showLegacySavedConfigsDialog()
                 },
                 onOpenRestore = {
                     dlg.dismiss()
-                    a.config?.let { cfg -> SourceSiteManager.showRestoreRemovedDialog(a, cfg) }
+                    a.showRestoreRemovedSourcesDialog()
                 },
                 onDismiss = { dlg.dismiss() },
             )
@@ -283,17 +277,17 @@ internal object KinoComposeSourcePickerModal {
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         dlg.setOnDismissListener {
-            if (a.sourceDialog === dlg) a.sourceDialog = null
+            a.clearActiveSourceDialog(dlg)
             focusToken?.restore()
         }
-        a.sourceDialog = dlg
+        a.registerActiveSourceDialog(dlg)
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "source-picker-compose")
         dlg.show()
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
@@ -316,7 +310,7 @@ private val BatchBarShape = RoundedCornerShape(12.dp)
 
 @Composable
 private fun SourceWorkbenchContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     warehouseName: String,
     siteCount: Int,
     groups: List<String>,

@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -25,29 +26,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
-import kotlinx.coroutines.delay
+import com.poixtig.kino.TvRemoteDialog
 
 internal data class ComposeQrModalState(
     val title: String,
@@ -80,22 +73,46 @@ internal class ComposeQrModalHandle(
 /**
  * Reusable pure Jetpack Compose TV QR Modal used by both [com.poixtig.kino.TvRemoteConfigDialog]
  * and [com.poixtig.kino.NetdiskQrBubble].
+ * Uses deterministic native [TvRemoteDialog.onDispatchDpadKey] focus with frame-0 white-pill
+ * highlight and zero FocusRequester/delay races.
  */
 internal object KinoComposeQrModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoAppHost,
         initialState: ComposeQrModalState,
         onDismissed: (() -> Unit)? = null,
     ): ComposeQrModalHandle {
         val stateHolder = mutableStateOf(initialState)
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
+            diagName = "compose-qr-modal"
+        }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP && dlg.isShowing) {
+                        dlg.dismiss()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        val cv = KinoComposeHostBridge.createComposeView(a) {
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             QrModalContent(
                 state = stateHolder.value,
                 onDismiss = { dlg.dismiss() },
@@ -115,7 +132,7 @@ internal object KinoComposeQrModal {
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
@@ -129,27 +146,10 @@ private fun QrModalContent(
     state: ComposeQrModalState,
     onDismiss: () -> Unit,
 ) {
-    val closeRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(32L)
-        try {
-            closeRequester.requestFocus()
-        } catch (_: Throwable) {
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+            .background(Color(0xC804070D)),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -229,7 +229,7 @@ private fun QrModalContent(
                 TvComposeFilterChip(
                     label = "✕ 关闭",
                     selected = false,
-                    focusRequester = closeRequester,
+                    forceFocusedVisual = true,
                     onClick = onDismiss,
                 )
             }

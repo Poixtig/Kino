@@ -2,7 +2,7 @@
 package com.poixtig.kino
 
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
@@ -272,7 +272,6 @@ internal object KinoCloudShareSpecParser {
         if (initialTrimmed.contains(TvUcTvOpenApi.UC_NON_VIP_NAG_MD5, ignoreCase = true)) {
             return true
         }
-        var conn: HttpURLConnection? = null
         try {
             val initialUrl = URL(initialTrimmed)
             val initialProto = initialUrl.protocol?.lowercase(Locale.ROOT)
@@ -290,11 +289,7 @@ internal object KinoCloudShareSpecParser {
                     initialProto == proto &&
                     initialHost == hopUrl.host?.lowercase(Locale.ROOT) &&
                     initialPort == hopPort
-                conn = ProxyAddress.openHttpConnection(hopUrl)
-                conn.requestMethod = "GET"
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = 2500
-                conn.readTimeout = 3000
+                val reqHeaders = LinkedHashMap<String, String>()
                 if (headers != null) {
                     for ((k, v) in headers) {
                         if (k.isNullOrEmpty() || v.isNullOrEmpty()) continue
@@ -304,23 +299,30 @@ internal object KinoCloudShareSpecParser {
                         ) {
                             continue
                         }
-                        conn.setRequestProperty(k, v)
+                        reqHeaders[k] = v
                     }
                 }
-                conn.setRequestProperty("Range", "bytes=0-0")
-                val code = conn.responseCode
+                reqHeaders["Range"] = "bytes=0-0"
+                val resp = KinoHttpClient.get(
+                    url = current,
+                    headers = reqHeaders,
+                    connectMs = 2500,
+                    readMs = 3000,
+                    maxBytes = 64,
+                    followRedirects = false,
+                    includeErrorBody = false
+                )
+                val code = resp.code
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    conn = null
-                    if (loc.isNullOrBlank()) return false
+                    val loc = resp.location
+                    if (loc.isBlank()) return false
                     current = URL(hopUrl, loc.trim()).toString()
                     if (current.contains(TvUcTvOpenApi.UC_NON_VIP_NAG_MD5, ignoreCase = true)) {
                         return true
                     }
                     continue
                 }
-                val etag = conn.getHeaderField("ETag")
+                val etag = resp.header("ETag")
                 if (etag != null) {
                     val cleanEtag = etag
                         .replace("W/", "")
@@ -331,7 +333,7 @@ internal object KinoCloudShareSpecParser {
                         return true
                     }
                 }
-                val totalSize = parseTotalBytesFromHeaders(conn)
+                val totalSize = parseTotalBytesFromHeaders(resp)
                 if (totalSize > 0L) {
                     if (expectedSize >= 50_000_000L && totalSize < expectedSize / 4L) {
                         return true
@@ -343,15 +345,13 @@ internal object KinoCloudShareSpecParser {
                 return false
             }
         } catch (_: Throwable) {
-        } finally {
-            conn?.disconnect()
         }
         return false
     }
 
-    private fun parseTotalBytesFromHeaders(conn: HttpURLConnection?): Long {
-        if (conn == null) return -1L
-        val cr = conn.getHeaderField("Content-Range")
+    private fun parseTotalBytesFromHeaders(resp: KinoHttpClient.Response?): Long {
+        if (resp == null) return -1L
+        val cr = resp.header("Content-Range")
         if (cr != null) {
             val slash = cr.lastIndexOf('/')
             if (slash > 0 && slash + 1 < cr.length) {
@@ -362,7 +362,7 @@ internal object KinoCloudShareSpecParser {
                 }
             }
         }
-        val cl = conn.getHeaderField("Content-Length")
+        val cl = resp.header("Content-Length")
         if (cl != null) {
             try {
                 val len = cl.trim().toLong()

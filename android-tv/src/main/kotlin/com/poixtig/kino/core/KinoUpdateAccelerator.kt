@@ -8,8 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Request
 
 /**
  * Coroutine-powered mirror speed racer and low-speed circuit breaker for Kino updates.
@@ -51,42 +50,45 @@ object KinoUpdateAccelerator {
     }
 
     private fun probeMirror(url: String, idx: Int): ProbeResult {
-        var conn: HttpURLConnection? = null
         val t0 = SystemClock.elapsedRealtime()
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = PROBE_CONNECT_TIMEOUT_MS
-                readTimeout = PROBE_READ_TIMEOUT_MS
-                requestMethod = "GET"
-                useCaches = false
-                setRequestProperty("User-Agent", "Kino-Updater/1.0")
-                setRequestProperty("Accept-Encoding", "identity")
-                setRequestProperty("Range", "bytes=0-$PROBE_RANGE_BYTES")
-            }
-            val code = conn.responseCode
-            if (code != 200 && code != 206) {
-                return ProbeResult(url, idx, 0L, false)
-            }
-            val buf = ByteArray(16 * 1024)
-            var total = 0L
-            conn.inputStream.use { input ->
-                while (total < 64 * 1024) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    total += n
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", "Kino-Updater/1.0")
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=0-$PROBE_RANGE_BYTES")
+                .build()
+            val client = KinoHttpClient.withTimeouts(
+                connectMs = PROBE_CONNECT_TIMEOUT_MS,
+                readMs = PROBE_READ_TIMEOUT_MS,
+                followRedirects = true,
+            )
+            val call = client.newCall(req)
+            call.execute().use { resp ->
+                val code = resp.code
+                if (code != 200 && code != 206) {
+                    return ProbeResult(url, idx, 0L, false)
                 }
+                val body = resp.body ?: return ProbeResult(url, idx, 0L, false)
+                val buf = ByteArray(16 * 1024)
+                var total = 0L
+                body.byteStream().use { input ->
+                    while (total < 64 * 1024) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                    }
+                }
+                if (total >= 64 * 1024) {
+                    call.cancel()
+                }
+                val elapsedMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                val bps = (total * 1000L) / elapsedMs
+                ProbeResult(url, idx, bps, total >= 4096L)
             }
-            val elapsedMs = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
-            val bps = (total * 1000L) / elapsedMs
-            ProbeResult(url, idx, bps, total >= 4096L)
         } catch (_: Throwable) {
             ProbeResult(url, idx, 0L, false)
-        } finally {
-            try {
-                conn?.disconnect()
-            } catch (_: Throwable) {
-            }
         }
     }
 

@@ -57,13 +57,13 @@ internal object KinoPhoneConfigLanAndQrSupport {
     }
 
     @JvmStatic
-    fun wrapQrQuietZone(a: MainActivity, qr: ImageView, qrSize: Int): View {
-        val frame = FrameLayout(a)
+    fun wrapQrQuietZone(a: com.poixtig.kino.core.KinoAppHost, qr: ImageView, qrSize: Int): View {
+        val frame = FrameLayout(a.asActivity())
         val quiet = GradientDrawable()
         quiet.setColor(Color.WHITE)
-        quiet.cornerRadius = a.dp(12f).toFloat()
+        quiet.cornerRadius = a.dpPx(12f).toFloat()
         frame.background = quiet
-        val pad = a.dp(8f)
+        val pad = a.dpPx(8f)
         frame.setPadding(pad, pad, pad, pad)
         frame.addView(qr, FrameLayout.LayoutParams(qrSize, qrSize))
         return frame

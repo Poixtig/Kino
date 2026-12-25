@@ -43,6 +43,7 @@ import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Runtime iOS Liquid Glass theme and zero-overflow layout normalizer for third-party spider /
@@ -344,10 +345,10 @@ object PluginDialogStyler {
 
     @JvmStatic
     @JvmOverloads
-    fun hasVisibleNonQrPluginDialog(a: MainActivity?, excludingDecor: View? = null): Boolean {
-        if (a == null || a.isFinishing || a.isDestroyed) return false
+    fun hasVisibleNonQrPluginDialog(a: KinoAppHost?, excludingDecor: View? = null): Boolean {
+        if (a == null || !a.isHostAlive()) return false
         try {
-            val activityDecor = a.window?.decorView
+            val activityDecor = a.asActivity().window?.decorView
             for (root in getGlobalWindowViews()) {
                 if (root == null ||
                     root === activityDecor ||
@@ -1538,7 +1539,7 @@ object PluginDialogStyler {
 
     @JvmStatic
     fun normalizeRelativeOverflowRow(
-        a: MainActivity,
+        a: KinoAppHost,
         row: RelativeLayout,
         maxContentWidth: Int
     ) {
@@ -1547,7 +1548,7 @@ object PluginDialogStyler {
 
     @JvmStatic
     fun clampOversizedBounds(
-        a: MainActivity,
+        a: KinoAppHost,
         v: View,
         maxInnerW: Int,
         winH: Int,
@@ -1584,7 +1585,7 @@ object PluginDialogStyler {
 
     @JvmStatic
     fun normalizeHorizontalOverflowRow(
-        a: MainActivity,
+        a: KinoAppHost,
         row: LinearLayout,
         maxContentWidth: Int
     ) {
@@ -1595,7 +1596,7 @@ object PluginDialogStyler {
         PluginDialogRowLayoutSupport.isPluginHorizontalButtonBar(row)
 
     private fun stylePluginHorizontalButtonBar(
-        a: MainActivity,
+        a: KinoAppHost,
         row: LinearLayout,
         maxContentWidth: Int
     ) {
@@ -1607,11 +1608,11 @@ object PluginDialogStyler {
         PluginDialogRowLayoutSupport.isCancelLabel(text)
 
     @JvmStatic
-    fun styleSpiderDriveRow(a: MainActivity, row: LinearLayout) {
+    fun styleSpiderDriveRow(a: KinoAppHost, row: LinearLayout) {
         PluginDialogRowLayoutSupport.styleSpiderDriveRow(a, row)
     }
 
-    private fun refreshSpiderButtonStates(a: MainActivity, root: ViewGroup?) {
+    private fun refreshSpiderButtonStates(a: KinoAppHost, root: ViewGroup?) {
         if (root == null) return
         for (i in 0 until root.childCount) {
             val child = root.getChildAt(i)
@@ -1619,11 +1620,11 @@ object PluginDialogStyler {
                 child is LinearLayout && isSpiderDriveRow(child) ->
                     styleSpiderDriveRow(a, child)
                 child is LinearLayout && STYLED_BUTTON_ROWS.contains(child) -> {
-                    val maxW = if (child.width > a.dp(160f)) child.width else a.dp(620f)
+                    val maxW = if (child.width > a.dpPx(160f)) child.width else a.dpPx(620f)
                     stylePluginHorizontalButtonBar(a, child, maxW)
                 }
                 child is ListView -> {
-                    val maxW = if (child.width > a.dp(160f)) child.width else a.dp(620f)
+                    val maxW = if (child.width > a.dpPx(160f)) child.width else a.dpPx(620f)
                     for (j in 0 until child.childCount) {
                         styleListItem(a, child.getChildAt(j), maxW)
                     }
@@ -1644,7 +1645,7 @@ object PluginDialogStyler {
     }
 
     class TvToggleCapsuleDrawable(
-        private val activity: MainActivity?,
+        private val activity: KinoAppHost?,
         owner: View?,
         private val hasTextLabel: Boolean
     ) : Drawable() {
@@ -1662,7 +1663,7 @@ object PluginDialogStyler {
         private val trackRect = RectF()
 
         private fun dpPx(dp: Float): Float =
-            if (activity != null) maxOf(1f, activity.dp(dp).toFloat()) else maxOf(1f, dp)
+            if (activity != null) maxOf(1f, activity.dpPx(dp).toFloat()) else maxOf(1f, dp)
 
         override fun isStateful(): Boolean = true
 
@@ -1802,7 +1803,7 @@ object PluginDialogStyler {
     }
 
     @JvmStatic
-    fun styleCompoundToggle(a: MainActivity, v: View?) {
+    fun styleCompoundToggle(a: KinoAppHost, v: View?) {
         KinoPluginToggleAndOvalStyler.styleCompoundToggle(a, v)
     }
 
@@ -1811,7 +1812,7 @@ object PluginDialogStyler {
         KinoPluginToggleAndOvalStyler.isOvalDrawable(d)
 
     @JvmStatic
-    fun suppressDecorativeOvalIfNeeded(a: MainActivity, v: View?) {
+    fun suppressDecorativeOvalIfNeeded(a: KinoAppHost, v: View?) {
         KinoPluginToggleAndOvalStyler.suppressDecorativeOvalIfNeeded(a, v)
     }
 
@@ -1844,7 +1845,7 @@ object PluginDialogStyler {
 
     @JvmStatic
     fun buildStatefulPill(
-        a: MainActivity,
+        a: KinoAppHost,
         stateKey: String,
         radiusPx: Int,
         normalFill: Int,
@@ -1857,14 +1858,14 @@ object PluginDialogStyler {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx.toFloat()
             setColor(normalFill)
-            if (normalStroke != 0) setStroke(maxOf(1, a.dp(normalStrokeDp)), normalStroke)
+            if (normalStroke != 0) setStroke(maxOf(1, a.dpPx(normalStrokeDp)), normalStroke)
         }
 
         val focused = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radiusPx.toFloat()
             setColor(focusFill)
-            setStroke(maxOf(2, a.dp(2f)), focusStroke)
+            setStroke(maxOf(2, a.dpPx(2f)), focusStroke)
         }
 
         return StyledSpiderStateBg(stateKey, normal, focused)
@@ -1879,7 +1880,7 @@ object PluginDialogStyler {
     }
 
     @JvmStatic
-    fun applySpiderDriveAccountButton(a: MainActivity, btn: TextView, statefulBg: Boolean) {
+    fun applySpiderDriveAccountButton(a: KinoAppHost, btn: TextView, statefulBg: Boolean) {
         val label = textOf(btn)
         val stateKey = (if (statefulBg) "acct:" else "acct-plain:") + label
         if (hasAppliedKey(btn.background, stateKey)) {
@@ -1904,7 +1905,7 @@ object PluginDialogStyler {
                 buildStatefulPill(
                     a,
                     stateKey,
-                    a.dp(11f),
+                    a.dpPx(11f),
                     if (loggedIn) 0x1CFFFFFF else 0x10ffffff,
                     if (loggedIn) 0x42FFFFFF else 0x16ffffff,
                     0.6f,
@@ -1920,7 +1921,7 @@ object PluginDialogStyler {
     }
 
     @JvmStatic
-    fun applySpiderDriveStatusPill(a: MainActivity, btn: TextView) {
+    fun applySpiderDriveStatusPill(a: KinoAppHost, btn: TextView) {
         val label = textOf(btn)
         val stateKey = "pill:$label"
         if (hasAppliedKey(btn.background, stateKey)) {
@@ -1937,7 +1938,7 @@ object PluginDialogStyler {
             buildStatefulPill(
                 a,
                 stateKey,
-                a.dp(999f),
+                a.dpPx(999f),
                 if (enabled) 0x36FFFFFF else 0x18FFFFFF,
                 if (enabled) 0x8860A5FA.toInt() else 0x24ffffff,
                 0.6f,
@@ -1951,7 +1952,7 @@ object PluginDialogStyler {
         btn.ellipsize = TextUtils.TruncateAt.END
         btn.gravity = Gravity.CENTER
         btn.setTypeface(null, Typeface.BOLD)
-        btn.textSize = if (a.isTvDevice()) 12.5f else 11.8f
+        btn.textSize = if (a.isTvMode()) 12.5f else 11.8f
         btn.setTextColor(if (enabled) 0xffffffff.toInt() else 0xd9f5f5f7.toInt())
         UiCompat.setDefaultFocusHighlightEnabled(btn, false)
         btn.stateListAnimator = null
@@ -1960,13 +1961,13 @@ object PluginDialogStyler {
     }
 
     @JvmStatic
-    fun applyIosActionCapsuleStyle(a: MainActivity, btn: TextView, highlightPrimary: Boolean) {
+    fun applyIosActionCapsuleStyle(a: KinoAppHost, btn: TextView, highlightPrimary: Boolean) {
         KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary)
     }
 
     @JvmStatic
     fun styleGenericPluginButton(
-        a: MainActivity,
+        a: KinoAppHost,
         btn: Button,
         inHScroll: Boolean,
         inHorizontalRow: Boolean
@@ -1979,12 +1980,12 @@ object PluginDialogStyler {
         )
     }
 
-    private fun styleAlertButtonBar(a: MainActivity, cardRoot: ViewGroup) {
+    private fun styleAlertButtonBar(a: KinoAppHost, cardRoot: ViewGroup) {
         KinoPluginDialogWidgetStyler.styleAlertButtonBar(a, cardRoot)
     }
 
     private fun stylePluginTextView(
-        a: MainActivity,
+        a: KinoAppHost,
         tv: TextView,
         resName: String,
         inHScroll: Boolean,
@@ -1994,7 +1995,7 @@ object PluginDialogStyler {
     }
 
     private fun styleEditText(
-        a: MainActivity,
+        a: KinoAppHost,
         input: EditText,
         inHScroll: Boolean,
         inHorizontalRow: Boolean
@@ -2002,15 +2003,15 @@ object PluginDialogStyler {
         KinoPluginDialogWidgetStyler.styleEditText(a, input, inHScroll, inHorizontalRow)
     }
 
-    private fun styleQrOrIconImageView(a: MainActivity, iv: ImageView, resName: String, winH: Int) {
+    private fun styleQrOrIconImageView(a: KinoAppHost, iv: ImageView, resName: String, winH: Int) {
         KinoPluginDialogWidgetStyler.styleQrOrIconImageView(a, iv, resName, winH)
     }
 
-    private fun styleListView(a: MainActivity, lv: ListView, maxInnerW: Int) {
+    private fun styleListView(a: KinoAppHost, lv: ListView, maxInnerW: Int) {
         KinoPluginDialogWidgetStyler.styleListView(a, lv, maxInnerW)
     }
 
-    private fun styleListItem(a: MainActivity, child: View, maxInnerW: Int) {
+    private fun styleListItem(a: KinoAppHost, child: View, maxInnerW: Int) {
         KinoPluginDialogWidgetStyler.styleListItem(a, child, maxInnerW)
     }
 

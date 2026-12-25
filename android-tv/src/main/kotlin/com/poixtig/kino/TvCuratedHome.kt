@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.Random
 import java.util.concurrent.Future
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
@@ -42,8 +42,8 @@ internal object TvCuratedHome {
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
 
     // Separate coordinator pool from parallel fetch pool to prevent bounded-pool self-starvation.
-    private val COORDINATOR_POOL: ThreadPoolExecutor = createPool(2, "tv-curated-coord")
-    private val CURATED_POOL: ThreadPoolExecutor = createPool(10, "tv-curated-io")
+    private val COORDINATOR_POOL: ExecutorService = createPool(2, "tv-curated-coord")
+    private val CURATED_POOL: ExecutorService = createPool(10, "tv-curated-io")
 
     private val SESSION_BID: String = generateSessionBid()
 
@@ -55,16 +55,8 @@ internal object TvCuratedHome {
 
     private val fetchInFlight = AtomicBoolean(false)
 
-    private fun createPool(size: Int, name: String): ThreadPoolExecutor =
-        ThreadPoolExecutor(
-            size,
-            size,
-            20L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue()
-        ) { r ->
-            Thread(r, name).apply { isDaemon = true }
-        }.apply { allowCoreThreadTimeOut(true) }
+    private fun createPool(size: Int, name: String): ExecutorService =
+        com.poixtig.kino.core.KinoExecutors.newBoundedPool(name, size, 20L)
 
     private fun generateSessionBid(): String {
         val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
@@ -1675,39 +1667,23 @@ internal object TvCuratedHome {
         return out
     }
 
-    private fun httpPostJson(urlStr: String, jsonBody: String): String? {
-        var conn: java.net.HttpURLConnection? = null
-        return try {
-            conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 2200
-                readTimeout = 2600
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; KinoTV/1.0)")
-            }
-            val bytes = jsonBody.toByteArray(StandardCharsets.UTF_8)
-            conn.outputStream.use { it.write(bytes) }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.use { inp ->
-                    val bos = ByteArrayOutputStream()
-                    val buf = ByteArray(4096)
-                    while (true) {
-                        val n = inp.read(buf)
-                        if (n == -1) break
-                        bos.write(buf, 0, n)
-                    }
-                    String(bos.toByteArray(), StandardCharsets.UTF_8)
-                }
-            } else {
-                null
-            }
-        } catch (_: Throwable) {
-            null
-        } finally {
-            try { conn?.disconnect() } catch (_: Throwable) {}
-        }
+    private fun httpPostJson(urlStr: String, jsonBody: String): String? = try {
+        val headers = LinkedHashMap<String, String>(2)
+        headers["Accept"] = "application/json"
+        headers["User-Agent"] = "Mozilla/5.0 (compatible; KinoTV/1.0)"
+        val resp = com.poixtig.kino.core.KinoHttpClient.postJson(
+            url = urlStr,
+            jsonBody = jsonBody.toByteArray(StandardCharsets.UTF_8),
+            headers = headers,
+            connectMs = 2200,
+            readMs = 2600,
+            maxBytes = 1024 * 1024,
+            followRedirects = true,
+            includeErrorBody = false,
+        )
+        if (resp.isSuccessful) resp.bodyString() else null
+    } catch (_: Throwable) {
+        null
     }
 
     private fun httpGet(urlStr: String?, referer: String?): String? {

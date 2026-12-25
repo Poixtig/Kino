@@ -9,8 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import com.poixtig.kino.core.KinoHttpClient
 import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.concurrent.RejectedExecutionException
@@ -231,40 +230,24 @@ internal object HotTitleCatalog {
         }
     }
 
-    private fun httpGet(urlStr: String, referer: String?): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 4500
-                readTimeout = 4500
-                instanceFollowRedirects = true
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40",
-                )
-                setRequestProperty("Accept", "application/json, */*")
-                setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
-                if (!referer.isNullOrEmpty()) {
-                    setRequestProperty("Referer", referer)
-                }
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) return null
-            conn.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n == -1) break
-                    if (out.size() + n > 1024 * 1024) break
-                    out.write(buf, 0, n)
-                }
-                String(out.toByteArray(), StandardCharsets.UTF_8)
-            }
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
+    private fun httpGet(urlStr: String, referer: String?): String? = try {
+        val headers = LinkedHashMap<String, String>(4)
+        headers["User-Agent"] =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40"
+        headers["Accept"] = "application/json, */*"
+        headers["Accept-Language"] = "zh-CN,zh;q=0.9"
+        if (!referer.isNullOrEmpty()) {
+            headers["Referer"] = referer
         }
+        val resp = KinoHttpClient.get(
+            url = urlStr,
+            headers = headers,
+            connectMs = 4500,
+            readMs = 4500,
+            maxBytes = 1024 * 1024,
+        )
+        if (resp.isSuccessful) resp.bodyString() else null
+    } catch (_: Exception) {
+        null
     }
 }

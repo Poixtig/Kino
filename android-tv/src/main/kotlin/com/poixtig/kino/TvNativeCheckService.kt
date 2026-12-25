@@ -188,20 +188,14 @@ class TvNativeCheckService : Service() {
         const val SEARCH_PAGE = 4
         const val CANCEL_PAGE = 5
 
-        private fun createPageWorkers(): ThreadPoolExecutor {
-            val seq = AtomicInteger(1)
-            val pool = ThreadPoolExecutor(
-                2,
-                2,
-                30L,
-                TimeUnit.SECONDS,
-                ArrayBlockingQueue(16)
-            ) { r ->
-                Thread(r, "tv-native-page-${seq.getAndIncrement()}").apply { isDaemon = true }
-            }
-            pool.allowCoreThreadTimeOut(true)
-            return pool
-        }
+        private fun createPageWorkers(): ThreadPoolExecutor =
+            KinoExecutors.newThreadPool(
+                namePrefix = "tv-native-page",
+                coreThreads = 2,
+                maxThreads = 2,
+                keepAliveSeconds = 30L,
+                queue = ArrayBlockingQueue(16),
+            )
 
         private fun closeQuietly(fd: ParcelFileDescriptor) {
             try {

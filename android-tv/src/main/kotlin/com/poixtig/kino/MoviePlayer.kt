@@ -76,6 +76,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Small Media3 adapter for the app's existing TV controls. All player access is marshalled to the
@@ -311,7 +312,7 @@ public open class MoviePlayer private constructor(
     @JvmField var directMovieFactory: ProgressiveMediaSource.Factory? = null
     @JvmField var subtitleDataSourceFactory: DataSource.Factory? = null
     @JvmField val televisionSubtitles: Boolean =
-        context is MainActivity && context.isTvDevice()
+        context is KinoAppHost && context.isTvMode()
     @JvmField var mediaMime: String? = null
     @JvmField @Volatile var activeIsoMountedUrl: String? = null
     @JvmField var explicitMediaMime = false
@@ -351,8 +352,8 @@ public open class MoviePlayer private constructor(
         if (initializeExo) {
             onMain(
                 Callable<Unit?> {
-                    val initialPrefs = this.context.getSharedPreferences(Prefs.FILE, 0)
-                    val userDecoder = initialPrefs.getInt(Prefs.DECODER_MODE, 0)
+                    val userDecoder =
+                        com.poixtig.kino.core.KinoSettingsRepository.current(this.context).decoderMode
                     val decoderMode =
                         if (requestedDecoder >= 0) {
                             requestedDecoder
@@ -1744,11 +1745,10 @@ public open class MoviePlayer private constructor(
 
     fun maybePreferCompatible32BitAudio(tracks: Tracks) {
         if (autoSwitched32BitAudio || released || exo == null) return
-        val sp = context.getSharedPreferences(Prefs.FILE, 0)
         if (KinoExoBufferFactory.tryAutoSwitch32BitCompatibleAudio(
                 exo!!,
                 tracks,
-                sp.getBoolean(Prefs.PREFER_AAC, false),
+                com.poixtig.kino.core.KinoSettingsRepository.current(context).preferAac,
                 Process.is64Bit()
             )
         ) {

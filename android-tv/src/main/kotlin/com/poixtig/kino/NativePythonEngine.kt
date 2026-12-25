@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.app.Application
 import android.os.Build
 import android.util.Base64
@@ -44,9 +45,7 @@ class NativePythonEngine @Throws(Exception::class) constructor(
     private val instanceKey: String
     private val scriptPath: String
     private val extString: String
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "movie-native-python").apply { isDaemon = true }
-    }
+    private val executor: ExecutorService = KinoExecutors.newSingleThreadPool("movie-native-python")
 
     @Volatile
     private var closed = false

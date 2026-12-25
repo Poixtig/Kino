@@ -14,6 +14,7 @@ import java.util.regex.Matcher
 import java.util.regex.Pattern
 import kotlin.math.max
 import kotlin.math.min
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Pure formatting, HUD visibility policy, and custom Liquid-Glass overlay glyph views extracted
@@ -459,14 +460,14 @@ class KinoMinimalPauseBadge(context: Context) : View(context) {
  * exclusively by [BrandLogoLoaderView] (`WIDESCREEN_FILAMENTS` / `OPTICAL_RING`).
  */
 class KinoStateGlyph(
-    private val host: MainActivity
-) : View(host) {
+    private val host: KinoAppHost
+) : View(host.asActivity()) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val barRect = RectF()
     private val playPath = Path()
 
     override fun onDraw(canvas: Canvas) {
-        if (!host.prepared) return
+        if (!host.isPlaybackPrepared) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -479,7 +480,7 @@ class KinoStateGlyph(
         paint.color = 0xF2F5F5F7.toInt()
         paint.setShadowLayer(max(7f, r * 0.28f), 0f, max(1.5f, r * 0.05f), 0x8A000000.toInt())
 
-        if (host.playing) {
+        if (host.isPlaybackPlaying) {
             paint.style = Paint.Style.FILL
             val bw = r * 0.195f
             val bh = r * 0.45f
@@ -507,10 +508,10 @@ class KinoStateGlyph(
 
 /** Monochrome Liquid-Glass padlock glyph for player lock toggle. */
 class KinoPadlockGlyph(
-    private val host: MainActivity,
+    private val host: KinoAppHost,
     private val closed: Boolean,
     private val color: Int
-) : View(host) {
+) : View(host.asActivity()) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
@@ -519,7 +520,7 @@ class KinoPadlockGlyph(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val cx = w * 0.5f
-        val stroke = max(host.dp(1.6f).toFloat(), w * 0.105f)
+        val stroke = max(host.dpPx(1.6f).toFloat(), w * 0.105f)
         paint.reset()
         paint.isAntiAlias = true
         paint.color = color

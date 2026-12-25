@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.content.Context
 import android.os.SystemClock
 import android.util.LruCache
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -41,19 +40,16 @@ internal object KinoSearchSuggestClient {
     @Volatile
     private var cachedHotAtMs: Long = 0L
 
-    private fun createPool(): ThreadPoolExecutor {
-        val exec = ThreadPoolExecutor(
-            2,
-            6,
-            30L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue(12),
-            ThreadFactory { r -> Thread(r, "kino-suggest").apply { isDaemon = true } },
-            ThreadPoolExecutor.DiscardOldestPolicy(),
+    private fun createPool(): ThreadPoolExecutor =
+        KinoExecutors.newThreadPool(
+            namePrefix = "kino-suggest",
+            coreThreads = 2,
+            maxThreads = 6,
+            keepAliveSeconds = 30L,
+            queue = LinkedBlockingQueue(12),
+            numbered = false,
+            rejectionHandler = ThreadPoolExecutor.DiscardOldestPolicy(),
         )
-        exec.allowCoreThreadTimeOut(true)
-        return exec
-    }
 
     @JvmStatic
     fun fetch(rawQuery: String?, limit: Int): List<String> = fetch(null, rawQuery, limit)
@@ -272,55 +268,44 @@ internal object KinoSearchSuggestClient {
 
     private fun httpGetTmdb(urlStr: String, bearerToken: String?): String = try {
         val u = URL(urlStr)
-        val conn = if (TvTmdbArtworkClient.shouldUseDohForHost(u.host)) {
-            TvTmdbArtworkClient.openDohConnection(u, true, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+        if (TvTmdbArtworkClient.shouldUseDohForHost(u.host)) {
+            TvTmdbHttpSupport.httpGetApiJson(urlStr, bearerToken, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS) ?: ""
         } else {
-            (u.openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+            val headers = LinkedHashMap<String, String>(2)
+            headers["Accept"] = "application/json"
+            if (!bearerToken.isNullOrEmpty()) {
+                headers["Authorization"] = "Bearer $bearerToken"
             }
+            val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                url = urlStr,
+                headers = headers,
+                connectMs = CONNECT_TIMEOUT_MS,
+                readMs = READ_TIMEOUT_MS,
+                maxBytes = 128 * 1024,
+            )
+            if (resp.code == 200) resp.bodyString() else ""
         }
-        conn.setRequestProperty("Accept", "application/json")
-        if (!bearerToken.isNullOrEmpty()) {
-            conn.setRequestProperty("Authorization", "Bearer $bearerToken")
-        }
-        readConnectionBody(conn)
     } catch (_: Exception) {
         ""
     }
 
     @Throws(Exception::class)
     private fun httpGet(urlStr: String, referer: String? = null): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36",
-            )
-            setRequestProperty("Accept", "application/json,text/plain,*/*")
-            if (!referer.isNullOrEmpty()) {
-                setRequestProperty("Referer", referer)
-            }
+        val headers = LinkedHashMap<String, String>(4)
+        headers["User-Agent"] =
+            "Mozilla/5.0 (Linux; Android 14; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+        headers["Accept"] = "application/json,text/plain,*/*"
+        if (!referer.isNullOrEmpty()) {
+            headers["Referer"] = referer
         }
-        return readConnectionBody(conn)
+        val resp = com.poixtig.kino.core.KinoHttpClient.get(
+            url = urlStr,
+            headers = headers,
+            connectMs = CONNECT_TIMEOUT_MS,
+            readMs = READ_TIMEOUT_MS,
+            maxBytes = 128 * 1024,
+        )
+        return if (resp.code == 200) resp.bodyString() else ""
     }
 
-    private fun readConnectionBody(conn: HttpURLConnection): String = try {
-        if (conn.responseCode != 200) ""
-        else conn.inputStream.use { stream ->
-            val bos = ByteArrayOutputStream()
-            val buf = ByteArray(4096)
-            var total = 0
-            while (total < 128 * 1024) {
-                val n = stream.read(buf)
-                if (n <= 0) break
-                bos.write(buf, 0, n)
-                total += n
-            }
-            bos.toString(StandardCharsets.UTF_8.name())
-        }
-    } finally {
-        conn.disconnect()
-    }
 }

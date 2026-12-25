@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import com.poixtig.kino.core.SpiderRuntime
 
 /**
  * Manages source engine lifecycles, detail loading, phonetic title indexing, and configuration /
@@ -267,8 +268,10 @@ internal object SourceController {
                 ((existing is QueuedSourceEngine && existing.isWedged()) ||
                     (pendingAccountReload.containsKey(existing) && !accountEngineInUse(a, s.key)))
             ) {
+                val reason = if (existing is QueuedSourceEngine && existing.isWedged()) "wedged" else "account_reload"
                 pendingAccountReload.remove(existing)
                 a.engines.remove(s.key)
+                SpiderRuntime.recordEviction(s.key, reason)
                 retired = existing
                 existing = null
             }
@@ -299,59 +302,8 @@ internal object SourceController {
             ) {
                 ensureProxy(a, snapshot)
             }
-            val raw: SourceEngine
-            val api = s.api ?: ""
-            val expCsp = a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)
-            raw = when {
-                api.startsWith(EmbyLibrary.PREFIX) -> EmbyEngine(a, s)
-                api.startsWith(AlistEngine.PREFIX) -> AlistEngine(a, s)
-                api.startsWith("catpaw://") -> CatPawEngine(a, snapshot, s)
-                HttpT4Engine.eligible(s) -> HttpT4Engine(s)
-                s.supported() -> JsonCmsEngine(s)
-                expCsp && DrpyEngine.eligible(s) && snapshot != null -> DrpyEngine(a, snapshot, s)
-                expCsp && GuardEngine.eligible(s) && snapshot != null ->
-                    GuardEngine.open(a, snapshot, s) {
-                        ensureProxy(a, snapshot)
-                        CspEngine(a.application, snapshot, s)
-                    }
-                expCsp && NativePythonEngine.eligible(s) && snapshot != null -> {
-                    ensureProxy(a, snapshot)
-                    NativePythonEngine(a.application, snapshot, s)
-                }
-                expCsp && !JsEngine.eligible(s) && CspEngine.eligible(s) && snapshot != null -> {
-                    ensureProxy(a, snapshot)
-                    CspEngine(a.application, snapshot, s)
-                }
-                expCsp && JsEngine.eligible(s) && snapshot != null -> {
-                    ensureProxy(a, snapshot)
-                    try {
-                        JsEngine(a.application, snapshot, s)
-                    } catch (rule: JsEngine.DrpyRuleDetected) {
-                        DrpyEngine(a, snapshot, s, rule.source)
-                    } catch (jsError: Throwable) {
-                        if (a.prefs.getBoolean(Prefs.WEBVIEW_JS_FALLBACK, true) &&
-                            WebViewJsEngine.shouldFallbackFromJsError(jsError)
-                        ) {
-                            AppLog.w(
-                                "SourceController",
-                                "QuickJS failed for ${s.key}, trying WebView JS fallback",
-                                jsError
-                            )
-                            try {
-                                WebViewJsEngine(a.application, snapshot, s)
-                            } catch (_: Throwable) {
-                                if (jsError is Exception) throw jsError
-                                throw IOException(jsError.message, jsError)
-                            }
-                        } else {
-                            if (jsError is Exception) throw jsError
-                            throw IOException(jsError.message, jsError)
-                        }
-                    }
-                }
-                else -> throw IOException("来源需要尚未启用的扩展引擎")
-            }
-            val created: SourceEngine = QueuedSourceEngine(raw)
+            val raw: SourceEngine = KinoSpiderDispatcher.createEngine(a, snapshot, s)
+            val created: SourceEngine = KinoSpiderDispatcher.wrapWithRuntime(s.key, raw)
             var evicted: MutableList<SourceEngine>? = null
             var accepted = false
             synchronized(a) {
@@ -374,6 +326,7 @@ internal object SourceController {
                             if (ek == s.key || ek == selectedKey || ek == configCenterKey) {
                                 continue
                             }
+                            SpiderRuntime.recordEviction(ek, "lru")
                             evicted!!.add(entry.value)
                             it.remove()
                         }
@@ -419,6 +372,7 @@ internal object SourceController {
             a.engineEpoch++
             old = ArrayList(a.engines.values)
             a.engines.clear()
+            SpiderRuntime.resetForEpoch()
         }
         if (old.isNotEmpty()) closeEnginesAsync(old)
     }
@@ -1191,9 +1145,8 @@ internal object SourceController {
             }
         } else {
             val poolSize = Math.min(6, specs.size)
-            val batchPool = Executors.newFixedThreadPool(poolSize) { r ->
-                Thread(r, "batch-import-fetch").apply { isDaemon = true }
-            }
+            val batchPool =
+                com.poixtig.kino.core.KinoExecutors.newBoundedPool("batch-import-fetch", poolSize, 15L)
             val futures = ArrayList<Future<FetchedSpecOutcome>>(specs.size)
             try {
                 for (spec in specs) {

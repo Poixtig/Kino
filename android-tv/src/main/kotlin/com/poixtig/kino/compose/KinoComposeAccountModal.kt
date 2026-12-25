@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -35,22 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,65 +51,161 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.AccountPanel
 import com.poixtig.kino.AccountPanelDriveRoutingSupport
 import com.poixtig.kino.CspEngine
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.ProxyAddress
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvLanConfigBridge
 import com.poixtig.kino.TvRemoteConfigDialog
-import kotlinx.coroutines.delay
+import com.poixtig.kino.TvRemoteDialog
 
 /**
  * Pure Jetpack Compose TV modal for [AccountPanel] (11 cloud netdisks, live login status badges,
  * direct QR / UC TV dual-mode 扫码② routing, and LAN companion entry).
+ * Uses deterministic 2-zone native [TvRemoteDialog.onDispatchDpadKey] focus with frame-0 highlight
+ * and LazyGridState auto-scroll (zero FocusRequester/delay races).
  */
 internal object KinoComposeAccountModal {
 
-    fun show(a: MainActivity): Dialog {
-        a.worker.execute {
+    private const val GRID_COLUMNS = 3
+
+    fun show(a: KinoLibraryHost): Dialog {
+        a.workerExecutor.execute {
             try {
-                a.ensureProxy(a.config)
-                TvLanConfigBridge.arm(
-                    a.application,
-                    a.config,
-                    CspEngine::proxy,
-                    ProxyAddress.port,
-                    TvLanConfigBridge.DEFAULT_ARM_MS,
-                )
+                a.armLanAccountBridge()
             } catch (_: Throwable) {
             }
         }
 
+        val drives = AccountPanel.DRIVES.toList()
         val refreshTick = mutableIntStateOf(0)
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        // focusZone: 0 = header chips (0: 手机局域网配置, 1: 关闭), 1 = drive grid
+        val focusZone = mutableIntStateOf(if (drives.isNotEmpty()) 1 else 0)
+        val headerIdx = mutableIntStateOf(0)
+        val gridIdx = mutableIntStateOf(0)
+
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
+            diagName = "compose-account"
+        }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
+
+        fun triggerDrive(spec: AccountPanel.DriveSpec) {
+            a.showDriveAccountMenu(spec) { refreshTick.intValue++ }
+        }
+
+        fun openLanRemote() {
+            a.showNetdiskRemoteConfig { refreshTick.intValue++ }
+        }
+
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (focusZone.intValue == 0) {
+                            if (headerIdx.intValue > 0) headerIdx.intValue = 0
+                        } else {
+                            val idx = gridIdx.intValue
+                            if (idx % GRID_COLUMNS > 0) gridIdx.intValue = idx - 1
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (focusZone.intValue == 0) {
+                            if (headerIdx.intValue < 1) headerIdx.intValue = 1
+                        } else {
+                            val idx = gridIdx.intValue
+                            if (idx % GRID_COLUMNS < GRID_COLUMNS - 1 && idx + 1 < drives.size) {
+                                gridIdx.intValue = idx + 1
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (focusZone.intValue == 1) {
+                            val idx = gridIdx.intValue
+                            if (idx >= GRID_COLUMNS) {
+                                gridIdx.intValue = idx - GRID_COLUMNS
+                            } else {
+                                focusZone.intValue = 0
+                                headerIdx.intValue = if (idx >= GRID_COLUMNS - 1) 1 else 0
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (focusZone.intValue == 0) {
+                            if (drives.isNotEmpty()) {
+                                focusZone.intValue = 1
+                                gridIdx.intValue = if (headerIdx.intValue == 0) {
+                                    0
+                                } else {
+                                    (GRID_COLUMNS - 1).coerceAtMost(drives.lastIndex)
+                                }
+                            }
+                        } else if (drives.isNotEmpty()) {
+                            val idx = gridIdx.intValue
+                            val next = idx + GRID_COLUMNS
+                            if (next < drives.size) {
+                                gridIdx.intValue = next
+                            } else if (idx / GRID_COLUMNS < (drives.size - 1) / GRID_COLUMNS) {
+                                gridIdx.intValue = drives.lastIndex
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        TvFocusSound.onConfirmKey(a)
+                        if (focusZone.intValue == 0) {
+                            if (headerIdx.intValue == 0) openLanRemote() else dlg.dismiss()
+                        } else {
+                            drives.getOrNull(gridIdx.intValue)?.let { triggerDrive(it) }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) dlg.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
         val cv = KinoComposeHostBridge.createComposeView(a) {
             val tick = refreshTick.intValue
             val statuses = remember(tick) {
-                AccountPanel.DRIVES.associate { spec ->
-                    spec.key to AccountPanel.isDriveLoggedIn(a, spec.key)
+                drives.associate { spec ->
+                    spec.key to a.isDriveAccountLoggedIn(spec.key)
                 }
             }
             AccountModalContent(
                 activity = a,
-                drives = AccountPanel.DRIVES.toList(),
+                drives = drives,
                 loggedInMap = statuses,
-                onClickDrive = { spec ->
-                    AccountPanelDriveRoutingSupport.showDriveCardMenu(
-                        a,
-                        null,
-                        spec,
-                        AccountPanel.findConfigCenterSite(a),
-                        Runnable { refreshTick.intValue++ },
-                        null,
-                    )
+                focusZone = focusZone.intValue,
+                headerIdx = headerIdx.intValue,
+                gridIdx = gridIdx.intValue,
+                onClickDrive = { idx, spec ->
+                    focusZone.intValue = 1
+                    gridIdx.intValue = idx
+                    triggerDrive(spec)
                 },
                 onOpenLanRemote = {
-                    TvRemoteConfigDialog.show(a, Runnable { refreshTick.intValue++ }, "netdisk")
+                    focusZone.intValue = 0
+                    headerIdx.intValue = 0
+                    openLanRemote()
                 },
                 onDismiss = { dlg.dismiss() },
             )
@@ -127,17 +215,17 @@ internal object KinoComposeAccountModal {
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         dlg.setOnDismissListener {
-            if (a.accountDialog === dlg) a.accountDialog = null
+            a.clearActiveAccountDialog(dlg)
             focusToken?.restore()
         }
-        a.accountDialog = dlg
+        a.registerActiveAccountDialog(dlg)
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "account-panel-compose")
         dlg.show()
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
@@ -148,36 +236,29 @@ internal object KinoComposeAccountModal {
 
 @Composable
 private fun AccountModalContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     drives: List<AccountPanel.DriveSpec>,
     loggedInMap: Map<String, Boolean>,
-    onClickDrive: (AccountPanel.DriveSpec) -> Unit,
+    focusZone: Int,
+    headerIdx: Int,
+    gridIdx: Int,
+    onClickDrive: (Int, AccountPanel.DriveSpec) -> Unit,
     onOpenLanRemote: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val firstRequester = remember { FocusRequester() }
     val loggedCount = remember(loggedInMap) { loggedInMap.values.count { it } }
+    val gridState = rememberLazyGridState()
 
-    LaunchedEffect(Unit) {
-        delay(36L)
-        try {
-            firstRequester.requestFocus()
-        } catch (_: Throwable) {
+    LaunchedEffect(focusZone, gridIdx) {
+        if (focusZone == 1 && gridIdx in drives.indices) {
+            runCatching { gridState.animateScrollToItem(gridIdx) }
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+            .background(Color(0xC804070D)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -209,11 +290,22 @@ private fun AccountModalContent(
                         style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.sp),
                     )
                 }
-                TvComposeFilterChip(label = "手机局域网配置", selected = false, onClick = onOpenLanRemote)
-                TvComposeFilterChip(label = "✕ 关闭", selected = false, onClick = onDismiss)
+                TvComposeFilterChip(
+                    label = "手机局域网配置",
+                    selected = false,
+                    forceFocusedVisual = focusZone == 0 && headerIdx == 0,
+                    onClick = onOpenLanRemote,
+                )
+                TvComposeFilterChip(
+                    label = "✕ 关闭",
+                    selected = false,
+                    forceFocusedVisual = focusZone == 0 && headerIdx == 1,
+                    onClick = onDismiss,
+                )
             }
 
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Fixed(3),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -226,8 +318,8 @@ private fun AccountModalContent(
                         activity = activity,
                         spec = spec,
                         loggedIn = loggedIn,
-                        focusRequester = if (idx == 0) firstRequester else null,
-                        onClick = { onClickDrive(spec) },
+                        focused = focusZone == 1 && gridIdx == idx,
+                        onClick = { onClickDrive(idx, spec) },
                     )
                 }
             }
@@ -237,13 +329,12 @@ private fun AccountModalContent(
 
 @Composable
 private fun AccountDriveCard(
-    activity: MainActivity,
+    activity: KinoAppHost,
     spec: AccountPanel.DriveSpec,
     loggedIn: Boolean,
-    focusRequester: FocusRequester?,
+    focused: Boolean,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.03f else 1f,
         animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
@@ -273,8 +364,6 @@ private fun AccountDriveCard(
                 },
                 shape = RoundedCornerShape(16.dp),
             )
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

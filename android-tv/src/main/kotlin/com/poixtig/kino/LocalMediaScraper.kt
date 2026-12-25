@@ -34,12 +34,12 @@ internal object LocalMediaScraper {
         context: Context?,
         items: List<LocalMediaLibrary.LocalVideoItem>?,
         generationToken: Int,
-        a: MainActivity?,
+        a: com.poixtig.kino.core.KinoAppHost?,
         callback: ProgressCallback?,
     ) {
         if (context == null || items.isNullOrEmpty()) {
             if (callback != null && a != null) {
-                a.ui.post { callback.onAllComplete(items) }
+                a.uiHandler.post { callback.onAllComplete(items) }
             }
             return
         }
@@ -47,7 +47,7 @@ internal object LocalMediaScraper {
         val done = AtomicInteger(0)
         for (item in items) {
             SCRAPE_POOL.execute {
-                if (a != null && (a.isFinishing || a.generation != generationToken)) {
+                if (a != null && (a.asActivity().isFinishing || a.hostGeneration != generationToken)) {
                     return@execute
                 }
                 var updated = false
@@ -57,8 +57,8 @@ internal object LocalMediaScraper {
                 }
                 val completed = done.incrementAndGet()
                 if (updated && callback != null && a != null) {
-                    a.ui.post {
-                        if (!a.isFinishing && a.generation == generationToken) {
+                    a.uiHandler.post {
+                        if (!a.asActivity().isFinishing && a.hostGeneration == generationToken) {
                             callback.onItemScraped(item, completed, total)
                         }
                     }
@@ -66,8 +66,8 @@ internal object LocalMediaScraper {
                 if (completed >= total) {
                     LocalMediaLibrary.saveCache(context, items)
                     if (callback != null && a != null) {
-                        a.ui.post {
-                            if (!a.isFinishing && a.generation == generationToken) {
+                        a.uiHandler.post {
+                            if (!a.asActivity().isFinishing && a.hostGeneration == generationToken) {
                                 callback.onAllComplete(items)
                             }
                         }

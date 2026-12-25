@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.widget.Button
 import kotlin.math.max
+import com.poixtig.kino.core.KinoAppHost
 
 /** Original text-only TV selection controls, shared by the detail page and player picker. */
 internal class TvCompactEpisodeGrid private constructor(
@@ -38,7 +39,7 @@ internal class TvCompactEpisodeGrid private constructor(
     val minHeightDp: Int = if (hasSpecs) 62 else 52
 
     fun button(
-        host: MainActivity,
+        host: KinoAppHost,
         tag: String?,
         name: String?,
         parts: Array<String>?,
@@ -46,17 +47,17 @@ internal class TvCompactEpisodeGrid private constructor(
         action: Runnable
     ): Button {
         val safeTitle = if (parts != null && parts.isNotEmpty()) parts[0] else ""
-        val button = host.button(safeTitle, tag, action)
+        val button = host.makeHostButton(safeTitle, tag, action)
         button.contentDescription = name
         button.isSingleLine = false
         button.maxLines = 6
         button.ellipsize = null
         button.includeFontPadding = false
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (columns <= 3) 13.5f else 14f)
-        button.setLineSpacing(host.dp(2.5f).toFloat(), 1.06f)
+        button.setLineSpacing(host.dpPx(2.5f).toFloat(), 1.06f)
         button.gravity = gravity
-        button.minHeight = host.dp(minHeightDp.toFloat())
-        button.minimumHeight = host.dp(minHeightDp.toFloat())
+        button.minHeight = host.dpPx(minHeightDp.toFloat())
+        button.minimumHeight = host.dpPx(minHeightDp.toFloat())
         style(host, button, parts, false, bookmarked)
         return button
     }
@@ -64,15 +65,15 @@ internal class TvCompactEpisodeGrid private constructor(
     companion object {
         @JvmStatic
         fun forPage(
-            host: MainActivity?,
+            host: KinoAppHost?,
             line: TvSeriesScraper.ScrapedLine?,
             order: List<Int>?,
             start: Int,
             end: Int,
             scrapedOrder: Boolean
         ): TvCompactEpisodeGrid? {
-            if (host?.prefs == null || line == null || order == null) return null
-            if (host.prefs.getBoolean(Prefs.TV_EPISODE_CARDS, true)) return null
+            if (host == null || line == null || order == null) return null
+            if (host.hostPrefs.getBoolean(Prefs.TV_EPISODE_CARDS, true)) return null
             var longest = 0
             var hasSpecs = false
             var longTitle = false
@@ -95,7 +96,7 @@ internal class TvCompactEpisodeGrid private constructor(
 
         @JvmStatic
         fun style(
-            host: MainActivity,
+            host: KinoAppHost,
             button: Button,
             parts: Array<String>?,
             focus: Boolean,
@@ -152,7 +153,7 @@ internal class TvCompactEpisodeGrid private constructor(
 
         @JvmStatic
         fun styleAppleEpisodeCard(
-            a: MainActivity,
+            a: KinoAppHost,
             b: Button,
             focused: Boolean,
             activeBookmark: Boolean
@@ -160,34 +161,34 @@ internal class TvCompactEpisodeGrid private constructor(
             FocusMotion.unclipAncestors(b)
             val d = GradientDrawable()
             d.shape = GradientDrawable.RECTANGLE
-            d.cornerRadius = a.dp(13f).toFloat()
-            val duration = if (a.reduced) 0L else 130L
+            d.cornerRadius = a.dpPx(13f).toFloat()
+            val duration = if (a.isReducedMotion) 0L else 130L
             when {
                 focused -> {
                     d.setColor(0xfff5f5f7.toInt())
-                    d.setStroke(max(1, a.dp(1f)), 0xffffffff.toInt())
+                    d.setStroke(max(1, a.dpPx(1f)), 0xffffffff.toInt())
                     b.setTextColor(0xff0e0e11.toInt())
                     b.setTypeface(null, Typeface.BOLD)
-                    val scale = if (a.reduced) 1f else 1.03f
+                    val scale = if (a.isReducedMotion) 1f else 1.03f
                     b.animate().scaleX(scale).scaleY(scale).setDuration(duration).start()
                 }
                 activeBookmark -> {
                     d.setColor(0x2effffff)
-                    d.setStroke(max(1, a.dp(1f)), 0x88f5f5f7.toInt())
+                    d.setStroke(max(1, a.dpPx(1f)), 0x88f5f5f7.toInt())
                     b.setTextColor(0xfff5f5f7.toInt())
                     b.setTypeface(null, Typeface.BOLD)
                     b.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()
                 }
                 else -> {
                     d.setColor(0x1effffff)
-                    d.setStroke(max(1, a.dp(1f)), 0x20ffffff)
+                    d.setStroke(max(1, a.dpPx(1f)), 0x20ffffff)
                     b.setTextColor(0xedf5f5f7.toInt())
                     b.setTypeface(null, Typeface.NORMAL)
                     b.animate().scaleX(1f).scaleY(1f).setDuration(duration).start()
                 }
             }
             b.background = d
-            b.setPadding(a.dp(13f), a.dp(10f), a.dp(13f), a.dp(10f))
+            b.setPadding(a.dpPx(13f), a.dpPx(10f), a.dpPx(13f), a.dpPx(10f))
         }
     }
 }

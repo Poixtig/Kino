@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.ImmersivePoster
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -154,7 +154,7 @@ internal class KinoComposeHomeActions(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun KinoComposeHomeScreen(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: KinoComposeHomeUiState,
     actions: KinoComposeHomeActions,
 ) {

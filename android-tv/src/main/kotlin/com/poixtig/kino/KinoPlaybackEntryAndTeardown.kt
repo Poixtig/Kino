@@ -288,18 +288,25 @@ internal object KinoPlaybackEntryAndTeardown {
         controls.timeline?.progress = position
         a.playClock?.text =
             "${PlaybackController.formatTime(position)} / ${PlaybackController.formatTime(dur)}"
-        a.playerChrome?.updatePlaybackHud(controls.displayPosition(position), dur, a.isLive())
+        val displayPos = controls.displayPosition(position)
+        com.poixtig.kino.core.KinoPlaybackStateStore.onProgress(
+            positionMs = displayPos.toLong(),
+            durationMs = dur.toLong(),
+            bufferedMs = displayPos.toLong(),
+        )
+        a.playerChrome?.updatePlaybackHud(displayPos, dur, a.isLive())
     }
 
     @JvmStatic
     fun updatePlaybackScreenOn(a: MainActivity, wantsPlayback: Boolean) {
         val layer = a.playbackLayer ?: return
-        val allowScreensaverOnPause = a.prefs?.getBoolean(Prefs.TV_PAUSE_SCREENSAVER, true) ?: true
+        val allowScreensaverOnPause = com.poixtig.kino.core.KinoSettingsRepository.current(a).tvPauseScreensaver
         layer.keepScreenOn = wantsPlayback || !allowScreensaverOnPause
     }
 
     @JvmStatic
     fun releasePlayer(a: MainActivity, preserveDanmuScope: Boolean) {
+        com.poixtig.kino.core.KinoPlaybackStateStore.reset()
         KinoPlaybackSession.endSession(a.playbackSessionId)
         a.playbackSessionId++
         a.playbackOutputState = null

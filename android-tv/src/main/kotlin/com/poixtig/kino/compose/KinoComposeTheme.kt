@@ -156,11 +156,12 @@ internal fun TvObsidianFocusSurface(
     focusScale: Float = 1.035f,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     contentAlignment: Alignment = Alignment.Center,
+    forceFocusedVisual: Boolean = false,
     onFocused: (() -> Unit)? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val activeFocus = focused && enabled
+    val activeFocus = (focused || forceFocusedVisual) && enabled
     val targetBg = when {
         activeFocus && invertOnFocus -> KinoComposeTokens.FocusFillPearl
         activeFocus -> KinoComposeTokens.GlassHigh

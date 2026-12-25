@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import org.json.JSONArray
+import com.poixtig.kino.core.KinoJsonCodec
 import org.json.JSONException
 import org.json.JSONObject
-import kotlin.math.min
 
 /** Local title references only; refresh details before playback. */
 internal object Favorites {
@@ -37,38 +36,11 @@ internal object Favorites {
         }
 
         @Throws(JSONException::class)
-        fun json(): JSONObject = JSONObject()
-            .put("site", site)
-            .put("id", id)
-            .put("title", title)
-            .put("poster", poster)
+        fun json(): JSONObject = KinoJsonCodec.encodeFavoriteEntry(this)
     }
 
     @JvmStatic
-    fun read(raw: String?): MutableList<Entry> {
-        val out = ArrayList<Entry>()
-        if (raw.isNullOrEmpty()) return out
-        val seen = HashSet<String>()
-        try {
-            val list = JSONArray(raw)
-            var i = 0
-            while (i < list.length() && out.size < LIMIT) {
-                val o = list.optJSONObject(i)
-                i++
-                if (o == null) continue
-                val e = Entry()
-                e.site = o.optString("site")
-                e.id = o.optString("id")
-                e.title = o.optString("title")
-                e.poster = o.optString("poster")
-                if (e.site.isNotEmpty() && e.id.isNotEmpty() && seen.add(e.key())) {
-                    out.add(e)
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return out
-    }
+    fun read(raw: String?): MutableList<Entry> = KinoJsonCodec.decodeFavoritesList(raw, LIMIT)
 
     @JvmStatic
     fun contains(raw: String?, site: String?, id: String?): Boolean {
@@ -102,14 +74,6 @@ internal object Favorites {
                 list.add(0, e)
             }
         }
-        val out = JSONArray()
-        val limit = min(LIMIT, list.size)
-        for (i in 0 until limit) {
-            try {
-                out.put(list[i].json())
-            } catch (_: Exception) {
-            }
-        }
-        return out.toString()
+        return KinoJsonCodec.encodeFavoritesList(list, LIMIT)
     }
 }

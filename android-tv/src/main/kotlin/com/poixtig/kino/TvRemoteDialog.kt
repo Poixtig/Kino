@@ -4,9 +4,20 @@ package com.poixtig.kino
 
 import android.app.Dialog
 import android.view.KeyEvent
+import com.poixtig.kino.core.KinoAppHost
 
 /** Includes modal windows in the TV remote's three-Back gesture and deterministic DPAD key routing. */
-internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host) {
+internal open class TvRemoteDialog : Dialog {
+    private val host: KinoAppHost
+
+    constructor(host: KinoAppHost) : super(host.asActivity()) {
+        this.host = host
+    }
+
+    constructor(host: KinoAppHost, themeResId: Int) : super(host.asActivity(), themeResId) {
+        this.host = host
+    }
+
     @JvmField var onWindowFocusGained: (() -> Unit)? = null
     @JvmField var onDispatchDpadKey: ((KeyEvent) -> Boolean)? = null
     @JvmField var diagName: String = "dialog"
@@ -26,8 +37,8 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (host.handleQuickExit(event)) return true
-        if (host.isTvDevice() &&
+        if (host.handleQuickExitKey(event)) return true
+        if (host.isTvMode() &&
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0
         ) {
@@ -39,12 +50,12 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
             }
         }
         val keyInterceptor = onDispatchDpadKey
-        if (host.isTvDevice() && keyInterceptor != null) {
+        if (host.isTvMode() && keyInterceptor != null) {
             if (keyInterceptor.invoke(event)) {
                 return true
             }
         }
-        if (host.isTvDevice() &&
+        if (host.isTvMode() &&
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0 &&
             FocusMotion.isDpadDirectionKey(event.keyCode)

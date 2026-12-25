@@ -3,7 +3,8 @@ package com.poixtig.kino
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.net.Proxy
 import java.net.IDN
 import java.net.InetAddress
 import java.net.URL
@@ -240,44 +241,40 @@ internal object KinoDohDnsResolver {
             endpoint + (if (endpoint.contains("?")) "&dns=" else "?dns=") + encoded
         }
         val allowLoopback = isLoopbackEndpoint(endpoint)
-        val conn: HttpURLConnection = Cms.openHttpConnection(URL(urlStr), allowLoopback)
-        conn.connectTimeout = 3500
-        conn.readTimeout = 3500
-        conn.instanceFollowRedirects = true
-        conn.setRequestProperty(
-            "Accept",
-            if (jsonResolve) {
-                "application/dns-json, application/json"
-            } else {
-                "application/dns-message, application/dns-json;q=0.8"
-            }
-        )
-        conn.setRequestProperty("User-Agent", Cms.USER_AGENT)
-        return try {
-            if (conn.responseCode != 200) return null
-            val payload: ByteArray
-            conn.inputStream.use { input ->
-                ByteArrayOutputStream().use { bos ->
-                    val buf = ByteArray(2048)
-                    var n: Int
-                    while (input.read(buf).also { n = it } != -1) {
-                        if (bos.size() + n > 65536) return null
-                        bos.write(buf, 0, n)
-                    }
-                    payload = bos.toByteArray()
-                }
-            }
-            if (payload.isEmpty()) return null
-            val contentType = conn.contentType
-            if ((contentType != null && contentType.lowercase(Locale.ROOT).contains("json")) ||
-                payload[0] == '{'.code.toByte()
-            ) {
-                parseDohJsonResponse(String(payload, Charsets.UTF_8), asciiHost, allowLoopback)
-            } else {
-                parseDnsWireResponse(payload, asciiHost, allowLoopback)
-            }
-        } finally {
-            conn.disconnect()
+        Cms.ensureApi23RootTrust()
+        val clientBuilder = KinoHttpClient.withTimeouts(3500, 3500, 0, true).newBuilder()
+        if (allowLoopback || Cms.isLoopbackUrlHost(URL(urlStr).host)) {
+            clientBuilder.proxy(Proxy.NO_PROXY)
+        }
+        val headers = LinkedHashMap<String, String>(2)
+        headers["Accept"] = if (jsonResolve) {
+            "application/dns-json, application/json"
+        } else {
+            "application/dns-message, application/dns-json;q=0.8"
+        }
+        headers["User-Agent"] = Cms.USER_AGENT
+        val resp = try {
+            KinoHttpClient.getWithClient(
+                client = clientBuilder.build(),
+                url = urlStr,
+                headers = headers,
+                maxBytes = 65536,
+                includeErrorBody = false,
+                throwOnOverflow = true,
+            )
+        } catch (_: IOException) {
+            return null
+        }
+        if (resp.code != 200) return null
+        val payload = resp.body
+        if (payload.isEmpty()) return null
+        val contentType = resp.header("Content-Type")
+        return if ((contentType != null && contentType.lowercase(Locale.ROOT).contains("json")) ||
+            payload[0] == '{'.code.toByte()
+        ) {
+            parseDohJsonResponse(String(payload, Charsets.UTF_8), asciiHost, allowLoopback)
+        } else {
+            parseDnsWireResponse(payload, asciiHost, allowLoopback)
         }
     }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import org.json.JSONArray
+import com.poixtig.kino.core.KinoJsonCodec
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -26,10 +26,10 @@ internal object KinoHomeSnapshotStore {
     private const val MOBILE_REFRESH_TTL_MS = 300_000L
 
     @JvmStatic
-    fun snapshotCacheFile(a: MainActivity?, siteKey: String?): File? {
+    fun snapshotCacheFile(a: com.poixtig.kino.core.KinoAppHost?, siteKey: String?): File? {
         if (a == null) return null
         return try {
-            val dir = File(a.cacheDir, CACHE_DIR_NAME)
+            val dir = File(a.appContext.cacheDir, CACHE_DIR_NAME)
             if (!dir.exists()) dir.mkdirs()
             val md = MessageDigest.getInstance("SHA-256")
             val digest = md.digest((siteKey ?: "").toByteArray(StandardCharsets.UTF_8))
@@ -45,7 +45,7 @@ internal object KinoHomeSnapshotStore {
     }
 
     @JvmStatic
-    fun writeDiskSnapshot(a: MainActivity?, siteKey: String?, snap: HomeScreen.Snapshot?) {
+    fun writeDiskSnapshot(a: com.poixtig.kino.core.KinoAppHost?, siteKey: String?, snap: HomeScreen.Snapshot?) {
         if (a == null || snap == null || (snap.videos.isEmpty() && snap.categories.isEmpty())) {
             return
         }
@@ -57,37 +57,8 @@ internal object KinoHomeSnapshotStore {
             root.put("pages", snap.pages)
             root.put("filterSchema", snap.filterSchema ?: "{}")
 
-            val cats = JSONArray()
-            for (c in snap.categories) {
-                val cj = JSONObject()
-                cj.put("id", c.id)
-                cj.put("name", c.name)
-                cats.put(cj)
-            }
-            root.put("categories", cats)
-
-            val vids = JSONArray()
-            val limit = minOf(MAX_PERSISTED_VIDEOS, snap.videos.size)
-            for (i in 0 until limit) {
-                val v = snap.videos[i]
-                val vj = JSONObject()
-                vj.put("id", v.id ?: "")
-                vj.put("title", v.title ?: "")
-                vj.put("poster", v.poster ?: "")
-                vj.put("remarks", v.remarks ?: "")
-                vj.put("year", v.year ?: "")
-                vj.put("area", v.area ?: "")
-                vj.put("genre", v.genre ?: "")
-                vj.put("actor", v.actor ?: "")
-                vj.put("director", v.director ?: "")
-                vj.put("description", v.description ?: "")
-                vj.put("tag", v.tag ?: "")
-                vj.put("action", v.action ?: "")
-                vj.put("doubanScore", v.doubanScore ?: "")
-                vj.put("doubanId", v.doubanId ?: "")
-                vids.put(vj)
-            }
-            root.put("videos", vids)
+            root.put("categories", KinoJsonCodec.encodeCategoryList(snap.categories))
+            root.put("videos", KinoJsonCodec.encodeVideoSummaryList(snap.videos, MAX_PERSISTED_VIDEOS))
 
             val bytes = root.toString().toByteArray(StandardCharsets.UTF_8)
             val tmp = File(target.parentFile, "${target.name}.tmp.${Thread.currentThread().id}")
@@ -114,7 +85,7 @@ internal object KinoHomeSnapshotStore {
     }
 
     @JvmStatic
-    fun readDiskSnapshot(a: MainActivity?, siteKey: String?): HomeScreen.Snapshot? {
+    fun readDiskSnapshot(a: com.poixtig.kino.core.KinoAppHost?, siteKey: String?): HomeScreen.Snapshot? {
         val file = snapshotCacheFile(a, siteKey) ?: return null
         if (!file.exists() || file.length() <= 0L || file.length() > MAX_SNAPSHOT_BYTES) {
             return null
@@ -127,43 +98,8 @@ internal object KinoHomeSnapshotStore {
                 val root = JSONObject(Cms.read(input, MAX_SNAPSHOT_BYTES))
                 val skip = root.optString("skip", "")
                 val pages = maxOf(1, root.optInt("pages", 1))
-                val categories = ArrayList<Cms.Category>()
-                val cats = root.optJSONArray("categories")
-                if (cats != null) {
-                    for (i in 0 until cats.length()) {
-                        val cj = cats.optJSONObject(i) ?: continue
-                        val id = cj.optString("id", "")
-                        val name = cj.optString("name", "")
-                        if (id.isNotEmpty() && name.isNotEmpty()) {
-                            categories.add(Cms.Category(id, name))
-                        }
-                    }
-                }
-                val videos = ArrayList<Cms.Video>()
-                val vids = root.optJSONArray("videos")
-                if (vids != null) {
-                    for (i in 0 until vids.length()) {
-                        val vj = vids.optJSONObject(i) ?: continue
-                        val v = Cms.Video()
-                        v.id = vj.optString("id", "")
-                        v.title = vj.optString("title", "")
-                        v.poster = vj.optString("poster", "")
-                        v.remarks = vj.optString("remarks", "")
-                        v.year = vj.optString("year", "")
-                        v.area = vj.optString("area", "")
-                        v.genre = vj.optString("genre", vj.optString("tag", ""))
-                        v.actor = vj.optString("actor", "")
-                        v.director = vj.optString("director", "")
-                        v.description = vj.optString("description", "")
-                        v.tag = vj.optString("tag", "")
-                        v.action = vj.optString("action", "")
-                        v.doubanScore = vj.optString("doubanScore", "")
-                        v.doubanId = vj.optString("doubanId", "")
-                        if (v.id.isNotEmpty() && v.title.isNotEmpty()) {
-                            videos.add(v)
-                        }
-                    }
-                }
+                val categories = KinoJsonCodec.decodeCategoryList(root.optJSONArray("categories"))
+                val videos = KinoJsonCodec.decodeVideoSummaryList(root.optJSONArray("videos"))
                 if (videos.isEmpty()) return null
                 val snap = HomeScreen.Snapshot(videos, categories, skip, pages)
                 snap.time = file.lastModified()

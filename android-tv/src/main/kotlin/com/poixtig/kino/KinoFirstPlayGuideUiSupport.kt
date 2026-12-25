@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Chapter UI synchronization, pagination dots, spotlight target lookup, and button styling
@@ -16,7 +17,7 @@ internal object KinoFirstPlayGuideUiSupport {
 
     @JvmStatic
     fun syncChapterUi(
-        a: MainActivity,
+        a: KinoAppHost,
         zh: Boolean,
         info: TvAppleGuideStageView.ChapterInfo,
         eyebrowView: TextView,
@@ -39,20 +40,20 @@ internal object KinoFirstPlayGuideUiSupport {
     }
 
     @JvmStatic
-    fun renderDots(a: MainActivity, dotsRow: LinearLayout, active: Int) {
+    fun renderDots(a: KinoAppHost, dotsRow: LinearLayout, active: Int) {
         dotsRow.removeAllViews()
-        val radius = a.dp(4f).toFloat()
-        val margin = a.dp(3f)
-        val dotH = a.dp(6f)
+        val radius = a.dpPx(4f).toFloat()
+        val margin = a.dpPx(3f)
+        val dotH = a.dpPx(6f)
         for (i in 0 until TvAppleGuideStageView.PLAYER_CHAPTER_COUNT) {
-            val dot = View(a)
+            val dot = View(a.asActivity())
             val bg =
                 GradientDrawable().apply {
                     cornerRadius = radius
                     setColor(if (i == active) 0xfff5f5f7.toInt() else 0x44ffffff)
                 }
             UiCompat.setBackground(dot, bg)
-            val lp = LinearLayout.LayoutParams(a.dp(if (i == active) 18f else 6f), dotH)
+            val lp = LinearLayout.LayoutParams(a.dpPx(if (i == active) 18f else 6f), dotH)
             lp.leftMargin = margin
             lp.rightMargin = margin
             dotsRow.addView(dot, lp)
@@ -76,20 +77,25 @@ internal object KinoFirstPlayGuideUiSupport {
     }
 
     @JvmStatic
-    fun makeButton(a: MainActivity, label: String, primary: Boolean): TextView {
-        val btn = a.text(label, 13.5f, if (primary) 0xff101218.toInt() else 0xfff5f5f7.toInt())
+    fun makeButton(a: KinoAppHost, label: String, primary: Boolean): TextView {
+        val btn = TextView(a.asActivity()).apply {
+            text = label
+            setTextColor(if (primary) 0xff101218.toInt() else 0xfff5f5f7.toInt())
+            textSize = 13.5f
+            fontFeatureSettings = "kern"
+        }
         btn.setTypeface(null, Typeface.BOLD)
         btn.gravity = Gravity.CENTER
         btn.isFocusable = true
         btn.isClickable = true
         btn.setSingleLine(true)
-        btn.setPadding(a.dp(16f), a.dp(8f), a.dp(16f), a.dp(8f))
+        btn.setPadding(a.dpPx(16f), a.dpPx(8f), a.dpPx(16f), a.dpPx(8f))
         UiCompat.setDefaultFocusHighlightEnabled(btn, false)
         styleBtn(a, btn, primary, false)
         btn.setOnFocusChangeListener { _, focused ->
             styleBtn(a, btn, primary, focused)
             btn.animate().cancel()
-            if (a.reduced) {
+            if (a.isReducedMotion) {
                 btn.scaleX = 1f
                 btn.scaleY = 1f
             } else {
@@ -106,27 +112,27 @@ internal object KinoFirstPlayGuideUiSupport {
     }
 
     @JvmStatic
-    fun styleBtn(a: MainActivity, btn: TextView, primary: Boolean, focused: Boolean) {
+    fun styleBtn(a: KinoAppHost, btn: TextView, primary: Boolean, focused: Boolean) {
         val bg =
             (btn.background as? GradientDrawable)
                 ?: GradientDrawable().also {
-                    it.cornerRadius = a.dp(999f).toFloat()
+                    it.cornerRadius = a.dpPx(999f).toFloat()
                     UiCompat.setBackground(btn, it)
                 }
         when {
             focused -> {
                 bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
-                bg.setStroke(maxOf(1, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+                bg.setStroke(maxOf(1, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
                 btn.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
             }
             primary -> {
                 bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
-                bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+                bg.setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_SPECULAR)
                 btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
             else -> {
                 bg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
-                bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                bg.setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE)
                 btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             }
         }

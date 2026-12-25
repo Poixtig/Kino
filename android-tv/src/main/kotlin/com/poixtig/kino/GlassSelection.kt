@@ -12,10 +12,11 @@ import android.graphics.Shader
 import android.view.View
 import android.view.ViewGroup
 import kotlin.math.abs
+import com.poixtig.kino.core.KinoAppHost
 
 /** One continuous glass lens follows selection; buttons never cross-fade their backgrounds. */
 internal class GlassSelection(
-    @JvmField val a: MainActivity,
+    @JvmField val a: KinoAppHost,
     @JvmField val owner: ViewGroup,
     @JvmField val cornerDp: Float,
     @JvmField val subtle: Boolean,
@@ -35,17 +36,17 @@ internal class GlassSelection(
     @JvmField var animator: MotionLoop.Step? = null
     @JvmField var positioned = false
 
-    constructor(activity: MainActivity, parent: ViewGroup) : this(activity, parent, -1f, false, false)
+    constructor(activity: KinoAppHost, parent: ViewGroup) : this(activity, parent, -1f, false, false)
 
     constructor(
-        activity: MainActivity,
+        activity: KinoAppHost,
         parent: ViewGroup,
         cornerDp: Float,
         subtle: Boolean,
     ) : this(activity, parent, cornerDp, subtle, false)
 
     init {
-        val speed = if (a.isTvDevice()) 19.5f else 38f
+        val speed = if (a.isTvMode()) 19.5f else 38f
         val settle = 0.25f
         left = MotionSpring(0f, speed, settle)
         top = MotionSpring(0f, speed, settle)
@@ -135,12 +136,12 @@ internal class GlassSelection(
     fun refresh() {
         val tView = target ?: return
         if (tView.parent !== owner || tView.width == 0) return
-        val inset = a.dp(1f).toFloat()
+        val inset = a.dpPx(1f).toFloat()
         val l = tView.left + inset
         val t = tView.top + inset
         val r = tView.right - inset
         val b = tView.bottom - inset
-        if (!positioned || a.reduced || !owner.isAttachedToWindow) {
+        if (!positioned || a.isReducedMotion || !owner.isAttachedToWindow) {
             stop()
             left.snap(l)
             top.snap(t)
@@ -183,34 +184,34 @@ internal class GlassSelection(
         drawing.set(bounds)
         if (!subtle) {
             // A small stretch preserves the impression of one deforming lens on fast reversals.
-            val stretchX = minOf(a.dp(7f).toFloat(), abs(left.velocity + right.velocity) * 0.00065f)
-            val stretchY = minOf(a.dp(4f).toFloat(), abs(top.velocity + bottom.velocity) * 0.00065f)
+            val stretchX = minOf(a.dpPx(7f).toFloat(), abs(left.velocity + right.velocity) * 0.00065f)
+            val stretchY = minOf(a.dpPx(4f).toFloat(), abs(top.velocity + bottom.velocity) * 0.00065f)
             drawing.inset(-stretchX, -stretchY)
-        } else if (a.isTvDevice()) {
+        } else if (a.isTvMode()) {
             // Subtle kinetic stretch keeps horizontal/vertical TV nav glides crisp and responsive.
             val stretchX =
-                minOf(a.dp(2.5f).toFloat(), abs(left.velocity + right.velocity) * 0.00028f)
+                minOf(a.dpPx(2.5f).toFloat(), abs(left.velocity + right.velocity) * 0.00028f)
             val stretchY =
-                minOf(a.dp(2.0f).toFloat(), abs(top.velocity + bottom.velocity) * 0.00028f)
+                minOf(a.dpPx(2.0f).toFloat(), abs(top.velocity + bottom.velocity) * 0.00028f)
             drawing.inset(-stretchX, -stretchY)
         }
         val maxRadius = minOf(drawing.width(), drawing.height()) * 0.5f
-        val radius = if (cornerDp > 0f) minOf(a.dp(cornerDp).toFloat(), maxRadius) else maxRadius
-        val reducedTransparency = a.prefs?.getBoolean(Prefs.REDUCED_TRANSPARENCY, false) == true
-        if (navigationLens && (a.reduced || reducedTransparency)) {
+        val radius = if (cornerDp > 0f) minOf(a.dpPx(cornerDp).toFloat(), maxRadius) else maxRadius
+        val reducedTransparency = a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false) == true
+        if (navigationLens && (a.isReducedMotion || reducedTransparency)) {
             paint.shader = null
             paint.style = Paint.Style.FILL
             paint.color = 0xff2a2a30.toInt()
             canvas.drawRoundRect(drawing, radius, radius, paint)
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = maxOf(1, a.dp(1.25f)).toFloat()
+            paint.strokeWidth = maxOf(1, a.dpPx(1.25f)).toFloat()
             paint.color = 0xfff0f0f3.toInt()
             canvas.drawRoundRect(drawing, radius, radius, paint)
             return
         }
         // On Android TV, render a single crisp translucent glass plate without per-frame
         // LinearGradient matrix shader uploads so nav bar & tab glides stay locked at 60fps.
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             val activeFocus = owner.hasFocus()
             paint.shader = null
             paint.style = Paint.Style.FILL
@@ -223,7 +224,7 @@ internal class GlassSelection(
             canvas.drawRoundRect(drawing, radius, radius, paint)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth =
-                maxOf(1, a.dp(if (navigationLens) (if (activeFocus) 1.6f else 1.0f) else 1.0f))
+                maxOf(1, a.dpPx(if (navigationLens) (if (activeFocus) 1.6f else 1.0f) else 1.0f))
                     .toFloat()
             paint.color =
                 if (navigationLens) {
@@ -233,11 +234,11 @@ internal class GlassSelection(
                 }
             canvas.drawRoundRect(drawing, radius, radius, paint)
             if (!reducedTransparency) {
-                paint.strokeWidth = maxOf(1, a.dp(0.85f)).toFloat()
+                paint.strokeWidth = maxOf(1, a.dpPx(0.85f)).toFloat()
                 paint.color = if (activeFocus) 0x36ffffff else 0x1affffff
                 val lineInset =
-                    minOf(drawing.width() * 0.25f, maxOf(a.dp(6f).toFloat(), radius * 0.6f))
-                val topY = drawing.top + maxOf(1, a.dp(1.5f)).toFloat()
+                    minOf(drawing.width() * 0.25f, maxOf(a.dpPx(6f).toFloat(), radius * 0.6f))
+                val topY = drawing.top + maxOf(1, a.dpPx(1.5f)).toFloat()
                 canvas.drawLine(
                     drawing.left + lineInset,
                     topY,
@@ -259,14 +260,14 @@ internal class GlassSelection(
         paint.shader = fillShader
         canvas.drawRoundRect(drawing, radius, radius, paint)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = maxOf(1, a.dp(if (subtle) 1f else 1.1f)).toFloat()
+        paint.strokeWidth = maxOf(1, a.dpPx(if (subtle) 1f else 1.1f)).toFloat()
         paint.shader = strokeShader
         canvas.drawRoundRect(drawing, radius, radius, paint)
         paint.shader = null
         if (!subtle || navigationLens) {
-            paint.strokeWidth = maxOf(1, a.dp(0.65f)).toFloat()
+            paint.strokeWidth = maxOf(1, a.dpPx(0.65f)).toFloat()
             paint.color = 0x25ffffff
-            val inset = a.dp(2f).toFloat()
+            val inset = a.dpPx(2f).toFloat()
             drawing.inset(inset, inset)
             canvas.drawRoundRect(drawing, radius, radius, paint)
         }

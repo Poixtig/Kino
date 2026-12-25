@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * UI styling, hint formatting, clipped viewport, and window chrome helpers
@@ -38,7 +39,7 @@ internal object KinoToolbarOrderDialogUiSupport {
 
     @JvmStatic
     fun styleRowAndChip(
-        a: MainActivity,
+        a: KinoAppHost,
         rowView: LinearLayout,
         badgeView: TextView,
         nameView: TextView,
@@ -57,12 +58,12 @@ internal object KinoToolbarOrderDialogUiSupport {
                 rowView.background =
                     TvSurface.rounded(
                         TvDesignTokens.SURFACE_GLASS_HIGH,
-                        a.dp(13f).toFloat(),
+                        a.dpPx(13f).toFloat(),
                         TvDesignTokens.FOCUS_RIM_WHITE,
-                        maxOf(2, a.dp(2f)),
+                        maxOf(2, a.dpPx(2f)),
                     )
                 badgeView.background =
-                    TvSurface.rounded(TvDesignTokens.FOCUS_FILL_PEARL, a.dp(999f).toFloat(), 0, 0)
+                    TvSurface.rounded(TvDesignTokens.FOCUS_FILL_PEARL, a.dpPx(999f).toFloat(), 0, 0)
                 badgeView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 nameView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 hintView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
@@ -71,12 +72,12 @@ internal object KinoToolbarOrderDialogUiSupport {
                 rowView.background =
                     TvSurface.rounded(
                         TvDesignTokens.FOCUS_FILL_PEARL,
-                        a.dp(13f).toFloat(),
+                        a.dpPx(13f).toFloat(),
                         TvDesignTokens.FOCUS_RIM_WHITE,
-                        maxOf(2, a.dp(2f)),
+                        maxOf(2, a.dpPx(2f)),
                     )
                 badgeView.background =
-                    TvSurface.rounded(0x1f0c0d10, a.dp(999f).toFloat(), 0, 0)
+                    TvSurface.rounded(0x1f0c0d10, a.dpPx(999f).toFloat(), 0, 0)
                 badgeView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 nameView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 hintView.setTextColor(0xff48484a.toInt())
@@ -85,12 +86,12 @@ internal object KinoToolbarOrderDialogUiSupport {
                 rowView.background =
                     TvSurface.rounded(
                         if (reducedTrans) TvDesignTokens.BG_ELEVATED else TvDesignTokens.SURFACE_GLASS_LOW,
-                        a.dp(13f).toFloat(),
+                        a.dpPx(13f).toFloat(),
                         TvDesignTokens.STROKE_HAIRLINE,
-                        maxOf(1, a.dp(1f)),
+                        maxOf(1, a.dpPx(1f)),
                     )
                 badgeView.background =
-                    TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dp(999f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
+                    TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_MID, a.dpPx(999f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dpPx(1f)))
                 badgeView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 nameView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 hintView.setTextColor(TvDesignTokens.TEXT_SECONDARY)
@@ -103,9 +104,9 @@ internal object KinoToolbarOrderDialogUiSupport {
                 chipView.background =
                     TvSurface.rounded(
                         TvDesignTokens.SURFACE_GLASS_HIGH,
-                        a.dp(999f).toFloat(),
+                        a.dpPx(999f).toFloat(),
                         TvDesignTokens.FOCUS_RIM_WHITE,
-                        maxOf(2, a.dp(1.5f)),
+                        maxOf(2, a.dpPx(1.5f)),
                     )
                 chipView.setTextColor(TvDesignTokens.TEXT_PRIMARY)
                 chipView.setTypeface(null, Typeface.BOLD)
@@ -114,9 +115,9 @@ internal object KinoToolbarOrderDialogUiSupport {
                 chipView.background =
                     TvSurface.rounded(
                         TvDesignTokens.FOCUS_FILL_PEARL,
-                        a.dp(999f).toFloat(),
+                        a.dpPx(999f).toFloat(),
                         TvDesignTokens.FOCUS_RIM_WHITE,
-                        maxOf(1, a.dp(1f)),
+                        maxOf(1, a.dpPx(1f)),
                     )
                 chipView.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
                 chipView.setTypeface(null, Typeface.BOLD)
@@ -125,9 +126,9 @@ internal object KinoToolbarOrderDialogUiSupport {
                 chipView.background =
                     TvSurface.rounded(
                         TvDesignTokens.SURFACE_GLASS_LOW,
-                        a.dp(999f).toFloat(),
+                        a.dpPx(999f).toFloat(),
                         TvDesignTokens.STROKE_HAIRLINE,
-                        maxOf(1, a.dp(1f)),
+                        maxOf(1, a.dpPx(1f)),
                     )
                 chipView.setTextColor(TvDesignTokens.TEXT_SECONDARY)
                 chipView.setTypeface(null, Typeface.NORMAL)
@@ -136,25 +137,25 @@ internal object KinoToolbarOrderDialogUiSupport {
     }
 
     @JvmStatic
-    fun styleFooterButton(a: MainActivity, fb: Button, focused: Boolean) {
+    fun styleFooterButton(a: KinoAppHost, fb: Button, focused: Boolean) {
         FocusMotion.style(
             a,
             fb,
             focused,
             0xff282832.toInt(),
-            MainActivity.WHITE,
+            0xfff5f5f7.toInt(),
             19,
             0xffe6e6ee.toInt(),
-            MainActivity.DARK,
+            0xff101013.toInt(),
             false,
             1.02f,
         )
     }
 
     @JvmStatic
-    fun createClippedViewport(a: MainActivity, scroller: TvScrollView): FrameLayout {
+    fun createClippedViewport(a: KinoAppHost, scroller: TvScrollView): FrameLayout {
         val viewport =
-            object : FrameLayout(a) {
+            object : FrameLayout(a.asActivity()) {
                 override fun dispatchDraw(c: Canvas) {
                     val save = c.save()
                     c.clipRect(0, 0, width, height)

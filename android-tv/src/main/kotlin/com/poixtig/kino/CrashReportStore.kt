@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import kotlin.math.abs
+import com.poixtig.kino.core.SpiderRuntime
 
 /**
  * Local crash report capture, privacy redaction, bounded storage, and GitHub Issue Markdown
@@ -200,7 +201,9 @@ internal object CrashReportStore {
             val filesDir = activity.filesDir ?: return
             val report = createBaseReport(activity, KIND_JAVA)
             report.screen = detectScreenLabel(activity)
-            report.playbackSnapshot = capturePlaybackSnapshot(activity)
+            val baseSnap = capturePlaybackSnapshot(activity)
+        val spiderSnap = SpiderRuntime.formatDiagnosticSummary()
+        report.playbackSnapshot = if (baseSnap.isEmpty()) "spider={$spiderSnap}" else "$baseSnap | spider={$spiderSnap}"
             var exName = error.javaClass.simpleName
             if (exName.isEmpty()) exName = error.javaClass.name
             var msg = sanitize(error.message)

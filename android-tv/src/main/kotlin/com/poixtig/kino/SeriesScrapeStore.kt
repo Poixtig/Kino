@@ -668,5 +668,5 @@ public object SeriesScrapeStore {
     }
 
     private fun safeStr(obj: JSONObject, key: String, fallback: String): String =
-        KinoSeriesScrapeStoreCodecSupport.safeStr(obj, key, fallback)
+        com.poixtig.kino.core.KinoJsonCodec.optSafeString(obj, key, fallback)
 }

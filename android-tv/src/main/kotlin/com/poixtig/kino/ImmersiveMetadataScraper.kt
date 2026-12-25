@@ -31,6 +31,7 @@ import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Modular Douban/Bilibili/Bing metadata, rating, subject details, and verified widescreen artwork
@@ -50,9 +51,9 @@ internal object ImmersiveMetadataScraper {
     private val DOUBAN_REXXAR_JSON_CACHE: LruCache<String, String> = LruCache(96)
     private val DOUBAN_SUBJECT_STRIPES: Array<Any> = Array(32) { Any() }
 
-    private val INFLIGHT_RATINGS: ConcurrentHashMap<String, CopyOnWriteArrayList<MainActivity.Done<Ratings>>> =
+    private val INFLIGHT_RATINGS: ConcurrentHashMap<String, CopyOnWriteArrayList<(Ratings?) -> Unit>> =
         ConcurrentHashMap()
-    private val INFLIGHT_SUBJECT_DETAILS: ConcurrentHashMap<String, CopyOnWriteArrayList<MainActivity.Done<SubjectDetails>>> =
+    private val INFLIGHT_SUBJECT_DETAILS: ConcurrentHashMap<String, CopyOnWriteArrayList<(SubjectDetails?) -> Unit>> =
         ConcurrentHashMap()
 
     @JvmField val SESSION_DOUBAN_BID: String = generateDoubanBid()
@@ -847,15 +848,15 @@ internal object ImmersiveMetadataScraper {
 
     @JvmStatic
     fun resolveMediaRatings(
-        a: MainActivity?,
+        a: KinoAppHost?,
         v: Cms.Video?,
-        onResolved: MainActivity.Done<Ratings>?,
+        onResolved: ((Ratings?) -> Unit)?,
     ) {
         if (a == null || v == null || onResolved == null) return
         val immediate = extractImmediateRatings(v)
         if (immediate.douban >= 2.0 || immediate.rtPercent > 0) {
             try {
-                onResolved.accept(immediate)
+                onResolved.invoke(immediate)
             } catch (_: Exception) {
             }
         }
@@ -882,7 +883,7 @@ internal object ImmersiveMetadataScraper {
             val mergedRt = if (immediate.rtPercent > 0) immediate.rtPercent else cached.rtPercent
             if (mergedDb >= 2.0 || mergedRt > 0) {
                 try {
-                    onResolved.accept(Ratings(mergedDb, mergedRt, cached.fetchedAtMs))
+                    onResolved.invoke(Ratings(mergedDb, mergedRt, cached.fetchedAtMs))
                 } catch (_: Exception) {
                 }
             }
@@ -899,26 +900,26 @@ internal object ImmersiveMetadataScraper {
             val mergedRt =
                 if (immediate.rtPercent > 0) immediate.rtPercent else existingDetails.rtPercent
             try {
-                onResolved.accept(Ratings(mergedDb, mergedRt, existingDetails.fetchedAtMs))
+                onResolved.invoke(Ratings(mergedDb, mergedRt, existingDetails.fetchedAtMs))
             } catch (_: Exception) {
             }
             if (mergedRt > 0) return
         }
 
-        val generation = a.generation
+        val generation = a.hostGeneration
         val uiCallback =
-            MainActivity.Done<Ratings> { resolved ->
-                a.ui.post {
-                    if (generation == a.generation && !a.isFinishing && !a.isDestroyed) {
+            { resolved: Ratings? ->
+                a.uiHandler.post {
+                    if (generation == a.hostGeneration && a.isHostAlive()) {
                         try {
-                            onResolved.accept(resolved)
+                            onResolved.invoke(resolved)
                         } catch (_: Exception) {
                         }
                     }
                 }
             }
 
-        val listeners = CopyOnWriteArrayList<MainActivity.Done<Ratings>>()
+        val listeners = CopyOnWriteArrayList<(Ratings?) -> Unit>()
         listeners.add(uiCallback)
         val existing = INFLIGHT_RATINGS.putIfAbsent(cacheKey, listeners)
         if (existing != null) {
@@ -956,7 +957,7 @@ internal object ImmersiveMetadataScraper {
                     }
                 }
                 if (db >= 2.0) {
-                    DoubanScoreRepository.seedScore(a, cleanTitle, cleanYear, db)
+                    DoubanScoreRepository.seedScore(a.asActivity(), cleanTitle, cleanYear, db)
                 }
                 // Deliver Douban score immediately while RT continues if needed
                 if (db >= 2.0 && rt <= 0) {
@@ -965,7 +966,7 @@ internal object ImmersiveMetadataScraper {
                     if (cur != null) {
                         for (cb in cur) {
                             try {
-                                cb.accept(partial)
+                                cb.invoke(partial)
                             } catch (_: Exception) {
                             }
                         }
@@ -982,7 +983,7 @@ internal object ImmersiveMetadataScraper {
                 if (waiters != null && (db >= 2.0 || rt > 0)) {
                     for (cb in waiters) {
                         try {
-                            cb.accept(done)
+                            cb.invoke(done)
                         } catch (_: Exception) {
                         }
                     }
@@ -1179,9 +1180,9 @@ internal object ImmersiveMetadataScraper {
 
     @JvmStatic
     fun resolveSubjectDetails(
-        a: MainActivity?,
+        a: KinoAppHost?,
         v: Cms.Video?,
-        onResolved: MainActivity.Done<SubjectDetails>?,
+        onResolved: ((SubjectDetails?) -> Unit)?,
     ) {
         if (a == null || v == null || onResolved == null) return
         if (v.poster != null && v.poster.contains("fixture.test")) return
@@ -1213,26 +1214,26 @@ internal object ImmersiveMetadataScraper {
         val cached = SUBJECT_DETAILS_CACHE.get(cacheKey)
         if (cached != null && (System.currentTimeMillis() - cached.fetchedAtMs) < 10 * 60 * 1000L) {
             try {
-                onResolved.accept(cached)
+                onResolved.invoke(cached)
             } catch (_: Exception) {
             }
             return
         }
 
-        val generation = a.generation
+        val generation = a.hostGeneration
         val uiCallback =
-            MainActivity.Done<SubjectDetails> { details ->
-                a.ui.post {
-                    if (generation == a.generation && !a.isFinishing && !a.isDestroyed) {
+            { details: SubjectDetails? ->
+                a.uiHandler.post {
+                    if (generation == a.hostGeneration && a.isHostAlive()) {
                         try {
-                            onResolved.accept(details)
+                            onResolved.invoke(details)
                         } catch (_: Exception) {
                         }
                     }
                 }
             }
 
-        val listeners = CopyOnWriteArrayList<MainActivity.Done<SubjectDetails>>()
+        val listeners = CopyOnWriteArrayList<(SubjectDetails?) -> Unit>()
         listeners.add(uiCallback)
         val existing = INFLIGHT_SUBJECT_DETAILS.putIfAbsent(cacheKey, listeners)
         if (existing != null) {
@@ -1249,7 +1250,7 @@ internal object ImmersiveMetadataScraper {
                 if (shared?.details != null) {
                     resolved = shared.details
                     if (resolved.doubanScore >= 2.0) {
-                        DoubanScoreRepository.seedScore(a, cleanTitle, cleanYear, resolved.doubanScore)
+                        DoubanScoreRepository.seedScore(a.asActivity(), cleanTitle, cleanYear, resolved.doubanScore)
                     }
                 }
             } catch (_: Exception) {
@@ -1261,7 +1262,7 @@ internal object ImmersiveMetadataScraper {
                 if (waiters != null && resolved != null) {
                     for (cb in waiters) {
                         try {
-                            cb.accept(resolved)
+                            cb.invoke(resolved)
                         } catch (_: Exception) {
                         }
                     }

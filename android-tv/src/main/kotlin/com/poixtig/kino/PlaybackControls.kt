@@ -198,14 +198,14 @@ public class PlaybackControls internal constructor(
             TV_DRAMA_SPEED_SESSION.onEnterDramaPlayback(s, v)
         }
         val prefs = a.prefs
-        if (prefs != null && abs(prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
-            prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply()
+        if (abs(com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed - 1f) > 0.001f) {
+            com.poixtig.kino.core.KinoSettingsRepository.setPlaySpeed(a, 1f)
         }
         val preservedSleep = preserveSleepTimerForInPlaceSwitch
         preserveSleepTimerForInPlaceSwitch = false
         SESSION_SLEEP_TIMER.onNewPlaybackSession(preservedSleep, SystemClock.elapsedRealtime())
         lastControlsVisibleForSkip = a.controlsVisible
-        modernTv = (prefs?.getInt(Prefs.TV_PLAYER_STYLE, 0) ?: 0) == 0
+        modernTv = com.poixtig.kino.core.KinoSettingsRepository.current(a).tvPlayerStyle == 0
         danmuOwner =
             a.activeDanmuContext
                 ?: PlaybackController.ensureDanmuContext(
@@ -248,7 +248,7 @@ public class PlaybackControls internal constructor(
         lastObservedDanmuServerSignature = danmuServerSignature(initialDanmuCfg)
         danmaku.applyConfig(initialDanmuCfg)
         applySubtitleStyle()
-        val reducedTransparency = prefs != null && prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+        val reducedTransparency = com.poixtig.kino.core.KinoSettingsRepository.current(a).reducedTransparency
         skipCountdownPill = SkipCountdownPill(a, true)
         skipCountdownPill.setReducedTransparency(reducedTransparency)
         skipCountdownPill.setPlaybackGuard { canRunSkipCountdown() }
@@ -678,7 +678,7 @@ public class PlaybackControls internal constructor(
     fun refreshMarkerPlaybackMode() {
         val player = a.player
         if (player != null && a.prepared && !a.isLive() && !a.isCast()) {
-            val repeatMode = a.prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0
+            val repeatMode = com.poixtig.kino.core.KinoSettingsRepository.current(a).repeatMode
             player.setRepeatOne(
                 shouldEnableNativeRepeatOne(repeatMode, outroPosition(player.getDuration()) == 0L)
             )
@@ -1180,7 +1180,7 @@ public class PlaybackControls internal constructor(
         val episodes = line.episodes
         if (episodes == null || episodes.isEmpty()) return null
         var next = i + direction
-        if ((a.prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0) == 2) {
+        if (com.poixtig.kino.core.KinoSettingsRepository.current(a).repeatMode == 2) {
             next = ((next % episodes.size) + episodes.size) % episodes.size
         }
         if (next < 0 || next >= episodes.size) return null
@@ -1218,7 +1218,7 @@ public class PlaybackControls internal constructor(
         val line = lines[l] ?: return false
         val episodes = line.episodes
         if (episodes == null || episodes.isEmpty()) return false
-        if ((a.prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0) == 2) return episodes.size > 1
+        if (com.poixtig.kino.core.KinoSettingsRepository.current(a).repeatMode == 2) return episodes.size > 1
         return i + 1 < episodes.size
     }
 
@@ -1346,16 +1346,15 @@ public class PlaybackControls internal constructor(
 
     @JvmOverloads
     fun soundEffect(onCancelBack: Runnable? = null) {
-        val prefs = a.prefs
         choose(
             "音效（以后播放沿用）",
             arrayOf("原声", "影院", "人声清晰", "柔和低音"),
-            prefs?.getInt(Prefs.AUDIO_EFFECT, 0) ?: 0,
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).audioEffect,
             PlayerBubble.IntAction { i ->
                 try {
-                    val boost = prefs?.getInt(Prefs.LOUDNESS_BOOST, 0) ?: 0
+                    val boost = com.poixtig.kino.core.KinoSettingsRepository.current(a).loudnessBoost
                     applyPlayerAudioEffects(i, boost)
-                    prefs?.edit()?.putInt(Prefs.AUDIO_EFFECT, i)?.apply()
+                    com.poixtig.kino.core.KinoSettingsRepository.setAudioEffect(a, i)
                 } catch (_: Exception) {
                     message("这台设备当前音轨未提供可用音效接口。", onCancelBack)
                 }
@@ -1366,11 +1365,10 @@ public class PlaybackControls internal constructor(
 
     @JvmOverloads
     fun pictureEffect(onCancelBack: Runnable? = null) {
-        val prefs = a.prefs
         choose(
             "画面色彩（以后播放沿用）",
             arrayOf("原始画面", "明亮", "影院", "柔和"),
-            prefs?.getInt(Prefs.PICTURE_EFFECT, 0) ?: 0,
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).pictureEffect,
             PlayerBubble.IntAction { i ->
                 if (i > 0 && !surface.supportsPicture()) {
                     message(
@@ -1380,7 +1378,7 @@ public class PlaybackControls internal constructor(
                     return@IntAction
                 }
                 PlaybackEffects.picture(surface, i)
-                prefs?.edit()?.putInt(Prefs.PICTURE_EFFECT, i)?.apply()
+                com.poixtig.kino.core.KinoSettingsRepository.setPictureEffect(a, i)
             },
             onCancelBack
         )
@@ -1430,12 +1428,12 @@ public class PlaybackControls internal constructor(
     }
 
     fun applySubtitleStyle() {
-        val prefs = a.prefs
-        val size = Prefs.clampSubtitleSize(prefs?.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE) ?: SubtitleOverlayView.DEFAULT_SIZE)
-        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) ?: SubtitleOverlayView.DEFAULT_BOTTOM_DP)
-        val stylePreset = Prefs.clampSubtitleStyle(prefs?.getInt(Prefs.SUBTITLE_STYLE, SubtitleOverlayView.DEFAULT_STYLE) ?: SubtitleOverlayView.DEFAULT_STYLE)
-        val weight = Prefs.clampSubtitleWeight(prefs?.getInt(Prefs.SUBTITLE_WEIGHT, SubtitleOverlayView.DEFAULT_WEIGHT) ?: SubtitleOverlayView.DEFAULT_WEIGHT)
-        val offsetX = Prefs.clampSubtitleOffsetX(prefs?.getInt(Prefs.SUBTITLE_OFFSET_X, 0) ?: 0)
+        val cfg = com.poixtig.kino.core.KinoSettingsRepository.current(a)
+        val size = cfg.subtitleSizeSp
+        val bottomDp = cfg.subtitleBottomPct
+        val stylePreset = cfg.subtitleStyle
+        val weight = cfg.subtitleWeight
+        val offsetX = cfg.subtitleOffsetX
         subtitle.applyStylePreset(stylePreset, weight)
         subtitle.setSubtitleSizeValue(size)
         subtitle.setSubtitleBottomDp(bottomDp)
@@ -1446,12 +1444,12 @@ public class PlaybackControls internal constructor(
     }
 
     fun subtitleStyleLabel(): String {
-        val style = Prefs.clampSubtitleStyle(a.prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0)
+        val style = com.poixtig.kino.core.KinoSettingsRepository.current(a).subtitleStyle
         return SubtitleOverlayView.STYLE_LABELS[style]
     }
 
     fun subtitleStyleShortLabel(): String {
-        val style = Prefs.clampSubtitleStyle(a.prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0)
+        val style = com.poixtig.kino.core.KinoSettingsRepository.current(a).subtitleStyle
         return SubtitleOverlayView.styleShortName(style)
     }
 
@@ -1479,13 +1477,12 @@ public class PlaybackControls internal constructor(
 
     @JvmOverloads
     fun repeat(onCancelBack: Runnable? = null) {
-        val prefs = a.prefs
         choose(
             "循环播放（以后播放沿用）",
             arrayOf("关闭", "单集循环", "列表循环"),
-            prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0,
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).repeatMode,
             PlayerBubble.IntAction { i ->
-                prefs?.edit()?.putInt(Prefs.REPEAT_MODE, i)?.apply()
+                com.poixtig.kino.core.KinoSettingsRepository.setRepeatMode(a, i)
                 a.player?.let { player ->
                     player.setRepeatOne(
                         shouldEnableNativeRepeatOne(
@@ -1653,7 +1650,7 @@ public class PlaybackControls internal constructor(
         val prefs = a.prefs
         val dmCandidates = collectResolvedDanmakuUrls()
         if (playbackDanmuConfig().enabled &&
-            (prefs?.getBoolean(Prefs.DANMAKU_DEFAULT, true) ?: true) &&
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).danmakuDefault &&
             !danmakuLoaded &&
             dmCandidates.isNotEmpty()
         ) {
@@ -1666,11 +1663,12 @@ public class PlaybackControls internal constructor(
             }
         }
         danmuMountHook?.run()
-        PlaybackEffects.picture(surface, prefs?.getInt(Prefs.PICTURE_EFFECT, 0) ?: 0)
+        val initCfg = com.poixtig.kino.core.KinoSettingsRepository.current(a)
+        PlaybackEffects.picture(surface, initCfg.pictureEffect)
         try {
             applyPlayerAudioEffects(
-                prefs?.getInt(Prefs.AUDIO_EFFECT, 0) ?: 0,
-                prefs?.getInt(Prefs.LOUDNESS_BOOST, 0) ?: 0
+                initCfg.audioEffect,
+                initCfg.loudnessBoost
             )
         } catch (_: Throwable) {
         }
@@ -1737,7 +1735,7 @@ public class PlaybackControls internal constructor(
             onDanmuPlaySpeedChanged(speed)
             player.setRepeatOne(
                 shouldEnableNativeRepeatOne(
-                    prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0,
+                    com.poixtig.kino.core.KinoSettingsRepository.current(a).repeatMode,
                     if (a.isTvDevice()) {
                         outroPosition(duration) == 0L
                     } else {
@@ -1856,6 +1854,11 @@ public class PlaybackControls internal constructor(
             danmuSegmentCache!!.onPlaybackTick(actualPosition.toLong(), player.isPlaying())
         }
         val position = displayPosition(actualPosition)
+        com.poixtig.kino.core.KinoPlaybackStateStore.onProgress(
+            positionMs = position.toLong(),
+            durationMs = duration.toLong(),
+            bufferedMs = position.toLong(),
+        )
         if (a.controlsVisible) {
             syncTimelineView(position, duration)
         }
@@ -1947,7 +1950,7 @@ public class PlaybackControls internal constructor(
             actualPosition > 0 &&
             duration - actualPosition <= 20_000 &&
             duration - actualPosition > 3_000 &&
-            (a.prefs?.getBoolean(Prefs.AUTO_NEXT, true) ?: true) &&
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).autoNext &&
             !SESSION_SLEEP_TIMER.isEndOfEpisodeMode() &&
             hasNextEpisode() &&
             skipCountdownPill != null &&
@@ -1965,9 +1968,9 @@ public class PlaybackControls internal constructor(
             triggerSleepExpiry()
             return
         }
-        val prefs = a.prefs
-        val autoNext = prefs?.getBoolean(Prefs.AUTO_NEXT, true) ?: true
-        val repeatList = (prefs?.getInt(Prefs.REPEAT_MODE, 0) ?: 0) == 2
+        val endCfg = com.poixtig.kino.core.KinoSettingsRepository.current(a)
+        val autoNext = endCfg.autoNext
+        val repeatList = endCfg.repeatMode == 2
         if (!transitioning && (autoNext || repeatList) && step(1, true)) return
         a.showControls(true)
         a.playStatus?.text = "播放结束 · 按确认重播"
@@ -1996,7 +1999,7 @@ public class PlaybackControls internal constructor(
         }
         var w = screenW
         var h = screenH
-        val mode = a.prefs?.getInt(Prefs.ASPECT, 0) ?: 0
+        val mode = com.poixtig.kino.core.KinoSettingsRepository.current(a).aspectMode
         val ratio =
             when (mode) {
                 2 -> 16f / 9f
@@ -2058,7 +2061,7 @@ public class PlaybackControls internal constructor(
             skipCountdownPill.onExternalControlsShown()
         }
         lastControlsVisibleForSkip = visible
-        val bottomDp = Prefs.clampSubtitleBottom(prefs?.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP) ?: SubtitleOverlayView.DEFAULT_BOTTOM_DP)
+        val bottomDp = com.poixtig.kino.core.KinoSettingsRepository.current(a).subtitleBottomPct
         val basePx = a.dp(bottomDp.toFloat())
         val lp = subtitle.layoutParams as? FrameLayout.LayoutParams
         if (lp != null && lp.bottomMargin != basePx) {

@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * TV Home sections capsule card, glow preset cards, and custom dual-color glow tuner dialog
@@ -38,7 +39,7 @@ internal object KinoAppearanceStudioUiSupport {
 
         val head = a.row()
         head.gravity = Gravity.CENTER_VERTICAL
-        val titleView = a.text("首页展示板块", 15.5f, MainActivity.WHITE)
+        val titleView = a.text("首页展示板块", 15.5f, 0xfff5f5f7.toInt())
         titleView.setTypeface(null, Typeface.BOLD)
         head.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -90,7 +91,7 @@ internal object KinoAppearanceStudioUiSupport {
                 capsule.isClickable = true
                 capsule.contentDescription = "${spec.title}，${if (enabled) "已开启" else "已关闭"}"
 
-                val nameTv = a.text(spec.title, 14f, if (enabled) MainActivity.WHITE else 0x99d8d8db.toInt())
+                val nameTv = a.text(spec.title, 14f, if (enabled) 0xfff5f5f7.toInt() else 0x99d8d8db.toInt())
                 nameTv.setTypeface(null, Typeface.BOLD)
                 nameTv.setSingleLine(true)
                 nameTv.ellipsize = TextUtils.TruncateAt.END
@@ -190,7 +191,7 @@ internal object KinoAppearanceStudioUiSupport {
         grad.cornerRadius = a.dp(10f).toFloat()
         previewBox.background = grad
         if (selected) {
-            val badge = a.text("✓ 当前", 10.5f, MainActivity.WHITE)
+            val badge = a.text("✓ 当前", 10.5f, 0xfff5f5f7.toInt())
             badge.setTypeface(null, Typeface.BOLD)
             badge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
             badge.background = a.bg(0xbb16161a.toInt(), 10f)
@@ -214,7 +215,7 @@ internal object KinoAppearanceStudioUiSupport {
         val d2 = LinearLayout.LayoutParams(a.dp(9f), a.dp(9f))
         d2.rightMargin = a.dp(8f)
         titleRow.addView(dot2, d2)
-        val titleView = a.text(name, 14f, MainActivity.WHITE)
+        val titleView = a.text(name, 14f, 0xfff5f5f7.toInt())
         titleView.setTypeface(null, Typeface.BOLD)
         titleView.setSingleLine(true)
         titleRow.addView(titleView)
@@ -239,7 +240,7 @@ internal object KinoAppearanceStudioUiSupport {
                     if (p > 0.5f) focusStrokePx else idleStrokePx,
                     FocusMotion.lerpColor(restStroke, 0xffffffff.toInt(), p),
                 )
-                titleView.setTextColor(FocusMotion.lerpColor(MainActivity.WHITE, 0xff101013.toInt(), p))
+                titleView.setTextColor(FocusMotion.lerpColor(0xfff5f5f7.toInt(), 0xff101013.toInt(), p))
                 subView.setTextColor(FocusMotion.lerpColor(0xa8eeeef1.toInt(), 0xff48484a.toInt(), p))
             }
         card.setOnFocusChangeListener { _, focused ->
@@ -392,24 +393,32 @@ internal object KinoAppearanceStudioUiSupport {
     }
 
     private fun addColorAdjustRow(
-        a: MainActivity,
+        a: KinoAppHost,
         parent: LinearLayout,
         label: String,
         valueText: TextView,
         onMinus: Runnable,
         onPlus: Runnable,
     ) {
-        val row = a.row()
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(0, a.dp(4f), 0, a.dp(4f))
-        val lbl = a.text(label, 14f, MainActivity.WHITE)
+        row.setPadding(0, a.dpPx(4f), 0, a.dpPx(4f))
+        val lbl = studioText(a, label, 14f, 0xfff5f5f7.toInt())
         row.addView(lbl, LinearLayout.LayoutParams(0, -2, 1f))
-        val minus = a.navButton("－", "tuner-minus-$label", onMinus)
-        row.addView(minus, LinearLayout.LayoutParams(a.dp(46f), a.dp(36f)))
+        val minus = a.makeNavButton("－", "tuner-minus-$label", onMinus)
+        row.addView(minus, LinearLayout.LayoutParams(a.dpPx(46f), a.dpPx(36f)))
         valueText.gravity = Gravity.CENTER
-        row.addView(valueText, LinearLayout.LayoutParams(a.dp(62f), -2))
-        val plus = a.navButton("＋", "tuner-plus-$label", onPlus)
-        row.addView(plus, LinearLayout.LayoutParams(a.dp(46f), a.dp(36f)))
+        row.addView(valueText, LinearLayout.LayoutParams(a.dpPx(62f), -2))
+        val plus = a.makeNavButton("＋", "tuner-plus-$label", onPlus)
+        row.addView(plus, LinearLayout.LayoutParams(a.dpPx(46f), a.dpPx(36f)))
         parent.addView(row, LinearLayout.LayoutParams(-1, -2))
     }
+
+    private fun studioText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

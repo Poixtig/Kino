@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -20,11 +21,8 @@ internal object MarkerClearTask {
     @Volatile
     private var storageThread: Thread? = null
 
-    private val WORK: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "marker-clear-storage").apply {
-            isDaemon = true
-            storageThread = this
-        }
+    private val WORK: ExecutorService = KinoExecutors.newSingleThreadPool("marker-clear-storage") {
+        storageThread = it
     }
 
     @JvmStatic

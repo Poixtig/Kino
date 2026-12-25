@@ -2,8 +2,8 @@
 package com.poixtig.kino
 
 import android.content.Context
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.util.concurrent.TimeUnit
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -11,7 +11,6 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import kotlin.math.max
 
@@ -384,47 +383,32 @@ internal object ImmersiveScraperBingAndHttpSupport {
             return TvArtworkHttp.getText(urlStr, headers, timeoutMs, timeoutMs, 2 * 1024 * 1024)
         }
         Cms.ensureApi23RootTrust()
-        var conn: HttpURLConnection? = null
         return try {
-            conn = ProxyAddress.openHttpConnection(URL(urlStr))
-            RequestScope.attach(conn)
-            conn.connectTimeout = timeoutMs
-            conn.readTimeout = timeoutMs
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", ua)
-            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+            val reqHeaders = LinkedHashMap<String, String>()
+            reqHeaders["User-Agent"] = ua
+            reqHeaders["Accept-Language"] = "zh-CN,zh;q=0.9,en;q=0.8"
             if (urlStr.contains("bilibili.com")) {
-                conn.setRequestProperty("Cookie", ImmersiveMetadataScraper.SESSION_BILI_COOKIE)
-                conn.setRequestProperty("Accept", "application/json, text/plain, */*")
+                reqHeaders["Cookie"] = ImmersiveMetadataScraper.SESSION_BILI_COOKIE
+                reqHeaders["Accept"] = "application/json, text/plain, */*"
             } else if (urlStr.contains("douban.com")) {
-                conn.setRequestProperty(
-                    "Cookie",
-                    "bid=${ImmersiveMetadataScraper.SESSION_DOUBAN_BID}",
-                )
-                conn.setRequestProperty("Accept", "application/json, text/html, */*")
+                reqHeaders["Cookie"] = "bid=${ImmersiveMetadataScraper.SESSION_DOUBAN_BID}"
+                reqHeaders["Accept"] = "application/json, text/html, */*"
             }
             if (!referer.isNullOrEmpty()) {
-                conn.setRequestProperty("Referer", referer)
+                reqHeaders["Referer"] = referer
             }
-            val code = conn.responseCode
-            if (code !in 200..299) return null
-            conn.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var n: Int
-                while (input.read(buf).also { n = it } != -1) {
-                    if (out.size() + n > 2 * 1024 * 1024) break
-                    out.write(buf, 0, n)
-                }
-                String(out.toByteArray(), StandardCharsets.UTF_8)
-            }
+            val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                url = urlStr,
+                headers = reqHeaders,
+                connectMs = timeoutMs,
+                readMs = timeoutMs,
+                maxBytes = 2 * 1024 * 1024,
+                followRedirects = true,
+                includeErrorBody = false,
+            )
+            if (resp.isSuccessful) resp.bodyString() else null
         } catch (_: Exception) {
             null
-        } finally {
-            conn?.let {
-                RequestScope.detach(it)
-                it.disconnect()
-            }
         }
     }
 
@@ -455,50 +439,41 @@ internal object ImmersiveScraperBingAndHttpSupport {
         }
         Cms.ensureApi23RootTrust()
         for (hop in 0 until 4) {
-            var conn: HttpURLConnection? = null
             try {
                 val u = URL(currentUrl)
                 val useDoh = TvTmdbArtworkClient.shouldUseDohForHost(u.host)
-                conn = if (useDoh) {
-                    TvTmdbArtworkClient.openDohConnection(u, true, timeoutMs, timeoutMs)
-                } else {
-                    ProxyAddress.openHttpConnection(u)
-                }
-                RequestScope.attach(conn)
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
-                conn.instanceFollowRedirects = false
-                conn.setRequestProperty("User-Agent", DESKTOP_UA)
+                val baseClient = if (useDoh) TvTmdbArtworkClient.getTmdbOkHttpClient() else KinoHttpClient.baseClient()
+                val client = baseClient.newBuilder()
+                    .connectTimeout(maxOf(400, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(maxOf(500, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+                val reqHeaders = LinkedHashMap<String, String>()
+                reqHeaders["User-Agent"] = DESKTOP_UA
                 val embyHeaders = ImageLoader.resolveEmbyImageHeaders(ctx, currentUrl)
-                for ((k, v) in embyHeaders) {
-                    conn.setRequestProperty(k, v)
-                }
-                ImageLoader.applyArtworkHeaders(conn, currentUrl, embyHeaders)
-                val code = conn.responseCode
+                reqHeaders.putAll(embyHeaders)
+                ImageLoader.applyArtworkHeaders(reqHeaders, currentUrl, embyHeaders)
+                val resp = KinoHttpClient.getWithClient(
+                    client = client,
+                    url = currentUrl,
+                    headers = reqHeaders,
+                    maxBytes = 8 * 1024 * 1024,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                    useCanonicalCacheUrl = true,
+                )
+                val code = resp.code
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location")
-                    if (loc == null || loc.trim().isEmpty()) return null
-                    currentUrl = URL(u, loc.trim()).toString()
+                    val loc = resp.location.trim()
+                    if (loc.isEmpty()) return null
+                    currentUrl = URL(u, loc).toString()
                     continue
                 }
                 if (code !in 200..299) return null
-                return conn.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var n: Int
-                    while (input.read(buf).also { n = it } != -1) {
-                        if (out.size() + n > 8 * 1024 * 1024) return@use null
-                        out.write(buf, 0, n)
-                    }
-                    out.toByteArray()
-                }
+                return resp.body
             } catch (_: Exception) {
                 return null
-            } finally {
-                conn?.let {
-                    RequestScope.detach(it)
-                    it.disconnect()
-                }
             }
         }
         return null

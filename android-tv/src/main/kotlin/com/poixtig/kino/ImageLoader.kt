@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoAppHost
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -22,7 +25,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 import java.util.Collections
@@ -42,7 +44,7 @@ import kotlin.math.roundToInt
 
 /**
  * Bounded asynchronous poster/artwork loader, memory cache trimming, and background atmosphere
- * rendering extracted from [MainActivity].
+ * rendering extracted from host activity.
  */
 internal object ImageLoader {
     private const val TAG_BIND_TOKEN = 0x5f494d42 // "IMB"
@@ -108,20 +110,14 @@ internal object ImageLoader {
     internal const val NEGATIVE_URL_TTL_MS = 60_000L
     private val DISK_DECODE_POOL: ExecutorService = createDiskDecodePool()
 
-    private fun createDiskDecodePool(): ExecutorService {
-        val pool =
-            ThreadPoolExecutor(
-                4,
-                4,
-                20L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue(),
-            ) { r ->
-                Thread(r, "artwork-disk").apply { isDaemon = true }
-            }
-        pool.allowCoreThreadTimeOut(true)
-        return pool
-    }
+    private fun createDiskDecodePool(): ExecutorService =
+        KinoExecutors.newThreadPool(
+            namePrefix = "artwork-disk",
+            coreThreads = 4,
+            maxThreads = 4,
+            keepAliveSeconds = 20L,
+            numbered = false,
+        )
 
     @JvmStatic
     fun ensureArtworkPoolCapacity(pool: ExecutorService?) {
@@ -215,9 +211,9 @@ internal object ImageLoader {
         NEGATIVE_URL_UNTIL_MS[url] = System.currentTimeMillis() + ttlMs
     }
 
-    private fun putCachedBitmap(a: MainActivity?, normalizedUrl: String?, key: String?, bitmap: Bitmap?) {
+    private fun putCachedBitmap(a: KinoAppHost?, normalizedUrl: String?, key: String?, bitmap: Bitmap?) {
         if (a == null) return
-        putCachedBitmap(a.images, normalizedUrl, key, bitmap)
+        putCachedBitmap(a.bitmapCache, normalizedUrl, key, bitmap)
     }
 
     @JvmStatic
@@ -296,7 +292,7 @@ internal object ImageLoader {
     }
 
     @JvmStatic
-    fun unbindBitmapTarget(a: MainActivity?, ownerToken: Any?) {
+    fun unbindBitmapTarget(a: KinoAppHost?, ownerToken: Any?) {
         if (ownerToken == null) return
         val toCancel = ArrayList<Future<*>>()
         synchronized(IN_FLIGHT) {
@@ -323,13 +319,13 @@ internal object ImageLoader {
         }
     }
 
-    private fun pruneFinishedArtworkRequests(a: MainActivity) {
-        val it = a.artworkRequests.iterator()
+    private fun pruneFinishedArtworkRequests(a: KinoAppHost) {
+        val it = a.artworkRequestList.iterator()
         while (it.hasNext()) {
             val f = it.next()
             if (f.isDone || f.isCancelled) it.remove()
         }
-        (a.artwork as? ThreadPoolExecutor)?.purge()
+        (a.artworkExecutor as? ThreadPoolExecutor)?.purge()
     }
 
     private fun hasActiveWaiters(key: String, owned: InFlightEntry, currentGeneration: Int): Boolean {
@@ -374,7 +370,7 @@ internal object ImageLoader {
     }
 
     @JvmStatic
-    fun cancelScope(a: MainActivity?, scopeToken: Int) {
+    fun cancelScope(a: KinoAppHost?, scopeToken: Int) {
         if (scopeToken == 0) return
         KinoPosterPipeline.cancelScope(scopeToken)
         if (CANCELLED_SCOPES.size > 128) CANCELLED_SCOPES.clear()
@@ -410,20 +406,20 @@ internal object ImageLoader {
     }
 
     @JvmStatic
-    fun cancel(a: MainActivity) {
+    fun cancel(a: KinoAppHost) {
         KinoPosterPipeline.cancelAll()
         synchronized(IN_FLIGHT) {
             IN_FLIGHT.clear()
             OWNER_BIND_TOKENS.clear()
         }
-        for (request in a.artworkRequests) request.cancel(true)
-        a.artworkRequests.clear()
-        (a.artwork as? ThreadPoolExecutor)?.purge()
+        for (request in a.artworkRequestList) request.cancel(true)
+        a.artworkRequestList.clear()
+        (a.artworkExecutor as? ThreadPoolExecutor)?.purge()
     }
 
     @JvmStatic
-    fun trimMemory(a: MainActivity, level: Int) {
-        val images = a.images ?: return
+    fun trimMemory(a: KinoAppHost, level: Int) {
+        val images = a.bitmapCache ?: return
         val target = KinoImageBudget.trimTargetBytes(images.maxSize(), level)
         if (target == 0) {
             images.evictAll()
@@ -448,12 +444,12 @@ internal object ImageLoader {
     }
 
     private fun isReasonablePosterReuse(
-        a: MainActivity?,
+        a: KinoAppHost?,
         bmp: Bitmap?,
         targetW: Int,
         targetH: Int,
         sourceKey: String? = null,
-    ): Boolean = isReasonablePosterReuse(a != null && a.isTvDevice(), bmp, targetW, targetH, sourceKey)
+    ): Boolean = isReasonablePosterReuse(a != null && a.isTvMode(), bmp, targetW, targetH, sourceKey)
 
     @JvmStatic
     fun isReasonablePosterReuse(
@@ -489,7 +485,7 @@ internal object ImageLoader {
     }
 
     private fun downscaleTvCardPosterIfOversized(
-        a: MainActivity?,
+        a: KinoAppHost?,
         decoded: Bitmap?,
         targetW: Int,
         targetH: Int,
@@ -530,15 +526,15 @@ internal object ImageLoader {
 
     @JvmStatic
     fun cachedPosterBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
     ): Bitmap? {
-        if (a == null || a.images == null) return null
+        if (a == null || a.bitmapCache == null) return null
         return cachedPosterBitmapFromCache(
-            a.images,
-            a.isTvDevice(),
+            a.bitmapCache,
+            a.isTvMode(),
             address,
             targetWidth,
             targetHeight,
@@ -587,14 +583,14 @@ internal object ImageLoader {
      */
     @JvmStatic
     fun preloadDiskCachedPoster(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
     ) {
-        if (a == null || a.images == null || a.artwork == null || address == null) return
-        ensureArtworkPoolCapacity(a.artwork)
-        ensurePosterDiskIndexAsync(a)
+        if (a == null || a.bitmapCache == null || a.artworkExecutor == null || address == null) return
+        ensureArtworkPoolCapacity(a.artworkExecutor)
+        ensurePosterDiskIndexAsync(a.asActivity())
         val normalized = normalizeArtworkAddress(address)
         val isLocal = isLocalArtworkAddress(normalized)
         if (!Cms.isHttp(normalized) && !isLocal) return
@@ -602,18 +598,18 @@ internal object ImageLoader {
         val width = ImageDecodePolicy.targetWidth(targetWidth, false)
         val height = ImageDecodePolicy.targetHeight(targetHeight, false)
         val key = ImageDecodePolicy.cacheKey(normalized, width, height, true, false)
-        val expectedGen = a.generation
+        val expectedGen = a.hostGeneration
         try {
             val req =
-                RequestScope.submit(a.artwork) {
-                    if (a.isFinishing || a.images == null || a.generation != expectedGen) {
+                RequestScope.submit(a.artworkExecutor) {
+                    if (!a.isHostAlive() || a.bitmapCache == null || a.hostGeneration != expectedGen) {
                         return@submit
                     }
-                    if (a.images.get(key) != null) return@submit
+                    if (a.bitmapCache.get(key) != null) return@submit
                     try {
                         val bytes: ByteArray? =
                             if (isLocal) {
-                                readLocalArtworkBytes(a, normalized)
+                                readLocalArtworkBytes(a.asActivity(), normalized)
                             } else {
                                 val source = Cms.imageRequest(normalized)
                                 val resolvedUrl = Cms.normalizeHttp(source.url)
@@ -625,7 +621,7 @@ internal object ImageLoader {
                                         null
                                     }
                             }
-                        if (bytes == null || bytes.isEmpty() || a.generation != expectedGen) {
+                        if (bytes == null || bytes.isEmpty() || a.hostGeneration != expectedGen) {
                             return@submit
                         }
                         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -640,7 +636,7 @@ internal object ImageLoader {
                                 true,
                                 false,
                             )
-                        if (a.isTvDevice()) {
+                        if (a.isTvMode()) {
                             options.inPreferredConfig = Bitmap.Config.RGB_565
                         }
                         options.inJustDecodeBounds = false
@@ -648,7 +644,7 @@ internal object ImageLoader {
                         var bitmap = KinoBitmapPool.decodeReusable(bytes, options)
                         bitmap = downscaleTvCardPosterIfOversized(a, bitmap, width, height)
                         if (bitmap != null) {
-                            if (a.generation != expectedGen || Thread.currentThread().isInterrupted) {
+                            if (a.hostGeneration != expectedGen || Thread.currentThread().isInterrupted) {
                                 KinoBitmapPool.recycleOrPool(bitmap)
                                 return@submit
                             }
@@ -657,7 +653,7 @@ internal object ImageLoader {
                     } catch (_: Throwable) {
                     }
                 }
-            a.artworkRequests.add(req)
+            a.artworkRequestList.add(req)
         } catch (_: Throwable) {
         }
     }
@@ -685,7 +681,7 @@ internal object ImageLoader {
      */
     @JvmStatic
     fun loadPosterBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
@@ -697,7 +693,7 @@ internal object ImageLoader {
 
     @JvmStatic
     fun loadPosterBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
@@ -710,7 +706,7 @@ internal object ImageLoader {
 
     @JvmStatic
     fun loadBackdropBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
@@ -724,7 +720,7 @@ internal object ImageLoader {
 
     @JvmStatic
     fun loadPosterBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
@@ -737,7 +733,7 @@ internal object ImageLoader {
     }
 
     private fun loadPosterBitmapInternal(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         targetWidth: Int,
         targetHeight: Int,
@@ -751,9 +747,9 @@ internal object ImageLoader {
             unbindBitmapTarget(a, ownerToken)
         }
         if (a == null || callback == null || address.isNullOrEmpty()) return
-        ensureArtworkPoolCapacity(a.artwork)
-        ensurePosterDiskIndexAsync(a)
-        if (isScopeCancelled(scopeToken) || (ticket != 0 && ticket != a.generation)) return
+        ensureArtworkPoolCapacity(a.artworkExecutor)
+        ensurePosterDiskIndexAsync(a.asActivity())
+        if (isScopeCancelled(scopeToken) || (ticket != 0 && ticket != a.hostGeneration)) return
         val normalized = normalizeArtworkAddress(address)
         val baseAddr = Cms.imageRequest(normalized).url
         if (!Cms.isHttp(baseAddr) && !isLocalArtworkAddress(normalized)) {
@@ -777,7 +773,7 @@ internal object ImageLoader {
         }
         val key = ImageDecodePolicy.cacheKey(normalized, width, height, true, detail)
         if (detail) {
-            val cachedHd = a.images.get(key)
+            val cachedHd = a.bitmapCache.get(key)
             if (cachedHd != null && !cachedHd.isRecycled) {
                 callback.onBitmap(cachedHd)
                 return
@@ -815,14 +811,14 @@ internal object ImageLoader {
         }
         val preferDiskPool =
             isLocalArtworkAddress(normalized) || hasFreshDiskCachedPoster(a, normalized, false)
-        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artwork
+        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artworkExecutor
         val request =
             RequestScope.submit(targetPool) {
-                if (!hasActiveWaiters(key, owned, a.generation)) return@submit
+                if (!hasActiveWaiters(key, owned, a.hostGeneration)) return@submit
                 try {
                     val bytes: ByteArray? =
                         if (isLocalArtworkAddress(normalized)) {
-                            readLocalArtworkBytes(a, normalized)
+                            readLocalArtworkBytes(a.asActivity(), normalized)
                         } else {
                             val source = Cms.imageRequest(normalized)
                             val resolvedUrl = Cms.normalizeHttp(source.url)
@@ -830,7 +826,7 @@ internal object ImageLoader {
                             fetchPosterBytesWithFallback(a, source, resolvedUrl, targetUrl, detail)
                         }
                     if (bytes == null || bytes.isEmpty()) return@submit
-                    if (!hasActiveWaiters(key, owned, a.generation)) return@submit
+                    if (!hasActiveWaiters(key, owned, a.hostGeneration)) return@submit
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     if (options.outWidth <= 0 || options.outHeight <= 0) return@submit
@@ -843,7 +839,7 @@ internal object ImageLoader {
                             true,
                             detail,
                         )
-                    if (a.isTvDevice() && !detail) {
+                    if (a.isTvMode() && !detail) {
                         options.inPreferredConfig = Bitmap.Config.RGB_565
                     }
                     options.inJustDecodeBounds = false
@@ -854,7 +850,7 @@ internal object ImageLoader {
                     } else {
                         downscaleTvCardPosterIfOversized(a, decoded, width, height) ?: return@submit
                     }
-                    if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.generation)) {
+                    if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.hostGeneration)) {
                         KinoBitmapPool.recycleOrPool(bitmap)
                         return@submit
                     }
@@ -865,12 +861,12 @@ internal object ImageLoader {
                             if (removed == null) emptyList() else ArrayList(removed.waiters)
                         }
                     if (targets.isEmpty()) return@submit
-                    a.ui.post {
-                        if (a.isFinishing || bitmap.isRecycled) return@post
-                        val tv = a.isTvDevice()
+                    a.uiHandler.post {
+                        if (!a.isHostAlive() || bitmap.isRecycled) return@post
+                        val tv = a.isTvMode()
                         for (waiter in targets) {
                             if (waiter.callback != null) {
-                                if (isBitmapWaiterStillValid(waiter, a.generation)) {
+                                if (isBitmapWaiterStillValid(waiter, a.hostGeneration)) {
                                     waiter.callback.onBitmap(bitmap)
                                 }
                             } else if (waiter.viewRef != null) {
@@ -897,22 +893,22 @@ internal object ImageLoader {
             request.cancel(true)
             return
         }
-        val it = a.artworkRequests.iterator()
+        val it = a.artworkRequestList.iterator()
         while (it.hasNext()) {
             val f = it.next()
             if (f.isDone || f.isCancelled) it.remove()
         }
-        a.artworkRequests.add(request)
+        a.artworkRequestList.add(request)
     }
 
     private fun applyLoadedBitmapToImageView(
-        a: MainActivity,
+        a: KinoAppHost,
         target: ImageView,
         bitmap: Bitmap,
         tv: Boolean,
     ) {
         target.setImageBitmap(bitmap)
-        if (tv && !a.reduced && target.isAttachedToWindow && !FocusMotion.isRapidKeyRepeatActive()) {
+        if (tv && !a.isReducedMotion && target.isAttachedToWindow && !FocusMotion.isRapidKeyRepeatActive()) {
             target.animate().cancel()
             target.alpha = 0f
             target.animate().alpha(1f).setDuration(160L).start()
@@ -927,7 +923,7 @@ internal object ImageLoader {
 
     // Successful decodes already removed this entry. Report a failure only to still-bound
     // callers that explicitly requested a fallback, including those sharing the same download.
-    private fun finishFailedArtwork(a: MainActivity, key: String, owned: InFlightEntry) {
+    private fun finishFailedArtwork(a: KinoAppHost, key: String, owned: InFlightEntry) {
         synchronized(IN_FLIGHT) {
             if (IN_FLIGHT[key] !== owned) return
             IN_FLIGHT.remove(key)
@@ -935,8 +931,8 @@ internal object ImageLoader {
         // After removal, new binds and cancellation can no longer mutate this entry's waiters.
         for (waiter in owned.waiters) {
             val cb = waiter.callback as? BitmapFallbackCallback ?: continue
-            a.ui.post {
-                if (!a.isFinishing && isBitmapWaiterStillValid(waiter, a.generation)) {
+            a.uiHandler.post {
+                if (a.isHostAlive() && isBitmapWaiterStillValid(waiter, a.hostGeneration)) {
                     cb.onUnavailable()
                 }
             }
@@ -946,7 +942,7 @@ internal object ImageLoader {
     @JvmStatic
     @JvmOverloads
     fun poster(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         image: ImageView?,
         detail: Boolean,
@@ -966,9 +962,9 @@ internal object ImageLoader {
             return
         }
         val cleanAddress = normalized
-        ensureArtworkPoolCapacity(a.artwork)
-        ensurePosterDiskIndexAsync(a)
-        val ticket = a.generation
+        ensureArtworkPoolCapacity(a.artworkExecutor)
+        ensurePosterDiskIndexAsync(a.asActivity())
+        val ticket = a.hostGeneration
         var rawViewW = image.width
         var rawViewH = image.height
         if (rawViewW <= 64 || rawViewH <= 64) {
@@ -987,14 +983,14 @@ internal object ImageLoader {
         val initialH = ImageDecodePolicy.targetHeight(rawViewH, detail)
         val initialCrop = image.scaleType == ImageView.ScaleType.CENTER_CROP
         val initialKey = ImageDecodePolicy.cacheKey(cleanAddress, initialW, initialH, initialCrop, detail)
-        val immediate = a.images.get(initialKey)
+        val immediate = a.bitmapCache.get(initialKey)
         if (immediate != null && !immediate.isRecycled) {
             image.animate().cancel()
             if (image.alpha != 1f) image.alpha = 1f
             image.setImageBitmap(immediate)
             return
         }
-        var preview = a.images.get(cleanAddress)
+        var preview = a.bitmapCache.get(cleanAddress)
         if (preview != null && !isReasonablePosterReuse(a, preview, initialW, initialH, cleanAddress)) {
             preview = null
         }
@@ -1007,12 +1003,12 @@ internal object ImageLoader {
                     true,
                     false,
                 )
-            preview = a.images.get(gridKey)
+            preview = a.bitmapCache.get(gridKey)
         }
         if (preview == null || preview.isRecycled) {
             val lastKey = LAST_CACHE_KEY_BY_URL.get(cleanAddress)
             if (lastKey != null && lastKey != initialKey) {
-                val reuse = a.images.get(lastKey)
+                val reuse = a.bitmapCache.get(lastKey)
                 if (isReasonablePosterReuse(a, reuse, initialW, initialH, lastKey)) {
                     preview = reuse
                 }
@@ -1049,7 +1045,7 @@ internal object ImageLoader {
      */
     @JvmStatic
     fun loadTransparentArtworkBitmap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         address: String?,
         maxWidth: Int,
         maxHeight: Int,
@@ -1062,11 +1058,11 @@ internal object ImageLoader {
             unbindBitmapTarget(a, ownerToken)
         }
         if (a == null || callback == null || address == null || address.trim().isEmpty()) return
-        if (isScopeCancelled(scopeToken) || (ticket != 0 && ticket != a.generation)) return
-        ensureArtworkPoolCapacity(a.artwork)
-        ensurePosterDiskIndexAsync(a)
+        if (isScopeCancelled(scopeToken) || (ticket != 0 && ticket != a.hostGeneration)) return
+        ensureArtworkPoolCapacity(a.artworkExecutor)
+        ensurePosterDiskIndexAsync(a.asActivity())
 
-        val normalized = TvTmdbArtworkClient.rewriteImageUrl(a, normalizeArtworkAddress(address))
+        val normalized = TvTmdbArtworkClient.rewriteImageUrl(a.asActivity(), normalizeArtworkAddress(address))
         val baseAddr = Cms.imageRequest(normalized).url
         if (!Cms.isHttp(baseAddr) && !isLocalArtworkAddress(normalized)) {
             return
@@ -1080,8 +1076,8 @@ internal object ImageLoader {
             callback.onBitmap(cachedLogo)
             return
         }
-        if (a.images != null) {
-            val cached = a.images.get(key)
+        if (a.bitmapCache != null) {
+            val cached = a.bitmapCache.get(key)
             if (cached != null && !cached.isRecycled) {
                 callback.onBitmap(cached)
                 return
@@ -1121,21 +1117,21 @@ internal object ImageLoader {
 
         val preferDiskPool =
             isLocalArtworkAddress(normalized) || hasFreshDiskCachedPoster(a, normalized, true)
-        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artwork
+        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artworkExecutor
         val request =
             RequestScope.submit(targetPool) {
-                if (!hasActiveWaiters(key, owned, a.generation)) return@submit
+                if (!hasActiveWaiters(key, owned, a.hostGeneration)) return@submit
                 try {
                     val bytes: ByteArray? =
                         if (isLocalArtworkAddress(normalized)) {
-                            readLocalArtworkBytes(a, normalized)
+                            readLocalArtworkBytes(a.asActivity(), normalized)
                         } else {
                             val source = Cms.imageRequest(normalized)
                             val resolvedUrl = Cms.normalizeHttp(source.url)
                             fetchPosterBytesWithFallback(a, source, resolvedUrl, resolvedUrl, true)
                         }
                     if (bytes == null || bytes.isEmpty()) return@submit
-                    if (!hasActiveWaiters(key, owned, a.generation)) return@submit
+                    if (!hasActiveWaiters(key, owned, a.hostGeneration)) return@submit
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     if (options.outWidth <= 0 || options.outHeight <= 0) return@submit
@@ -1160,7 +1156,7 @@ internal object ImageLoader {
                         }
                     }
                     val bitmap = decoded
-                    if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.generation)) {
+                    if (Thread.currentThread().isInterrupted || !hasActiveWaiters(key, owned, a.hostGeneration)) {
                         KinoBitmapPool.recycleOrPool(bitmap)
                         return@submit
                     }
@@ -1174,10 +1170,10 @@ internal object ImageLoader {
                             if (removed == null) emptyList() else ArrayList(removed.waiters)
                         }
                     if (targets.isEmpty()) return@submit
-                    a.ui.post {
-                        if (a.isFinishing || bitmap.isRecycled) return@post
+                    a.uiHandler.post {
+                        if (!a.isHostAlive() || bitmap.isRecycled) return@post
                         for (waiter in targets) {
-                            if (waiter.callback != null && isBitmapWaiterStillValid(waiter, a.generation)) {
+                            if (waiter.callback != null && isBitmapWaiterStillValid(waiter, a.hostGeneration)) {
                                 waiter.callback.onBitmap(bitmap)
                             }
                         }
@@ -1198,12 +1194,12 @@ internal object ImageLoader {
             request.cancel(true)
             return
         }
-        val it = a.artworkRequests.iterator()
+        val it = a.artworkRequestList.iterator()
         while (it.hasNext()) {
             val f = it.next()
             if (f.isDone || f.isCancelled) it.remove()
         }
-        a.artworkRequests.add(request)
+        a.artworkRequestList.add(request)
     }
 
     private fun readLocalArtworkBytes(context: Context?, uriStr: String?): ByteArray? {
@@ -1261,7 +1257,7 @@ internal object ImageLoader {
     }
 
     private fun startPosterLoad(
-        a: MainActivity,
+        a: KinoAppHost,
         address: String,
         image: ImageView,
         detail: Boolean,
@@ -1271,7 +1267,7 @@ internal object ImageLoader {
         width: Int,
         height: Int,
     ) {
-        if (ticket != a.generation ||
+        if (ticket != a.hostGeneration ||
             isScopeCancelled(scopeToken) ||
             address != image.tag ||
             bindToken != image.getTag(TAG_BIND_TOKEN)
@@ -1280,7 +1276,7 @@ internal object ImageLoader {
         }
         val crop = image.scaleType == ImageView.ScaleType.CENTER_CROP
         val key = ImageDecodePolicy.cacheKey(address, width, height, crop, detail)
-        val cached = a.images.get(key)
+        val cached = a.bitmapCache.get(key)
         if (cached != null && !cached.isRecycled) {
             image.animate().cancel()
             if (image.alpha != 1f) image.alpha = 1f
@@ -1314,10 +1310,10 @@ internal object ImageLoader {
             IN_FLIGHT[key] = owned
         }
         val preferDiskPool = isLocalArtworkAddress(address) || hasFreshDiskCachedPoster(a, address, detail)
-        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artwork
+        val targetPool: ExecutorService = if (preferDiskPool) DISK_DECODE_POOL else a.artworkExecutor
         val request =
             RequestScope.submit(targetPool) {
-                if (ticket != a.generation || !hasActiveWaiters(key, owned, a.generation)) {
+                if (ticket != a.hostGeneration || !hasActiveWaiters(key, owned, a.hostGeneration)) {
                     synchronized(IN_FLIGHT) {
                         if (IN_FLIGHT[key] === owned) IN_FLIGHT.remove(key)
                     }
@@ -1326,7 +1322,7 @@ internal object ImageLoader {
                 try {
                     val bytes: ByteArray? =
                         if (isLocalArtworkAddress(address)) {
-                            readLocalArtworkBytes(a, address)
+                            readLocalArtworkBytes(a.asActivity(), address)
                         } else {
                             val source = Cms.imageRequest(address)
                             val resolvedUrl = Cms.normalizeHttp(source.url)
@@ -1334,7 +1330,7 @@ internal object ImageLoader {
                             fetchPosterBytesWithFallback(a, source, resolvedUrl, targetUrl, detail)
                         }
                     if (bytes == null || bytes.isEmpty()) return@submit
-                    if (ticket != a.generation || !hasActiveWaiters(key, owned, a.generation)) {
+                    if (ticket != a.hostGeneration || !hasActiveWaiters(key, owned, a.hostGeneration)) {
                         return@submit
                     }
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1350,7 +1346,7 @@ internal object ImageLoader {
                             detail,
                         )
                     options.inPreferredConfig =
-                        KinoImageBudget.preferredBitmapConfig(detail, a.isTvDevice())
+                        KinoImageBudget.preferredBitmapConfig(detail, a.isTvMode())
                     options.inJustDecodeBounds = false
                     RequestScope.current()?.check()
                     val decoded = KinoBitmapPool.decodeReusable(bytes, options)
@@ -1361,9 +1357,9 @@ internal object ImageLoader {
                             decoded
                         }
                     if (bitmap != null) {
-                        if (ticket != a.generation ||
+                        if (ticket != a.hostGeneration ||
                             Thread.currentThread().isInterrupted ||
-                            !hasActiveWaiters(key, owned, a.generation)
+                            !hasActiveWaiters(key, owned, a.hostGeneration)
                         ) {
                             KinoBitmapPool.recycleOrPool(bitmap)
                             return@submit
@@ -1379,13 +1375,13 @@ internal object ImageLoader {
                                 }
                             }
                         if (targets.isEmpty()) return@submit
-                        a.ui.post {
-                            if (ticket != a.generation || a.isFinishing) return@post
+                        a.uiHandler.post {
+                            if (ticket != a.hostGeneration || !a.isHostAlive()) return@post
                             if (bitmap.isRecycled) return@post
-                            val tv = a.isTvDevice()
+                            val tv = a.isTvMode()
                             for (waiter in targets) {
                                 if (waiter.callback != null) {
-                                    if (isBitmapWaiterStillValid(waiter, a.generation)) {
+                                    if (isBitmapWaiterStillValid(waiter, a.hostGeneration)) {
                                         waiter.callback.onBitmap(bitmap)
                                     }
                                 } else if (waiter.viewRef != null) {
@@ -1413,12 +1409,12 @@ internal object ImageLoader {
             request.cancel(true)
             return
         }
-        val it = a.artworkRequests.iterator()
+        val it = a.artworkRequestList.iterator()
         while (it.hasNext()) {
             val f = it.next()
             if (f.isDone || f.isCancelled) it.remove()
         }
-        a.artworkRequests.add(request)
+        a.artworkRequestList.add(request)
     }
 
     private fun diskCacheKeyName(url: String): String? =
@@ -1435,10 +1431,10 @@ internal object ImageLoader {
             null
         }
 
-    private fun diskCacheFile(a: MainActivity, url: String): File? =
+    private fun diskCacheFile(a: KinoAppHost, url: String): File? =
         try {
             val name = diskCacheKeyName(url) ?: return null
-            val dir = File(a.cacheDir, "posters_v2")
+            val dir = File(a.asActivity().cacheDir, "posters_v2")
             if (!dir.exists()) dir.mkdirs()
             File(dir, name)
         } catch (_: Exception) {
@@ -1446,10 +1442,10 @@ internal object ImageLoader {
         }
 
     @JvmStatic
-    fun hasFreshDiskCachedPoster(a: MainActivity?, address: String?, detail: Boolean): Boolean {
+    fun hasFreshDiskCachedPoster(a: KinoAppHost?, address: String?, detail: Boolean): Boolean {
         if (a == null || address.isNullOrEmpty()) return false
         try {
-            ensurePosterDiskIndexAsync(a)
+            ensurePosterDiskIndexAsync(a.asActivity())
             val source = Cms.imageRequest(address)
             val resolvedUrl = Cms.normalizeHttp(source.url)
             if (resolvedUrl.isNullOrEmpty()) {
@@ -1474,7 +1470,7 @@ internal object ImageLoader {
         return false
     }
 
-    private fun isUrlDiskFresh(a: MainActivity, url: String?): Boolean {
+    private fun isUrlDiskFresh(a: KinoAppHost, url: String?): Boolean {
         if (url.isNullOrEmpty()) return false
         if (posterDiskIndexReady) {
             val keyName = diskCacheKeyName(url) ?: return false
@@ -1496,7 +1492,7 @@ internal object ImageLoader {
     }
 
     @JvmStatic
-    fun readDiskCachedPoster(a: MainActivity?, url: String?): ByteArray? =
+    fun readDiskCachedPoster(a: KinoAppHost?, url: String?): ByteArray? =
         try {
             if (a == null || url.isNullOrEmpty()) {
                 null
@@ -1525,7 +1521,7 @@ internal object ImageLoader {
         }
 
     @JvmStatic
-    fun writeDiskCachedPoster(a: MainActivity, url: String, bytes: ByteArray) {
+    fun writeDiskCachedPoster(a: KinoAppHost, url: String, bytes: ByteArray) {
         try {
             val f = diskCacheFile(a, url) ?: return
             FileOutputStream(f).use { out -> out.write(bytes) }
@@ -1582,7 +1578,7 @@ internal object ImageLoader {
     }
 
     @JvmStatic
-    fun deleteDiskCachedPosterQuietly(a: MainActivity, url: String) {
+    fun deleteDiskCachedPosterQuietly(a: KinoAppHost, url: String) {
         try {
             val f = diskCacheFile(a, url)
             if (f != null) {
@@ -1603,7 +1599,7 @@ internal object ImageLoader {
 
     @Throws(Exception::class)
     private fun fetchPosterBytesWithFallback(
-        a: MainActivity,
+        a: KinoAppHost,
         source: Cms.ImageRequest,
         resolvedUrl: String,
         targetUrl: String,
@@ -1628,15 +1624,15 @@ internal object ImageLoader {
 
     @JvmStatic
     fun applyArtworkHeaders(
-        connection: HttpURLConnection,
+        headers: MutableMap<String, String>,
         url: String?,
         existing: Map<String, String>?,
     ) {
-        ImageLoaderArtworkHttpSupport.applyArtworkHeaders(connection, url, existing)
+        ImageLoaderArtworkHttpSupport.applyArtworkHeaders(headers, url, existing)
     }
 
     @JvmStatic
-    fun createAtmosphere(a: MainActivity): View = ImageLoaderArtworkHttpSupport.createAtmosphere(a)
+    fun createAtmosphere(a: KinoAppHost): View = ImageLoaderArtworkHttpSupport.createAtmosphere(a)
 
     @JvmStatic
     fun clearWallpaperCache() {

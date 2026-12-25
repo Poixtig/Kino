@@ -8,8 +8,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.concurrent.RejectedExecutionException
 
@@ -74,87 +73,6 @@ internal object SettingsScreenDriveAndWallpaperSupport {
                 a.recreate()
             }
         }
-    }
-
-    @JvmStatic
-    fun backupRows(s: SettingsScreen) {
-        val a = s.a
-        if (!a.privateMode) {
-            s.link("多端网络同步", CloudSyncDialog.statusSummary(a), "settings-cloud-sync") {
-                CloudSyncDialog.show(a) { a.refresh() }
-            }
-        }
-        s.link("备份配置与偏好", "导出配置与偏好，请妥善保管；不含插件单独保存的登录状态", "settings-backup") {
-            s.pick(45, "application/json", true)
-        }
-        s.link("还原配置与偏好", "从备份文件还原", "settings-restore") {
-            s.pick(46, "application/json", false)
-        }
-        val localSafe = SettingsBackupEngine.lastSafeBackupFile(a)
-        if (!a.privateMode && localSafe != null && localSafe.isFile && localSafe.length() > 0) {
-            s.link(
-                "从本机安全备份副本还原",
-                "读取上次有效导出的保护副本（${SettingsBackupEngine.formatBackupSize(localSafe.length())}），防止覆盖写坏后丢数据",
-                "settings-restore-safe-copy"
-            ) {
-                SettingsBackupEngine.restoreFromLocalSafeCopy(a)
-            }
-        }
-        s.link("观看历史", "查看、继续播放或删除本机观看记录", "settings-history") { s.open { a.historyPage() } }
-        s.link("重置观看历史（保留损坏备份）", "清空本机观看记录并解除损坏锁定，已生成的本地备份继续保留", "settings-reset-history") {
-            s.confirm("重置观看历史（保留损坏备份）？") { resetWatchHistoryConfirmed(a) }
-        }
-        s.link("清除搜索记录", "清除最近搜索，保留网盘登录", "settings-clear-history") {
-            s.confirm("清除搜索记录？") {
-                a.prefs?.edit()?.remove(Prefs.GLOBAL_SEARCH_HISTORY)?.apply()
-                a.refresh()
-            }
-        }
-        s.link("缓存管理（自动清理 / 上限 / 手动清理）", TvCacheManager.summaryText(a), "settings-cache-manager") {
-            TvCacheManager.showDialog(a) { a.refresh() }
-        }
-        s.link("一键清理全部缓存", "立即释放封面、高清剧照、艺术字、片单快照与播放临时缓存", "settings-clear-images") {
-            try {
-                a.worker.execute {
-                    val res = TvCacheManager.cleanManual(a, TvCacheManager.CATEGORY_ALL)
-                    a.ui.post {
-                        if (a.isFinishing) return@post
-                        a.toast(res.message)
-                        a.refresh()
-                    }
-                }
-            } catch (_: RejectedExecutionException) {
-            }
-        }
-        s.link("运行日志", "查看本机最近异常与诊断记录", "settings-logs") { s.diagnostics() }
-        if (!a.privateMode) {
-            val pendingCrashes = CrashReportStore.loadUnsubmittedReports(a.filesDir).size
-            val crashSub =
-                if (pendingCrashes > 0) {
-                    "待提交 $pendingCrashes 条崩溃日志 · 自动提交 GitHub Issue / 扫码导出"
-                } else {
-                    "闪退自动留痕，支持一键提交 GitHub Issue 或扫码导出脱敏日志"
-                }
-            s.link("崩溃日志与问题反馈", crashSub, "settings-crash-feedback") {
-                CrashReportDialog.show(a, true)
-            }
-        }
-        s.link("恢复播放与外观默认设置", "保留来源配置和网盘登录", "settings-reset") {
-            s.confirm("恢复默认设置？") {
-                a.prefs?.edit()?.apply {
-                    for (key in SettingsScreen.KEYS) remove(key)
-                    remove(Prefs.TV_PLAYER_TOOLBAR_ORDER)
-                    apply()
-                }
-                TvNavConfig.reset(a)
-                TvHomeSections.reset(a)
-                a.reduced = false
-                a.recreate()
-            }
-        }
-        a.paragraph(
-            "版本 ${UpdateManager.installedVersion(a)}。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。"
-        )
     }
 
     private fun resetWatchHistoryConfirmed(a: MainActivity) {
@@ -272,17 +190,21 @@ internal object SettingsScreenDriveAndWallpaperSupport {
                 }
                 try {
                     a.worker.execute {
-                        var connection: HttpURLConnection? = null
                         try {
                             Cms.ensureApi23RootTrust()
-                            connection = ProxyAddress.openHttpConnection(URL(Cms.normalizeHttp(address)))
-                            connection.connectTimeout = 15000
-                            connection.readTimeout = 15000
-                            val code = connection.responseCode
-                            if (code !in 200..299) {
-                                throw IOException("HTTP $code")
+                            val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                                url = Cms.normalizeHttp(address),
+                                connectMs = 15000,
+                                readMs = 15000,
+                                maxBytes = MAX_WALLPAPER_BYTES.toInt(),
+                                followRedirects = true,
+                                includeErrorBody = false,
+                                throwOnOverflow = true,
+                            )
+                            if (!resp.isSuccessful) {
+                                throw IOException("HTTP ${resp.code}")
                             }
-                            connection.inputStream.use { stream ->
+                            ByteArrayInputStream(resp.body).use { stream ->
                                 saveWallpaper(a, stream)
                             }
                             a.ui.post {
@@ -295,8 +217,6 @@ internal object SettingsScreenDriveAndWallpaperSupport {
                                 if (a.isFinishing || a.isDestroyed) return@post
                                 a.notice("图片无法读取，请检查图片地址和格式。")
                             }
-                        } finally {
-                            connection?.disconnect()
                         }
                     }
                 } catch (_: RejectedExecutionException) {

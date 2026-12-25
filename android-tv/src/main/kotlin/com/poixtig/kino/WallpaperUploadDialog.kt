@@ -95,16 +95,6 @@ internal class WallpaperUploadDialog(
                 val cUrl = KinoCompanionServer.currentRouteUrl("wallpaper")
                 if (!cUrl.isNullOrEmpty()) urlStr = cUrl
             }
-            val panel = a.vertical()
-            panel.gravity = Gravity.CENTER_HORIZONTAL
-            panel.setPadding(a.dp(8f), a.dp(4f), a.dp(8f), a.dp(4f))
-
-            val note =
-                a.text("请确保手机与电视连接同一 Wi-Fi，使用微信或相机扫码后从相册挑选高清图片上传。", 14f, MainActivity.MUTED)
-            note.gravity = Gravity.CENTER
-            panel.addView(note)
-            a.gap(panel, 14)
-
             val qrSize =
                 max(1, min(a.dp(176f), max(a.dp(136f), (a.windowHeight() * 0.30f).roundToInt())))
             val matrix = QRCodeWriter().encode(urlStr, BarcodeFormat.QR_CODE, qrSize, qrSize)
@@ -115,10 +105,6 @@ internal class WallpaperUploadDialog(
                     pixels[rowOffset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
                 }
             }
-            val qrCard = a.vertical()
-            qrCard.gravity = Gravity.CENTER
-            qrCard.setPadding(a.dp(12f), a.dp(12f), a.dp(12f), a.dp(12f))
-            qrCard.background = a.bg(Color.WHITE, 18f)
             val qrBitmap = Bitmap.createBitmap(pixels, qrSize, qrSize, Bitmap.Config.ARGB_8888)
             if (a.isTvDevice()) {
                 val created = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
@@ -138,37 +124,6 @@ internal class WallpaperUploadDialog(
                 a.ui.postDelayed(expiry, TimeUnit.MINUTES.toMillis(5))
                 return
             }
-            val qr = ImageView(a)
-            qr.tag = "wallpaper-upload-qr"
-            qr.contentDescription = "手机扫码上传壁纸二维码"
-            qr.setImageBitmap(qrBitmap)
-            qrCard.addView(qr, LinearLayout.LayoutParams(qrSize, qrSize))
-            panel.addView(qrCard, LinearLayout.LayoutParams(-2, -2))
-
-            val urlView = a.text(urlStr, 12f, MainActivity.WHITE)
-            urlView.typeface = Typeface.MONOSPACE
-            urlView.gravity = Gravity.CENTER
-            urlView.setPadding(0, a.dp(12f), 0, 0)
-            panel.addView(urlView)
-
-            val tip = a.text("支持 JPG / PNG / WebP（≤ 16 MB）· 二维码 5 分钟内有效", 12f, MainActivity.MUTED)
-            tip.gravity = Gravity.CENTER
-            tip.setPadding(0, a.dp(6f), 0, 0)
-            panel.addView(tip)
-
-            val created =
-                AppDialog.Builder(a)
-                    .setTitle("手机扫码上传首页壁纸")
-                    .setView(panel)
-                    .setNegativeButton("关闭", null)
-                    .create()
-            created.setOnDismissListener {
-                a.ui.removeCallbacks(expiry)
-                if (finished) a.ui.postDelayed({ close() }, 2000) else close()
-            }
-            dialog = created
-            created.show()
-            a.ui.postDelayed(expiry, TimeUnit.MINUTES.toMillis(5))
         } catch (_: Exception) {
             close()
             a.notice("未能获取电视局域网地址，请检查电视 Wi-Fi 或有线网络连接后重试。")

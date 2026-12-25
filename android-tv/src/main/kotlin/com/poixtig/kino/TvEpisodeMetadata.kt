@@ -14,6 +14,7 @@ import java.util.regex.Pattern
 import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
+import com.poixtig.kino.core.KinoAppHost
 
 /** Descriptive media for one source episode. Never starts a playback session. */
 internal class TvEpisodeMetadata private constructor(
@@ -268,11 +269,11 @@ internal class TvEpisodeMetadata private constructor(
                 if (site.api != null && site.api.startsWith(EmbyLibrary.PREFIX)) {
                     return emby(ctx, site, ep, source)
                 }
-                if (ctx !is MainActivity) return source
+                if (ctx !is KinoAppHost) return source
                 if (!externalAllowed(
-                        ctx.privateMode,
-                        ctx.switchingPrivacy,
-                        ctx.prefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
+                        ctx.isPrivateMode,
+                        ctx.isSwitchingPrivacy,
+                        ctx.hostPrefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
                         site
                     )
                 ) {

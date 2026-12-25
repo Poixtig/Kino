@@ -140,6 +140,7 @@ object Prefs {
     const val RUST_STREAM_ENGINE = "rust_stream_engine"
     const val LOUDNESS_BOOST = "loudness_boost"
     const val WEBVIEW_JS_FALLBACK = "webview_js_fallback"
+    const val QUICKJS_NG_BACKEND = "quickjs_ng_backend"
     const val NATIVE_PYTHON_ENABLED = "native_python_enabled"
     const val MPV_UNSAFE_DIRECT_CODECS = "mpv_unsafe_direct_codecs"
     const val SUBSCRIPTION_AUTO_UPDATE = "subscription_auto_update"
@@ -232,6 +233,7 @@ object Prefs {
         PLAYER_PREWARM,
         AUTO_PLAY_DETAIL,
         WEBVIEW_JS_FALLBACK,
+        QUICKJS_NG_BACKEND,
         NATIVE_PYTHON_ENABLED,
         SUBSCRIPTION_AUTO_UPDATE,
     )

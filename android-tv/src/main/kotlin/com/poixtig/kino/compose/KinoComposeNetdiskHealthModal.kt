@@ -1,0 +1,281 @@
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
+package com.poixtig.kino.compose
+
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.poixtig.kino.KinoNetdiskHealthChecker
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvRemoteDialog
+import com.poixtig.kino.core.KinoCoroutines
+import kotlinx.coroutines.Job
+
+/**
+ * Pure Jetpack Compose modal for netdisk account health & latency diagnostics.
+ * Replaces legacy LinearLayout/Button Dialog with deterministic native DPAD focus
+ * and lifecycle-cancelled [KinoCoroutines] probing.
+ */
+internal object KinoComposeNetdiskHealthModal {
+
+    @JvmStatic
+    fun show(a: KinoAppHost) {
+        if (!a.isHostAlive()) return
+
+        val loadingState = mutableStateOf(true)
+        val reportsState = mutableStateOf<List<KinoNetdiskHealthChecker.DriveReport>>(emptyList())
+        // 0 = 重新体检, 1 = 关闭 (default focus on 关闭)
+        val activeBtn = mutableIntStateOf(1)
+        var probeJob: Job? = null
+
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        dlg.diagName = "netdisk-health"
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setCancelable(true)
+        dlg.setCanceledOnTouchOutside(true)
+
+        fun runProbe() {
+            probeJob?.cancel()
+            loadingState.value = true
+            probeJob = KinoCoroutines.launchIo {
+                val reports = KinoNetdiskHealthChecker.probeAll(a.appContext)
+                if (a.isHostAlive() && dlg.isShowing) {
+                    KinoCoroutines.onMain {
+                        if (a.isHostAlive() && dlg.isShowing) {
+                            reportsState.value = reports
+                            loadingState.value = false
+                        }
+                    }
+                }
+            }
+        }
+
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) activeBtn.intValue = 0
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) activeBtn.intValue = 1
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        if (activeBtn.intValue == 0) runProbe() else dlg.dismiss()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) dlg.dismiss()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        var focusToken: TvDialogFocusCoordinator.Token? = null
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
+            NetdiskHealthModalContent(
+                loading = loadingState.value,
+                reports = reportsState.value,
+                activeBtnIndex = activeBtn.intValue,
+                onRetry = { runProbe() },
+                onClose = { dlg.dismiss() },
+            )
+        }
+        dlg.setContentView(
+            cv,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        dlg.window?.let { w ->
+            w.decorView.tag = "app-dialog"
+            w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            w.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+            )
+        }
+        dlg.setOnDismissListener {
+            probeJob?.cancel()
+            TvDialogFocusCoordinator.release(focusToken)
+        }
+        focusToken = TvDialogFocusCoordinator.acquire(a, dlg)
+        dlg.show()
+        runProbe()
+    }
+}
+
+@Composable
+private fun NetdiskHealthModalContent(
+    loading: Boolean,
+    reports: List<KinoNetdiskHealthChecker.DriveReport>,
+    activeBtnIndex: Int,
+    onRetry: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xA6000000)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 500.dp, max = 580.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF5141418))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BasicText(
+                text = "网盘账号一键体检与测速",
+                style = TextStyle(
+                    color = Color(0xFFF5F7FB),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+            )
+            BasicText(
+                text = "并行检测夸克 / UC / 百度 Cookie 有效性、会员状态与接口首字节延迟",
+                style = TextStyle(
+                    color = Color(0xFFA7B2C6),
+                    fontSize = 13.sp,
+                ),
+            )
+
+            if (loading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x14FFFFFF))
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                ) {
+                    BasicText(
+                        text = "正在并行检测夸克、UC、百度网盘节点，请稍候...",
+                        style = TextStyle(
+                            color = Color(0xFFD4D4D8),
+                            fontSize = 14.sp,
+                        ),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (r in reports) {
+                        val badgeBg = when {
+                            !r.loggedIn -> Color(0x18FFFFFF)
+                            r.valid -> Color(0x33F5F7FB)
+                            else -> Color(0x28F59E0B)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(badgeBg)
+                                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            BasicText(
+                                text = "${r.displayName}  ·  ${r.tierLabel}",
+                                style = TextStyle(
+                                    color = Color(0xFFF5F7FB),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                            )
+                            BasicText(
+                                text = r.detail,
+                                style = TextStyle(
+                                    color = Color(0xFFD4D4D8),
+                                    fontSize = 12.5.sp,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HealthActionPill(
+                    label = "重新体检",
+                    focused = activeBtnIndex == 0,
+                    onClick = onRetry,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+                HealthActionPill(
+                    label = "关闭",
+                    focused = activeBtnIndex == 1,
+                    onClick = onClose,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HealthActionPill(
+    label: String,
+    focused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (focused) Color(0xFFF5F7FB) else Color(0x24FFFFFF)
+    val border = if (focused) Color(0xFFFFFFFF) else Color(0x38FFFFFF)
+    val textColor = if (focused) Color(0xFF14161B) else Color(0xFFF5F7FB)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(
+                color = textColor,
+                fontSize = 13.5.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            ),
+        )
+    }
+}

@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import java.util.Locale
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Live channel drawer monogram color, logo binder, time-slot EPG formatter, and default
@@ -27,7 +28,7 @@ internal object KinoLiveDrawerChannelUiSupport {
 
     @JvmStatic
     fun bindChannelLogo(
-        a: MainActivity?,
+        a: KinoAppHost?,
         logoView: ImageView?,
         monoView: TextView?,
         logoUrl: String?,
@@ -41,18 +42,18 @@ internal object KinoLiveDrawerChannelUiSupport {
             if (a != null) ImageLoader.unbindBitmapTarget(a, logoView)
             return
         }
-        val expectedTicket = a.generation
+        val expectedTicket = a.hostGeneration
         ImageLoader.loadTransparentArtworkBitmap(
             a,
             cleanUrl,
-            a.dp(72f),
-            a.dp(72f),
+            a.dpPx(72f),
+            a.dpPx(72f),
             expectedTicket,
             0,
             logoView,
         ) { bmp ->
-            if (a.isFinishing ||
-                a.generation != expectedTicket ||
+            if (!a.isHostAlive() ||
+                a.hostGeneration != expectedTicket ||
                 bmp == null ||
                 bmp.isRecycled ||
                 bmp.width <= 0 ||
@@ -94,7 +95,7 @@ internal object KinoLiveDrawerChannelUiSupport {
 
     @JvmStatic
     fun defaultGroupChannels(
-        a: MainActivity,
+        a: KinoAppHost,
         rawCatalog: LiveCatalog.Catalog?,
         groupName: String?,
         playableOnly: Boolean,

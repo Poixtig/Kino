@@ -491,6 +491,12 @@ object PlaybackController {
             retained = null
         }
         releasePlayer(a, true)
+        com.poixtig.kino.core.KinoPlaybackStateStore.onSessionStart(
+            title = v.title.orEmpty(),
+            episodeLabel = ep.name.orEmpty(),
+            sourceLabel = s.name.orEmpty(),
+            isLive = ("live" == s.key),
+        )
         a.activeDanmuContext = pageDanmuCtx
         try {
             val am = a.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
@@ -927,7 +933,7 @@ object PlaybackController {
                         ) {
                             try {
                                 val rustUrl =
-                                    if (a.prefs?.getBoolean(Prefs.RUST_STREAM_ENGINE, false) == true) {
+                                    if (com.poixtig.kino.core.KinoSettingsRepository.current(a).rustStreamEngine) {
                                         KinoRustStreamEngine.register(
                                             cacheTargetUrl,
                                             cacheTargetHeaders,
@@ -1104,6 +1110,10 @@ object PlaybackController {
                             ready.setOnBufferingListener { buf, pct ->
                                 if (!isActiveSession()) return@setOnBufferingListener
                                 outputState.onBufferingChanged(buf, SystemClock.elapsedRealtime())
+                                com.poixtig.kino.core.KinoPlaybackStateStore.onPlaybackStatus(
+                                    isPlaying = a.playing && !buf,
+                                    isBuffering = buf,
+                                )
                                 a.playerChrome?.setBuffering(buf, pct)
                             }
                             val vodStartupSettled = AtomicBoolean(false)
@@ -1299,6 +1309,14 @@ object PlaybackController {
                                     return@setOnPreparedListener
                                 }
                                 controls.prepared()
+                                com.poixtig.kino.core.KinoPlaybackStateStore.onPlaybackStatus(
+                                    isPlaying = a.playing,
+                                    isBuffering = false,
+                                )
+                                com.poixtig.kino.core.KinoPlaybackStateStore.onSpeedAndAspect(
+                                    speed = controls.effectivePlaybackSpeed(),
+                                    aspectMode = com.poixtig.kino.core.KinoSettingsRepository.current(a).aspectMode,
+                                )
                                 if ("live" != s.key &&
                                     a.foreground &&
                                     !ep.media.optBoolean("_dvColorWarned")
@@ -1769,6 +1787,7 @@ object PlaybackController {
                                 a.playing = false
                                 updatePlaybackScreenOn(a, false)
                                 val failMsg = "${mp.getFailureMessage(what)}（$what）"
+                                com.poixtig.kino.core.KinoPlaybackStateStore.onError(failMsg)
                                 if (a.playerChrome != null) {
                                     a.playerChrome?.setTerminalError(failMsg)
                                 } else {

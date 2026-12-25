@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.content.Context
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoSettingsRepository
+
 import android.content.DialogInterface
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -38,11 +42,11 @@ import org.json.JSONObject
 internal object TvSeriesScrapeDialog {
 
     private val HTTP =
-        OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        com.poixtig.kino.core.KinoHttpClient.withTimeouts(
+            connectMs = 6_000,
+            readMs = 8_000,
+            followRedirects = true,
+        )
 
     private val OFFSET_PRESETS = intArrayOf(-24, -12, -3, -2, -1, 0, 1, 2, 3, 12, 24, 36, 50)
     private const val MAX_SCRAPE_BODY_BYTES = 2 * 1024 * 1024
@@ -89,7 +93,7 @@ internal object TvSeriesScrapeDialog {
 
     @JvmStatic
     fun show(
-        a: MainActivity?,
+        a: KinoAppHost?,
         site: Cms.Site?,
         video: Cms.Video?,
         activeLine: Cms.Line?,
@@ -101,436 +105,37 @@ internal object TvSeriesScrapeDialog {
 
     @JvmStatic
     fun showUnifiedManualScrapeModal(
-        a: MainActivity?,
+        a: KinoAppHost?,
         site: Cms.Site?,
         video: Cms.Video?,
         activeLine: Cms.Line?,
         onUpdated: Runnable?,
     ) {
         if (a == null || video == null) return
-        if (a.isTvDevice()) {
-            val sKey = site?.key ?: ""
-            val vId = video.id ?: ""
-            val rTitle = video.title?.trim() ?: ""
-            com.poixtig.kino.compose.KinoComposeScrapeModal.show(
-                a = a,
-                site = site,
-                video = video,
-                activeLine = activeLine,
-                onUpdated = onUpdated,
-                onApplyCandidate = { cand, record, seasonFilter ->
-                    if ("tmdb" == cand.source && "movie" != cand.kind) {
-                        pickTmdbSeasonAndApply(a, sKey, vId, rTitle, video, cand, record, onUpdated, seasonFilter)
-                    } else {
-                        applyCandidateAsync(a, sKey, vId, rTitle, video, cand, record, onUpdated, -1)
-                    }
-                },
-                onOpenAdvancedTools = {
-                    showLegacySeriesToolHub(a, site, video, activeLine, onUpdated)
-                },
-            )
-            return
-        }
-        val siteKey = site?.key ?: ""
-        val videoId = video.id ?: ""
-        val rawTitle = video.title?.trim() ?: ""
-        val existing = SeriesScrapeStore.load(a, siteKey, videoId, rawTitle)
-        val record = existing ?: SeriesScrapeStore.OverrideRecord()
-        val initialParsed =
-            TvSeriesScraper.parseScrapeQuery(
-                if (record.matchedTitle.isNotEmpty()) record.matchedTitle else rawTitle,
-            )
-        val inferredSeason =
-            if (initialParsed.seasonNumber > 0) {
-                initialParsed.seasonNumber
-            } else {
-                TvSeriesScraper.inferVideoSeasonNumber(video)
-            }
-        val defaultQuery =
-            if (initialParsed.baseTitle.isNotEmpty()) {
-                initialParsed.baseTitle
-            } else {
-                TvSeriesScraper.cleanWorkTitle(rawTitle)
-            }
-        val activeSeasonFilter = intArrayOf(inferredSeason)
-
-        val root = a.vertical()
-        root.clipChildren = false
-        root.clipToPadding = false
-        root.setPadding(a.dp(4f), a.dp(2f), a.dp(4f), a.dp(4f))
-
-        // 1. Search bar row: [input + QR] + [搜索]
-        val searchRow = a.row()
-        searchRow.gravity = Gravity.CENTER_VERTICAL
-        searchRow.clipChildren = false
-        searchRow.clipToPadding = false
-
-        val input = EditText(a)
-        input.isSingleLine = true
-        input.setText(defaultQuery)
-        input.setSelection(defaultQuery.length)
-        input.setTextColor(MainActivity.WHITE)
-        input.setHintTextColor(0x88ffffff.toInt())
-        input.hint = "输入片名关键词（TMDB 精准刮削）"
-        input.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-        input.background = a.bg(TvDesignTokens.SURFACE_GLASS_LOW, 12f).apply {
-            setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
-        }
-        val inLp = LinearLayout.LayoutParams(0, -2, 1f)
-        inLp.rightMargin = a.dp(10f)
-        searchRow.addView(TvQrInputHelper.wrap(a, input, "手动刮削关键词"), inLp)
-
-        val searchBtn = Button(a)
-        searchBtn.text = "搜索"
-        searchBtn.isAllCaps = false
-        searchBtn.textSize = 13.5f
-        searchBtn.setTextColor(MainActivity.WHITE)
-        searchBtn.setPadding(a.dp(18f), a.dp(10f), a.dp(18f), a.dp(10f))
-        DetailScreen.styleGlassButton(a, searchBtn, false, false)
-        searchBtn.setOnFocusChangeListener { _, hasFocus ->
-            DetailScreen.styleGlassButton(a, searchBtn, hasFocus, false)
-        }
-        searchRow.addView(searchBtn, LinearLayout.LayoutParams(-2, -2))
-        root.addView(searchRow, LinearLayout.LayoutParams(-1, -2))
-
-        // 2. Filter tabs: [全部] [剧集] [电影] (TMDB-only, monochrome frosted glass)
-        val filterRow = a.row()
-        filterRow.gravity = Gravity.CENTER_VERTICAL
-        val filterRowLp = LinearLayout.LayoutParams(-1, -2)
-        filterRowLp.topMargin = a.dp(10f)
-        filterRowLp.bottomMargin = a.dp(8f)
-        val filterKeys = arrayOf("all", "tv", "movie")
-        val filterLabels = arrayOf("全部", "剧集", "电影")
-        val activeFilter = arrayOf("all")
-        val filterBtns = arrayOfNulls<Button>(filterKeys.size)
-        val allCandidates = ArrayList<MediaCandidate>()
-        val listContainer = a.vertical()
-        val statusTv = a.text("正在检索 TMDB…", 13f, 0xffc7cdd8.toInt())
-        statusTv.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), a.dp(6f))
-        val dlgRef = arrayOfNulls<AppDialog>(1)
-
-        val renderListRef = arrayOfNulls<Runnable>(1)
-        val refreshFilterStyles = Runnable {
-            for (i in filterKeys.indices) {
-                val btn = filterBtns[i] ?: continue
-                val selected = filterKeys[i] == activeFilter[0]
-                val focused = btn.hasFocus()
-                val bg = GradientDrawable()
-                bg.cornerRadius = a.dp(18f).toFloat()
-                if (focused) {
-                    bg.setColor(TvDesignTokens.FOCUS_FILL_PEARL)
-                    bg.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
-                    btn.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
-                } else if (selected) {
-                    bg.setColor(TvDesignTokens.SURFACE_GLASS_HIGH)
-                    bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_STRONG)
-                    btn.setTextColor(TvDesignTokens.TEXT_PRIMARY)
+        val sKey = site?.key ?: ""
+        val vId = video.id ?: ""
+        val rTitle = video.title?.trim() ?: ""
+        com.poixtig.kino.compose.KinoComposeScrapeModal.show(
+            a = a,
+            site = site,
+            video = video,
+            activeLine = activeLine,
+            onUpdated = onUpdated,
+            onApplyCandidate = { cand, record, seasonFilter ->
+                if ("tmdb" == cand.source && "movie" != cand.kind) {
+                    pickTmdbSeasonAndApply(a, sKey, vId, rTitle, video, cand, record, onUpdated, seasonFilter)
                 } else {
-                    bg.setColor(TvDesignTokens.SURFACE_GLASS_LOW)
-                    bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
-                    btn.setTextColor(TvDesignTokens.TEXT_SECONDARY)
+                    applyCandidateAsync(a, sKey, vId, rTitle, video, cand, record, onUpdated, -1)
                 }
-                btn.background = bg
-                UiCompat.setElevation(btn, 0f)
-            }
-        }
-
-        for (i in filterKeys.indices) {
-            val idx = i
-            val b = Button(a)
-            b.text = filterLabels[i]
-            b.isAllCaps = false
-            b.textSize = 12.5f
-            b.minHeight = 0
-            b.minimumHeight = 0
-            b.minWidth = 0
-            b.minimumWidth = 0
-            b.setPadding(a.dp(13f), a.dp(6f), a.dp(13f), a.dp(6f))
-            b.setOnClickListener {
-                activeFilter[0] = filterKeys[idx]
-                refreshFilterStyles.run()
-                renderListRef[0]?.run()
-            }
-            b.setOnFocusChangeListener { _, _ -> refreshFilterStyles.run() }
-            val bLp = LinearLayout.LayoutParams(-2, -2)
-            if (i > 0) bLp.leftMargin = a.dp(6f)
-            filterRow.addView(b, bLp)
-            filterBtns[i] = b
-        }
-        val seasonChipBtn = Button(a)
-        seasonChipBtn.isAllCaps = false
-        seasonChipBtn.textSize = 12f
-        seasonChipBtn.minHeight = 0
-        seasonChipBtn.minimumHeight = 0
-        seasonChipBtn.minWidth = 0
-        seasonChipBtn.minimumWidth = 0
-        seasonChipBtn.setPadding(a.dp(11f), a.dp(6f), a.dp(11f), a.dp(6f))
-        val refreshSeasonChip = Runnable {
-            val sNum = activeSeasonFilter[0]
-            if (sNum > 0) {
-                seasonChipBtn.visibility = View.VISIBLE
-                seasonChipBtn.text = "第 $sNum 季 ×"
-                val focused = seasonChipBtn.hasFocus()
-                val bg = GradientDrawable()
-                bg.cornerRadius = a.dp(18f).toFloat()
-                if (focused) {
-                    bg.setColor(0xffffffff.toInt())
-                    bg.setStroke(a.dp(2f), 0xffffffff.toInt())
-                    seasonChipBtn.setTextColor(0xff090c14.toInt())
-                } else {
-                    bg.setColor(0x36ffffff)
-                    bg.setStroke(a.dp(1f), 0x99ffffff.toInt())
-                    seasonChipBtn.setTextColor(0xffffffff.toInt())
-                }
-                seasonChipBtn.background = bg
-            } else {
-                seasonChipBtn.visibility = View.GONE
-            }
-        }
-        seasonChipBtn.setOnFocusChangeListener { _, _ -> refreshSeasonChip.run() }
-        val sChipLp = LinearLayout.LayoutParams(-2, -2)
-        sChipLp.leftMargin = a.dp(12f)
-        filterRow.addView(seasonChipBtn, sChipLp)
-        refreshSeasonChip.run()
-        refreshFilterStyles.run()
-        root.addView(filterRow, filterRowLp)
-        root.addView(statusTv, LinearLayout.LayoutParams(-1, -2))
-
-        // 3. Scrollable rich candidate list
-        val scroll = ScrollView(a)
-        scroll.isVerticalScrollBarEnabled = true
-        listContainer.setPadding(a.dp(2f), a.dp(2f), a.dp(2f), a.dp(4f))
-        scroll.addView(listContainer, LinearLayout.LayoutParams(-1, -2))
-        val scrollLp = LinearLayout.LayoutParams(-1, a.dp(340f))
-        root.addView(scroll, scrollLp)
-
-        renderListRef[0] = Runnable {
-            listContainer.removeAllViews()
-            val filtered = ArrayList<MediaCandidate>()
-            for (c in allCandidates) {
-                if ("all" == activeFilter[0]) {
-                    filtered.add(c)
-                } else if ("movie" == activeFilter[0] && "movie" == c.kind) {
-                    filtered.add(c)
-                } else if ("tv" == activeFilter[0] && "movie" != c.kind) {
-                    filtered.add(c)
-                }
-            }
-            if (filtered.isEmpty()) {
-                if (allCandidates.isEmpty() && !TvTmdbArtworkClient.hasValidApiKey(a)) {
-                    statusTv.text = "未配置 TMDB API Key，请先在「设置 → 刮削与海报」配置后使用"
-                } else {
-                    statusTv.text =
-                        if (allCandidates.isEmpty()) {
-                            "未检索到 TMDB 匹配作品，请缩短或修改关键词后点击「搜索」"
-                        } else {
-                            "当前分类下无匹配项（全部 ${allCandidates.size} 条）"
-                        }
-                }
-                statusTv.visibility = View.VISIBLE
-                return@Runnable
-            }
-            statusTv.text = "共 ${filtered.size} 条（TMDB）· 点击即应用"
-            statusTv.visibility = View.VISIBLE
-            for (cand in filtered) {
-                val isCurrent =
-                    record.subjectId.isNotEmpty() &&
-                        record.subjectId == cand.subjectId &&
-                        record.metadataSource == cand.source
-                val row = a.row()
-                row.isFocusable = true
-                row.isClickable = true
-                row.gravity = Gravity.CENTER_VERTICAL
-                row.setPadding(a.dp(10f), a.dp(8f), a.dp(10f), a.dp(8f))
-                val cardBg = GradientDrawable()
-                cardBg.setColor(if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW)
-                cardBg.cornerRadius = a.dp(10f).toFloat()
-                cardBg.setStroke(maxOf(1, a.dp(1f)), if (isCurrent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE)
-                row.background = cardBg
-                UiCompat.setElevation(row, 0f)
-                row.setOnFocusChangeListener { v, hasFocus ->
-                    cardBg.setColor(
-                        if (hasFocus) 0xe61a1e29.toInt()
-                        else if (isCurrent) TvDesignTokens.SURFACE_GLASS_HIGH
-                        else TvDesignTokens.SURFACE_GLASS_LOW,
-                    )
-                    cardBg.setStroke(
-                        maxOf(1, a.dp(if (hasFocus) 2f else 1f)),
-                        if (hasFocus) TvDesignTokens.FOCUS_RIM_WHITE
-                        else if (isCurrent) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE,
-                    )
-                    v.scaleX = if (hasFocus) 1.012f else 1f
-                    v.scaleY = if (hasFocus) 1.012f else 1f
-                }
-
-                val posterView = ImageView(a)
-                posterView.scaleType = ImageView.ScaleType.CENTER_CROP
-                val posterBg = GradientDrawable()
-                posterBg.setColor(0xff1b2130.toInt())
-                posterBg.cornerRadius = a.dp(6f).toFloat()
-                posterView.background = posterBg
-                posterView.clipToOutline = true
-                val pLp = LinearLayout.LayoutParams(a.dp(52f), a.dp(74f))
-                pLp.rightMargin = a.dp(12f)
-                row.addView(posterView, pLp)
-                if (cand.posterUrl.isNotEmpty()) {
-                    ImageLoader.loadPosterBitmap(
-                        a,
-                        cand.posterUrl,
-                        a.dp(52f),
-                        a.dp(74f),
-                        a.generation,
-                    ) { bmp ->
-                        if (bmp != null && !bmp.isRecycled) posterView.setImageBitmap(bmp)
-                    }
-                }
-
-                val infoCol = a.vertical()
-                val titleStr = cand.title + if (isCurrent) "  [当前]" else ""
-                val titleTv =
-                    a.text(
-                        titleStr,
-                        15f,
-                        TvDesignTokens.TEXT_PRIMARY,
-                    )
-                titleTv.typeface = Typeface.DEFAULT_BOLD
-                titleTv.maxLines = 1
-                titleTv.ellipsize = TextUtils.TruncateAt.END
-                infoCol.addView(titleTv)
-
-                val srcLabel =
-                    when (cand.source) {
-                        "tmdb" -> "TMDB"
-                        "bangumi" -> "Bangumi"
-                        else -> "豆瓣"
-                    }
-                val kindLabel =
-                    when (cand.kind) {
-                        "movie" -> "电影"
-                        "anime" -> "动漫"
-                        else -> "剧集"
-                    }
-                val meta = StringBuilder(srcLabel).append(" · ").append(kindLabel)
-                if (cand.year.isNotEmpty()) meta.append(" · ").append(cand.year)
-                if (cand.score > 0.1) {
-                    meta.append(" · ★ ").append(String.format(Locale.US, "%.1f", cand.score))
-                }
-                if (cand.totalEpisodes > 0) meta.append(" · ").append(cand.totalEpisodes).append('集')
-                val wantS = activeSeasonFilter[0]
-                if (wantS > 0) {
-                    if ("tmdb" == cand.source && "movie" != cand.kind) {
-                        meta.append(" · 自动定位第").append(wantS).append('季')
-                    } else if (TvSeriesScraper.parseScrapeQuery(cand.title).seasonNumber == wantS) {
-                        meta.append(" · 匹配第").append(wantS).append('季')
-                    }
-                }
-                val metaTv = a.text(meta.toString(), 12.2f, 0xff9fb0c8.toInt())
-                metaTv.setPadding(0, a.dp(3f), 0, 0)
-                infoCol.addView(metaTv)
-
-                if (cand.synopsis.isNotEmpty()) {
-                    val synTv = a.text(cand.synopsis, 11.8f, 0xbbcbd5e1.toInt())
-                    synTv.maxLines = 2
-                    synTv.ellipsize = TextUtils.TruncateAt.END
-                    synTv.setPadding(0, a.dp(3f), 0, 0)
-                    infoCol.addView(synTv)
-                }
-
-                row.addView(infoCol, LinearLayout.LayoutParams(0, -2, 1f))
-                row.setOnClickListener {
-                    dlgRef[0]?.dismiss()
-                    if ("tmdb" == cand.source && "movie" != cand.kind) {
-                        pickTmdbSeasonAndApply(
-                            a,
-                            siteKey,
-                            videoId,
-                            rawTitle,
-                            video,
-                            cand,
-                            record,
-                            onUpdated,
-                            activeSeasonFilter[0],
-                        )
-                    } else {
-                        applyCandidateAsync(
-                            a,
-                            siteKey,
-                            videoId,
-                            rawTitle,
-                            video,
-                            cand,
-                            record,
-                            onUpdated,
-                            -1,
-                        )
-                    }
-                }
-                val rLp = LinearLayout.LayoutParams(-1, -2)
-                rLp.bottomMargin = a.dp(8f)
-                listContainer.addView(row, rLp)
-            }
-        }
-
-        val searchSeq = intArrayOf(0)
-        val executeSearch = Runnable {
-            var q = input.text.toString().trim()
-            if (q.isEmpty()) q = defaultQuery
-            if (q.isEmpty()) return@Runnable
-            val parsedInput = TvSeriesScraper.parseScrapeQuery(q)
-            if (parsedInput.seasonNumber > 0) {
-                activeSeasonFilter[0] = parsedInput.seasonNumber
-                refreshSeasonChip.run()
-            }
-            val baseQuerySnap = if (parsedInput.baseTitle.isNotEmpty()) parsedInput.baseTitle else q
-            val targetSeasonSnap = activeSeasonFilter[0]
-            val mySeq = ++searchSeq[0]
-            val ticket = a.generation
-            val preferAnime = isAnimeHint(site, video)
-            val seasonHint = if (targetSeasonSnap > 0) "（自动匹配第${targetSeasonSnap}季）" else ""
-            statusTv.text = "正在检索「$baseQuerySnap」$seasonHint…"
-            statusTv.visibility = View.VISIBLE
-            listContainer.removeAllViews()
-            a.worker.execute {
-                val found = searchAllCandidates(a, baseQuerySnap, preferAnime, targetSeasonSnap)
-                a.ui.post {
-                    if (a.isFinishing || ticket != a.generation || mySeq != searchSeq[0]) return@post
-                    allCandidates.clear()
-                    allCandidates.addAll(found)
-                    renderListRef[0]?.run()
-                }
-            }
-        }
-        seasonChipBtn.setOnClickListener {
-            activeSeasonFilter[0] = 0
-            refreshSeasonChip.run()
-            executeSearch.run()
-        }
-
-        searchBtn.setOnClickListener { executeSearch.run() }
-        input.setOnEditorActionListener { _, _, _ ->
-            executeSearch.run()
-            true
-        }
-
-        val b =
-            AppDialog.Builder(a)
-                .setTitle("手动刮削")
-                .setView(root)
-                .setPositiveButton("不使用刮削") { _, _ ->
-                    SeriesScrapeStore.remove(a, siteKey, videoId, rawTitle)
-                    a.toast("已恢复片源默认信息")
-                    onUpdated?.run()
-                }
-                .setNeutralButton("集数/排序修正") { _, _ ->
-                    showLegacySeriesToolHub(a, site, video, activeLine, onUpdated)
-                }
-                .setNegativeButton("关闭", null)
-        dlgRef[0] = b.show()
-        executeSearch.run()
+            },
+            onOpenAdvancedTools = {
+                showLegacySeriesToolHub(a, site, video, activeLine, onUpdated)
+            },
+        )
     }
 
     private fun showLegacySeriesToolHub(
-        a: MainActivity?,
+        a: KinoAppHost?,
         site: Cms.Site?,
         video: Cms.Video?,
         activeLine: Cms.Line?,
@@ -541,7 +146,7 @@ internal object TvSeriesScrapeDialog {
         val videoId = video.id ?: ""
         val rawTitle = video.title?.trim() ?: ""
 
-        val existing = SeriesScrapeStore.load(a, siteKey, videoId, rawTitle)
+        val existing = SeriesScrapeStore.load(a.asActivity(), siteKey, videoId, rawTitle)
         val recordRef = arrayOf(existing ?: SeriesScrapeStore.OverrideRecord())
 
         val line =
@@ -550,19 +155,19 @@ internal object TvSeriesScrapeDialog {
         val episodes: List<Cms.Episode> = line?.episodes ?: emptyList()
         val scrapedRef = arrayOf(TvSeriesScraper.scrapeLine(rawTitle, episodes, recordRef[0]))
 
-        val body = a.vertical()
+        val body = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         body.clipChildren = false
         body.clipToPadding = false
-        body.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f))
+        body.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
 
         val summaryView =
-            a.text(
+            scrapeText(a, 
                 buildStatusSummary(rawTitle, episodes, scrapedRef[0], recordRef[0]),
                 13f,
                 0xffd0d6e2.toInt(),
             )
-        summaryView.setLineSpacing(a.dp(3f).toFloat(), 1f)
-        summaryView.setPadding(a.dp(4f), 0, a.dp(4f), a.dp(10f))
+        summaryView.setLineSpacing(a.dpPx(3f).toFloat(), 1f)
+        summaryView.setPadding(a.dpPx(4f), 0, a.dpPx(4f), a.dpPx(10f))
         body.addView(summaryView, LinearLayout.LayoutParams(-1, -2))
 
         val titleViews = arrayOfNulls<TextView>(8)
@@ -639,27 +244,27 @@ internal object TvSeriesScrapeDialog {
 
         for (i in 0 until 8) {
             val which = i
-            val row = a.row()
+            val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             row.tag = "scrape-opt:$i"
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-            row.minimumHeight = a.dp(44f)
+            row.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+            row.minimumHeight = a.dpPx(44f)
             row.isFocusable = true
             row.isFocusableInTouchMode = false
             row.isClickable = true
             UiCompat.setDefaultFocusHighlightEnabled(row, false)
 
-            val titleTv = a.text("", 13.5f, MainActivity.WHITE)
+            val titleTv = scrapeText(a, "", 13.5f, 0xfff5f5f7.toInt())
             titleTv.isSingleLine = true
             titleTv.ellipsize = TextUtils.TruncateAt.END
             row.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
 
-            val badgeTv = a.text("", 12f, 0xffd0d6e2.toInt())
+            val badgeTv = scrapeText(a, "", 12f, 0xffd0d6e2.toInt())
             badgeTv.isSingleLine = true
             badgeTv.setTypeface(null, Typeface.BOLD)
-            badgeTv.setPadding(a.dp(10f), a.dp(4f), a.dp(10f), a.dp(4f))
+            badgeTv.setPadding(a.dpPx(10f), a.dpPx(4f), a.dpPx(10f), a.dpPx(4f))
             val blp = LinearLayout.LayoutParams(-2, -2)
-            blp.leftMargin = a.dp(10f)
+            blp.leftMargin = a.dpPx(10f)
             row.addView(badgeTv, blp)
 
             rowViews[i] = row
@@ -686,8 +291,8 @@ internal object TvSeriesScrapeDialog {
                         rec.sortPreferenceExplicit = true
                         rec.sortByScrapedEpisode = !curSort
                         TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec)
-                        a.toast(
+                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
+                        a.showToast(
                             if (rec.sortByScrapedEpisode) "已开启按刮削集数智能排序" else "已切换为片源原始顺序",
                         )
                         refreshRows.run()
@@ -697,8 +302,8 @@ internal object TvSeriesScrapeDialog {
                     3 -> {
                         rec.preferRawEpisodeNames = !rec.preferRawEpisodeNames
                         TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec)
-                        a.toast(
+                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
+                        a.showToast(
                             if (rec.preferRawEpisodeNames) {
                                 "已切换为原始清理名显示（适合复杂综艺/合集）"
                             } else {
@@ -712,8 +317,8 @@ internal object TvSeriesScrapeDialog {
                     4 -> {
                         rec.hideSpecials = !rec.hideSpecials
                         TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, rec)
-                        a.toast(if (rec.hideSpecials) "已隐藏预告与特辑" else "已恢复显示全部条目")
+                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
+                        a.showToast(if (rec.hideSpecials) "已隐藏预告与特辑" else "已恢复显示全部条目")
                         refreshRows.run()
                         row.requestFocus()
                         onUpdated?.run()
@@ -730,9 +335,9 @@ internal object TvSeriesScrapeDialog {
                         )
                     6 -> showDanmuAnimeBinder(a, siteKey, videoId, rawTitle, rec, onSubUpdated)
                     7 -> {
-                        SeriesScrapeStore.remove(a, siteKey, videoId, rawTitle)
+                        SeriesScrapeStore.remove(a.asActivity(), siteKey, videoId, rawTitle)
                         recordRef[0] = SeriesScrapeStore.OverrideRecord()
-                        a.toast("已清除本剧刮削覆盖，恢复自动识别")
+                        a.showToast("已清除本剧刮削覆盖，恢复自动识别")
                         refreshRows.run()
                         row.requestFocus()
                         onUpdated?.run()
@@ -740,7 +345,7 @@ internal object TvSeriesScrapeDialog {
                 }
             }
             val rlp = LinearLayout.LayoutParams(-1, -2)
-            rlp.bottomMargin = a.dp(6f)
+            rlp.bottomMargin = a.dpPx(6f)
             body.addView(row, rlp)
         }
         refreshRows.run()
@@ -762,7 +367,7 @@ internal object TvSeriesScrapeDialog {
         KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, scraped, record)
 
     private fun styleScrapeRow(
-        a: MainActivity,
+        a: KinoAppHost,
         row: LinearLayout,
         titleTv: TextView?,
         badgeTv: TextView?,
@@ -772,35 +377,35 @@ internal object TvSeriesScrapeDialog {
         row.background =
             TvSurface.rounded(
                 if (focused) 0xfff5f5f7.toInt() else 0x18ffffff,
-                a.dp(12f).toFloat(),
+                a.dpPx(12f).toFloat(),
                 if (focused) 0xffffffff.toInt() else 0x24ffffff,
-                maxOf(1, a.dp(if (focused) 1.5f else 1f)),
+                maxOf(1, a.dpPx(if (focused) 1.5f else 1f)),
             )
-        row.scaleX = if (focused && !a.reduced) 1.012f else 1f
-        row.scaleY = if (focused && !a.reduced) 1.012f else 1f
+        row.scaleX = if (focused && !a.isReducedMotion) 1.012f else 1f
+        row.scaleY = if (focused && !a.isReducedMotion) 1.012f else 1f
         if (titleTv != null) {
-            titleTv.setTextColor(if (focused) MainActivity.DARK else MainActivity.WHITE)
+            titleTv.setTextColor(if (focused) 0xff101013.toInt() else 0xfff5f5f7.toInt())
             titleTv.setTypeface(null, if (focused) Typeface.BOLD else Typeface.NORMAL)
         }
         if (badgeTv != null) {
             if (focused) {
                 badgeTv.background =
-                    TvSurface.rounded(0x1f000000, a.dp(999f).toFloat(), 0x33000000, 1)
-                badgeTv.setTextColor(MainActivity.DARK)
+                    TvSurface.rounded(0x1f000000, a.dpPx(999f).toFloat(), 0x33000000, 1)
+                badgeTv.setTextColor(0xff101013.toInt())
             } else if (positive) {
                 badgeTv.background =
-                    TvSurface.rounded(0x33FFFFFF, a.dp(999f).toFloat(), 0x73FFFFFF, 1)
+                    TvSurface.rounded(0x33FFFFFF, a.dpPx(999f).toFloat(), 0x73FFFFFF, 1)
                 badgeTv.setTextColor(0xFFE8ECF2.toInt())
             } else {
                 badgeTv.background =
-                    TvSurface.rounded(0x1effffff, a.dp(999f).toFloat(), 0x26ffffff, 1)
+                    TvSurface.rounded(0x1effffff, a.dpPx(999f).toFloat(), 0x26ffffff, 1)
                 badgeTv.setTextColor(0xffd0d6e2.toInt())
             }
         }
     }
 
     private fun showOffsetPicker(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
@@ -825,8 +430,8 @@ internal object TvSeriesScrapeDialog {
             .setSingleChoiceItems(labels, checked) { _, idx ->
                 record.episodeOffset = OFFSET_PRESETS[idx]
                 TvMdbListClient.invalidateCache()
-                SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record)
-                a.toast(
+                SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
+                a.showToast(
                     if (record.episodeOffset == 0) {
                         "已恢复集数偏移为 0"
                     } else {
@@ -840,7 +445,7 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun showEpisodeManualCorrectList(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
@@ -849,7 +454,7 @@ internal object TvSeriesScrapeDialog {
         onUpdated: Runnable?,
     ) {
         if (line == null || line.episodes == null || line.episodes.isEmpty()) {
-            a.toast("当前线路没有可校正的剧集")
+            a.showToast("当前线路没有可校正的剧集")
             return
         }
         val scraped = TvSeriesScraper.scrapeLine(rawTitle, line.episodes, record)
@@ -888,7 +493,7 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun showSingleEpisodeNumberInput(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
@@ -898,22 +503,22 @@ internal object TvSeriesScrapeDialog {
         record: SeriesScrapeStore.OverrideRecord,
         onUpdated: Runnable?,
     ) {
-        val input = EditText(a)
+        val input = EditText(a.asActivity())
         input.inputType = InputType.TYPE_CLASS_NUMBER
         input.isSingleLine = true
-        input.setTextColor(MainActivity.WHITE)
+        input.setTextColor(0xfff5f5f7.toInt())
         input.setHintTextColor(0x88ffffff.toInt())
         input.hint = "输入真实集号（如 5，留空则恢复自动识别）"
         if (current != null && current.episodeNumber > 0) {
             input.setText(current.episodeNumber.toString())
             input.setSelection(input.text.length)
         }
-        input.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-        input.background = a.bg(0x28ffffff, 12f)
-        val box = a.vertical()
+        input.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+        input.background = scrapeBg(a, 0x28ffffff, 12f)
+        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         box.clipChildren = false
         box.clipToPadding = false
-        box.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f))
+        box.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
         box.addView(TvQrInputHelper.wrap(a, input, "单集真实集号"), LinearLayout.LayoutParams(-1, -2))
 
         AppDialog.Builder(a)
@@ -924,18 +529,18 @@ internal object TvSeriesScrapeDialog {
                 val valStr = input.text.toString().trim()
                 if (valStr.isEmpty()) {
                     record.episodeNumberOverrides.remove(sourceIndex)
-                    a.toast("已清除该集手动覆盖")
+                    a.showToast("已清除该集手动覆盖")
                 } else {
                     val num = TvSeriesScraper.parsePositiveInt(valStr)
                     if (num <= 0 || num > 5000) {
-                        a.toast("请输入 1–5000 之间的有效集号")
+                        a.showToast("请输入 1–5000 之间的有效集号")
                         return@setPositiveButton
                     }
                     record.episodeNumberOverrides[sourceIndex] = num
-                    a.toast("已将该集校正为第 $num 集")
+                    a.showToast("已将该集校正为第 $num 集")
                 }
                 TvMdbListClient.invalidateCache()
-                SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record)
+                SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
                 onUpdated?.run()
             }
             .setNegativeButton("取消", null)
@@ -958,7 +563,7 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun pickTmdbSeasonAndApply(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
@@ -968,18 +573,18 @@ internal object TvSeriesScrapeDialog {
         onUpdated: Runnable?,
         preferredSeason: Int = 0,
     ) {
-        a.toast(
+        a.showToast(
             if (preferredSeason > 0) {
                 "正在定位「${cand.title}」第 $preferredSeason 季…"
             } else {
                 "正在获取「${cand.title}」季数列表…"
             },
         )
-        val ticket = a.generation
-        a.worker.execute {
+        val ticket = a.hostGeneration
+        a.workerExecutor.execute {
             val seasons = fetchTmdbSeasons(a, cand.subjectId)
-            a.ui.post {
-                if (a.isFinishing || ticket != a.generation) return@post
+            a.uiHandler.post {
+                if (!a.isHostAlive() || ticket != a.hostGeneration) return@post
                 if (seasons.isEmpty()) {
                     applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1)
                     return@post
@@ -1138,14 +743,14 @@ internal object TvSeriesScrapeDialog {
         }
     }
 
-    private fun fetchTmdbSeasons(a: MainActivity, tmdbId: String?): List<TmdbSeasonInfo> {
+    private fun fetchTmdbSeasons(a: KinoAppHost, tmdbId: String?): List<TmdbSeasonInfo> {
         val out = ArrayList<TmdbSeasonInfo>()
         val specials = ArrayList<TmdbSeasonInfo>()
         try {
-            val key = TvTmdbArtworkClient.getApiKey(a)
+            val key = TvTmdbArtworkClient.getApiKey(a.asActivity())
             if (key.isNullOrEmpty() || tmdbId.isNullOrEmpty()) return out
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a)
-            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a)
+            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a.asActivity())
+            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a.asActivity())
             if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
             if (imgBase.isNullOrEmpty()) imgBase = "https://image.tmdb.org"
             apiBase = apiBase.trimEnd('/')
@@ -1194,17 +799,17 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun fetchTmdbSeasonEpisodeTitles(
-        a: MainActivity,
+        a: KinoAppHost,
         tmdbId: String?,
         seasonNumber: Int,
     ): Map<Int, String> {
         val out = LinkedHashMap<Int, String>()
         try {
-            val key = TvTmdbArtworkClient.getApiKey(a)
+            val key = TvTmdbArtworkClient.getApiKey(a.asActivity())
             if (key.isNullOrEmpty() || tmdbId.isNullOrEmpty() || seasonNumber < 0) {
                 return out
             }
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a)
+            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a.asActivity())
             if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
             apiBase = apiBase.trimEnd('/')
             val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
@@ -1239,7 +844,7 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun applyCandidateAsync(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
@@ -1250,8 +855,8 @@ internal object TvSeriesScrapeDialog {
         tmdbSeasonNumber: Int = -1,
     ) {
         val seasonSuffix = if (tmdbSeasonNumber > 0) " 第${tmdbSeasonNumber}季" else ""
-        a.toast("正在同步「${cand.title}$seasonSuffix」分集信息…")
-        a.worker.execute {
+        a.showToast("正在同步「${cand.title}$seasonSuffix」分集信息…")
+        a.workerExecutor.execute {
             var epTitles: Map<Int, String> = LinkedHashMap()
             var poster = cand.posterUrl
             var synopsis = cand.synopsis
@@ -1304,7 +909,7 @@ internal object TvSeriesScrapeDialog {
             }
             var backdropUrl: String? = if (sameWork) record.backdropUrl else ""
             var logoUrl = ""
-            if (TvTmdbArtworkClient.hasValidApiKey(a)) {
+            if (TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
                 val artParsed = TvSeriesScraper.parseScrapeQuery(rawTitle)
                 val artTargetSeason = artParsed.seasonNumber
                 var tmdb: TvTmdbArtworkClient.ArtworkResult? = null
@@ -1365,9 +970,9 @@ internal object TvSeriesScrapeDialog {
             TvMdbListClient.invalidateCache()
             TvEpisodeMetadata.clearCache()
             com.poixtig.kino.compose.clearComposeEpisodeMetaCache()
-            ImmersivePoster.invalidateCachedBackdrop(a, rawTitle, video?.year ?: "")
-            ImmersivePoster.invalidateCachedBackdrop(a, cand.title, year)
-            SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record)
+            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), rawTitle, video?.year ?: "")
+            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), cand.title, year)
+            SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
             if (record.backdropUrl.isNotEmpty() || record.logoUrl.isNotEmpty()) {
                 SeriesScrapeStore.saveArtworkOverride(
                     a,
@@ -1380,14 +985,14 @@ internal object TvSeriesScrapeDialog {
             }
 
             val hydratedCount = epTitles.size
-            a.ui.post {
-                if (a.isFinishing) return@post
+            a.uiHandler.post {
+                if (!a.isHostAlive()) return@post
                 applyOverrideToVideo(video, record)
                 var msg = "已绑定「${cand.title}」"
                 if (hydratedCount > 0) {
                     msg += " · 已同步 $hydratedCount 集官方标题"
                 }
-                a.toast(msg)
+                a.showToast(msg)
                 onUpdated?.run()
             }
         }
@@ -1399,17 +1004,17 @@ internal object TvSeriesScrapeDialog {
     }
 
     private fun showDanmuAnimeBinder(
-        a: MainActivity,
+        a: KinoAppHost,
         siteKey: String,
         videoId: String,
         rawTitle: String,
         record: SeriesScrapeStore.OverrideRecord,
         onUpdated: Runnable?,
     ) {
-        val cfg = DanmuSettingsPanel.loadConfig(a, a.isTvDevice())
+        val cfg = DanmuSettingsPanel.loadConfig(a.asActivity(), a.isTvMode())
         val provider = cfg.createProvider()
         if (provider.configuredOrigins.isEmpty()) {
-            a.toast("尚未配置弹幕服务源，请先在播放器的「弹幕设置」中填写弹幕服务器地址")
+            a.showToast("尚未配置弹幕服务源，请先在播放器的「弹幕设置」中填写弹幕服务器地址")
             return
         }
         val defaultQuery =
@@ -1420,19 +1025,19 @@ internal object TvSeriesScrapeDialog {
             } else {
                 TvSeriesScraper.cleanWorkTitle(rawTitle)
             }
-        val input = EditText(a)
+        val input = EditText(a.asActivity())
         input.isSingleLine = true
         input.setText(defaultQuery)
         input.setSelection(defaultQuery.length)
-        input.setTextColor(MainActivity.WHITE)
+        input.setTextColor(0xfff5f5f7.toInt())
         input.setHintTextColor(0x88ffffff.toInt())
         input.hint = "输入番剧 / 剧集名称搜索弹幕库"
-        input.setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-        input.background = a.bg(0x28ffffff, 12f)
-        val box = a.vertical()
+        input.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+        input.background = scrapeBg(a, 0x28ffffff, 12f)
+        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         box.clipChildren = false
         box.clipToPadding = false
-        box.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f))
+        box.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
         box.addView(TvQrInputHelper.wrap(a, input, "弹幕番剧名称"), LinearLayout.LayoutParams(-1, -2))
 
         AppDialog.Builder(a)
@@ -1442,8 +1047,8 @@ internal object TvSeriesScrapeDialog {
             .setPositiveButton("搜索弹幕库") { _, _ ->
                 val typed = input.text.toString().trim()
                 val q = typed.ifEmpty { defaultQuery }
-                a.toast("正在检索弹幕番剧「$q」…")
-                a.worker.execute {
+                a.showToast("正在检索弹幕番剧「$q」…")
+                a.workerExecutor.execute {
                     try {
                         val token = DanmuProvider.CancellationToken()
                         val found =
@@ -1459,10 +1064,10 @@ internal object TvSeriesScrapeDialog {
                             }
                         }
                         val animeList = ArrayList(uniqueAnime.values)
-                        a.ui.post {
-                            if (a.isFinishing) return@post
+                        a.uiHandler.post {
+                            if (!a.isHostAlive()) return@post
                             if (animeList.isEmpty()) {
-                                a.toast("弹幕库未找到匹配番剧，请更换关键词")
+                                a.showToast("弹幕库未找到匹配番剧，请更换关键词")
                                 return@post
                             }
                             val opts =
@@ -1479,8 +1084,8 @@ internal object TvSeriesScrapeDialog {
                                     record.danmuTitleOverride = picked.animeTitle
                                     record.danmuOrigin = picked.sourceOrigin
                                     TvMdbListClient.invalidateCache()
-                                    SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record)
-                                    a.toast("已绑定弹幕番剧：${picked.animeTitle}")
+                                    SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
+                                    a.showToast("已绑定弹幕番剧：${picked.animeTitle}")
                                     onUpdated?.run()
                                 }
                                 .setNegativeButton("取消", null)
@@ -1488,7 +1093,7 @@ internal object TvSeriesScrapeDialog {
                         }
                     } catch (e: Exception) {
                         AppLog.w("TvSeriesScrapeDialog", "Danmu search failed", e)
-                        a.ui.post { a.toast("弹幕番剧搜索失败，请检查弹幕服务地址") }
+                        a.uiHandler.post { a.showToast("弹幕番剧搜索失败，请检查弹幕服务地址") }
                     }
                 }
             }
@@ -1503,7 +1108,7 @@ internal object TvSeriesScrapeDialog {
 
     @JvmStatic
     fun searchDoubanAndBangumi(query: String): List<MediaCandidate> =
-        searchAllCandidates(MainActivity.activeActivity, query, false)
+        searchAllCandidatesProgressive(KinoSettingsRepository.appContextOrNull(), query, false, 0, null)
 
     private class CachedScrapeEntry(
         val items: List<MediaCandidate>,
@@ -1513,20 +1118,13 @@ internal object TvSeriesScrapeDialog {
     private const val SCRAPE_CACHE_TTL_MS = 10L * 60L * 1000L
     private const val SCRAPE_CACHE_MAX_ENTRIES = 64
     private val SCRAPE_CACHE = LinkedHashMap<String, CachedScrapeEntry>(32, 0.75f, true)
-    private val SCRAPE_POOL: ThreadPoolExecutor = ThreadPoolExecutor(
-        4,
-        4,
-        20L,
-        TimeUnit.SECONDS,
-        LinkedBlockingQueue(),
-    ) { r ->
-        Thread(r, "kino-scrape-io").apply { isDaemon = true }
-    }.apply { allowCoreThreadTimeOut(true) }
+    private val SCRAPE_POOL: java.util.concurrent.ExecutorService =
+        com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-scrape-io", 4, 20L)
 
     @JvmStatic
     @JvmOverloads
     fun searchAllCandidates(
-        a: MainActivity?,
+        a: Context?,
         query: String,
         preferAnime: Boolean,
         explicitTargetSeason: Int = 0,
@@ -1535,7 +1133,7 @@ internal object TvSeriesScrapeDialog {
 
     @JvmStatic
     fun searchAllCandidatesProgressive(
-        a: MainActivity?,
+        a: Context?,
         query: String,
         preferAnime: Boolean,
         explicitTargetSeason: Int = 0,
@@ -1718,7 +1316,7 @@ internal object TvSeriesScrapeDialog {
         return out
     }
 
-    private fun searchTmdb(a: MainActivity, query: String): List<MediaCandidate> {
+    private fun searchTmdb(a: Context, query: String): List<MediaCandidate> {
         val out = ArrayList<MediaCandidate>()
         try {
             val key = TvTmdbArtworkClient.getApiKey(a)
@@ -1848,4 +1446,18 @@ internal object TvSeriesScrapeDialog {
             return String(out.toByteArray(), StandardCharsets.UTF_8)
         }
     }
+
+    private fun scrapeBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = host.dpPx(radius).toFloat()
+        }
+
+    private fun scrapeText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

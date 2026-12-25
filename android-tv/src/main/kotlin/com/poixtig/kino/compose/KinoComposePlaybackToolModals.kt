@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -32,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -67,13 +69,14 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.DandanplayProvider
 import com.poixtig.kino.DanmuProvider
 import com.poixtig.kino.KinoOnlineSubtitleClient
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.PlayerBubble
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SubtitleOverlayView
 import com.poixtig.kino.SubtitlePreferenceStore
 import com.poixtig.kino.TvDanmuSearchDialog
 import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvOnlineSubtitleDialog
 import com.poixtig.kino.TvPlayerToolbarOrder
 import com.poixtig.kino.TvRemoteDialog
@@ -96,10 +99,15 @@ import kotlinx.coroutines.launch
 internal object KinoComposePlaybackToolModals {
 
     private fun createOverlayDialog(
-        a: MainActivity,
+        a: KinoAppHost,
+        diagName: String = "playback-tool-compose",
+        onDispatchDpadKey: ((KeyEvent) -> Boolean)? = null,
         content: @Composable (dismiss: () -> Unit) -> Unit,
     ): Dialog {
-        val dlg = TvRemoteDialog(a)
+        val dlg = TvRemoteDialog(a.asActivity()).apply { this.diagName = diagName }
+        if (onDispatchDpadKey != null) {
+            dlg.onDispatchDpadKey = onDispatchDpadKey
+        }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
@@ -110,7 +118,7 @@ internal object KinoComposePlaybackToolModals {
                 WindowManager.LayoutParams.MATCH_PARENT,
             )
         }
-        val composeView = KinoComposeHostBridge.createComposeView(a) {
+        val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
                 if (dlg.isShowing) dlg.dismiss()
             }
@@ -142,7 +150,7 @@ internal object KinoComposePlaybackToolModals {
     }
 
     fun showOnlineSubtitle(
-        a: MainActivity,
+        a: KinoAppHost,
         initialQuery: String,
         quickQueries: List<String>?,
         imdbId: String?,
@@ -152,7 +160,7 @@ internal object KinoComposePlaybackToolModals {
         currentSaved: SubtitlePreferenceStore.ExternalBinding?,
         callback: TvOnlineSubtitleDialog.Callback?,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
+        if (!a.isHostAlive()) return
         createOverlayDialog(a) { dismiss ->
             OnlineSubtitleContent(
                 a = a,
@@ -171,7 +179,7 @@ internal object KinoComposePlaybackToolModals {
 
     @Composable
     private fun OnlineSubtitleContent(
-        a: MainActivity,
+        a: KinoAppHost,
         initialQuery: String,
         quickQueries: List<String>,
         imdbId: String?,
@@ -351,7 +359,7 @@ internal object KinoComposePlaybackToolModals {
                                 scope.launch {
                                     val mounted = try {
                                         KinoCoroutines.onIo {
-                                            val subUri = KinoOnlineSubtitleClient.downloadToPersistent(a, item)
+                                            val subUri = KinoOnlineSubtitleClient.downloadToPersistent(a.asActivity(), item)
                                             val mime = KinoOnlineSubtitleClient.mimeForFormat(item.format)
                                             subUri to mime
                                         }
@@ -375,34 +383,69 @@ internal object KinoComposePlaybackToolModals {
     }
 
     fun showSubtitleStyleDrawer(
-        a: MainActivity,
+        a: KinoAppHost,
         selectedIndex: Int,
         onSelect: PlayerBubble.IntAction,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
+        if (!a.isHostAlive()) return
         val labels = SubtitleOverlayView.STYLE_LABELS
-        createOverlayDialog(a) { dismiss ->
-            var activeIdx by remember { mutableIntStateOf(selectedIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0))) }
-            val firstFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    firstFocus.requestFocus()
-                } catch (_: Throwable) {
+        val activeIdxState = mutableIntStateOf(selectedIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0)))
+        var dismissRef: (() -> Unit)? = null
+
+        createOverlayDialog(
+            a = a,
+            diagName = "compose-subtitle-style",
+            onDispatchDpadKey = { ev ->
+                when (ev.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN && labels.isNotEmpty()) {
+                            val next = (activeIdxState.intValue - 1).coerceAtLeast(0)
+                            if (next != activeIdxState.intValue) {
+                                activeIdxState.intValue = next
+                                onSelect.accept(next)
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN && labels.isNotEmpty()) {
+                            val next = (activeIdxState.intValue + 1).coerceAtMost(labels.size - 1)
+                            if (next != activeIdxState.intValue) {
+                                activeIdxState.intValue = next
+                                onSelect.accept(next)
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (ev.action == KeyEvent.ACTION_UP) {
+                            TvFocusSound.onConfirmKey(a)
+                            if (labels.isNotEmpty()) onSelect.accept(activeIdxState.intValue)
+                            dismissRef?.invoke()
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                        if (ev.action == KeyEvent.ACTION_UP) dismissRef?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            },
+        ) { dismiss ->
+            dismissRef = dismiss
+            val activeIdx = activeIdxState.intValue
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = (activeIdx - 2).coerceAtLeast(0))
+            LaunchedEffect(activeIdx) {
+                if (activeIdx in labels.indices) {
+                    runCatching { listState.animateScrollToItem(activeIdx) }
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0x66080A10))
-                    .onPreviewKeyEvent { ev ->
-                        if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                            dismiss()
-                            true
-                        } else {
-                            false
-                        }
-                    }
                     .clickable(onClick = dismiss),
                 contentAlignment = Alignment.CenterEnd,
             ) {
@@ -426,6 +469,7 @@ internal object KinoComposePlaybackToolModals {
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -434,15 +478,9 @@ internal object KinoComposePlaybackToolModals {
                                 title = label,
                                 subtitle = if (idx == activeIdx) "当前已选" else "",
                                 selected = idx == activeIdx,
-                                modifier = if (idx == activeIdx) Modifier.focusRequester(firstFocus) else Modifier,
-                                onFocused = {
-                                    if (activeIdx != idx) {
-                                        activeIdx = idx
-                                        onSelect.accept(idx)
-                                    }
-                                },
+                                forceFocusedVisual = idx == activeIdx,
                                 onClick = {
-                                    activeIdx = idx
+                                    activeIdxState.intValue = idx
                                     onSelect.accept(idx)
                                     dismiss()
                                 },
@@ -456,22 +494,114 @@ internal object KinoComposePlaybackToolModals {
 
     @OptIn(ExperimentalLayoutApi::class)
     fun showVideoFilter(
-        a: MainActivity,
+        a: KinoAppHost,
         definitions: List<VideoFilters.Definition>,
         selections: MutableMap<String, String>,
         changed: Runnable?,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
-        createOverlayDialog(a) { dismiss ->
-            var revision by remember { mutableIntStateOf(0) }
-            val firstFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    firstFocus.requestFocus()
-                } catch (_: Throwable) {
+        if (!a.isHostAlive()) return
+        val revisionState = mutableIntStateOf(0)
+        // row 0 = header ([0: 清除全部, 1: 完成]), row 1..definitions.size = filter rows
+        val focusRow = mutableIntStateOf(0)
+        val focusCol = mutableIntStateOf(1)
+        var dismissRef: (() -> Unit)? = null
+
+        fun rowSize(row: Int): Int = when {
+            row == 0 -> 2
+            else -> definitions.getOrNull(row - 1)?.choices?.size ?: 0
+        }
+
+        val maxRow = definitions.size
+        createOverlayDialog(
+            a = a,
+            diagName = "compose-video-filter",
+            onDispatchDpadKey = { ev ->
+                when (ev.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            val c = focusCol.intValue
+                            if (c > 0) focusCol.intValue = c - 1
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            val maxC = (rowSize(focusRow.intValue) - 1).coerceAtLeast(0)
+                            if (focusCol.intValue < maxC) focusCol.intValue = focusCol.intValue + 1
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            var r = focusRow.intValue - 1
+                            while (r > 0 && rowSize(r) == 0) r--
+                            if (r >= 0) {
+                                focusRow.intValue = r
+                                focusCol.intValue = focusCol.intValue.coerceAtMost((rowSize(r) - 1).coerceAtLeast(0))
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            var r = focusRow.intValue + 1
+                            while (r <= maxRow && rowSize(r) == 0) r++
+                            if (r <= maxRow) {
+                                focusRow.intValue = r
+                                focusCol.intValue = focusCol.intValue.coerceAtMost((rowSize(r) - 1).coerceAtLeast(0))
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (ev.action == KeyEvent.ACTION_UP) {
+                            TvFocusSound.onConfirmKey(a)
+                            val r = focusRow.intValue
+                            val c = focusCol.intValue
+                            if (r == 0) {
+                                if (c == 0) {
+                                    selections.clear()
+                                    revisionState.intValue++
+                                    changed?.run()
+                                } else {
+                                    dismissRef?.invoke()
+                                }
+                            } else {
+                                val def = definitions.getOrNull(r - 1)
+                                val choice = def?.choices?.getOrNull(c)
+                                if (def != null && choice != null) {
+                                    if (choice.value.isEmpty()) {
+                                        selections.remove(def.key)
+                                    } else {
+                                        selections[def.key] = choice.value
+                                    }
+                                    revisionState.intValue++
+                                    changed?.run()
+                                }
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                        if (ev.action == KeyEvent.ACTION_UP) dismissRef?.invoke()
+                        true
+                    }
+                    else -> false
+                }
+            },
+        ) { dismiss ->
+            dismissRef = dismiss
+            val activeRev = revisionState.intValue
+            val curRow = focusRow.intValue
+            val curCol = focusCol.intValue
+            val listState = rememberLazyListState()
+
+            LaunchedEffect(curRow) {
+                if (curRow >= 1) {
+                    runCatching { listState.animateScrollToItem((curRow - 1).coerceAtLeast(0)) }
                 }
             }
+
             ModalBackdrop(onDismiss = dismiss) {
                 Column(
                     modifier = Modifier
@@ -495,27 +625,28 @@ internal object KinoComposePlaybackToolModals {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ModalPillButton(
                                 text = "清除全部",
+                                forceFocusedVisual = curRow == 0 && curCol == 0,
                                 onClick = {
                                     selections.clear()
-                                    revision++
+                                    revisionState.intValue++
                                     changed?.run()
                                 },
                             )
                             ModalPillButton(
                                 text = "完成",
                                 primary = true,
-                                modifier = Modifier.focusRequester(firstFocus),
+                                forceFocusedVisual = curRow == 0 && curCol == 1,
                                 onClick = dismiss,
                             )
                         }
                     }
 
-                    val activeRev = revision
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        itemsIndexed(definitions) { _, def ->
+                        itemsIndexed(definitions) { defIdx, def ->
                             val curVal = remember(activeRev, def.key) { selections[def.key].orEmpty() }
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 BasicText(
@@ -526,18 +657,21 @@ internal object KinoComposePlaybackToolModals {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    def.choices.forEach { choice ->
+                                    def.choices.forEachIndexed { choiceIdx, choice ->
                                         val isSelected = curVal == choice.value
                                         ModalPillButton(
                                             text = choice.label,
                                             selected = isSelected,
+                                            forceFocusedVisual = curRow == defIdx + 1 && curCol == choiceIdx,
                                             onClick = {
+                                                focusRow.intValue = defIdx + 1
+                                                focusCol.intValue = choiceIdx
                                                 if (choice.value.isEmpty()) {
                                                     selections.remove(def.key)
                                                 } else {
                                                     selections[def.key] = choice.value
                                                 }
-                                                revision++
+                                                revisionState.intValue++
                                                 changed?.run()
                                             },
                                         )
@@ -552,13 +686,13 @@ internal object KinoComposePlaybackToolModals {
     }
 
     fun showDanmuSearch(
-        a: MainActivity,
+        a: KinoAppHost,
         provider: DandanplayProvider,
         rawTitle: String?,
         episodeName: String?,
         callback: TvDanmuSearchDialog.SelectionCallback?,
     ): Dialog? {
-        if (a.isFinishing || a.isDestroyed) return null
+        if (!a.isHostAlive()) return null
         val defaultQuery = TvSeriesScraper.cleanNetdiskDanmuQuery(rawTitle, episodeName)
         return createOverlayDialog(a) { dismiss ->
             var query by remember { mutableStateOf(defaultQuery) }
@@ -722,38 +856,184 @@ internal object KinoComposePlaybackToolModals {
     }
 
     fun showToolbarOrder(
-        a: MainActivity,
+        a: KinoAppHost,
         live: Boolean,
         onApplied: Runnable?,
         onBackToMore: Runnable?,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
-        val prefs = a.prefs ?: return
+        if (!a.isHostAlive()) return
+        val prefs = a.hostPrefs
         val modernStyle = prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0
         val orderKey = if (live) Prefs.TV_LIVE_TOOLBAR_ORDER else Prefs.TV_PLAYER_TOOLBAR_ORDER
         val initial = TvPlayerToolbarOrder.resolveOrder(TvPlayerToolbarOrder.saved(prefs, live), modernStyle, live)
         val pool = TvPlayerToolbarOrder.editableKeys(modernStyle, live)
 
-        createOverlayDialog(a) { dismiss ->
-            val items = remember { mutableStateListOf<String>().apply { addAll(initial) } }
-            val firstFocus = remember { FocusRequester() }
+        val items = mutableStateListOf<String>().apply { addAll(initial) }
+        // row 0 = header ([0: 恢复默认, 1: 完成])
+        // row 1..items.size = item rows (dynamic actions: up?, down?, remove?)
+        // row items.size + 1 = hidden add row (if any)
+        val focusRow = mutableIntStateOf(0)
+        val focusCol = mutableIntStateOf(1)
+        var dismissRef: (() -> Unit)? = null
 
-            fun persist() {
-                val existing = TvPlayerToolbarOrder.saved(prefs, live)
-                val merged = TvPlayerToolbarOrder.mergeEditedOrder(existing, items, modernStyle)
-                val edit = prefs.edit()
-                if (live && existing.isNotEmpty()) {
-                    edit.putString(Prefs.TV_LIVE_TOOLBAR_ORDER, existing)
-                }
-                edit.putString(orderKey, merged).apply()
-                onApplied?.run()
+        fun persist() {
+            val existing = TvPlayerToolbarOrder.saved(prefs, live)
+            val merged = TvPlayerToolbarOrder.mergeEditedOrder(existing, items, modernStyle)
+            val edit = prefs.edit()
+            if (live && existing.isNotEmpty()) {
+                edit.putString(Prefs.TV_LIVE_TOOLBAR_ORDER, existing)
             }
+            edit.putString(orderKey, merged).apply()
+            onApplied?.run()
+        }
 
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    firstFocus.requestFocus()
-                } catch (_: Throwable) {
+        fun actionsForItem(idx: Int): List<String> {
+            val key = items.getOrNull(idx) ?: return emptyList()
+            if (TvPlayerToolbarOrder.isPinnedKey(key)) return emptyList()
+            val list = ArrayList<String>(3)
+            if (idx > 0) list.add("up")
+            if (idx < items.size - 1) list.add("down")
+            list.add("remove")
+            return list
+        }
+
+        fun hiddenKeys(): List<String> = pool.filter { !items.contains(it) }
+
+        fun rowSize(row: Int): Int {
+            val hidden = hiddenKeys()
+            return when {
+                row == 0 -> 2
+                row in 1..items.size -> actionsForItem(row - 1).size
+                row == items.size + 1 && hidden.isNotEmpty() -> hidden.size
+                else -> 0
+            }
+        }
+
+        fun clampFocus() {
+            val maxR = items.size + if (hiddenKeys().isNotEmpty()) 1 else 0
+            var r = focusRow.intValue.coerceIn(0, maxR)
+            while (r > 0 && rowSize(r) == 0) r--
+            focusRow.intValue = r
+            focusCol.intValue = focusCol.intValue.coerceIn(0, (rowSize(r) - 1).coerceAtLeast(0))
+        }
+
+        createOverlayDialog(
+            a = a,
+            diagName = "compose-toolbar-order",
+            onDispatchDpadKey = { ev ->
+                when (ev.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            val c = focusCol.intValue
+                            if (c > 0) focusCol.intValue = c - 1
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            val maxC = (rowSize(focusRow.intValue) - 1).coerceAtLeast(0)
+                            if (focusCol.intValue < maxC) focusCol.intValue = focusCol.intValue + 1
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            var r = focusRow.intValue - 1
+                            while (r > 0 && rowSize(r) == 0) r--
+                            if (r >= 0) {
+                                focusRow.intValue = r
+                                focusCol.intValue = focusCol.intValue.coerceAtMost((rowSize(r) - 1).coerceAtLeast(0))
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (ev.action == KeyEvent.ACTION_DOWN) {
+                            val maxR = items.size + if (hiddenKeys().isNotEmpty()) 1 else 0
+                            var r = focusRow.intValue + 1
+                            while (r <= maxR && rowSize(r) == 0) r++
+                            if (r <= maxR) {
+                                focusRow.intValue = r
+                                focusCol.intValue = focusCol.intValue.coerceAtMost((rowSize(r) - 1).coerceAtLeast(0))
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (ev.action == KeyEvent.ACTION_UP) {
+                            TvFocusSound.onConfirmKey(a)
+                            val r = focusRow.intValue
+                            val c = focusCol.intValue
+                            val hidden = hiddenKeys()
+                            when {
+                                r == 0 && c == 0 -> {
+                                    items.clear()
+                                    items.addAll(TvPlayerToolbarOrder.resolveOrder("", modernStyle, live))
+                                    prefs.edit().putString(orderKey, "").apply()
+                                    onApplied?.run()
+                                    clampFocus()
+                                }
+                                r == 0 -> {
+                                    dismissRef?.invoke()
+                                    onBackToMore?.run()
+                                }
+                                r in 1..items.size -> {
+                                    val idx = r - 1
+                                    val action = actionsForItem(idx).getOrNull(c)
+                                    when (action) {
+                                        "up" -> {
+                                            if (TvPlayerToolbarOrder.moveItem(items, idx, -1)) {
+                                                persist()
+                                                focusRow.intValue = (r - 1).coerceAtLeast(1)
+                                                clampFocus()
+                                            }
+                                        }
+                                        "down" -> {
+                                            if (TvPlayerToolbarOrder.moveItem(items, idx, 1)) {
+                                                persist()
+                                                focusRow.intValue = (r + 1).coerceAtMost(items.size)
+                                                clampFocus()
+                                            }
+                                        }
+                                        "remove" -> {
+                                            items.removeAt(idx)
+                                            persist()
+                                            clampFocus()
+                                        }
+                                    }
+                                }
+                                r == items.size + 1 -> {
+                                    val addKey = hidden.getOrNull(c)
+                                    if (addKey != null && items.size < TvPlayerToolbarOrder.MAX_CUSTOM_TOOLBAR_ITEMS) {
+                                        val moreIdx = items.indexOf(TvPlayerToolbarOrder.KEY_MORE)
+                                        if (moreIdx >= 0) items.add(moreIdx, addKey) else items.add(addKey)
+                                        persist()
+                                        clampFocus()
+                                    }
+                                }
+                            }
+                        }
+                        true
+                    }
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                        if (ev.action == KeyEvent.ACTION_UP) {
+                            dismissRef?.invoke()
+                            onBackToMore?.run()
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            },
+        ) { dismiss ->
+            dismissRef = dismiss
+            val curRow = focusRow.intValue
+            val curCol = focusCol.intValue
+            val listState = rememberLazyListState()
+
+            LaunchedEffect(curRow) {
+                if (curRow in 1..items.size) {
+                    runCatching { listState.animateScrollToItem((curRow - 1).coerceAtLeast(0)) }
                 }
             }
 
@@ -791,17 +1071,19 @@ internal object KinoComposePlaybackToolModals {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ModalPillButton(
                                 text = "恢复默认",
+                                forceFocusedVisual = curRow == 0 && curCol == 0,
                                 onClick = {
                                     items.clear()
                                     items.addAll(TvPlayerToolbarOrder.resolveOrder("", modernStyle, live))
                                     prefs.edit().putString(orderKey, "").apply()
                                     onApplied?.run()
+                                    clampFocus()
                                 },
                             )
                             ModalPillButton(
                                 text = "完成",
                                 primary = true,
-                                modifier = Modifier.focusRequester(firstFocus),
+                                forceFocusedVisual = curRow == 0 && curCol == 1,
                                 onClick = {
                                     dismiss()
                                     onBackToMore?.run()
@@ -811,11 +1093,12 @@ internal object KinoComposePlaybackToolModals {
                     }
 
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(items) { idx, key ->
-                            val pinned = TvPlayerToolbarOrder.isPinnedKey(key)
+                            val actions = actionsForItem(idx)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -830,51 +1113,62 @@ internal object KinoComposePlaybackToolModals {
                                     modifier = Modifier.weight(1f),
                                     style = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium),
                                 )
-                                if (!pinned && idx > 0) {
-                                    ModalPillButton(
-                                        text = "上移",
-                                        onClick = {
-                                            if (TvPlayerToolbarOrder.moveItem(items, idx, -1)) persist()
-                                        },
-                                    )
-                                }
-                                if (!pinned && idx < items.size - 1) {
-                                    ModalPillButton(
-                                        text = "下移",
-                                        onClick = {
-                                            if (TvPlayerToolbarOrder.moveItem(items, idx, 1)) persist()
-                                        },
-                                    )
-                                }
-                                if (!pinned) {
-                                    ModalPillButton(
-                                        text = "移除",
-                                        danger = true,
-                                        onClick = {
-                                            items.removeAt(idx)
-                                            persist()
-                                        },
-                                    )
+                                actions.forEachIndexed { actionIdx, act ->
+                                    val isFocused = curRow == idx + 1 && curCol == actionIdx
+                                    when (act) {
+                                        "up" -> ModalPillButton(
+                                            text = "上移",
+                                            forceFocusedVisual = isFocused,
+                                            onClick = {
+                                                if (TvPlayerToolbarOrder.moveItem(items, idx, -1)) {
+                                                    persist()
+                                                    clampFocus()
+                                                }
+                                            },
+                                        )
+                                        "down" -> ModalPillButton(
+                                            text = "下移",
+                                            forceFocusedVisual = isFocused,
+                                            onClick = {
+                                                if (TvPlayerToolbarOrder.moveItem(items, idx, 1)) {
+                                                    persist()
+                                                    clampFocus()
+                                                }
+                                            },
+                                        )
+                                        "remove" -> ModalPillButton(
+                                            text = "移除",
+                                            danger = true,
+                                            forceFocusedVisual = isFocused,
+                                            onClick = {
+                                                items.removeAt(idx)
+                                                persist()
+                                                clampFocus()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    val hidden = pool.filter { !items.contains(it) }
+                    val hidden = hiddenKeys()
                     if (hidden.isNotEmpty()) {
                         BasicText(
                             text = "可添加到工具栏：",
                             style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 12.5.sp),
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(hidden) { addKey ->
+                            itemsIndexed(hidden) { hIdx, addKey ->
                                 ModalPillButton(
                                     text = "+ ${TvPlayerToolbarOrder.settingsLabel(addKey)}",
+                                    forceFocusedVisual = curRow == items.size + 1 && curCol == hIdx,
                                     onClick = {
                                         if (items.size < TvPlayerToolbarOrder.MAX_CUSTOM_TOOLBAR_ITEMS) {
                                             val moreIdx = items.indexOf(TvPlayerToolbarOrder.KEY_MORE)
                                             if (moreIdx >= 0) items.add(moreIdx, addKey) else items.add(addKey)
                                             persist()
+                                            clampFocus()
                                         }
                                     },
                                 )
@@ -887,19 +1181,37 @@ internal object KinoComposePlaybackToolModals {
     }
 
     fun showFirstPlayGuide(
-        a: MainActivity,
+        a: KinoAppHost,
         onDismissed: () -> Unit,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
-        createOverlayDialog(a) { dismiss ->
-            val okFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    okFocus.requestFocus()
-                } catch (_: Throwable) {
+        if (!a.isHostAlive()) return
+        var dismissRef: (() -> Unit)? = null
+        createOverlayDialog(
+            a = a,
+            diagName = "compose-first-play-guide",
+            onDispatchDpadKey = { ev ->
+                when (ev.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_BACK,
+                    KeyEvent.KEYCODE_ESCAPE -> {
+                        if (ev.action == KeyEvent.ACTION_UP) {
+                            TvFocusSound.onConfirmKey(a)
+                            dismissRef?.invoke()
+                            onDismissed()
+                        }
+                        true
+                    }
+                    else -> false
                 }
-            }
+            },
+        ) { dismiss ->
+            dismissRef = dismiss
             ModalBackdrop(
                 onDismiss = {
                     dismiss()
@@ -951,7 +1263,7 @@ internal object KinoComposePlaybackToolModals {
                         ModalPillButton(
                             text = "知道了",
                             primary = true,
-                            modifier = Modifier.focusRequester(okFocus),
+                            forceFocusedVisual = true,
                             onClick = {
                                 dismiss()
                                 onDismissed()

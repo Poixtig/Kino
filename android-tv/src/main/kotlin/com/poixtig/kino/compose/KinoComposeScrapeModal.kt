@@ -63,7 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.ImmersivePoster
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.SeriesScrapeStore
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvEpisodeMetadata
@@ -91,7 +91,7 @@ internal data class ComposeScrapeUiState(
 internal object KinoComposeScrapeModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoAppHost,
         site: Cms.Site?,
         video: Cms.Video,
         activeLine: Cms.Line?,
@@ -102,7 +102,7 @@ internal object KinoComposeScrapeModal {
         val siteKey = site?.key.orEmpty()
         val videoId = video.id.orEmpty()
         val rawTitle = video.title?.trim().orEmpty()
-        val existing = SeriesScrapeStore.load(a, siteKey, videoId, rawTitle)
+        val existing = SeriesScrapeStore.load(a.asActivity(), siteKey, videoId, rawTitle)
         val record = existing ?: SeriesScrapeStore.OverrideRecord()
         val isMovie = TvSeriesScrapeDialog.isLikelyMovieVideo(site, video, activeLine)
         val initialTitle = if (record.matchedTitle.isNotEmpty()) record.matchedTitle else rawTitle
@@ -138,7 +138,8 @@ internal object KinoComposeScrapeModal {
             ),
         )
         var searchSeq = 0
-        val ticket = a.generation
+        var activeSearchJob: kotlinx.coroutines.Job? = null
+        val ticket = a.hostGeneration
 
         fun executeSearch(rawInput: String, seasonOverride: Int = uiState.value.seasonFilter) {
             val q = rawInput.trim().ifBlank { defaultQuery }
@@ -156,44 +157,40 @@ internal object KinoComposeScrapeModal {
                 statusText = "正在检索「$baseQuery」$seasonHint…",
                 candidates = emptyList(),
             )
-            val t = Thread(
-                {
-                    val found = try {
-                        TvSeriesScrapeDialog.searchAllCandidatesProgressive(
-                            a = a,
-                            query = baseQuery,
-                            preferAnime = preferAnime,
-                            explicitTargetSeason = resolvedSeason,
-                            onPartial = { partial ->
-                                a.ui.post {
-                                    if (a.isFinishing || ticket != a.generation || mySeq != searchSeq) return@post
-                                    uiState.value = uiState.value.copy(
-                                        loading = false,
-                                        candidates = partial,
-                                        statusText = "已匹配 ${partial.size} 条结果，正在补充更多候选…",
-                                    )
-                                }
-                            },
-                        )
-                    } catch (_: Throwable) {
-                        emptyList()
-                    }
-                    a.ui.post {
-                        if (a.isFinishing || ticket != a.generation || mySeq != searchSeq) return@post
-                        uiState.value = uiState.value.copy(
-                            loading = false,
-                            candidates = found,
-                            statusText = if (found.isEmpty()) "未找到匹配条目，可尝试精简片名重新搜索。" else "共匹配 ${found.size} 条结果，确认键立即绑定",
-                        )
-                    }
-                },
-                "kino-scrape-search",
-            )
-            t.isDaemon = true
-            t.start()
+            activeSearchJob?.cancel()
+            activeSearchJob = com.poixtig.kino.core.KinoCoroutines.launchIo {
+                val found = try {
+                    TvSeriesScrapeDialog.searchAllCandidatesProgressive(
+                        a = a.asActivity(),
+                        query = baseQuery,
+                        preferAnime = preferAnime,
+                        explicitTargetSeason = resolvedSeason,
+                        onPartial = { partial ->
+                            a.uiHandler.post {
+                                if (!a.isHostAlive() || ticket != a.hostGeneration || mySeq != searchSeq) return@post
+                                uiState.value = uiState.value.copy(
+                                    loading = false,
+                                    candidates = partial,
+                                    statusText = "已匹配 ${partial.size} 条结果，正在补充更多候选…",
+                                )
+                            }
+                        },
+                    )
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                com.poixtig.kino.core.KinoCoroutines.onMain {
+                    if (!a.isHostAlive() || ticket != a.hostGeneration || mySeq != searchSeq) return@onMain
+                    uiState.value = uiState.value.copy(
+                        loading = false,
+                        candidates = found,
+                        statusText = if (found.isEmpty()) "未找到匹配条目，可尝试精简片名重新搜索。" else "共匹配 ${found.size} 条结果，确认键立即绑定",
+                    )
+                }
+            }
         }
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-scrape-modal" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -217,11 +214,11 @@ internal object KinoComposeScrapeModal {
                     onApplyCandidate(cand, record, uiState.value.seasonFilter)
                 },
                 onClearOverride = {
-                    SeriesScrapeStore.remove(a, siteKey, videoId, rawTitle)
-                    ImmersivePoster.invalidateCachedBackdrop(a, rawTitle, video.year)
+                    SeriesScrapeStore.remove(a.asActivity(), siteKey, videoId, rawTitle)
+                    ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), rawTitle, video.year)
                     TvEpisodeMetadata.clearCache()
                     clearComposeEpisodeMetaCache()
-                    a.toast("已清除手动刮削绑定")
+                    a.showToast("已清除手动刮削绑定")
                     dlg.dismiss()
                     onUpdated?.run()
                 },
@@ -236,7 +233,10 @@ internal object KinoComposeScrapeModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        dlg.setOnDismissListener { focusToken?.restore() }
+        dlg.setOnDismissListener {
+            activeSearchJob?.cancel()
+            focusToken?.restore()
+        }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "series-scrape-modal")
         dlg.show()
         dlg.window?.let { win ->
@@ -247,13 +247,13 @@ internal object KinoComposeScrapeModal {
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN,
             )
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
         }
-        a.ui.post {
-            if (dlg.isShowing && !a.isFinishing && ticket == a.generation && searchSeq == 0) {
+        a.uiHandler.post {
+            if (dlg.isShowing && a.isHostAlive() && ticket == a.hostGeneration && searchSeq == 0) {
                 executeSearch(defaultQuery, inferredSeason)
             }
         }
@@ -263,7 +263,7 @@ internal object KinoComposeScrapeModal {
 
 @Composable
 private fun ScrapeModalContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: ComposeScrapeUiState,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
@@ -469,7 +469,7 @@ private fun ScrapeModalContent(
 
 @Composable
 private fun ScrapeCandidateRow(
-    activity: MainActivity,
+    activity: KinoAppHost,
     cand: TvSeriesScrapeDialog.MediaCandidate,
     isCurrent: Boolean,
     seasonFilter: Int,
@@ -542,8 +542,8 @@ private fun ScrapeCandidateRow(
             KinoPosterImage(
                 activity = activity,
                 url = cand.posterUrl,
-                targetWidthPx = activity.dp(52f),
-                targetHeightPx = activity.dp(74f),
+                targetWidthPx = activity.dpPx(52f),
+                targetHeightPx = activity.dpPx(74f),
                 modifier = Modifier.fillMaxSize(),
             )
         }

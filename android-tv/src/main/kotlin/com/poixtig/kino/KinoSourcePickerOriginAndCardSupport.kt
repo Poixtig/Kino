@@ -5,6 +5,7 @@ package com.poixtig.kino
 import android.graphics.drawable.GradientDrawable
 import android.text.TextPaint
 import kotlin.math.max
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Origin capture, adaptive site column measurement, and card drawable helpers extracted from
@@ -61,15 +62,18 @@ internal object KinoSourcePickerOriginAndCardSupport {
 
     @JvmStatic
     fun makeCardDrawable(
-        a: MainActivity,
+        a: KinoAppHost,
         fill: Int,
         stroke: Int,
         strokeDp: Int,
         radiusDp: Int,
     ): GradientDrawable {
-        val d = a.bg(fill, radiusDp.toFloat())
+        val d = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = a.dpPx(radiusDp.toFloat()).toFloat()
+        }
         if (strokeDp > 0 && stroke != 0) {
-            d.setStroke(max(1, a.dp(strokeDp.toFloat())), stroke)
+            d.setStroke(max(1, a.dpPx(strokeDp.toFloat())), stroke)
         }
         return d
     }

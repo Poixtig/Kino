@@ -13,7 +13,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.SocketTimeoutException
@@ -24,10 +24,9 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import javax.net.ssl.HttpsURLConnection
 
 /**
- * TMDB DoH IP-override connection pool, bad-IP cooldown tracking, bounded OkHttp/HttpURLConnection
+ * TMDB DoH IP-override connection pool, bad-IP cooldown tracking, bounded OkHttp
  * JSON & image fetching, and connectivity probe extracted from [TvTmdbArtworkClient].
  */
 internal object TvTmdbHttpSupport {
@@ -66,86 +65,6 @@ internal object TvTmdbHttpSupport {
         if (last != null) {
             markHostIpFailed(host, last)
         }
-    }
-
-    /**
-     * Opens an HTTP/HTTPS connection with built-in DoH resolution (delegated to
-     * [Cms.resolveViaDoh]) and API 23 ISRG Root X1 trust support. Never embeds literal DNS
-     * resolver IPs.
-     */
-    @JvmStatic
-    @Throws(IOException::class)
-    fun openDohConnection(
-        url: URL,
-        preferDohFirst: Boolean,
-        connectMs: Int,
-        readMs: Int
-    ): HttpURLConnection {
-        Cms.ensureApi23RootTrust()
-        val host = url.host
-        var overrideIp: InetAddress? = null
-        if (preferDohFirst && !host.isNullOrEmpty()) {
-            val lower = host.lowercase(Locale.ROOT)
-            val now = System.currentTimeMillis()
-            val good = TvTmdbArtworkClient.GOOD_HOST_IP[lower]
-            if (good != null && !isBadIp(lower, good, now)) {
-                overrideIp = good
-            } else {
-                val resolved = Cms.resolveViaDoh(host)
-                if (resolved != null) {
-                    for (ip in resolved) {
-                        if (ip != null && !isBadIp(lower, ip, now)) {
-                            overrideIp = ip
-                            break
-                        }
-                    }
-                    if (overrideIp == null && resolved.isNotEmpty()) {
-                        overrideIp = resolved[0]
-                    }
-                }
-            }
-            if (overrideIp != null) {
-                TvTmdbArtworkClient.LAST_HOST_IP[lower] = overrideIp
-            }
-        }
-        val conn = openConnectionWithIpOverride(url, overrideIp)
-        conn.connectTimeout = connectMs
-        conn.readTimeout = readMs
-        return conn
-    }
-
-    @Throws(IOException::class)
-    private fun openConnectionWithIpOverride(url: URL, overrideIp: InetAddress?): HttpURLConnection {
-        if (overrideIp == null) {
-            return ProxyAddress.openHttpConnection(url)
-        }
-        val originalHost = url.host
-        val port = url.port
-        val ipLiteral =
-            if (overrideIp is Inet6Address) "[${overrideIp.hostAddress}]"
-            else overrideIp.hostAddress
-        val hostHeader =
-            if (port >= 0 && port != url.defaultPort) "$originalHost:$port"
-            else originalHost
-        if ("https".equals(url.protocol, ignoreCase = true)) {
-            val rewritten = URL("https", ipLiteral, port, url.file)
-            val https = ProxyAddress.openHttpConnection(rewritten) as HttpsURLConnection
-            var baseFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
-            if (Build.VERSION.SDK_INT < 24) {
-                val compat = Cms.buildCompositeIsrgSocketFactory()
-                if (compat != null) baseFactory = compat
-            }
-            https.sslSocketFactory = Cms.SniOverrideSocketFactory(baseFactory, originalHost)
-            https.setHostnameVerifier { _, session ->
-                HttpsURLConnection.getDefaultHostnameVerifier().verify(originalHost, session)
-            }
-            https.setRequestProperty("Host", hostHeader)
-            return https
-        }
-        val rewritten = URL("http", ipLiteral, port, url.file)
-        val http = ProxyAddress.openHttpConnection(rewritten)
-        http.setRequestProperty("Host", hostHeader)
-        return http
     }
 
     @JvmStatic
@@ -344,41 +263,39 @@ internal object TvTmdbHttpSupport {
         } catch (_: Exception) {
             return null
         }
-        // Non-TMDB URLs (e.g. Emby / local server): use standard HttpURLConnection with headers
+        // Non-TMDB URLs (e.g. Emby / local server): route through shared KinoHttpClient pool
         for (hop in 0 until 4) {
-            var conn: HttpURLConnection? = null
             try {
                 val u = URL(currentUrl)
-                conn = ProxyAddress.openHttpConnection(u)
-                conn.connectTimeout = connectMs
-                conn.readTimeout = readMs
-                RequestScope.attach(conn)
-                conn.instanceFollowRedirects = false
-                conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,*/*;q=0.8")
-                conn.setRequestProperty("User-Agent", Cms.USER_AGENT)
+                val reqHeaders = LinkedHashMap<String, String>()
+                reqHeaders["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
+                reqHeaders["User-Agent"] = Cms.USER_AGENT
                 val embyHeaders = ImageLoader.resolveEmbyImageHeaders(ctx, currentUrl)
                 for ((k, v) in embyHeaders) {
-                    conn.setRequestProperty(k, v)
+                    reqHeaders[k] = v
                 }
-                ImageLoader.applyArtworkHeaders(conn, currentUrl, embyHeaders)
-                val code = conn.responseCode
+                ImageLoader.applyArtworkHeaders(reqHeaders, currentUrl, embyHeaders)
+                val resp = KinoHttpClient.get(
+                    url = currentUrl,
+                    headers = reqHeaders,
+                    connectMs = connectMs,
+                    readMs = readMs,
+                    maxBytes = MAX_IMAGE_BYTES,
+                    followRedirects = false,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                )
+                val code = resp.code
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location")
-                    if (loc.isNullOrBlank()) return null
+                    val loc = resp.location
+                    if (loc.isBlank()) return null
                     currentUrl = URL(u, loc.trim()).toString()
                     continue
                 }
                 if (code !in 200..299) return null
-                conn.inputStream.use { stream ->
-                    return readBoundedBytes(stream, MAX_IMAGE_BYTES)
-                }
+                return resp.body
             } catch (_: Exception) {
                 return null
-            } finally {
-                if (conn != null) {
-                    RequestScope.detach(conn)
-                    conn.disconnect()
-                }
             }
         }
         return null

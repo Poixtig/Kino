@@ -64,7 +64,7 @@ import com.poixtig.kino.LiveCatalog
 import com.poixtig.kino.LiveController
 import com.poixtig.kino.LiveEpgService
 import com.poixtig.kino.LivePreferences
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoPlaybackHost
 import com.poixtig.kino.PlaybackController
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
@@ -93,22 +93,16 @@ internal object KinoComposeLiveChannelDrawer {
         activeDialogRef = null
     }
 
-    fun show(a: MainActivity): Dialog? {
-        if (a.isFinishing || a.liveSession == null) return null
+    fun show(a: KinoPlaybackHost): Dialog? {
+        if (!a.isHostAlive() || a.activeLiveSession == null) return null
         dismissIfShowing()
 
-        if (a.controlsVisible) {
-            PlaybackController.showControls(a, false)
-        }
-        a.playbackControls?.let { pc ->
-            pc.dialogOpen = true
-            pc.hideButtonTooltip(true)
-        }
+        a.beginLiveDrawerOverlay()
 
-        val session = a.liveSession ?: return null
-        LivePreferences.refreshSession(a, session)
+        val session = a.activeLiveSession ?: return null
+        a.refreshLiveSession(session)
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-live-drawer" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -117,9 +111,9 @@ internal object KinoComposeLiveChannelDrawer {
         val groupsRefreshTick = mutableIntStateOf(0)
         var focusToken: TvDialogFocusCoordinator.Token? = null
 
-        LiveController.ensureEpgGuideAsync(a, session) {
+        a.ensureLiveEpgGuideAsync(session) {
             if (dlg.isShowing) {
-                a.ui.post { epgRefreshTick.intValue++ }
+                a.uiHandler.post { epgRefreshTick.intValue++ }
             }
         }
 
@@ -129,29 +123,29 @@ internal object KinoComposeLiveChannelDrawer {
                 epgTick = epgRefreshTick.intValue,
                 groupsTick = groupsRefreshTick.intValue,
                 onSelectChannel = { ch ->
-                    val src = a.liveSession?.source
+                    val src = a.activeLiveSession?.source
                     dlg.dismiss()
                     if (src != null && ch.streams.isNotEmpty()) {
-                        LiveController.playLive(a, src, ch, ch.streams[0])
+                        a.playLiveChannel(src, ch, ch.streams[0])
                     }
                 },
                 onToggleFavorite = { ch ->
-                    val nowFav = LivePreferences.toggleFavorite(a, ch)
-                    a.liveSession?.let { LivePreferences.refreshSession(a, it) }
+                    val nowFav = a.toggleLiveFavorite(ch)
+                    a.activeLiveSession?.let { a.refreshLiveSession(it) }
                     groupsRefreshTick.intValue++
-                    a.toast(if (nowFav) "已收藏 ${ch.name}" else "已取消收藏 ${ch.name}")
+                    a.showToast(if (nowFav) "已收藏 ${ch.name}" else "已取消收藏 ${ch.name}")
                 },
                 onSwitchStream = {
                     dlg.dismiss()
-                    LiveController.chooseLiveStream(a)
+                    a.chooseLiveStream()
                 },
                 onOpenQrReorder = { groupName ->
-                    val groupChannels = a.liveSession?.groups
+                    val groupChannels = a.activeLiveSession?.groups
                         ?.firstOrNull { it.name == groupName }
                         ?.channels
                         ?: emptyList()
-                    TvLiveChannelDrawer.showOrderQrDialog(a, groupName, groupChannels) {
-                        a.liveSession?.let { LivePreferences.refreshSession(a, it) }
+                    a.showLiveOrderQrDialog(groupName, groupChannels) {
+                        a.activeLiveSession?.let { a.refreshLiveSession(it) }
                         groupsRefreshTick.intValue++
                     }
                 },
@@ -179,11 +173,7 @@ internal object KinoComposeLiveChannelDrawer {
             if (activeDialogRef?.get() === dlg) {
                 activeDialogRef = null
             }
-            a.playbackControls?.let { pc ->
-                if (pc.activeDialog == null || pc.activeDialog?.isShowing != true) {
-                    pc.dialogOpen = false
-                }
-            }
+            a.endLiveDrawerOverlay()
         }
         focusToken = TvDialogFocusCoordinator.acquire(a, dlg)
         activeDialogRef = WeakReference(dlg)
@@ -194,7 +184,7 @@ internal object KinoComposeLiveChannelDrawer {
 
 @Composable
 private fun LiveChannelDrawerContent(
-    activity: MainActivity,
+    activity: KinoPlaybackHost,
     epgTick: Int,
     groupsTick: Int,
     onSelectChannel: (LiveCatalog.Channel) -> Unit,
@@ -203,12 +193,12 @@ private fun LiveChannelDrawerContent(
     onOpenQrReorder: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val session = activity.liveSession
+    val session = activity.activeLiveSession
     val groups = remember(groupsTick, session) {
         session?.groups?.toList().orEmpty()
     }
     val favorites = remember(groupsTick) {
-        LivePreferences.loadFavorites(activity)
+        activity.loadLiveFavorites()
     }
     val playingChannel = remember(groupsTick, session) {
         val s = session
@@ -383,7 +373,7 @@ private fun LiveChannelDrawerContent(
 
 @Composable
 private fun LiveGroupPill(
-    activity: MainActivity,
+    activity: KinoPlaybackHost,
     name: String,
     count: Int,
     selected: Boolean,
@@ -446,7 +436,7 @@ private fun LiveGroupPill(
 
 @Composable
 private fun LiveChannelRow(
-    activity: MainActivity,
+    activity: KinoPlaybackHost,
     indexLabel: String,
     channelName: String,
     streamCount: Int,
@@ -544,7 +534,7 @@ private fun LiveChannelRow(
 
 @Composable
 private fun LiveEpgDetailPane(
-    activity: MainActivity,
+    activity: KinoPlaybackHost,
     channel: LiveCatalog.Channel?,
     activeGroupName: String,
     epgTick: Int,
@@ -554,7 +544,7 @@ private fun LiveEpgDetailPane(
     onOpenQrReorder: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val guide = activity.liveSession?.epgGuide
+    val guide = activity.activeLiveSession?.epgGuide
     val nowMs = remember(epgTick, channel) { System.currentTimeMillis() }
     val nowProg: LiveEpgService.Program? = remember(guide, channel, epgTick) {
         if (guide == null || channel == null) null
@@ -565,7 +555,7 @@ private fun LiveEpgDetailPane(
         else guide.upcomingPrograms(channel.id, channel.options["tvg-name"], channel.name, nowMs, 1).firstOrNull()
     }
     val isFav = remember(channel, groupsTick) {
-        channel != null && LivePreferences.isFavorite(LivePreferences.loadFavorites(activity), channel)
+        channel != null && LivePreferences.isFavorite(activity.loadLiveFavorites(), channel)
     }
     val progress = remember(nowProg, nowMs) {
         if (nowProg != null && nowProg.stopMs > nowProg.startMs) {

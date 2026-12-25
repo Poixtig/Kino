@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -14,7 +15,6 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import kotlin.math.abs
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Tier-1 TMDB v3/v4 artwork & ClearLogo resolver.
@@ -255,17 +256,11 @@ object TvTmdbArtworkClient {
                 return Dns.SYSTEM.lookup(hostname)
                 }
             }
-            val okSeq = AtomicInteger(1)
-            val okExec =
-                ThreadPoolExecutor(
-                    0,
-                    16,
-                    30L,
-                    TimeUnit.SECONDS,
-                    SynchronousQueue()
-                ) { r ->
-                    Thread(r, "tmdb-okhttp-${okSeq.getAndIncrement()}").apply { isDaemon = true }
-                }
+            val okExec = KinoExecutors.newOkHttpPool(
+                namePrefix = "tmdb-okhttp",
+                maxThreads = 16,
+                keepAliveSeconds = 30L,
+            )
             val dispatcher = Dispatcher(okExec).apply {
                 maxRequests = 16
                 maxRequestsPerHost = 8
@@ -1922,15 +1917,6 @@ object TvTmdbArtworkClient {
     }
 
     @JvmStatic
-    @Throws(IOException::class)
-    fun openDohConnection(
-        url: URL,
-        preferDohFirst: Boolean,
-        connectMs: Int,
-        readMs: Int
-    ): HttpURLConnection = TvTmdbHttpSupport.openDohConnection(url, preferDohFirst, connectMs, readMs)
-
-    @JvmStatic
     fun shouldUseDohForHost(host: String?): Boolean =
         TvTmdbHttpSupport.shouldUseDohForHost(host)
 
@@ -1976,7 +1962,7 @@ object TvTmdbArtworkClient {
 
     @JvmStatic
     @JvmOverloads
-    fun showSettingsDialog(a: MainActivity, onSaved: Runnable? = null) {
+    fun showSettingsDialog(a: KinoAppHost, onSaved: Runnable? = null) {
         KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved)
     }
 }

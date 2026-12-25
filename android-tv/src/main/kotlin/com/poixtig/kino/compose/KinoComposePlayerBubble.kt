@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.PlayerBubble
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
@@ -58,7 +58,7 @@ import com.poixtig.kino.TvRemoteDialog
 internal object KinoComposePlayerBubble {
 
     fun showStructured(
-        a: MainActivity,
+        a: KinoAppHost,
         title: String?,
         statusBanner: String?,
         rows: List<PlayerBubble.Row>,
@@ -68,7 +68,7 @@ internal object KinoComposePlayerBubble {
         message: String?,
         onCancelBack: Runnable?,
     ): Dialog {
-        val dlg = TvRemoteDialog(a)
+        val dlg = TvRemoteDialog(a.asActivity())
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -142,7 +142,7 @@ internal object KinoComposePlayerBubble {
             }
         }
 
-        val cv = KinoComposeHostBridge.createComposeView(a) {
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             PlayerBubbleOverlayContent(
                 activity = a,
                 title = resolvedTitle,
@@ -191,7 +191,7 @@ internal object KinoComposePlayerBubble {
 
 @Composable
 private fun PlayerBubbleOverlayContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     title: String,
     statusBanner: String,
     message: String,
@@ -334,7 +334,7 @@ private fun PlayerBubbleOverlayContent(
 
 @Composable
 private fun PlayerBubbleOptionRow(
-    activity: MainActivity,
+    activity: KinoAppHost,
     label: String,
     checked: Boolean,
     isActive: Boolean,

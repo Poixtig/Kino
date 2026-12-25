@@ -8,14 +8,16 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
+import android.graphics.drawable.GradientDrawable
 
 /** Local URL keyboard; hardware keyboards and paste remain available. */
 internal class AddressInput @JvmOverloads constructor(
-    @JvmField val a: MainActivity,
+    @JvmField val a: KinoAppHost,
     hint: String?,
     value: String?,
     allowMultiline: Boolean = false,
-) : LinearLayout(a) {
+) : LinearLayout(a.asActivity()) {
     @JvmField val input: EditText
     @JvmField var upper: Boolean = false
     @JvmField val keys: LinearLayout
@@ -25,7 +27,7 @@ internal class AddressInput @JvmOverloads constructor(
         orientation = VERTICAL
         clipChildren = false
         clipToPadding = false
-        input = EditText(a).apply {
+        input = EditText(a.asActivity()).apply {
             tag = "address-input"
             if (allowMultiline) {
                 isSingleLine = false
@@ -40,12 +42,12 @@ internal class AddressInput @JvmOverloads constructor(
                 inputType = 17
             }
             textSize = 16f
-            setTextColor(MainActivity.WHITE)
-            setHintTextColor(MainActivity.MUTED)
+            setTextColor(0xfff5f5f7.toInt())
+            setHintTextColor(0xffa1a1aa.toInt())
             this.hint = hint
             UiCompat.setShowSoftInputOnFocus(this, false)
-            setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-            background = a.bg(0xff36363e.toInt(), 16f)
+            setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+            background = addrBg(a, 0xff36363e.toInt(), 16f)
             setOnFocusChangeListener { _, f ->
                 FocusMotion.style(
                     a,
@@ -54,8 +56,8 @@ internal class AddressInput @JvmOverloads constructor(
                     0xff36363e.toInt(),
                     0xff41414a.toInt(),
                     16,
-                    MainActivity.WHITE,
-                    MainActivity.WHITE,
+                    0xfff5f5f7.toInt(),
+                    0xfff5f5f7.toInt(),
                     true,
                     1.005f,
                 )
@@ -65,7 +67,7 @@ internal class AddressInput @JvmOverloads constructor(
             isLongClickable = false
             setTextIsSelectable(false)
         }
-        error = a.text("", 12f, 0xffffb4ad.toInt())
+        error = addrText(a, "", 12f, 0xffffb4ad.toInt())
         val qrLabel = if (hint != null && hint.contains("wallpaper")) "壁纸图片地址" else "配置地址（支持多行）"
         val inputRow = TvQrInputHelper.wrap(a, input, qrLabel, allowMultiline, false, false) {
             error.text = ""
@@ -74,11 +76,11 @@ internal class AddressInput @JvmOverloads constructor(
             inputRow,
             LayoutParams(
                 -1,
-                if (a.isTvDevice() || allowMultiline) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(48f),
+                if (a.isTvMode() || allowMultiline) ViewGroup.LayoutParams.WRAP_CONTENT else a.dpPx(48f),
             ),
         )
         addView(error)
-        keys = a.vertical()
+        keys = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         addView(keys)
         rebuild(allowMultiline)
     }
@@ -100,13 +102,13 @@ internal class AddressInput @JvmOverloads constructor(
     @JvmOverloads
     fun rebuild(allowMultiline: Boolean = false) {
         keys.removeAllViews()
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             val chars =
                 if (upper) "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+@"
                 else "abcdefghijklmnopqrstuvwxyz0123456789:/.-_?=&%#+@"
             var i = 0
             while (i < chars.length) {
-                val row = a.row()
+                val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
                 keys.addView(row)
                 val end = minOf(chars.length, i + 12)
                 for (j in i until end) {
@@ -116,9 +118,9 @@ internal class AddressInput @JvmOverloads constructor(
                 i += 12
             }
         }
-        val row = a.row()
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         keys.addView(row)
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             key(row, "大小写") {
                 upper = !upper
                 rebuild(allowMultiline)
@@ -137,30 +139,44 @@ internal class AddressInput @JvmOverloads constructor(
     }
 
     fun key(row: LinearLayout, label: String, action: Runnable) {
-        val button: Button = a.button(label, "address-key:$label", action)
+        val button: Button = a.makeHostButton(label, "address-key:$label", action)
         button.textSize = 14f
         button.minWidth = 0
         button.minimumWidth = 0
         button.minHeight = 0
         button.minimumHeight = 0
-        button.setPadding(a.dp(2f), 0, a.dp(2f), 0)
-        button.background = a.bg(0xff37373f.toInt(), 12f)
+        button.setPadding(a.dpPx(2f), 0, a.dpPx(2f), 0)
+        button.background = addrBg(a, 0xff37373f.toInt(), 12f)
         button.setOnFocusChangeListener { _, f ->
             FocusMotion.style(
                 a,
                 button,
                 f,
                 0xff37373f.toInt(),
-                MainActivity.WHITE,
+                0xfff5f5f7.toInt(),
                 12,
-                MainActivity.WHITE,
-                MainActivity.DARK,
+                0xfff5f5f7.toInt(),
+                0xff101013.toInt(),
                 false,
                 1.02f,
             )
         }
-        val size = LayoutParams(0, a.dp(32f), 1f)
-        size.setMargins(a.dp(2f), a.dp(2f), a.dp(2f), a.dp(2f))
+        val size = LayoutParams(0, a.dpPx(32f), 1f)
+        size.setMargins(a.dpPx(2f), a.dpPx(2f), a.dpPx(2f), a.dpPx(2f))
         row.addView(button, size)
     }
+
+    private fun addrBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = host.dpPx(radius).toFloat()
+        }
+
+    private fun addrText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

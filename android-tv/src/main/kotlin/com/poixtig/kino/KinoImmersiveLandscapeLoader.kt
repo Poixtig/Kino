@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import android.graphics.Bitmap
 import android.widget.ImageView
 
@@ -13,13 +15,13 @@ import android.widget.ImageView
 object KinoImmersiveLandscapeLoader {
 
     private fun isStillValid(
-        a: MainActivity,
+        a: KinoAppHost,
         generation: Int,
         requestSeq: IntArray?,
         token: Int,
         detailOwner: ImmersivePoster? = null,
     ): Boolean {
-        if (generation != a.generation || a.isFinishing || a.isDestroyed) return false
+        if (generation != a.hostGeneration || !a.isHostAlive()) return false
         if (requestSeq != null && requestSeq.isNotEmpty() && token != requestSeq[0]) return false
         if (detailOwner != null && token != detailOwner.hdRevision) return false
         return true
@@ -27,7 +29,7 @@ object KinoImmersiveLandscapeLoader {
 
     @JvmStatic
     fun prewarmArtworkAndLogo(
-        a: MainActivity?,
+        a: KinoAppHost?,
         item: Cms.Video?,
         viewWidthPx: Int,
         viewHeightPx: Int,
@@ -39,14 +41,14 @@ object KinoImmersiveLandscapeLoader {
         val cleanYear = ImmersivePoster.extractFourDigitYear(item.year)
         val likelyTvSeries = "电影" != item.tag
         if (ImmersivePoster.hasWideBackdropInCache(item)) {
-            val b = ImmersivePoster.peekResolvedArtwork(a, item)
+            val b = ImmersivePoster.peekResolvedArtwork(a.asActivity(), item)
             if (b != null && !b.logoUrl.isNullOrEmpty()) {
                 ImageLoader.loadTransparentArtworkBitmap(
                     a,
                     b.logoUrl,
-                    a.dp(480f),
-                    a.dp(96f),
-                    a.generation,
+                    a.dpPx(480f),
+                    a.dpPx(96f),
+                    a.hostGeneration,
                     0,
                     null,
                 ) { bmp -> TvClearLogoResolver.rememberCachedLogoBitmap(b.logoUrl, bmp) }
@@ -67,7 +69,7 @@ object KinoImmersiveLandscapeLoader {
 
     @JvmStatic
     fun launchAsyncClearLogoBackfill(
-        a: MainActivity?,
+        a: KinoAppHost?,
         item: Cms.Video?,
         siteKey: String?,
         cleanTitle: String?,
@@ -95,7 +97,7 @@ object KinoImmersiveLandscapeLoader {
             TvClearLogoResolver.LOGO_POOL.execute {
                 if (!isStillValid(a, generation, requestSeq, token, detailOwner)) return@execute
                 val logoUri = TvClearLogoResolver.resolveClearLogoSync(
-                    a,
+                    a.asActivity(),
                     safeSiteKey,
                     item,
                     cleanTitle,
@@ -107,7 +109,7 @@ object KinoImmersiveLandscapeLoader {
                 if (TvClearLogoResolver.isCurrentSelection(cleanTitle, safeYear, logoUri)) {
                     ImmersivePoster.mergeResolvedLogoIntoBundle(cleanTitle, safeYear, logoUri)
                 }
-                a.ui?.post {
+                a.uiHandler.post {
                     if (!isStillValid(a, generation, requestSeq, token, detailOwner)) return@post
                     heroCallback?.onHeroLogo(logoUri)
                     directLogoListener?.onLogoResolved(logoUri)
@@ -120,7 +122,7 @@ object KinoImmersiveLandscapeLoader {
 
     @JvmStatic
     fun loadOfficialLandscapeInto(
-        a: MainActivity?,
+        a: KinoAppHost?,
         item: Cms.Video?,
         target: ImageView?,
         requestSeq: IntArray?,
@@ -143,7 +145,7 @@ object KinoImmersiveLandscapeLoader {
 
     @JvmStatic
     fun loadOfficialLandscapeInto(
-        a: MainActivity?,
+        a: KinoAppHost?,
         item: Cms.Video?,
         target: ImageView?,
         requestSeq: IntArray?,
@@ -157,20 +159,20 @@ object KinoImmersiveLandscapeLoader {
         val cleanTitle = ImmersivePoster.normalizeTitleForBackdrop(item.title)
         if (cleanTitle.isNullOrEmpty()) return
         if (item.poster?.contains("fixture.test") == true) return
-        ImmersivePoster.prewarmDiskIndexAsync(a)
+        ImmersivePoster.prewarmDiskIndexAsync(a.asActivity())
 
         val cleanYear = ImmersivePoster.extractFourDigitYear(item.year).orEmpty()
         val cacheKey = ImmersivePoster.wideCacheKey(cleanTitle, cleanYear)
         val artCb = colorsCallback as? ImmersivePoster.HeroArtworkCallback
 
-        val generation = a.generation
+        val generation = a.hostGeneration
         val likelyTvSeries = "电影" != item.tag
 
         var memWide: Bitmap? = ImmersivePoster.WIDE_MEM_CACHE.get(cacheKey)
         if ((memWide == null || memWide.isRecycled) && cleanYear.isNotEmpty()) {
             memWide = ImmersivePoster.WIDE_MEM_CACHE.get(ImmersivePoster.wideCacheKey(cleanTitle, ""))
         }
-        val memBundle = ImmersivePoster.peekResolvedArtwork(a, item)
+        val memBundle = ImmersivePoster.peekResolvedArtwork(a.asActivity(), item)
         if (target != null && memWide != null && !memWide.isRecycled) {
             ImmersivePoster.activeHeroFuture?.cancel(false)
             ImmersivePoster.activeHeroFuture = null
@@ -204,7 +206,7 @@ object KinoImmersiveLandscapeLoader {
             }
             var memLogo = memBundle?.logoUrl.orEmpty()
             if (memLogo.isEmpty()) {
-                memLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear).orEmpty()
+                memLogo = TvClearLogoResolver.peekCachedLogoUrl(a.asActivity(), cleanTitle, cleanYear).orEmpty()
             }
             if (memLogo.isNotEmpty()) {
                 artCb?.onHeroLogo(memLogo)
@@ -238,14 +240,14 @@ object KinoImmersiveLandscapeLoader {
             if (bundleLogo.isNotEmpty()) {
                 bundleLogo
             } else {
-                TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear).orEmpty()
+                TvClearLogoResolver.peekCachedLogoUrl(a.asActivity(), cleanTitle, cleanYear).orEmpty()
             }
         } else {
             ""
         }
         if (preCachedLogo.isNotEmpty() && artCb != null) {
             artCb.onHeroLogo(preCachedLogo)
-        } else if (artCb != null && !TvTmdbArtworkClient.hasValidApiKey(a)) {
+        } else if (artCb != null && !TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
             // Without TMDB key, start ClearLogo search in parallel instead of waiting for backdrop race
             launchAsyncClearLogoBackfill(
                 a,
@@ -268,7 +270,7 @@ object KinoImmersiveLandscapeLoader {
         } else {
             ImmersivePoster.LogoListener { earlyUrl ->
                 if (earlyUrl.isNullOrEmpty()) return@LogoListener
-                a.ui?.post {
+                a.uiHandler.post {
                     if (isStillValid(a, generation, requestSeq, token)) {
                         artCb.onHeroLogo(earlyUrl)
                     }
@@ -293,7 +295,7 @@ object KinoImmersiveLandscapeLoader {
                 if (res == null || res.wide == null || res.wide.isRecycled) {
                     val logoOnly = res?.logoUrl.orEmpty()
                     if (artCb != null && logoOnly.isNotEmpty()) {
-                        a.ui?.post {
+                        a.uiHandler.post {
                             if (isStillValid(a, generation, requestSeq, token)) {
                                 artCb.onHeroLogo(logoOnly)
                             }
@@ -322,8 +324,8 @@ object KinoImmersiveLandscapeLoader {
                         ImageLoader.loadTransparentArtworkBitmap(
                             a,
                             resLogo,
-                            a.dp(480f),
-                            a.dp(96f),
+                            a.dpPx(480f),
+                            a.dpPx(96f),
                             generation,
                             0,
                             null,
@@ -342,7 +344,7 @@ object KinoImmersiveLandscapeLoader {
                 val c0 = res.leftColor
                 val c1 = res.rightColor
                 val resolvedLogo = res.logoUrl.orEmpty()
-                a.ui?.post {
+                a.uiHandler.post {
                     if (!isStillValid(a, generation, requestSeq, token) || wideBmp.isRecycled) {
                         return@post
                     }

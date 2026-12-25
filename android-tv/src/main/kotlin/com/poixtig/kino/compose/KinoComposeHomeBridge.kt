@@ -9,7 +9,7 @@ import com.poixtig.kino.HomeScreen
 
 /**
  * Thin lifecycle host mounting [KinoComposeHomeScreen] driven by [KinoHomeStateController]
- * directly beneath [com.poixtig.kino.HomeDock] in [MainActivity.root].
+ * directly beneath [com.poixtig.kino.HomeDock] in [com.poixtig.kino.core.KinoAppHost.hostRootView].
  */
 internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     val stateController: KinoHomeStateController = KinoHomeStateController(host)

@@ -9,9 +9,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
 
 /** A local marking transaction. Player control, persistence and global key routing belong to A. */
-internal class TvMarkerOverlay(a: MainActivity, private val listener: Listener) : FrameLayout(a) {
+internal class TvMarkerOverlay(a: KinoAppHost, private val listener: Listener) : FrameLayout(a.asActivity()) {
     interface Listener {
         fun confirm(intro: Boolean, selectedTimeMs: Long, durationMs: Long)
         fun cancel()
@@ -151,35 +152,35 @@ internal class TvMarkerOverlay(a: MainActivity, private val listener: Listener) 
         UiCompat.setDefaultFocusHighlightEnabled(this, false)
         isFocusable = true
         isFocusableInTouchMode = true
-        val card = a.vertical()
-        card.setPadding(a.dp(22f), a.dp(12f), a.dp(22f), a.dp(12f))
+        val card = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
+        card.setPadding(a.dpPx(22f), a.dpPx(12f), a.dpPx(22f), a.dpPx(12f))
         card.background =
-            TvSurface.rounded(0xe61b2528.toInt(), a.dp(25f).toFloat(), 0x33ffffff, a.dp(1f))
+            TvSurface.rounded(0xe61b2528.toInt(), a.dpPx(25f).toFloat(), 0x33ffffff, a.dpPx(1f))
         val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.RIGHT or Gravity.BOTTOM)
-        lp.setMargins(a.dp(32f), 0, a.dp(48f), a.dp(78f))
+        lp.setMargins(a.dpPx(32f), 0, a.dpPx(48f), a.dpPx(78f))
         addView(card, lp)
-        status = a.text("正在暂停…", 15f, TvTheme.MUTED)
+        status = markerText(a, "正在暂停…", 15f, TvTheme.MUTED)
         card.addView(status)
-        choices = a.text("片头结束     片尾开始", 20f, TvTheme.TEXT)
+        choices = markerText(a, "片头结束     片尾开始", 20f, TvTheme.TEXT)
         choices.setTypeface(null, Typeface.BOLD)
         val choiceLp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         )
-        choiceLp.topMargin = a.dp(6f)
+        choiceLp.topMargin = a.dpPx(6f)
         card.addView(choices, choiceLp)
-        progress = ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal)
+        progress = ProgressBar(a.asActivity(), null, android.R.attr.progressBarStyleHorizontal)
         progress.max = 1000
         progress.isFocusable = false
-        val progressLp = LinearLayout.LayoutParams(a.dp(340f), a.dp(8f))
-        progressLp.topMargin = a.dp(10f)
+        val progressLp = LinearLayout.LayoutParams(a.dpPx(340f), a.dpPx(8f))
+        progressLp.topMargin = a.dpPx(10f)
         card.addView(progress, progressLp)
-        hint = a.text("← → 选择    ↓ 调整时间    OK 记录    返回 取消", 12f, TvTheme.MUTED)
+        hint = markerText(a, "← → 选择    ↓ 调整时间    OK 记录    返回 取消", 12f, TvTheme.MUTED)
         val hintLp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT,
         )
-        hintLp.topMargin = a.dp(8f)
+        hintLp.topMargin = a.dpPx(8f)
         card.addView(hint, hintLp)
     }
 
@@ -248,4 +249,12 @@ internal class TvMarkerOverlay(a: MainActivity, private val listener: Listener) 
             hint.text = "请选择片内时间    ↓ 调整时间    返回 取消"
         }
     }
+
+    private fun markerText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

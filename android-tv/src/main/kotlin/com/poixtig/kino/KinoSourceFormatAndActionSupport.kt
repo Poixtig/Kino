@@ -18,9 +18,9 @@ import org.json.JSONObject
 internal object KinoSourceFormatAndActionSupport {
 
     @JvmStatic
-    fun siteSupportSummary(a: MainActivity, cfg: Cms.Config?, s: Cms.Site?): String {
+    fun siteSupportSummary(a: com.poixtig.kino.core.KinoAppHost, cfg: Cms.Config?, s: Cms.Site?): String {
         if (s == null) return "该线路当前不可用"
-        if (!a.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true) &&
+        if (!a.hostPrefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true) &&
             (CspEngine.eligible(s) || NativePythonEngine.eligible(s) || JsEngine.eligible(s))
         ) {
             return "该线路依赖扩展插件支持，请先在设置中开启“启用来源扩展”。"
@@ -135,11 +135,11 @@ internal object KinoSourceFormatAndActionSupport {
     }
 
     @JvmStatic
-    fun subscriptionAutoUpdateSummary(a: MainActivity?): String {
-        if (a == null || a.prefs == null) return "每天自动检查并更新导入的 HTTP 订阅源"
-        val lastStatus = a.prefs.getString(Prefs.SUBSCRIPTION_LAST_AUTO_STATUS, "") ?: ""
+    fun subscriptionAutoUpdateSummary(a: com.poixtig.kino.core.KinoAppHost?): String {
+        if (a == null) return "每天自动检查并更新导入的 HTTP 订阅源"
+        val lastStatus = a.hostPrefs.getString(Prefs.SUBSCRIPTION_LAST_AUTO_STATUS, "") ?: ""
         if (lastStatus.isNotEmpty()) return lastStatus
-        val lastTs = a.prefs.getLong(Prefs.SUBSCRIPTION_LAST_AUTO_UPDATE, 0L)
+        val lastTs = a.hostPrefs.getLong(Prefs.SUBSCRIPTION_LAST_AUTO_UPDATE, 0L)
         if (lastTs > 0L) {
             return "上次检查：${formatShortTimestamp(lastTs)} · 点击立即刷新全部订阅"
         }

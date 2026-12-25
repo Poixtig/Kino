@@ -2,16 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import com.poixtig.kino.core.KinoLanServerRuntime
+import com.poixtig.kino.core.KinoHttpClient
 import java.io.Closeable
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.util.Locale
-import java.util.concurrent.Executor
-import java.util.concurrent.RejectedExecutionException
 import java.util.regex.Pattern
+import okhttp3.Call
+import okhttp3.Request
 
 /** Small, bounded random-access reader for public, seekable progressive media. */
 internal class TvPreviewRangeFile @JvmOverloads constructor(
@@ -70,7 +69,7 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
     ) {
         @Volatile internal var available: Int = 8 * 1024 * 1024
         @Volatile internal var cancelledFlag: Boolean = false
-        private var current: HttpURLConnection? = null
+        private var current: Call? = null
         internal var sharedPages: Pages? = null
 
         fun active(): Boolean = !cancelledFlag && available > 0
@@ -79,14 +78,14 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
 
         @Synchronized
         @Throws(IOException::class)
-        fun attach(connection: HttpURLConnection) {
+        fun attach(call: Call) {
             if (cancelledFlag) throw IOException("Preview cancelled")
-            current = connection
+            current = call
         }
 
         @Synchronized
-        fun detach(connection: HttpURLConnection) {
-            if (current === connection) current = null
+        fun detach(call: Call) {
+            if (current === call) current = null
         }
 
         @Synchronized
@@ -96,8 +95,8 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
             current = null
             if (pending != null) {
                 try {
-                    DISCONNECT.execute { pending.disconnect() }
-                } catch (_: RejectedExecutionException) {
+                    pending.cancel()
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -107,11 +106,6 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
         fun charge(bytes: Int) {
             if (cancelledFlag || bytes > available) throw IOException("Preview budget exhausted")
             available -= bytes
-        }
-
-        companion object {
-            private val DISCONNECT: Executor =
-                KinoLanServerRuntime.openSession("kino-preview-disconnect", 1, 32)
         }
     }
 
@@ -186,89 +180,94 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
         var end = at + limit - 1L
         if (length >= 0L) end = minOf(end, length - 1L)
         var currentUrl = url
-        var con = openRangeConnection(currentUrl, at, end)
+        var activeCall: Call? = null
         try {
+            var resp: okhttp3.Response? = null
             var hops = 0
             while (hops < 4) {
-                budget.attach(con)
-                val code = con.responseCode
+                val call = openRangeCall(currentUrl, at, end)
+                activeCall = call
+                budget.attach(call)
+                val step = call.execute()
+                val code = step.code
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = con.getHeaderField("Location") ?: break
-                    budget.detach(con)
-                    con.disconnect()
+                    val loc = step.header("Location")
+                    step.close()
+                    budget.detach(call)
+                    activeCall = null
+                    if (loc == null) throw IOException("Range unavailable")
                     currentUrl = URL(currentUrl, loc)
-                    con = openRangeConnection(currentUrl, at, end)
                     hops++
                     continue
                 }
+                resp = step
                 break
             }
-            if (con.responseCode != 206) throw IOException("Range unavailable")
-            val range = con.getHeaderField("Content-Range") ?: ""
-            val coding = con.getHeaderField("Content-Encoding")
-            val m = RANGE.matcher(range)
-            if (!m.matches() || (coding != null && !"identity".equals(coding, ignoreCase = true))) {
-                throw IOException("Invalid range")
-            }
-            val start = (m.group(1) ?: throw IOException("Invalid range")).toLong()
-            val last = (m.group(2) ?: throw IOException("Invalid range")).toLong()
-            val total = (m.group(3) ?: throw IOException("Invalid range")).toLong()
-            if (start != at ||
-                last < at ||
-                last > end ||
-                total <= last ||
-                (length >= 0L && length != total)
-            ) {
-                throw IOException("Inconsistent range")
-            }
-            val etag = con.getHeaderField("ETag")
-            val version =
-                if (etag != null && !etag.startsWith("W/")) {
-                    etag
-                } else {
-                    con.getHeaderField("Last-Modified")
+            val finalResp = resp ?: throw IOException("Range unavailable")
+            finalResp.use { r ->
+                if (r.code != 206) throw IOException("Range unavailable")
+                val range = r.header("Content-Range") ?: ""
+                val coding = r.header("Content-Encoding")
+                val m = RANGE.matcher(range)
+                if (!m.matches() || (coding != null && !"identity".equals(coding, ignoreCase = true))) {
+                    throw IOException("Invalid range")
                 }
-            if (length >= 0L && (if (validator == null) version != null else validator != version)) {
-                throw IOException("Media changed")
-            }
-            validator = version
-            val part = ByteArray((last - start + 1L).toInt())
-            budget.charge(part.size)
-            con.inputStream.use { input ->
-                var received = 0
-                while (received < part.size) {
-                    if (budget.cancelledFlag || System.nanoTime() > deadline) {
-                        throw IOException("Preview expired")
+                val start = (m.group(1) ?: throw IOException("Invalid range")).toLong()
+                val last = (m.group(2) ?: throw IOException("Invalid range")).toLong()
+                val total = (m.group(3) ?: throw IOException("Invalid range")).toLong()
+                if (start != at ||
+                    last < at ||
+                    last > end ||
+                    total <= last ||
+                    (length >= 0L && length != total)
+                ) {
+                    throw IOException("Inconsistent range")
+                }
+                val etag = r.header("ETag")
+                val version =
+                    if (etag != null && !etag.startsWith("W/")) {
+                        etag
+                    } else {
+                        r.header("Last-Modified")
                     }
-                    val n = input.read(part, received, part.size - received)
-                    if (n <= 0) throw IOException("Truncated preview range")
-                    received += n
+                if (length >= 0L && (if (validator == null) version != null else validator != version)) {
+                    throw IOException("Media changed")
                 }
-            }
-            length = total
-            first = at
-            bytes = part
-            pages.put(at, part)
-            // Without an entity validator only reuse pages inside this retriever.
-            if (validator != null) {
-                pages.validator = validator
-                pages.length = total
-                budget.sharedPages = pages
+                validator = version
+                val part = ByteArray((last - start + 1L).toInt())
+                budget.charge(part.size)
+                val body = r.body ?: throw IOException("Truncated preview range")
+                body.byteStream().use { input ->
+                    var received = 0
+                    while (received < part.size) {
+                        if (budget.cancelledFlag || System.nanoTime() > deadline) {
+                            throw IOException("Preview expired")
+                        }
+                        val n = input.read(part, received, part.size - received)
+                        if (n <= 0) throw IOException("Truncated preview range")
+                        received += n
+                    }
+                }
+                length = total
+                first = at
+                bytes = part
+                pages.put(at, part)
+                // Without an entity validator only reuse pages inside this retriever.
+                if (validator != null) {
+                    pages.validator = validator
+                    pages.length = total
+                    budget.sharedPages = pages
+                }
             }
         } catch (malformed: NumberFormatException) {
             throw IOException("Invalid range", malformed)
         } finally {
-            budget.detach(con)
-            con.disconnect()
+            activeCall?.let { budget.detach(it) }
         }
     }
 
-    private fun openRangeConnection(targetUrl: URL, at: Long, end: Long): HttpURLConnection {
-        val con = targetUrl.openConnection() as HttpURLConnection
-        con.connectTimeout = 2000
-        con.readTimeout = 2000
-        con.instanceFollowRedirects = false
-        con.useCaches = false
+    private fun openRangeCall(targetUrl: URL, at: Long, end: Long): Call {
+        val rb = Request.Builder().url(targetUrl.toString()).get()
         for ((name, value) in playbackHeaders) {
             if (name.equals("User-Agent", ignoreCase = true) ||
                 name.equals("Referer", ignoreCase = true) ||
@@ -277,14 +276,16 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
                 name.equals("Cookie", ignoreCase = true) ||
                 name.equals("Accept", ignoreCase = true)
             ) {
-                con.setRequestProperty(name, value)
+                rb.header(name, value)
             }
         }
-        con.setRequestProperty("Range", "bytes=$at-$end")
-        con.setRequestProperty("Accept-Encoding", "identity")
-        if (budget.userAgent != null) con.setRequestProperty("User-Agent", budget.userAgent)
-        if (validator != null) con.setRequestProperty("If-Range", validator)
-        return con
+        rb.header("Range", "bytes=$at-$end")
+        rb.header("Accept-Encoding", "identity")
+        rb.header("Cache-Control", "no-cache")
+        if (budget.userAgent != null) rb.header("User-Agent", budget.userAgent)
+        if (validator != null) rb.header("If-Range", validator!!)
+        val client = KinoHttpClient.withTimeouts(2000, 2000, 0, false)
+        return client.newCall(rb.build())
     }
 
     override fun close() {

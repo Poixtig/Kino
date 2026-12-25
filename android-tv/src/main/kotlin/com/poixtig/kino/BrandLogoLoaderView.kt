@@ -29,7 +29,7 @@ class BrandLogoLoaderView(context: Context) : View(context) {
     }
 
     private var style: Style = Style.WIDESCREEN_FILAMENTS
-    private val hostActivity: MainActivity? = context as? MainActivity
+    private val host: com.poixtig.kino.core.KinoAppHost? = context as? com.poixtig.kino.core.KinoAppHost
     private var reducedMotionOverride: Boolean? = null
     private var active: Boolean = true
     private var loopRunning: Boolean = false
@@ -84,7 +84,7 @@ class BrandLogoLoaderView(context: Context) : View(context) {
     }
 
     private fun isReducedMotionEffective(): Boolean =
-        resolveEffectiveReducedMotion(reducedMotionOverride, hostActivity != null && hostActivity.reduced)
+        resolveEffectiveReducedMotion(reducedMotionOverride, host != null && host.isReducedMotion)
 
     fun setReducedMotion(reduced: Boolean) {
         if (reduced == reducedMotionOverride) return

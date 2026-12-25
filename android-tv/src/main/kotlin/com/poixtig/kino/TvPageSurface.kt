@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.Button
 import android.widget.TextClock
+import com.poixtig.kino.core.KinoAppHost
 
 /** Lightweight TV page materials. Android draws these without sampling the video or window. */
 internal object TvPageSurface {
@@ -23,12 +24,12 @@ internal object TvPageSurface {
     )
 
     @JvmStatic
-    fun gradient(a: MainActivity, radius: Int, top: Int, bottom: Int, rim: Int): GradientDrawable =
+    fun gradient(a: KinoAppHost, radius: Int, top: Int, bottom: Int, rim: Int): GradientDrawable =
         gradient(a, radius, top, bottom, rim, 1f)
 
     @JvmStatic
     fun gradient(
-        a: MainActivity,
+        a: KinoAppHost,
         radius: Int,
         top: Int,
         bottom: Int,
@@ -36,14 +37,14 @@ internal object TvPageSurface {
         strokeDp: Float,
     ): GradientDrawable =
         GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom)).apply {
-            cornerRadius = a.dp(radius.toFloat()).toFloat()
-            if (rim != 0) setStroke(maxOf(1, a.dp(strokeDp)), rim)
+            cornerRadius = a.dpPx(radius.toFloat()).toFloat()
+            if (rim != 0) setStroke(maxOf(1, a.dpPx(strokeDp)), rim)
         }
 
     @JvmStatic
-    fun applyBackdrop(a: MainActivity, root: View, mode: Int) {
+    fun applyBackdrop(a: KinoAppHost, root: View, mode: Int) {
         if ((mode != Prefs.BG_MODE_ADAPTIVE && mode != Prefs.BG_MODE_GRADIENT) ||
-            a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+            a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         ) {
             root.setBackgroundColor(TvDesignTokens.BG_CANVAS)
             return
@@ -55,8 +56,8 @@ internal object TvPageSurface {
     }
 
     @JvmStatic
-    fun panel(a: MainActivity): Drawable {
-        val opaque = a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+    fun panel(a: KinoAppHost): Drawable {
+        val opaque = a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         return gradient(
             a,
             TvDesignTokens.RADIUS_PILL_DP,
@@ -68,7 +69,7 @@ internal object TvPageSurface {
     }
 
     @JvmStatic
-    fun controls(a: MainActivity, radius: Int, bare: Boolean): Drawable =
+    fun controls(a: KinoAppHost, radius: Int, bare: Boolean): Drawable =
         StateListDrawable().apply {
             addState(
                 STATES[0],
@@ -117,7 +118,7 @@ internal object TvPageSurface {
         }
 
     @JvmStatic
-    fun button(a: MainActivity, b: Button, radius: Int) {
+    fun button(a: KinoAppHost, b: Button, radius: Int) {
         b.elevation = 0f
         b.background = controls(a, radius, false)
         b.setTextColor(
@@ -130,10 +131,10 @@ internal object TvPageSurface {
     }
 
     @JvmStatic
-    fun clock(a: MainActivity): TextClock = TextClock(a).apply {
+    fun clock(a: KinoAppHost): TextClock = TextClock(a).apply {
         format12Hour = "HH:mm"
         format24Hour = "HH:mm"
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, a.dp(16f).toFloat())
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, a.dpPx(16f).toFloat())
         setTextColor(TvDesignTokens.TEXT_SECONDARY)
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         includeFontPadding = false

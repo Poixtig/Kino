@@ -8,13 +8,8 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InterruptedIOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.util.regex.Pattern
 
 /** TV-only, optional TMDB artwork lookup. Credentials are never attached to image requests. */
@@ -152,7 +147,7 @@ internal object TmdbArtwork {
 
     @JvmStatic
     fun collect(
-        a: MainActivity?,
+        a: com.poixtig.kino.core.KinoAppHost?,
         title: String,
         year: String?,
         series: Boolean,
@@ -163,19 +158,20 @@ internal object TmdbArtwork {
     }
 
     @JvmStatic
-    fun findPortrait(a: MainActivity?, title: String, year: String?, series: Boolean): String {
+    fun findPortrait(a: com.poixtig.kino.core.KinoAppHost?, title: String, year: String?, series: Boolean): String {
         val images = lookup(a, title, year, series, needBackdrops = false)
         return images?.portrait.orEmpty()
     }
 
     private fun lookup(
-        a: MainActivity?,
+        a: com.poixtig.kino.core.KinoAppHost?,
         title: String,
         year: String?,
         series: Boolean,
         needBackdrops: Boolean,
     ): Images? {
-        if (a == null || a.privateMode || !configured(a) || Thread.currentThread().isInterrupted) {
+        val ctx = a?.asActivity() ?: return null
+        if (a.isPrivateMode || !configured(ctx) || Thread.currentThread().isInterrupted) {
             return null
         }
         val now = SystemClock.elapsedRealtime()
@@ -189,12 +185,12 @@ internal object TmdbArtwork {
         }
         if (now < retryAfter) return null
         return try {
-            val encrypted = storage(a).getString(KEY, "").orEmpty()
+            val encrypted = storage(ctx).getString(KEY, "").orEmpty()
             val token = SecureStorage.decrypt(encrypted)
             if (token.isNullOrEmpty()) return null
             val search =
                 api(
-                    a,
+                    ctx,
                     "/search/multi?language=zh-CN&include_adult=false&query=" +
                         URLEncoder.encode(title, "UTF-8"),
                     token,
@@ -203,7 +199,7 @@ internal object TmdbArtwork {
             var images = Images()
             if (item != null && !Thread.currentThread().isInterrupted) {
                 val route = "/${item.getString("media_type")}/${item.getLong("id")}/images"
-                if (needBackdrops) images = rank(api(a, route, token).optJSONArray("backdrops"))
+                if (needBackdrops) images = rank(api(ctx, route, token).optJSONArray("backdrops"))
                 val path = item.optString("poster_path")
                 if (RX_IMG_PATH.matcher(path).matches()) {
                     images.portrait = "https://image.tmdb.org/t/p/w500$path"
@@ -211,7 +207,7 @@ internal object TmdbArtwork {
             }
             images.backdropsLoaded = item == null || needBackdrops
             images.expires = now + 30L * 60L * 1000L
-            if (encrypted != storage(a).getString(KEY, "") || a.privateMode) return null
+            if (encrypted != storage(ctx).getString(KEY, "") || a.isPrivateMode) return null
             synchronized(cache) {
                 val prior = cache[key]
                 if (prior == null ||
@@ -254,36 +250,26 @@ internal object TmdbArtwork {
     private fun request(endpoint: String, path: String, token: String): JSONObject {
         val isKey = RX_HEX32.matcher(token).matches()
         val query = if (isKey) (if (path.contains("?")) "&" else "?") + "api_key=$token" else ""
-        val c = URL(endpoint + path + query).openConnection() as HttpURLConnection
-        return try {
-            c.instanceFollowRedirects = false
-            c.connectTimeout = 2500
-            c.readTimeout = 3500
-            c.setRequestProperty("Accept", "application/json")
-            if (!isKey) c.setRequestProperty("Authorization", "Bearer $token")
-            val code = c.responseCode
-            if (code != 200) {
-                if (code == 401 || code == 403 || code == 429) {
-                    retryAfter =
-                        SystemClock.elapsedRealtime() + if (code == 429) 60000L else 300000L
-                }
-                throw ApiStatusException(code)
+        val headers = LinkedHashMap<String, String>()
+        headers["Accept"] = "application/json"
+        if (!isKey) headers["Authorization"] = "Bearer $token"
+        val resp = com.poixtig.kino.core.KinoHttpClient.get(
+            url = endpoint + path + query,
+            headers = headers,
+            connectMs = 2500,
+            readMs = 3500,
+            maxBytes = 1024 * 1024,
+            followRedirects = false,
+            includeErrorBody = false,
+            throwOnOverflow = true,
+        )
+        if (resp.code != 200) {
+            if (resp.code == 401 || resp.code == 403 || resp.code == 429) {
+                retryAfter =
+                    SystemClock.elapsedRealtime() + if (resp.code == 429) 60000L else 300000L
             }
-            c.inputStream.use { input ->
-                val bytes = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n == -1) break
-                    if (Thread.currentThread().isInterrupted || bytes.size() + n > 1024 * 1024) {
-                        throw InterruptedIOException()
-                    }
-                    bytes.write(buf, 0, n)
-                }
-                JSONObject(String(bytes.toByteArray(), StandardCharsets.UTF_8))
-            }
-        } finally {
-            c.disconnect()
+            throw ApiStatusException(resp.code)
         }
+        return JSONObject(resp.bodyString())
     }
 }

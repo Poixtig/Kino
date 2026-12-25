@@ -2,6 +2,7 @@
 package com.poixtig.kino
 
 import android.net.Uri
+import com.poixtig.kino.media.KinoSubtitleNativeBridge
 import org.json.JSONObject
 import java.util.Locale
 
@@ -142,8 +143,13 @@ internal object KinoSystemPlayerMetadataAndBadgeSupport {
                 continue
             }
             if (out.isNotEmpty()) out.append('\n')
-            val noAss = SUB_ASS_TAG_REGEX.replace(value, "")
-            out.append(SUB_HTML_TAG_REGEX.replace(noAss, ""))
+            val noAss = if (value.contains("{\\") || value.contains("\\N") || value.contains("\\n")) {
+                KinoSubtitleNativeBridge.trySanitizeCueText(value)
+                    ?: SUB_ASS_TAG_REGEX.replace(value, "")
+            } else {
+                value
+            }
+            out.append(if (noAss.indexOf('<') >= 0) SUB_HTML_TAG_REGEX.replace(noAss, "") else noAss)
         }
         return out.toString()
     }

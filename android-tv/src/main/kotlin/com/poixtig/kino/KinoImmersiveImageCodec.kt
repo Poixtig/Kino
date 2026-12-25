@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
@@ -97,7 +99,7 @@ internal object KinoImmersiveImageCodec {
 
     @JvmStatic
     fun improveCuratedHeroAfterDisplay(
-        a: MainActivity?,
+        a: KinoAppHost?,
         item: Cms.Video?,
         target: ImageView?,
         seq: IntArray?,
@@ -119,8 +121,8 @@ internal object KinoImmersiveImageCodec {
             cacheKey == null ||
             frameW <= 0 ||
             frameH <= 0 ||
-            a.privateMode ||
-            a.isFinishing || a.isDestroyed ||
+            a.isPrivateMode ||
+            !a.isHostAlive() ||
             item.id == null ||
             !item.id.startsWith("curated:")
         ) {
@@ -133,12 +135,12 @@ internal object KinoImmersiveImageCodec {
         val subjectId = ImmersivePoster.extractDirectDoubanId(item)
         if (subjectId.isEmpty()) return
 
-        a.ui.postDelayed(
+        a.uiHandler.postDelayed(
             {
-                if (a.isFinishing || a.isDestroyed || a.isDestroyed ||
+                if (!a.isHostAlive() ||
                     seq[0] != token ||
-                    generation != a.generation ||
-                    a.privateMode ||
+                    generation != a.hostGeneration ||
+                    a.isPrivateMode ||
                     !target.isShown ||
                     !target.isAttachedToWindow
                 ) {
@@ -146,13 +148,13 @@ internal object KinoImmersiveImageCodec {
                 }
                 if (recentlyReviewedHeroPhoto(subjectId, SystemClock.elapsedRealtime())) return@postDelayed
                 KinoArtworkRuntime.submitLatestHeroPhotoReview {
-                    if (a.isFinishing || a.isDestroyed || seq[0] != token || generation != a.generation || a.privateMode) {
+                    if (!a.isHostAlive() || seq[0] != token || generation != a.hostGeneration || a.isPrivateMode) {
                         return@submitLatestHeroPhotoReview
                     }
                     if (recentlyReviewedHeroPhoto(subjectId, SystemClock.elapsedRealtime())) {
                         return@submitLatestHeroPhotoReview
                     }
-                    var overrideRec = SeriesScrapeStore.load(a, "", item.id, item.title, item.year)
+                    var overrideRec = SeriesScrapeStore.load(a.asActivity(), "", item.id, item.title, item.year)
                     if (overrideRec != null && !overrideRec.backdropUrl.isNullOrEmpty()) {
                         return@submitLatestHeroPhotoReview
                     }
@@ -165,22 +167,22 @@ internal object KinoImmersiveImageCodec {
                     )
                     val limit = min(2, ranked.size)
                     for (i in 0 until limit) {
-                        if (a.isFinishing || a.isDestroyed || seq[0] != token || generation != a.generation || a.privateMode) {
+                        if (!a.isHostAlive() || seq[0] != token || generation != a.hostGeneration || a.isPrivateMode) {
                             return@submitLatestHeroPhotoReview
                         }
                         val candidate = ranked[i]
                         if (candidate == TvCuratedHome.normalizeDoubanImageUrl(item.backdrop, true)) continue
-                        val bytes = ImmersiveMetadataScraper.downloadImageBytes(a, candidate, 1800)
+                        val bytes = ImmersiveMetadataScraper.downloadImageBytes(a.asActivity(), candidate, 1800)
                         val wide = decodeWideBytes(bytes) ?: continue
                         if (heroFitScore(wide.width, wide.height, targetW, targetH) < originalFit + 0.07) {
                             wide.recycle()
                             continue
                         }
-                        if (a.isFinishing || a.isDestroyed || seq[0] != token || generation != a.generation || a.privateMode) {
+                        if (!a.isHostAlive() || seq[0] != token || generation != a.hostGeneration || a.isPrivateMode) {
                             wide.recycle()
                             return@submitLatestHeroPhotoReview
                         }
-                        overrideRec = SeriesScrapeStore.load(a, "", item.id, item.title, item.year)
+                        overrideRec = SeriesScrapeStore.load(a.asActivity(), "", item.id, item.title, item.year)
                         if (overrideRec != null && !overrideRec.backdropUrl.isNullOrEmpty()) {
                             wide.recycle()
                             return@submitLatestHeroPhotoReview
@@ -188,7 +190,7 @@ internal object KinoImmersiveImageCodec {
                         val c0 = HomeAmbient.sample(wide, 0)
                         val c1 = HomeAmbient.harmonizeSecondary(c0, HomeAmbient.sample(wide, 1))
                         val fileName = ImmersivePoster.wideDiskFileName(cacheKey)
-                        val cacheDir = a.cacheDir
+                        val cacheDir = a.asActivity().cacheDir
                         if (cacheDir != null) {
                             writeFileBytesAtomically(File(cacheDir, fileName), bytes)
                             ImmersivePoster.WIDE_DISK_INDEX[fileName] = true
@@ -205,11 +207,11 @@ internal object KinoImmersiveImageCodec {
                                 System.currentTimeMillis(),
                             ),
                         )
-                        a.ui.post {
-                            if (a.isFinishing ||
+                        a.uiHandler.post {
+                            if (!a.isHostAlive() ||
                                 seq[0] != token ||
-                                generation != a.generation ||
-                                a.privateMode ||
+                                generation != a.hostGeneration ||
+                                a.isPrivateMode ||
                                 !target.isShown ||
                                 !target.isAttachedToWindow
                             ) {
@@ -223,7 +225,7 @@ internal object KinoImmersiveImageCodec {
                     finishHeroPhotoReview(
                         subjectId,
                         SystemClock.elapsedRealtime(),
-                        !a.isFinishing && !a.isDestroyed && seq[0] == token && generation == a.generation && !a.privateMode,
+                        a.isHostAlive() && seq[0] == token && generation == a.hostGeneration && !a.isPrivateMode,
                     )
                 }
             },
@@ -293,16 +295,16 @@ internal object KinoImmersiveImageCodec {
 
     @JvmStatic
     fun resolveHdPortraitPoster(
-        a: MainActivity?,
+        a: KinoAppHost?,
         rawTitle: String?,
         rawYear: String?,
         rawActor: String?,
         rawDirector: String?,
         rawPosterUrl: String?,
         allowThirdPartyLookup: Boolean,
-        onResolved: MainActivity.Done<Bitmap>?,
+        onResolved: ((Bitmap) -> Unit)?,
     ) {
-        if (a == null || onResolved == null || a.isFinishing || a.isDestroyed) return
+        if (a == null || onResolved == null || !a.isHostAlive()) return
         if (rawPosterUrl != null && rawPosterUrl.contains("fixture.test")) return
         val cleanTitle = ImmersivePoster.normalizeTitleForBackdrop(rawTitle)
         if ("选集响应样本" == cleanTitle || "独立调度" == cleanTitle) return
@@ -324,17 +326,17 @@ internal object KinoImmersiveImageCodec {
         val mem = ImmersivePoster.PORTRAIT_HD_MEM_CACHE.get(cacheKey)
         if (mem != null && !mem.isRecycled) {
             try {
-                onResolved.accept(mem)
+                onResolved.invoke(mem)
             } catch (_: Exception) {
             }
             return
         }
 
-        val generation = a.generation
+        val generation = a.hostGeneration
         ImmersivePoster.HD_POOL.execute {
-            if (generation != a.generation || a.isFinishing || a.isDestroyed) return@execute
+            if (generation != a.hostGeneration || !a.isHostAlive()) return@execute
             try {
-                val cacheDir = a.cacheDir ?: return@execute
+                val cacheDir = a.asActivity().cacheDir ?: return@execute
                 val diskFile = File(
                     cacheDir,
                     "mob_hd_poster_v4_${Integer.toHexString(cacheKey.hashCode())}.img",
@@ -343,10 +345,10 @@ internal object KinoImmersiveImageCodec {
                     val diskBmp = decodePortraitHdBytes(readFileBytes(diskFile))
                     if (diskBmp != null) {
                         ImmersivePoster.PORTRAIT_HD_MEM_CACHE.put(cacheKey, diskBmp)
-                        a.ui?.post {
-                            if (generation == a.generation && !a.isFinishing && !a.isDestroyed) {
+                        a.uiHandler.post {
+                            if (generation == a.hostGeneration && a.isHostAlive()) {
                                 try {
-                                    onResolved.accept(diskBmp)
+                                    onResolved.invoke(diskBmp)
                                 } catch (_: Exception) {
                                 }
                             }
@@ -376,17 +378,17 @@ internal object KinoImmersiveImageCodec {
                 }
 
                 for (candidate in candidates) {
-                    if (generation != a.generation || a.isFinishing || a.isDestroyed) return@execute
+                    if (generation != a.hostGeneration || !a.isHostAlive()) return@execute
                     val data = ImmersiveMetadataScraper.downloadImageBytes(a, candidate, 5500)
                     if (data == null || data.size < 12288) continue
                     val hdBmp = decodePortraitHdBytes(data)
                     if (hdBmp != null) {
                         writeFileBytesAtomically(diskFile, data)
                         ImmersivePoster.PORTRAIT_HD_MEM_CACHE.put(cacheKey, hdBmp)
-                        a.ui?.post {
-                            if (generation == a.generation && !a.isFinishing && !a.isDestroyed) {
+                        a.uiHandler.post {
+                            if (generation == a.hostGeneration && a.isHostAlive()) {
                                 try {
-                                    onResolved.accept(hdBmp)
+                                    onResolved.invoke(hdBmp)
                                 } catch (_: Exception) {
                                 }
                             }

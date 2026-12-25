@@ -66,7 +66,7 @@ class MpvPlayer private constructor(
     class NativeLifecycleCoordinator(nativeLock: Any) : MpvNativeLifecycleCoordinator(nativeLock)
 
     private val mpvContext: Context = host.applicationContext
-    private val prefs: SharedPreferences = mpvContext.getSharedPreferences(Prefs.FILE, 0)
+    private val prefs: SharedPreferences = com.poixtig.kino.core.KinoSettingsRepository.bind(mpvContext)
     private val mpvMain = Handler(Looper.getMainLooper())
     private val audio: AudioManager? =
         mpvContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -99,12 +99,15 @@ class MpvPlayer private constructor(
     private var trackRefreshInFlight = false
     private var trackRefreshPending = false
     @Volatile private var mpvReleased = false
+    @Volatile private var releaseStarted = false
     @Volatile private var paused = true
     @Volatile private var eofReached = false
     @Volatile private var width = 0
     @Volatile private var height = 0
     @Volatile private var positionSec = 0.0
     @Volatile private var durationSec = 0.0
+    @Volatile private var demuxerCacheTimeSec = 0.0
+    @Volatile private var playtimeRemainingSec = -1.0
     @Volatile private var mpvSeeking = false
     @Volatile private var mpvPendingSeekGen = 0L
     @Volatile private var requestedSeekSerial = 0L
@@ -202,10 +205,11 @@ class MpvPlayer private constructor(
 
             override fun eventProperty(property: String, value: Double) {
                 if (mpvReleased) return
-                if ("time-pos" == property && value >= 0.0) {
-                    positionSec = value
-                } else if ("duration" == property && value > 0.0) {
-                    durationSec = value
+                when (property) {
+                    "time-pos" -> if (value >= 0.0) positionSec = value
+                    "duration" -> if (value > 0.0) durationSec = value
+                    "demuxer-cache-time" -> if (value >= 0.0) demuxerCacheTimeSec = value
+                    "playtime-remaining" -> if (value >= 0.0) playtimeRemainingSec = value
                 }
             }
 
@@ -380,7 +384,7 @@ class MpvPlayer private constructor(
             try {
                 val decoderMode = prefs.getInt(Prefs.DECODER_MODE, 0)
                 anime4kActive = prefs.getBoolean(Prefs.ANIME4K_ENABLED, false)
-                hdrToneMappingActive = prefs.getBoolean(Prefs.HDR_TONE_MAPPING, true)
+                hdrToneMappingActive = com.poixtig.kino.core.KinoSettingsRepository.current(context).hdrToneMapping
                 val displayHdr = DecoderRenderersFactory.hasDisplayHdrSupport(mpvContext)
                 val is64Bit = is64BitProcess()
                 val unsafeCsv = prefs.getString(Prefs.MPV_UNSAFE_DIRECT_CODECS, "")
@@ -531,6 +535,8 @@ class MpvPlayer private constructor(
                 engine.observeProperty("paused-for-cache", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
                 engine.observeProperty("cache-buffering-state", MPVLib.MpvFormat.MPV_FORMAT_INT64)
                 engine.observeProperty("cache-speed", MPVLib.MpvFormat.MPV_FORMAT_INT64)
+                engine.observeProperty("demuxer-cache-time", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+                engine.observeProperty("playtime-remaining", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
                 engine.observeProperty("vo-configured", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
                 engine.observeProperty("current-vo", MPVLib.MpvFormat.MPV_FORMAT_STRING)
                 engine.observeProperty("vid", MPVLib.MpvFormat.MPV_FORMAT_STRING)
@@ -1237,6 +1243,28 @@ class MpvPlayer private constructor(
             min(Int.MAX_VALUE.toLong(), max(0L, (durationSec * 1000.0).roundToLong())).toInt()
         }
 
+    /** Returns demuxer buffered position in ms using mpv's `demuxer-cache-time` property. */
+    fun getBufferedPositionMs(): Long {
+        if (mpvReleased) return 0L
+        val posMs = getCurrentPosition().toLong()
+        val cacheMs = max(0L, (demuxerCacheTimeSec * 1000.0).roundToLong())
+        val durMs = getDuration().toLong()
+        val effective = max(posMs, cacheMs)
+        return if (durMs > 0L) min(durMs, effective) else effective
+    }
+
+    /** Returns speed-scaled remaining playtime in ms using mpv's `playtime-remaining` property. */
+    fun getRemainingTimeMs(): Long {
+        if (mpvReleased) return 0L
+        val rem = playtimeRemainingSec
+        if (rem >= 0.0) {
+            return max(0L, (rem * 1000.0).roundToLong())
+        }
+        val rawRemSec = max(0.0, durationSec - positionSec)
+        val effectiveSpeed = max(0.25, speed.toDouble())
+        return max(0L, ((rawRemSec / effectiveSpeed) * 1000.0).roundToLong())
+    }
+
     override fun getVideoWidth(): Int = if (mpvReleased) 0 else width
 
     override fun getVideoHeight(): Int = if (mpvReleased) 0 else height
@@ -1390,8 +1418,17 @@ class MpvPlayer private constructor(
     override fun setSpeed(value: Float) {
         onMain {
             checkState()
-            speed = max(0.25f, min(4.0f, value))
-            mpv?.setPropertyDouble("speed", speed.toDouble())
+            val clamped = max(0.25f, min(4.0f, value))
+            speed = clamped
+            val engine = mpv
+            if (engine != null && initialized) {
+                LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
+                    try {
+                        engine.setPropertyDouble("speed", clamped.toDouble())
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
             null
         }
     }
@@ -1631,15 +1668,23 @@ class MpvPlayer private constructor(
     }
 
     override fun release() {
-        onMain {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             releaseInternal()
-            null
+            return
         }
+        // Flip released flag immediately so callbacks stop before main-looper teardown runs,
+        // avoiding main-thread wait stalls (ANR) when release() is triggered off-main.
+        mpvReleased = true
+        mpvMain.post { releaseInternal(force = true) }
     }
 
-    private fun releaseInternal() {
-        if (mpvReleased) return
+    private fun releaseInternal(force: Boolean = false) {
+        if (!force && mpvReleased) return
+        if (releaseStarted) return
+        releaseStarted = true
         mpvReleased = true
+        demuxerCacheTimeSec = 0.0
+        playtimeRemainingSec = -1.0
         mpvCmdExecutor.shutdownNow()
         markBaseReleased()
         prepared = false

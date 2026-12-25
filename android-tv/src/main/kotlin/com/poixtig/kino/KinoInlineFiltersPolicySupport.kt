@@ -6,6 +6,8 @@ import android.graphics.Typeface
 import android.view.View
 import android.widget.TextView
 import kotlin.math.abs
+import android.graphics.drawable.GradientDrawable
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Schema signature, filter summary formatting, chip styling, and D-pad focus geometry helpers
@@ -66,20 +68,20 @@ internal object KinoInlineFiltersPolicySupport {
     }
 
     @JvmStatic
-    fun styleAction(a: MainActivity, button: TextView?) {
+    fun styleAction(a: KinoAppHost, button: TextView?) {
         if (button == null) return
         val focused = button.hasFocus()
         button.setTextColor(
             if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY
         )
-        val bg = a.bg(
-            if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
-            15f
-        )
+        val bg = GradientDrawable().apply {
+            setColor(if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW)
+            cornerRadius = a.dpPx(15f).toFloat()
+        }
         if (focused) {
-            bg.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            bg.setStroke(maxOf(2, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
         } else {
-            bg.setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+            bg.setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE)
         }
         button.background = bg
         UiCompat.setElevation(button, 0f)
@@ -87,7 +89,7 @@ internal object KinoInlineFiltersPolicySupport {
 
     @JvmStatic
     fun styleChoice(
-        a: MainActivity,
+        a: KinoAppHost,
         button: TextView,
         value: Array<String>?,
         selectedFilters: Map<String, String>,
@@ -111,12 +113,15 @@ internal object KinoInlineFiltersPolicySupport {
                 checked -> TvDesignTokens.SURFACE_GLASS_HIGH
                 else -> 0x00000000
             }
-        val background = a.bg(fill, 16f)
+        val background = GradientDrawable().apply {
+            setColor(fill)
+            cornerRadius = a.dpPx(16f).toFloat()
+        }
         if (focused) {
-            background.setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+            background.setStroke(maxOf(2, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
         } else if (checked) {
             background.setStroke(
-                maxOf(1, a.dp(1f)),
+                maxOf(1, a.dpPx(1f)),
                 if (value[1].isNotEmpty()) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_SPECULAR
             )
         }

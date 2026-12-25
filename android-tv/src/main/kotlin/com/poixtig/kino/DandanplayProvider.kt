@@ -16,7 +16,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.StringReader
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import okhttp3.Call
 import java.net.URI
 import java.net.URL
 import java.nio.charset.Charset
@@ -695,47 +696,54 @@ class DandanplayProvider(
                 } catch (e: IllegalArgumentException) {
                     throw IOException("非法请求地址: $currentUrlStr", e)
                 }
-            val conn = URL(currentUrlStr).openConnection() as HttpURLConnection
+            var activeCall: Call? = null
             val cancelHook = Runnable {
                 try {
-                    conn.disconnect()
+                    activeCall?.cancel()
                 } catch (_: Throwable) {
                 }
             }
             token?.onCancel(cancelHook)
             try {
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = CONNECT_TIMEOUT_MS
-                conn.readTimeout = READ_TIMEOUT_MS
-                conn.requestMethod = method
-                conn.setRequestProperty(
-                    "Accept",
-                    "application/json, application/xml, text/xml, */*",
-                )
-                conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
-                conn.setRequestProperty("User-Agent", "Kino-Danmu/1.0")
+                val reqHeaders = LinkedHashMap<String, String>()
+                reqHeaders["Accept"] = "application/json, application/xml, text/xml, */*"
+                reqHeaders["User-Agent"] = "Kino-Danmu/1.0"
                 if (appId.isNotEmpty() && appSecret.isNotEmpty()) {
                     val ts = System.currentTimeMillis() / 1000L
                     val rawPath = uri.rawPath
                     val path = if (rawPath.isNullOrEmpty()) "/" else rawPath
                     val sig = computeOpenApiSignature(appId, ts, path, appSecret)
-                    conn.setRequestProperty("X-AppId", appId)
-                    conn.setRequestProperty("X-Timestamp", ts.toString())
-                    conn.setRequestProperty("X-Signature", sig)
+                    reqHeaders["X-AppId"] = appId
+                    reqHeaders["X-Timestamp"] = ts.toString()
+                    reqHeaders["X-Signature"] = sig
                 }
-                if ("POST" == method && jsonBody != null) {
-                    val payloadBytes = jsonBody.toByteArray(UTF_8)
-                    conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    conn.setFixedLengthStreamingMode(payloadBytes.size)
-                    conn.outputStream.use { os -> os.write(payloadBytes) }
-                }
-                val status = conn.responseCode
+                val postBytes = if ("POST" == method && jsonBody != null) jsonBody.toByteArray(UTF_8) else null
+                val contentType = if (postBytes != null) "application/json; charset=UTF-8" else null
+                val resp = KinoHttpClient.request(
+                    method = method,
+                    url = currentUrlStr,
+                    bodyBytes = postBytes,
+                    contentType = contentType,
+                    headers = reqHeaders,
+                    connectMs = CONNECT_TIMEOUT_MS,
+                    readMs = READ_TIMEOUT_MS,
+                    maxBytes = MAX_PAYLOAD_BYTES,
+                    followRedirects = false,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                    onCallCreated = { call ->
+                        activeCall = call
+                        if (token != null && token.isCancelled()) {
+                            call.cancel()
+                        }
+                    },
+                )
+                val status = resp.code
                 token?.throwIfCancelled()
 
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                    val location = conn.getHeaderField("Location")
-                    if (location.isNullOrBlank()) {
+                    val location = resp.location
+                    if (location.isBlank()) {
                         throw IOException("弹幕重定向缺少 Location")
                     }
                     currentUrlStr = validateSegmentUrl(location.trim(), originKey)
@@ -746,7 +754,7 @@ class DandanplayProvider(
                     continue
                 }
                 if (status == 429) {
-                    val retryAfterMs = parseRetryAfterMs(conn.getHeaderField("Retry-After"))
+                    val retryAfterMs = parseRetryAfterMs(resp.header("Retry-After"))
                     recordBackoff(originKey, retryAfterMs)
                     throw HttpStatusException(429, "弹幕请求被限流 (HTTP 429)", retryAfterMs)
                 }
@@ -756,9 +764,7 @@ class DandanplayProvider(
                 if (status < 200 || status >= 300) {
                     throw HttpStatusException(status, "弹幕服务返回 HTTP $status")
                 }
-                conn.inputStream.use { input ->
-                    return readDecodedBody(input, conn.contentEncoding, token)
-                }
+                return resp.bodyString()
             } catch (e: IOException) {
                 if (token != null && token.isCancelled()) {
                     throw CancelledException("Danmu HTTP request cancelled")
@@ -766,7 +772,6 @@ class DandanplayProvider(
                 throw e
             } finally {
                 token?.removeCancelHook(cancelHook)
-                conn.disconnect()
             }
         }
         throw IOException("弹幕重定向次数过多")
@@ -803,20 +808,8 @@ class DandanplayProvider(
 
         private val MATCH_POOL: ExecutorService = createMatchPool()
 
-        private fun createMatchPool(): ExecutorService {
-            val pool =
-                ThreadPoolExecutor(
-                    4,
-                    4,
-                    20L,
-                    TimeUnit.SECONDS,
-                    LinkedBlockingQueue(),
-                ) { r ->
-                    Thread(r, "dandan-match").apply { isDaemon = true }
-                }
-            pool.allowCoreThreadTimeOut(true)
-            return pool
-        }
+        private fun createMatchPool(): ExecutorService =
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("dandan-match", 4, 20L)
 
         private val JSON_ARRAY_KEYS = arrayOf("comments", "danmuku", "danmaku", "danmu", "data", "list")
         private val JSON_INNER_KEYS = arrayOf("comments", "danmuku", "danmaku", "danmu", "list")

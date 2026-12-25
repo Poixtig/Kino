@@ -15,6 +15,7 @@ import android.view.animation.PathInterpolator
 import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** Shared frame clock and velocity-preserving focus/press springs. No layout animation. */
 internal object FocusMotion {
@@ -51,7 +52,7 @@ internal object FocusMotion {
         KinoFocusMotionPolicySupport.isDpadDirectionKey(keyCode)
 
     @JvmStatic
-    fun isBoundaryFeedbackEligible(a: MainActivity?, focused: View?): Boolean =
+    fun isBoundaryFeedbackEligible(a: KinoAppHost?, focused: View?): Boolean =
         KinoFocusMotionPolicySupport.isBoundaryFeedbackEligible(a, focused)
 
     @JvmStatic
@@ -68,7 +69,7 @@ internal object FocusMotion {
     }
 
     class SpringHandle(
-        @JvmField val a: MainActivity?,
+        @JvmField val a: KinoAppHost?,
         @JvmField val view: View,
         scaleGain: Float,
         @JvmField val callback: ProgressCallback?
@@ -80,7 +81,7 @@ internal object FocusMotion {
 
         init {
             UiCompat.setDefaultFocusHighlightEnabled(view, false)
-            if (a != null && a.isTvDevice()) {
+            if (a != null && a.isTvMode()) {
                 applyZeroShadowOutline(view)
             }
             view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -148,9 +149,9 @@ internal object FocusMotion {
             if (view.scaleX != scale) view.scaleX = scale
             if (view.scaleY != scale) view.scaleY = scale
             if (a != null) {
-                val tz = if (!reduced && !a.isTvDevice() && scaleGain > 1.001f) p * a.dp(2f) else 0f
+                val tz = if (!reduced && !a.isTvMode() && scaleGain > 1.001f) p * a.dpPx(2f) else 0f
                 if (view.translationZ != tz) view.translationZ = tz
-                val ty = if (!reduced && a.isTvDevice() && scaleGain > 1.02f) p * a.dp(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
+                val ty = if (!reduced && a.isTvMode() && scaleGain > 1.02f) p * a.dpPx(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
                 if (view.translationY != ty) view.translationY = ty
             }
             callback?.apply(p)
@@ -159,7 +160,7 @@ internal object FocusMotion {
 
     @JvmStatic
     fun bindCustomSpring(
-        a: MainActivity?,
+        a: KinoAppHost?,
         view: View,
         scaleGain: Float,
         callback: ProgressCallback?
@@ -248,7 +249,7 @@ internal object FocusMotion {
 
     @JvmStatic
     fun style(
-        a: MainActivity?,
+        a: KinoAppHost?,
         view: View,
         focused: Boolean,
         normal: Int,
@@ -284,10 +285,10 @@ internal object FocusMotion {
         state.activeText = activeText
         state.border = border
         state.gain = gain
-        state.tvMode = a != null && a.isTvDevice()
+        state.tvMode = a != null && a.isTvMode()
         if (state.tvMode) applyZeroShadowOutline(view)
         state.radiusPx =
-            a?.dp(radius.toFloat()) ?: (radius * view.resources.displayMetrics.density).roundToInt()
+            a?.dpPx(radius.toFloat()) ?: (radius * view.resources.displayMetrics.density).roundToInt()
         if (state.appliedRadiusPx != state.radiusPx && view.width == 0) {
             state.appliedRadiusPx = state.radiusPx
             state.background.cornerRadius = state.radiusPx.toFloat()
@@ -302,8 +303,8 @@ internal object FocusMotion {
     }
 
     @JvmStatic
-    fun isReducedMotion(a: MainActivity?): Boolean =
-        a != null && (a.reduced || (a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED, false)))
+    fun isReducedMotion(a: KinoAppHost?): Boolean =
+        a != null && (a.isReducedMotion || a.hostPrefs.getBoolean(Prefs.REDUCED, false))
 
     @JvmStatic
     fun resolveScale(gain: Float, emphasis: Float, compression: Float, reduced: Boolean): Float =
@@ -314,9 +315,9 @@ internal object FocusMotion {
         KinoFocusMotionPolicySupport.resolveStrokeColor(border, emphasis, reduced)
 
     @JvmStatic
-    fun transition(a: MainActivity?, view: View, state: State) {
+    fun transition(a: KinoAppHost?, view: View, state: State) {
         val reduced = isReducedMotion(a)
-        if (a != null && a.isTvDevice()) {
+        if (a != null && a.isTvMode()) {
             state.tvMode = true
             applyZeroShadowOutline(view)
         }
@@ -361,7 +362,7 @@ internal object FocusMotion {
     }
 
     @JvmStatic
-    fun paint(a: MainActivity?, view: View, state: State, reduced: Boolean) {
+    fun paint(a: KinoAppHost?, view: View, state: State, reduced: Boolean) {
         val f = state.emphasis.value.coerceIn(0f, 1f)
         val p = state.compression.value.coerceIn(0f, 1f)
         val color = lerpColor(state.normal, state.active, f)
@@ -377,9 +378,9 @@ internal object FocusMotion {
             KinoFocusMotionPolicySupport.resolveEffectiveGain(a, view, state.gain)
         if (a != null) {
             applyZeroShadowOutline(view)
-            val tz = if (!reduced && !state.tvMode && effectiveGain > 1.001f) f * a.dp(3f) else 0f
+            val tz = if (!reduced && !state.tvMode && effectiveGain > 1.001f) f * a.dpPx(3f) else 0f
             if (view.translationZ != tz) view.translationZ = tz
-            val ty = if (!reduced && state.tvMode && effectiveGain > 1.02f) f * a.dp(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
+            val ty = if (!reduced && state.tvMode && effectiveGain > 1.02f) f * a.dpPx(TvDesignTokens.MEDIA_CARD_LIFT_DP) else 0f
             if (view.translationY != ty) view.translationY = ty
         }
         apply(
@@ -448,7 +449,7 @@ internal object FocusMotion {
     }
 
     @JvmStatic
-    fun press(a: MainActivity?, view: View, pressed: Boolean) {
+    fun press(a: KinoAppHost?, view: View, pressed: Boolean) {
         val state = view.getTag(R.id.focus_motion) as? State ?: return
         if (state.pressed == pressed) return
         state.pressed = pressed
@@ -457,7 +458,7 @@ internal object FocusMotion {
     }
 
     @JvmStatic
-    fun key(a: MainActivity?, view: View, key: Int, event: KeyEvent) {
+    fun key(a: KinoAppHost?, view: View, key: Int, event: KeyEvent) {
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
             press(a, view, event.action == KeyEvent.ACTION_DOWN)
         }
@@ -468,7 +469,7 @@ internal object FocusMotion {
      * a navigation edge, preventing the "frozen remote" perception.
      */
     @JvmStatic
-    fun nudgeBoundary(a: MainActivity?, view: View?, keyCode: Int) {
+    fun nudgeBoundary(a: KinoAppHost?, view: View?, keyCode: Int) {
         if (a == null || view == null || !isBoundaryFeedbackEligible(a, view)) return
         TvFocusSound.onBoundaryHit(a)
         if (isReducedMotion(a)) return
@@ -479,7 +480,7 @@ internal object FocusMotion {
         }
         lastBoundaryViewHash = hash
         lastBoundaryNudgeMs = now
-        val d = a.dp(5.5f).toFloat()
+        val d = a.dpPx(5.5f).toFloat()
         var dx = 0f
         var dy = 0f
         when (keyCode) {

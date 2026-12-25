@@ -40,7 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import kotlinx.coroutines.delay
 
 internal data class ComposeCatalogVideosState(
@@ -60,26 +60,26 @@ internal data class ComposeCatalogVideosState(
 internal object KinoComposeCatalogScreen {
 
     fun mountCategories(
-        a: MainActivity,
+        a: KinoAppHost,
         site: Cms.Site,
         categories: List<Cms.Category>,
         onOpenCategory: (Cms.Category) -> Unit,
     ): Boolean {
-        val root = a.root ?: return false
+        val root = a.hostRootView ?: return false
         return try {
             val cv = KinoComposeHostBridge.createComposeView(a) {
                 CatalogCategoriesContent(
                     siteName = site.name.orEmpty(),
                     categories = categories,
-                    onBack = { a.onBackPressed() },
+                    onBack = { a.navigateBack() },
                     onOpenCategory = onOpenCategory,
                 )
             }
             cv.tag = "primary"
             root.addView(cv, FrameLayout.LayoutParams(-1, -1))
-            a.scroll?.visibility = View.GONE
-            a.body?.visibility = View.GONE
-            a.tvInitialFocus = cv
+            a.hostScrollView?.visibility = View.GONE
+            a.hostBodyView?.visibility = View.GONE
+            a.setTvInitialFocusView(cv)
             true
         } catch (t: Throwable) {
             android.util.Log.e("KinoComposeCatalog", "Compose categories mount failed", t)
@@ -88,20 +88,20 @@ internal object KinoComposeCatalogScreen {
     }
 
     fun mountVideosHost(
-        a: MainActivity,
+        a: KinoAppHost,
         initialState: ComposeCatalogVideosState,
         onOpenVideo: (Cms.Video) -> Unit,
         onPrevPage: () -> Unit,
         onNextPage: () -> Unit,
     ): ((ComposeCatalogVideosState) -> Unit)? {
-        val root = a.root ?: return null
+        val root = a.hostRootView ?: return null
         val stateHolder = mutableStateOf(initialState)
         return try {
             val cv = KinoComposeHostBridge.createComposeView(a) {
                 CatalogVideosContent(
                     activity = a,
                     state = stateHolder.value,
-                    onBack = { a.onBackPressed() },
+                    onBack = { a.navigateBack() },
                     onOpenVideo = onOpenVideo,
                     onPrevPage = onPrevPage,
                     onNextPage = onNextPage,
@@ -109,9 +109,9 @@ internal object KinoComposeCatalogScreen {
             }
             cv.tag = "primary"
             root.addView(cv, FrameLayout.LayoutParams(-1, -1))
-            a.scroll?.visibility = View.GONE
-            a.body?.visibility = View.GONE
-            a.tvInitialFocus = cv
+            a.hostScrollView?.visibility = View.GONE
+            a.hostBodyView?.visibility = View.GONE
+            a.setTvInitialFocusView(cv)
             { next -> stateHolder.value = next }
         } catch (t: Throwable) {
             android.util.Log.e("KinoComposeCatalog", "Compose videos mount failed", t)
@@ -179,7 +179,7 @@ private fun CatalogCategoriesContent(
 
 @Composable
 private fun CatalogVideosContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: ComposeCatalogVideosState,
     onBack: () -> Unit,
     onOpenVideo: (Cms.Video) -> Unit,

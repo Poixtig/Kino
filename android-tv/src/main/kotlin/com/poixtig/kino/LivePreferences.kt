@@ -4,6 +4,7 @@
 package com.poixtig.kino
 
 import android.content.Context
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Pure-Kotlin user preferences for Live TV (favorite channels, hidden/blocked groups, custom
@@ -169,14 +170,14 @@ internal object LivePreferences {
         KinoLivePreferencesCodecSupport.toggleBlockedGroup(current, groupName)
 
     @JvmStatic
-    fun loadFavorites(a: MainActivity?): Set<String> {
-        val prefs = a?.prefs ?: return emptySet()
+    fun loadFavorites(a: KinoAppHost?): Set<String> {
+        val prefs = a?.hostPrefs ?: return emptySet()
         return readStringSet(prefs.getString(Prefs.LIVE_FAVORITE_CHANNELS, "[]"))
     }
 
     @JvmStatic
-    fun toggleFavorite(a: MainActivity?, channel: LiveCatalog.Channel?): Boolean {
-        val prefs = a?.prefs ?: return false
+    fun toggleFavorite(a: KinoAppHost?, channel: LiveCatalog.Channel?): Boolean {
+        val prefs = a?.hostPrefs ?: return false
         if (channel == null) return false
         val cur = loadFavorites(a)
         val next = toggleFavorite(cur, channel.name)
@@ -185,14 +186,14 @@ internal object LivePreferences {
     }
 
     @JvmStatic
-    fun loadBlockedGroups(a: MainActivity?): Set<String> {
-        val prefs = a?.prefs ?: return emptySet()
+    fun loadBlockedGroups(a: KinoAppHost?): Set<String> {
+        val prefs = a?.hostPrefs ?: return emptySet()
         return readStringSet(prefs.getString(Prefs.LIVE_BLOCKED_GROUPS, "[]"))
     }
 
     @JvmStatic
-    fun toggleBlockedGroup(a: MainActivity?, groupName: String?): Boolean {
-        val prefs = a?.prefs ?: return false
+    fun toggleBlockedGroup(a: KinoAppHost?, groupName: String?): Boolean {
+        val prefs = a?.hostPrefs ?: return false
         if (groupName == null) return false
         val cur = loadBlockedGroups(a)
         val next = toggleBlockedGroup(cur, groupName)
@@ -201,8 +202,8 @@ internal object LivePreferences {
     }
 
     @JvmStatic
-    fun clearBlockedGroups(a: MainActivity?) {
-        val prefs = a?.prefs ?: return
+    fun clearBlockedGroups(a: KinoAppHost?) {
+        val prefs = a?.hostPrefs ?: return
         prefs.edit().putString(Prefs.LIVE_BLOCKED_GROUPS, "[]").apply()
     }
 
@@ -231,7 +232,7 @@ internal object LivePreferences {
 
     @JvmStatic
     fun openSession(
-        a: MainActivity?,
+        a: KinoAppHost?,
         source: LiveCatalog.Source?,
         catalog: LiveCatalog.Catalog?,
     ): LiveSession =
@@ -239,7 +240,7 @@ internal object LivePreferences {
 
     @JvmStatic
     fun openSessionForChannel(
-        a: MainActivity?,
+        a: KinoAppHost?,
         source: LiveCatalog.Source?,
         catalog: LiveCatalog.Catalog?,
         channel: LiveCatalog.Channel?,
@@ -254,7 +255,7 @@ internal object LivePreferences {
         )
 
     @JvmStatic
-    fun refreshSession(a: MainActivity?, session: LiveSession?) {
+    fun refreshSession(a: KinoAppHost?, session: LiveSession?) {
         if (a == null || session == null) return
         session.refresh(loadFavorites(a), loadBlockedGroups(a), loadGroupOrders(a))
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -449,27 +450,23 @@ class SearchCoordinator @JvmOverloads constructor(
             }
         }
 
-        private val NETWORK: ThreadPoolExecutor = ThreadPoolExecutor(
-            6,
-            6,
-            30,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue()
-        ) { r ->
-            Thread(r, "movie-global-search").apply { isDaemon = true }
-        }.apply { allowCoreThreadTimeOut(true) }
+        private val NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
+            namePrefix = "movie-global-search",
+            coreThreads = 6,
+            maxThreads = 6,
+            keepAliveSeconds = 30L,
+            numbered = false,
+        )
 
         // Host-managed HTTP requests can be cancelled. Keep them out of the pool
         // used by native plugins, which may ignore both interruption and timeouts.
-        private val HTTP_NETWORK: ThreadPoolExecutor = ThreadPoolExecutor(
-            HTTP_CONCURRENCY,
-            HTTP_CONCURRENCY,
-            30,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue()
-        ) { r ->
-            Thread(r, "movie-http-search").apply { isDaemon = true }
-        }.apply { allowCoreThreadTimeOut(true) }
+        private val HTTP_NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
+            namePrefix = "movie-http-search",
+            coreThreads = HTTP_CONCURRENCY,
+            maxThreads = HTTP_CONCURRENCY,
+            keepAliveSeconds = 30L,
+            numbered = false,
+        )
 
         @JvmStatic
         fun configureThreads(count: Int) {

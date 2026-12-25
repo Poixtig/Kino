@@ -60,6 +60,10 @@ internal object KinoPlaybackSeekController {
                     if (a.isTvDevice()) "正在播放 · 确认暂停 · 上下键显示工具条"
                     else "正在播放 · 双击暂停 · 左右滑快进 · 上下滑调亮度音量"
             }
+            com.poixtig.kino.core.KinoPlaybackStateStore.onPlaybackStatus(
+                isPlaying = a.playing,
+                isBuffering = false,
+            )
             a.playerChrome?.update()
             a.embyReporter?.update(player.getCurrentPosition().toLong(), !a.playing)
         } catch (error: Exception) {

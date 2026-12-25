@@ -10,6 +10,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Window layout clamping and iOS/tvOS action-capsule button styling extracted from
@@ -19,18 +20,18 @@ internal object KinoPluginWindowAndCapsuleStyler {
 
     @JvmStatic
     fun adjustWindowLayoutParams(
-        a: MainActivity?,
+        a: KinoAppHost?,
         decor: ViewGroup?,
         targetWidth: Int,
         maxHeight: Int,
         forceClampHeight: Boolean
     ) {
-        if (a == null || decor == null || a.isFinishing || a.isDestroyed) return
+        if (a == null || decor == null || !a.isHostAlive()) return
         try {
             val raw = decor.layoutParams
             if (raw !is WindowManager.LayoutParams) return
             var changed = false
-            if (a.isTvDevice() && (raw.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) {
+            if (a.isTvMode() && (raw.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0) {
                 raw.flags = raw.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
                 changed = true
             }
@@ -55,7 +56,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
                 changed = true
             }
             if (changed) {
-                val wm = a.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                val wm = a.asActivity().getSystemService(Context.WINDOW_SERVICE) as? WindowManager
                 wm?.updateViewLayout(decor, raw)
                 decor.requestLayout()
             }
@@ -65,7 +66,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
 
     @JvmStatic
     fun applyIosActionCapsuleStyle(
-        a: MainActivity?,
+        a: KinoAppHost?,
         btn: TextView?,
         highlightPrimary: Boolean
     ) {
@@ -124,7 +125,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
             PluginDialogStyler.buildStatefulPill(
                 a,
                 stateKey,
-                a.dp(999f),
+                a.dpPx(999f),
                 fill,
                 stroke,
                 0.8f,
@@ -148,7 +149,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
 
     @JvmStatic
     fun styleGenericPluginButton(
-        a: MainActivity?,
+        a: KinoAppHost?,
         btn: Button?,
         inHScroll: Boolean,
         inHorizontalRow: Boolean
@@ -167,13 +168,13 @@ internal object KinoPluginWindowAndCapsuleStyler {
         }
         btn.minWidth = 0
         btn.minimumWidth = 0
-        btn.minHeight = a.dp(38f)
-        btn.minimumHeight = a.dp(38f)
+        btn.minHeight = a.dpPx(38f)
+        btn.minimumHeight = a.dpPx(38f)
         if (PluginDialogStyler.shouldExpandToMatchParent(inHScroll, inHorizontalRow)) {
             val lp = btn.layoutParams
             if (lp != null) {
-                if (PluginDialogStyler.isCancelLabel(PluginDialogStyler.textOf(btn)) && a.isTvDevice()) {
-                    lp.width = a.dp(180f)
+                if (PluginDialogStyler.isCancelLabel(PluginDialogStyler.textOf(btn)) && a.isTvMode()) {
+                    lp.width = a.dpPx(180f)
                     if (lp is LinearLayout.LayoutParams) {
                         lp.gravity = Gravity.CENTER_HORIZONTAL
                     }
@@ -184,7 +185,7 @@ internal object KinoPluginWindowAndCapsuleStyler {
                 }
             }
         }
-        btn.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
+        btn.setPadding(a.dpPx(12f), a.dpPx(6f), a.dpPx(12f), a.dpPx(6f))
         applyIosActionCapsuleStyle(a, btn, false)
     }
 }

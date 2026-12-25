@@ -461,25 +461,23 @@ internal object AlistAccounts {
         if (removed) {
             a.closeEngines()
             val raw = cfg.raw
-            if (!raw.isNullOrBlank()) {
+            val root = com.poixtig.kino.core.KinoJsonCodec.parseObjectOrNull(raw)
+            val jsonSites = root?.optJSONArray("sites")
+            if (root != null && jsonSites != null) {
                 try {
-                    val root = JSONObject(raw)
-                    val jsonSites = root.optJSONArray("sites")
-                    if (jsonSites != null) {
-                        val filtered = JSONArray()
-                        for (i in 0 until jsonSites.length()) {
-                            val so = jsonSites.optJSONObject(i) ?: continue
-                            val api = Cms.optSafeString(so, "api")
-                            val key = Cms.optSafeString(so, "key")
-                            if (mount.apiUri() != api && mount.siteKey() != key) {
-                                filtered.put(so)
-                            }
+                    val filtered = JSONArray()
+                    for (i in 0 until jsonSites.length()) {
+                        val so = jsonSites.optJSONObject(i) ?: continue
+                        val api = com.poixtig.kino.core.KinoJsonCodec.optSafeString(so, "api")
+                        val key = com.poixtig.kino.core.KinoJsonCodec.optSafeString(so, "key")
+                        if (mount.apiUri() != api && mount.siteKey() != key) {
+                            filtered.put(so)
                         }
-                        root.put("sites", filtered)
-                        val updatedRaw = root.toString()
-                        val origin = cfg.origin ?: ""
-                        SourceController.saveConfig(a, Cms.parseConfig(updatedRaw, origin), origin)
                     }
+                    root.put("sites", filtered)
+                    val updatedRaw = root.toString()
+                    val origin = cfg.origin ?: ""
+                    SourceController.saveConfig(a, Cms.parseConfig(updatedRaw, origin), origin)
                 } catch (_: Exception) {
                 }
             }

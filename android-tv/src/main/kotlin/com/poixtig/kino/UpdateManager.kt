@@ -18,7 +18,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.net.HttpURLConnection
+import okhttp3.Response
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
@@ -41,16 +41,10 @@ import kotlin.math.max
 internal class UpdateManager private constructor(
     c: Context,
     preferences: SharedPreferences,
-    connection: Connector?,
     private val useOkHttpFeedRace: Boolean
 ) {
     internal class Release(o: JSONObject, channel: String?, mobile: Boolean) :
         UpdateRelease(o, channel ?: "", mobile)
-
-    fun interface Connector {
-        @Throws(Exception::class)
-        fun open(address: String, offset: Long): HttpURLConnection
-    }
 
     @JvmField val context: Context = c
     @JvmField val prefs: SharedPreferences = preferences
@@ -66,20 +60,13 @@ internal class UpdateManager private constructor(
 
     @Volatile private var cancel: Boolean = false
     private val taskGen = AtomicInteger(0)
-    @Volatile private var activeConnection: HttpURLConnection? = null
-    private val activeConnections = CopyOnWriteArraySet<HttpURLConnection>()
     private val activeCalls = CopyOnWriteArraySet<Call>()
     @Volatile private var activeWorkerThread: Thread? = null
     @Volatile private var activeWatchdog: Runnable? = null
     private var listener: Runnable? = null
     private var noticedCode: Long = 0L
 
-    @JvmField val connector: Connector = connection ?: Connector { addr, off -> openTracked(addr, off) }
-
-    private constructor(c: Context) : this(c, c.getSharedPreferences("updates", 0), null, true)
-
-    constructor(c: Context, preferences: SharedPreferences, connection: Connector?) :
-        this(c, preferences, connection, false)
+    private constructor(c: Context) : this(c, c.getSharedPreferences("updates", 0), true)
 
     init {
         val code = installedCode(c)
@@ -366,13 +353,6 @@ internal class UpdateManager private constructor(
             }
         }
         activeCalls.clear()
-        val single = activeConnection
-        activeConnection = null
-        if (single != null) workerCancel(single)
-        for (conn in activeConnections) {
-            workerCancel(conn)
-        }
-        activeConnections.clear()
         val t = activeWorkerThread
         if (t != null) {
             try {
@@ -380,10 +360,6 @@ internal class UpdateManager private constructor(
             } catch (_: Throwable) {
             }
         }
-    }
-
-    private fun workerCancel(active: HttpURLConnection) {
-        KinoExecutors.executeCleanup { active.disconnect() }
     }
 
     @Throws(Exception::class)
@@ -477,65 +453,108 @@ internal class UpdateManager private constructor(
     @Throws(Exception::class)
     private fun transfer(r: Release, part: File, address: String, label: String) {
         val offset = part.length()
-        val conn = connector.open(address, offset)
-        activeConnection = conn
-        try {
-            val code = conn.responseCode
-            val start = UpdatePolicy.resumeOffset(
-                offset,
-                code,
-                conn.getHeaderField("Content-Range"),
-                r.size
-            )
-            AppLog.i(MIRROR_LOG_TAG, "连接成功 $label HTTP=$code start=$start/${r.size}")
-            val declared = conn.contentLength.toLong()
-            if (declared > 0 && declared != r.size - start) throw IOException("size")
-            BufferedInputStream(conn.inputStream, 128 * 1024).use { input ->
-                BufferedOutputStream(FileOutputStream(part, start > 0), 128 * 1024).use { out ->
-                    val bytes = ByteArray(128 * 1024)
-                    val speedGuard = KinoUpdateAccelerator.SlowMirrorGuard()
-                    var total = start
-                    var last = -1
-                    while (true) {
-                        val n = input.read(bytes)
-                        if (n == -1) break
-                        if (cancel) throw InterruptedIOException()
-                        total += n
-                        if (total > r.size) throw IOException("limit")
-                        out.write(bytes, 0, n)
-                        if (speedGuard.recordBytes(n)) {
-                            out.flush()
-                            throw IOException("slow mirror (${speedGuard.lastMeasuredKbps} KB/s)")
-                        }
-                        val now = (total * 100 / r.size).toInt()
-                        if (now != last) {
-                            last = now
-                            percent = now
-                            if (speedGuard.lastMeasuredKbps > 0) {
-                                val rateStr =
-                                    if (speedGuard.lastMeasuredKbps >= 1024) {
-                                        String.format(Locale.US, "%.1f MB/s", speedGuard.lastMeasuredKbps / 1024.0)
-                                    } else {
-                                        "${speedGuard.lastMeasuredKbps} KB/s"
-                                    }
-                                message = "正在通过 $label 下载 ${r.version}（$rateStr）"
+        val opened = openOkHttpResponse(address, offset)
+        val activeCall = opened.first
+        opened.second.use { resp ->
+            try {
+                val code = resp.code
+                val start = UpdatePolicy.resumeOffset(
+                    offset,
+                    code,
+                    resp.header("Content-Range"),
+                    r.size
+                )
+                AppLog.i(MIRROR_LOG_TAG, "连接成功 $label HTTP=$code start=$start/${r.size}")
+                val declared = resp.body.contentLength()
+                if (declared > 0 && declared != r.size - start) throw IOException("size")
+                BufferedInputStream(resp.body.byteStream(), 128 * 1024).use { input ->
+                    BufferedOutputStream(FileOutputStream(part, start > 0), 128 * 1024).use { out ->
+                        val bytes = ByteArray(128 * 1024)
+                        val speedGuard = KinoUpdateAccelerator.SlowMirrorGuard()
+                        var total = start
+                        var last = -1
+                        while (true) {
+                            val n = input.read(bytes)
+                            if (n == -1) break
+                            if (cancel) {
+                                activeCall.cancel()
+                                throw InterruptedIOException()
                             }
-                            changed()
+                            total += n
+                            if (total > r.size) {
+                                activeCall.cancel()
+                                throw IOException("limit")
+                            }
+                            out.write(bytes, 0, n)
+                            if (speedGuard.recordBytes(n)) {
+                                out.flush()
+                                activeCall.cancel()
+                                throw IOException("slow mirror (${speedGuard.lastMeasuredKbps} KB/s)")
+                            }
+                            val now = (total * 100 / r.size).toInt()
+                            if (now != last) {
+                                last = now
+                                percent = now
+                                if (speedGuard.lastMeasuredKbps > 0) {
+                                    val rateStr =
+                                        if (speedGuard.lastMeasuredKbps >= 1024) {
+                                            String.format(Locale.US, "%.1f MB/s", speedGuard.lastMeasuredKbps / 1024.0)
+                                        } else {
+                                            "${speedGuard.lastMeasuredKbps} KB/s"
+                                        }
+                                    message = "正在通过 $label 下载 ${r.version}（$rateStr）"
+                                }
+                                changed()
+                            }
                         }
+                        out.flush()
+                        if (total != r.size) throw IOException("short download")
                     }
-                    out.flush()
-                    if (total != r.size) throw IOException("short download")
                 }
+            } finally {
+                activeCalls.remove(activeCall)
             }
-        } finally {
-            activeConnection = null
-            conn.disconnect()
         }
     }
 
     @Throws(Exception::class)
-    private fun openTracked(address: String, offset: Long): HttpURLConnection =
-        openInternal(address, offset, this)
+    private fun openOkHttpResponse(startAddress: String, offset: Long): Pair<Call, Response> {
+        var address = startAddress
+        val readTimeoutMs = if (offset == 0L) CHECK_READ_TIMEOUT_MS else 12000
+        val client = KinoHttpClient.withTimeouts(CHECK_CONNECT_TIMEOUT_MS, readTimeoutMs, 0, false)
+        for (hops in 0 until 6) {
+            if (cancel) throw InterruptedIOException()
+            if (!UpdatePolicy.transferUrl(address)) throw IOException("untrusted host")
+            val rb = Request.Builder()
+                .url(address)
+                .header("User-Agent", "Kino-Updater/1.0")
+                .header("Accept-Encoding", "identity")
+                .header("Cache-Control", "no-cache")
+            if (offset > 0) rb.header("Range", "bytes=$offset-")
+            val call = client.newCall(rb.build())
+            activeCalls.add(call)
+            val resp = try {
+                call.execute()
+            } catch (e: Exception) {
+                activeCalls.remove(call)
+                throw e
+            }
+            val status = resp.code
+            if (status == 200 || (offset > 0 && status == 206)) {
+                return Pair(call, resp)
+            }
+            val next = resp.header("Location")
+            resp.close()
+            activeCalls.remove(call)
+            if (KinoUpdateVerifyAndErrorSupport.isRedirectStatus(status)) {
+                if (next == null) throw IOException("redirect")
+                address = URI(address).resolve(next).toString()
+            } else {
+                throw IOException("HTTP $status")
+            }
+        }
+        throw IOException("redirect limit")
+    }
 
     @Throws(Exception::class)
     private fun fetchFeedOkHttp(startUrl: String, myGen: Int, raceCalls: MutableSet<Call>): ByteArray {
@@ -619,14 +638,15 @@ internal class UpdateManager private constructor(
         val remaining = AtomicInteger(feeds.size)
         val done = CountDownLatch(1)
         val raceCalls = CopyOnWriteArraySet<Call>()
+        val raceJobs = ArrayList<kotlinx.coroutines.Job>(feeds.size)
         AppLog.i(MIRROR_LOG_TAG, "启动并发竞速探测 ${feeds.size} 个更新源")
         for (i in feeds.indices) {
             val address = feeds[i]
             val label = UpdatePolicy.mirrorLabel(address)
-            val racer = Thread({
+            val job = com.poixtig.kino.core.KinoCoroutines.launchIo {
                 val t0 = SystemClock.elapsedRealtime()
                 try {
-                    if (winner.get() != null || cancel || taskGen.get() != myGen) return@Thread
+                    if (winner.get() != null || cancel || taskGen.get() != myGen) return@launchIo
                     val raw = fetchFeedOkHttp(address, myGen, raceCalls)
                     val data = JSONObject(String(raw, StandardCharsets.UTF_8))
                     val parsed = Release(data, channel, mobile)
@@ -655,8 +675,8 @@ internal class UpdateManager private constructor(
                         done.countDown()
                     }
                 }
-            }, "kino-feed-$i").apply { isDaemon = true }
-            racer.start()
+            }
+            raceJobs.add(job)
         }
         try {
             val finished = done.await(CHECK_TOTAL_DEADLINE_MS - 500L, TimeUnit.MILLISECONDS)
@@ -679,30 +699,39 @@ internal class UpdateManager private constructor(
                 activeCalls.remove(c)
             }
             raceCalls.clear()
+            for (j in raceJobs) {
+                j.cancel()
+            }
         }
     }
 
     @Throws(Exception::class)
     private fun readFeed(address: String): ByteArray {
-        val c = connector.open(address, 0L)
-        activeConnection = c
-        return try {
-            c.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val bytes = ByteArray(4096)
-                while (true) {
-                    val n = input.read(bytes)
-                    if (n == -1) break
-                    if (cancel) throw InterruptedIOException()
-                    if (out.size() + n > 32768) throw IOException("feed limit")
-                    out.write(bytes, 0, n)
+        val opened = openOkHttpResponse(address, 0L)
+        val activeCall = opened.first
+        return opened.second.use { resp ->
+            try {
+                resp.body.byteStream().use { input ->
+                    val out = ByteArrayOutputStream()
+                    val bytes = ByteArray(4096)
+                    while (true) {
+                        val n = input.read(bytes)
+                        if (n == -1) break
+                        if (cancel) {
+                            activeCall.cancel()
+                            throw InterruptedIOException()
+                        }
+                        if (out.size() + n > 32768) {
+                            activeCall.cancel()
+                            throw IOException("feed limit")
+                        }
+                        out.write(bytes, 0, n)
+                    }
+                    out.toByteArray()
                 }
-                out.toByteArray()
+            } finally {
+                activeCalls.remove(activeCall)
             }
-        } finally {
-            activeConnections.remove(c)
-            if (activeConnection === c) activeConnection = null
-            c.disconnect()
         }
     }
 
@@ -725,26 +754,24 @@ internal class UpdateManager private constructor(
             return cur
         }
 
-        private fun createUpdaterPool(): ThreadPoolExecutor {
-            val pool = ThreadPoolExecutor(
-                4,
-                4,
-                30L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue()
-            ) { r -> Thread(r, "kino-updater").apply { isDaemon = true } }
-            pool.allowCoreThreadTimeOut(true)
-            return pool
-        }
+        private fun createUpdaterPool(): ThreadPoolExecutor =
+            KinoExecutors.newThreadPool(
+                namePrefix = "kino-updater",
+                coreThreads = 4,
+                maxThreads = 4,
+                keepAliveSeconds = 30L,
+                numbered = false,
+            )
 
-        private val FEED_CLIENT: OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(CHECK_CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(CHECK_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-            .callTimeout(8500L, TimeUnit.MILLISECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .build()
+        private val FEED_CLIENT: OkHttpClient =
+            com.poixtig.kino.core.KinoHttpClient.baseClient().newBuilder()
+                .connectTimeout(CHECK_CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(CHECK_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                .callTimeout(8500L, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .build()
 
         @JvmStatic
         @Suppress("DEPRECATION")
@@ -822,59 +849,5 @@ internal class UpdateManager private constructor(
         @Throws(Exception::class)
         fun sha(file: File): String = KinoUpdateVerifyAndErrorSupport.sha256Hex(file)
 
-        @JvmStatic
-        @Throws(Exception::class)
-        fun open(address: String): HttpURLConnection = openInternal(address, 0L, null)
-
-        @Throws(Exception::class)
-        private fun openInternal(
-            startAddress: String,
-            offset: Long,
-            owner: UpdateManager?
-        ): HttpURLConnection {
-            var address = startAddress
-            val readTimeoutMs = if (offset == 0L) CHECK_READ_TIMEOUT_MS else 12000
-            for (hops in 0 until 6) {
-                if (owner != null && owner.cancel) throw InterruptedIOException()
-                if (!UpdatePolicy.transferUrl(address)) throw IOException("untrusted host")
-                val c = URL(address).openConnection() as HttpURLConnection
-                c.instanceFollowRedirects = false
-                c.connectTimeout = CHECK_CONNECT_TIMEOUT_MS
-                c.readTimeout = readTimeoutMs
-                if (offset > 0) c.setRequestProperty("Range", "bytes=$offset-")
-                c.setRequestProperty("User-Agent", "Kino-Updater/1.0")
-                c.setRequestProperty("Accept-Encoding", "identity")
-                c.useCaches = false
-                if (owner != null) {
-                    owner.activeConnection = c
-                    owner.activeConnections.add(c)
-                }
-                val status = try {
-                    c.responseCode
-                } catch (e: Exception) {
-                    if (owner != null) {
-                        owner.activeConnections.remove(c)
-                        if (owner.activeConnection === c) owner.activeConnection = null
-                    }
-                    c.disconnect()
-                    throw e
-                }
-                if (status == 200 || (offset > 0 && status == 206)) return c
-                if (owner != null) {
-                    owner.activeConnections.remove(c)
-                    if (owner.activeConnection === c) owner.activeConnection = null
-                }
-                if (KinoUpdateVerifyAndErrorSupport.isRedirectStatus(status)) {
-                    val next = c.getHeaderField("Location")
-                    c.disconnect()
-                    if (next == null) throw IOException("redirect")
-                    address = URI(address).resolve(next).toString()
-                } else {
-                    c.disconnect()
-                    throw IOException("HTTP $status")
-                }
-            }
-            throw IOException("redirect limit")
-        }
     }
 }

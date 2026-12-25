@@ -15,8 +15,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
-import java.net.URL
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.LinkedHashMap
@@ -67,14 +66,14 @@ internal object DoubanScoreRepository {
     private val DISK_SAVE_SCHEDULED = AtomicBoolean(false)
 
     private class BadgeWaiter(
-        host: MainActivity,
+        host: com.poixtig.kino.core.KinoAppHost,
         badge: TextView,
         val bindToken: Int,
         val scopeToken: Int,
     ) {
         val hostRef = WeakReference(host)
         val badgeRef = WeakReference(badge)
-        val activityGeneration: Int = host.generation
+        val activityGeneration: Int = host.hostGeneration
     }
 
     private val INFLIGHT = ConcurrentHashMap<String, CopyOnWriteArrayList<BadgeWaiter>>()
@@ -215,7 +214,7 @@ internal object DoubanScoreRepository {
     @JvmStatic
     @JvmOverloads
     fun bindBadge(
-        a: MainActivity?,
+        a: com.poixtig.kino.core.KinoAppHost?,
         badge: TextView?,
         video: Cms.Video?,
         scopeToken: Int = 0,
@@ -238,7 +237,7 @@ internal object DoubanScoreRepository {
 
         // 1. Immediate score from CMS payload / remarks / ImmersivePoster memory cache
         var immediate = extractImmediateScore(video)
-        if (immediate < 2.0 && !a.privateMode) {
+        if (immediate < 2.0 && !a.isPrivateMode) {
             val ir = ImmersivePoster.extractImmediateRatings(video)
             if (ir != null && ir.douban >= 2.0) immediate = ir.douban
         }
@@ -248,14 +247,14 @@ internal object DoubanScoreRepository {
             if (video.doubanScore.isNullOrEmpty()) {
                 video.doubanScore = String.format(Locale.US, "%.1f", immediate)
             }
-            if (!a.privateMode) {
+            if (!a.isPrivateMode) {
                 seedScore(a, title, video.year, immediate)
             }
             return
         }
 
         // Private space cards never touch public rating caches or emit remote Douban lookups.
-        if (!shouldAllowRemoteLookup(a.privateMode)) {
+        if (!shouldAllowRemoteLookup(a.isPrivateMode)) {
             badge.visibility = View.GONE
             return
         }
@@ -276,7 +275,7 @@ internal object DoubanScoreRepository {
         // 3. Throttled single-flight async lookup
         badge.visibility = View.GONE
         if (ImageLoader.isScopeCancelled(scopeToken)) return
-        val appCtx = a.applicationContext
+        val appCtx = a.appContext
         val cleanTitle = TvSeriesScraper.cleanWorkTitle(title)
         val year = extractYear(video.year)
         val doubanId = video.doubanId?.trim() ?: ""
@@ -330,9 +329,9 @@ internal object DoubanScoreRepository {
                                     val scopeCancelled =
                                         ImageLoader.isScopeCancelled(target.scopeToken)
                                     if (!shouldDeliverToWaiter(
-                                            host.isFinishing,
-                                            host.privateMode,
-                                            host.generation,
+                                            host.asActivity().isFinishing,
+                                            host.isPrivateMode,
+                                            host.hostGeneration,
                                             target.activityGeneration,
                                             target.bindToken,
                                             target.scopeToken,
@@ -357,7 +356,7 @@ internal object DoubanScoreRepository {
                     }
                 },
             )
-        if (a.isFinishing || ImageLoader.isScopeCancelled(scopeToken)) {
+        if (a.asActivity().isFinishing || ImageLoader.isScopeCancelled(scopeToken)) {
             INFLIGHT.remove(key, created)
             return
         }
@@ -454,25 +453,22 @@ internal object DoubanScoreRepository {
 
     @Throws(Exception::class)
     private fun httpGet(urlStr: String, referer: String?): String {
-        val conn = URL(urlStr).openConnection() as HttpURLConnection
-        conn.connectTimeout = 4500
-        conn.readTimeout = 5000
-        conn.instanceFollowRedirects = true
-        conn.setRequestProperty(
-            "User-Agent",
+        val headers = LinkedHashMap<String, String>(3)
+        headers["User-Agent"] =
             "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-        )
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         if (!referer.isNullOrEmpty()) {
-            conn.setRequestProperty("Referer", referer)
+            headers["Referer"] = referer
         }
-        conn.setRequestProperty("Accept", "application/json, text/plain, */*")
-        return try {
-            val code = conn.responseCode
-            if (code != 200) "" else Cms.read(conn.inputStream, 256 * 1024)
-        } finally {
-            conn.disconnect()
-        }
+        headers["Accept"] = "application/json, text/plain, */*"
+        val resp = KinoHttpClient.get(
+            url = urlStr,
+            headers = headers,
+            connectMs = 4500,
+            readMs = 5000,
+            maxBytes = 256 * 1024,
+        )
+        return if (resp.code == 200) resp.bodyString() else ""
     }
 
     private fun ensureDiskLoadedAsync(context: Context?) {

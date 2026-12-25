@@ -54,178 +54,21 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
         a.body!!.clipToPadding = false
 
         val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
-        if (a.isTvDevice() && a.root != null) {
-            val cv = com.poixtig.kino.compose.KinoComposeHostBridge.createComposeView(a) {
-                com.poixtig.kino.compose.KinoComposeFavoritesScreen(
-                    activity = a,
-                    entries = entries,
-                    privateMode = a.privateMode,
-                    onOpenEntry = { e -> open(e) },
-                    onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
-                    onBack = { a.onBackPressed() },
-                )
-            }
-            cv.tag = "favorites-compose"
-            a.root!!.addView(cv, android.widget.FrameLayout.LayoutParams(-1, -1))
-            a.scroll?.visibility = View.GONE
-            a.tvInitialFocus = cv
-            return
-        }
-        val header = a.row().apply {
-            tag = "favorites-modern-header"
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
-            clipToPadding = false
-        }
-
-        val heading = a.text("我的收藏", 28f, TvTheme.TEXT).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
-        header.addView(heading, LinearLayout.LayoutParams(-2, -2))
-
-        val countPill =
-            a.text(if (entries.isEmpty()) "暂无片单" else "${entries.size} 部", 12f, 0xccebebf5.toInt())
-                .apply {
-                    setTypeface(null, Typeface.BOLD)
-                    isSingleLine = true
-                    setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
-                    background = TvSurface.rounded(0x22ffffff, a.dp(999f).toFloat(), 0, 0)
-                }
-        val pillLp = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = a.dp(14f) }
-        header.addView(countPill, pillLp)
-
-        header.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-
-        if (!a.privateMode) {
-            val syncBtn =
-                a.navButton("多端云同步", "favorites-cloud-sync") {
-                    CloudSyncDialog.show(a) { a.refresh() }
-                }.apply {
-                    minHeight = a.dp(38f)
-                    minimumHeight = a.dp(38f)
-                    setPadding(a.dp(16f), 0, a.dp(16f), 0)
-                }
-            val slp = LinearLayout.LayoutParams(-2, a.dp(38f)).apply { rightMargin = a.dp(10f) }
-            header.addView(syncBtn, slp)
-        }
-        val backBtn =
-            a.navButton("‹ 返回", "favorites-back") { a.onBackPressed() }.apply {
-                minHeight = a.dp(38f)
-                minimumHeight = a.dp(38f)
-                setPadding(a.dp(16f), 0, a.dp(16f), 0)
-            }
-        header.addView(backBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
-        a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body!!, 14)
-
-        if (entries.isEmpty()) {
-            a.paragraph("把喜欢的内容留在这里。打开影片详情，选择“加入收藏”。")
-            return
-        }
-        val summary =
-            a.text("${entries.size} 部收藏 · 确认打开详情，长按确认或按菜单键管理", 13f, TvTheme.MUTED)
-        a.body!!.addView(summary, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body!!, 14)
-
-        val scaledDensity = a.dp(100f) / 100f
-        val layout =
-            computeCardLayout(
-                a.windowWidth(),
-                scaledDensity,
-                padHPx * 2,
-                a.prefs.getInt(Prefs.HOME_COLUMNS, 6)
+        val rootView = a.root ?: return
+        val cv = com.poixtig.kino.compose.KinoComposeHostBridge.createComposeView(a) {
+            com.poixtig.kino.compose.KinoComposeFavoritesScreen(
+                activity = a,
+                entries = entries,
+                privateMode = a.privateMode,
+                onOpenEntry = { e -> open(e) },
+                onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
+                onBack = { a.onBackPressed() },
             )
-        val columns = layout.columns
-        var row: LinearLayout? = null
-        for (i in entries.indices) {
-            val e = entries[i]
-            if (i % columns == 0) {
-                row = a.row().apply {
-                    gravity = Gravity.TOP
-                    clipChildren = false
-                    clipToPadding = false
-                }
-                a.body!!.addView(row)
-            }
-            val card = a.vertical().apply {
-                setPadding(layout.cardPadHPx, a.dp(5f), layout.cardPadHPx, a.dp(8f))
-                gravity = Gravity.CENTER_HORIZONTAL
-                clipChildren = false
-                clipToPadding = false
-                id = View.generateViewId()
-                tag = "favorite:${e.key()}"
-                isFocusable = a.isTvDevice()
-                isFocusableInTouchMode = a.isTvDevice()
-                isClickable = true
-            }
-            UiCompat.setDefaultFocusHighlightEnabled(card, false)
-            val poster = ImageView(a)
-            TvPosterCard.artwork(a, poster)
-            card.addView(poster, LinearLayout.LayoutParams(layout.posterWidthPx, layout.posterHeightPx))
-            a.poster(e.poster, poster)
-            val title = a.text(e.title, 13f, TvTheme.TEXT).apply {
-                setTypeface(null, Typeface.BOLD)
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, a.dp(9f), 0, 0)
-            }
-            card.addView(title, LinearLayout.LayoutParams(-1, a.dp(30f)))
-            card.setOnClickListener { open(e) }
-            card.setOnLongClickListener {
-                manage(e)
-                true
-            }
-            a.pressFeedback(card)
-            card.setOnKeyListener { _, key, event ->
-                if (key == KeyEvent.KEYCODE_MENU && event != null) {
-                    if (event.action == KeyEvent.ACTION_UP) manage(e)
-                    true
-                } else {
-                    false
-                }
-            }
-            if (a.isTvDevice()) {
-                TvPosterCard.focus(a, card, title, false, 12)
-            }
-            card.setOnFocusChangeListener { _, f ->
-                if (a.isTvDevice()) {
-                    TvPosterCard.focus(a, card, title, f, 12)
-                } else {
-                    FocusMotion.style(
-                        a,
-                        card,
-                        f,
-                        0,
-                        TvTheme.SURFACE_CARD,
-                        16,
-                        MainActivity.WHITE,
-                        MainActivity.WHITE,
-                        true,
-                        1.035f
-                    )
-                }
-            }
-            val size = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                setMargins(layout.cellMarginHPx, a.dp(5f), layout.cellMarginHPx, a.dp(16f))
-            }
-            row!!.addView(card, size)
-            if (i == 0) {
-                a.tvInitialFocus = card
-                if (a.current != null && a.current!!.focus == null) {
-                    a.ui.post { card.requestFocus() }
-                }
-            }
         }
-        if (row != null) {
-            var i = entries.size % columns
-            while (i > 0 && i < columns) {
-                val blank = LinearLayout.LayoutParams(0, 1, 1f).apply {
-                    setMargins(layout.cellMarginHPx, a.dp(5f), layout.cellMarginHPx, a.dp(16f))
-                }
-                row.addView(View(a), blank)
-                i++
-            }
-        }
+        cv.tag = "favorites-compose"
+        rootView.addView(cv, android.widget.FrameLayout.LayoutParams(-1, -1))
+        a.scroll?.visibility = View.GONE
+        a.tvInitialFocus = cv
     }
 
     fun open(e: Favorites.Entry) {

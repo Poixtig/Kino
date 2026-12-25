@@ -8,16 +8,17 @@ import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** Wraps full category labels; tall labels and remote focus follow actual rows. */
-internal class CategoryFlow(a: MainActivity, @JvmField val layoutReady: Runnable) : ViewGroup(a) {
+internal class CategoryFlow(a: KinoAppHost, @JvmField val layoutReady: Runnable) : ViewGroup(a.asActivity()) {
     @JvmField val gap: Int
     @JvmField val selection: GlassSelection
     @JvmField val lines: MutableList<List<View>> = ArrayList()
 
     init {
-        val navScale = Prefs.clampNavScale(a.prefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f
-        gap = a.dp(maxOf(8, (10f * navScale).roundToInt()).toFloat())
+        val navScale = Prefs.clampNavScale(a.hostPrefs.getInt(Prefs.NAV_SCALE_PERCENT, 100)) / 100f
+        gap = a.dpPx(maxOf(8, (10f * navScale).roundToInt()).toFloat())
         selection = GlassSelection(a, this)
         clipChildren = false
         clipToPadding = false

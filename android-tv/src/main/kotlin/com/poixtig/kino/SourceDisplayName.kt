@@ -20,7 +20,7 @@ internal object SourceDisplayName {
     fun isEnabled(context: Context?): Boolean {
         if (context == null) return cachedEnabled
         return try {
-            val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            val prefs = com.poixtig.kino.core.KinoSettingsRepository.bind(context)
             val enabled = prefs == null || prefs.getBoolean(Prefs.CLEAN_SOURCE_NAMES, true)
             cachedEnabled = enabled
             enabled

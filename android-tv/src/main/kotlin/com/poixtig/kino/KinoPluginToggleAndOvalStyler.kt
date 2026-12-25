@@ -27,10 +27,10 @@ import android.widget.TextView
  */
 object KinoPluginToggleAndOvalStyler {
 
-    private fun applyToggleTextViewStyle(a: MainActivity, tv: TextView, hasLabel: Boolean) {
+    private fun applyToggleTextViewStyle(a: com.poixtig.kino.core.KinoAppHost, tv: TextView, hasLabel: Boolean) {
         if (!hasLabel) {
-            val pillW = a.dp(76f)
-            val pillH = a.dp(32f)
+            val pillW = a.dpPx(76f)
+            val pillH = a.dpPx(32f)
             tv.setTextColor(Color.TRANSPARENT)
             tv.minWidth = pillW
             tv.minimumWidth = pillW
@@ -51,14 +51,14 @@ object KinoPluginToggleAndOvalStyler {
             tv.setTextColor(0xfff5f5f7.toInt())
             tv.textSize = 13.5f
             tv.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            tv.setPadding(a.dp(14f), a.dp(8f), a.dp(92f), a.dp(8f))
-            tv.minHeight = a.dp(42f)
-            tv.minimumHeight = a.dp(42f)
+            tv.setPadding(a.dpPx(14f), a.dpPx(8f), a.dpPx(92f), a.dpPx(8f))
+            tv.minHeight = a.dpPx(42f)
+            tv.minimumHeight = a.dpPx(42f)
         }
     }
 
     @JvmStatic
-    fun styleCompoundToggle(a: MainActivity?, v: View?) {
+    fun styleCompoundToggle(a: com.poixtig.kino.core.KinoAppHost?, v: View?) {
         if (a == null || v == null) return
         if (v is CompoundButton) {
             val label = PluginDialogStyler.textOf(v)
@@ -144,7 +144,7 @@ object KinoPluginToggleAndOvalStyler {
     }
 
     @JvmStatic
-    fun suppressDecorativeOvalIfNeeded(a: MainActivity?, v: View?) {
+    fun suppressDecorativeOvalIfNeeded(a: com.poixtig.kino.core.KinoAppHost?, v: View?) {
         if (a == null || v == null) return
         if (v is Button || v is CompoundButton || v is EditText || v is ViewGroup) {
             return
@@ -159,7 +159,7 @@ object KinoPluginToggleAndOvalStyler {
         val lp = v.layoutParams
         val w = if (lp != null && lp.width > 0) lp.width else v.width
         val h = if (lp != null && lp.height > 0) lp.height else v.height
-        val largeOval = w >= a.dp(20f) || h >= a.dp(20f)
+        val largeOval = w >= a.dpPx(20f) || h >= a.dpPx(20f)
         val offsetOval = Math.abs(v.translationX) > 0.5f || Math.abs(v.translationY) > 0.5f
         var negMargin = false
         var bottomRightGravity = false

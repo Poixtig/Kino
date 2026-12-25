@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.MediaDiskCache
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -32,9 +33,11 @@ class NetdiskAheadPrefetcher(
     }
 
     private val scheduler: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "kino-ahead-prefetch").apply { isDaemon = true }
-        }
+        KinoExecutors.newScheduledPool(
+            namePrefix = "kino-ahead-prefetch",
+            coreThreads = 1,
+            removeOnCancel = true,
+        )
 
     @Volatile
     private var running = true

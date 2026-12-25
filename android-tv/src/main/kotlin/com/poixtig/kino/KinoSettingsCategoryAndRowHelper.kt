@@ -106,7 +106,7 @@ internal object KinoSettingsCategoryAndRowHelper {
 
         val inlineValue = !detail.isNullOrEmpty() && detail.length <= 20
         val copy = a.vertical()
-        val titleView = a.text(title, 16f, MainActivity.WHITE)
+        val titleView = a.text(title, 16f, 0xfff5f5f7.toInt())
         titleView.setTypeface(null, Typeface.BOLD)
         copy.addView(titleView)
 

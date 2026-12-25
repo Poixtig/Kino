@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -48,11 +48,11 @@ internal object CloudSync {
 
     @JvmField
     val MKCOL_CLIENT: OkHttpClient =
-        OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(10, TimeUnit.SECONDS)
-            .followRedirects(false)
-            .build()
+        com.poixtig.kino.core.KinoHttpClient.withTimeouts(
+            connectMs = 10_000,
+            readMs = 10_000,
+            followRedirects = false,
+        )
 
     private val NO_CONDITIONAL_CREATE_HOSTS: MutableSet<String> =
         Collections.synchronizedSet(HashSet())
@@ -1180,34 +1180,38 @@ internal object CloudSync {
     private fun subscriptionStateKey(s: SubscriptionItem): String =
         "${s.key}|${s.name}|${s.url}|${s.enabled}|${s.selectedSiteKey}|${s.rawContent.hashCode()}"
 
-    private fun parseRemoteHistory(arr: JSONArray): List<WatchHistory.Entry> {
-        val out = ArrayList<WatchHistory.Entry>()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val site = o.optString("site", o.optString("siteKey", "")).trim()
-            val id = o.optString("id", o.optString("vodId", "")).trim()
-            if (site.isEmpty() || id.isEmpty() || "live" == site) continue
+    private fun parseRemoteHistory(arr: JSONArray): List<WatchHistory.Entry> =
+        com.poixtig.kino.core.KinoJsonCodec.decodeArray(arr) { o ->
+            val site = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o, "site", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "siteKey"),
+            ).trim()
+            val id = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o, "id", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "vodId"),
+            ).trim()
+            if (site.isEmpty() || id.isEmpty() || "live" == site) return@decodeArray null
             val e = WatchHistory.Entry()
             e.site = site
             e.id = id
-            e.title = o.optString("title", "").trim()
-            e.poster = o.optString("poster", "")
-            e.line = o.optString("line", o.optString("routeName", ""))
-            e.episode =
-                o.optString(
-                    "episode",
-                    o.optString("episodeName", o.optString("episodeTitle", "")),
-                )
+            e.title = com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "title").trim()
+            e.poster = com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "poster")
+            e.line = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o, "line", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "routeName"),
+            )
+            e.episode = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o,
+                "episode",
+                com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                    o, "episodeName", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "episodeTitle"),
+                ),
+            )
             e.index = max(0, o.optInt("index", o.optInt("episodeIndex", 0)))
             val pos = if (o.has("position")) o.optLong("position", 0L) else o.optLong("positionMs", 0L)
             val dur = if (o.has("duration")) o.optLong("duration", 0L) else o.optLong("durationMs", 0L)
             e.position = max(0L, min(Int.MAX_VALUE.toLong(), pos)).toInt()
             e.duration = max(0L, min(Int.MAX_VALUE.toLong(), dur)).toInt()
             e.updated = max(1L, o.optLong("updated", o.optLong("updatedAt", 1L)))
-            out.add(e)
+            e
         }
-        return out
-    }
 
     private fun parseRemoteFavorites(
         arr: JSONArray,
@@ -1216,14 +1220,18 @@ internal object CloudSync {
     ) {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val site = o.optString("site", o.optString("siteKey", "")).trim()
-            val id = o.optString("id", o.optString("vodId", "")).trim()
+            val site = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o, "site", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "siteKey"),
+            ).trim()
+            val id = com.poixtig.kino.core.KinoJsonCodec.optSafeString(
+                o, "id", com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "vodId"),
+            ).trim()
             if (site.isEmpty() || id.isEmpty()) continue
             val f = Favorites.Entry()
             f.site = site
             f.id = id
-            f.title = o.optString("title", "").trim()
-            f.poster = o.optString("poster", "")
+            f.title = com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "title").trim()
+            f.poster = com.poixtig.kino.core.KinoJsonCodec.optSafeString(o, "poster")
             out.add(f)
             addedAtMap[f.key()] = max(1L, o.optLong("updated", o.optLong("addedAt", 1L)))
         }
@@ -1340,43 +1348,44 @@ internal object CloudSync {
 
             var ensuredParentsBeforeGet = false
             for (getPass in 0 until 2) {
-                val getConn = openConnection(fileUrl, "GET", auth, 12000)
-                try {
-                    // Some DAV servers add a compression suffix to ETags for negotiated gzip.
-                    getConn.setRequestProperty("Accept-Encoding", "identity")
-                    val code = getConn.responseCode
-                    if (code in 200..299) {
-                        remoteJson = readBody(getConn.inputStream, MAX_SYNC_BYTES)
-                        val h = getConn.getHeaderField("ETag")
-                        if (!h.isNullOrBlank()) {
-                            val trimmedEtag = h.trim()
-                            if (!isWeakEtag(trimmedEtag)) {
-                                etag = trimmedEtag
-                            }
+                // Some DAV servers add a compression suffix to ETags for negotiated gzip.
+                val getHeaders = syncHeaders(auth, mapOf("Accept-Encoding" to "identity"))
+                val resp = KinoHttpClient.get(
+                    url = toAsciiRequestUrl(fileUrl),
+                    headers = getHeaders,
+                    connectMs = 12_000,
+                    readMs = 12_000,
+                    maxBytes = MAX_SYNC_BYTES,
+                    followRedirects = false,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                )
+                val code = resp.code
+                if (code in 200..299) {
+                    remoteJson = resp.bodyString()
+                    val h = resp.header("ETag")
+                    if (!h.isNullOrBlank()) {
+                        val trimmedEtag = h.trim()
+                        if (!isWeakEtag(trimmedEtag)) {
+                            etag = trimmedEtag
                         }
-                        break
-                    } else if (code == 401 || code == 403) {
-                        drainConnectionStreams(getConn)
-                        throw IOException("WebDAV 认证失败 (HTTP $code)，请检查账号或应用专用密码")
-                    } else if (code == 404) {
-                        drainConnectionStreams(getConn)
-                        fileAbsent = true
-                        break
-                    } else if (code == 409) {
-                        drainConnectionStreams(getConn)
-                        if (!ensuredParentsBeforeGet) {
-                            ensuredParentsBeforeGet = true
-                            ensureParentCollections(rawUrl, fileUrl, auth)
-                            continue
-                        }
-                        fileAbsent = true
-                        break
-                    } else {
-                        drainConnectionStreams(getConn)
-                        throw IOException("WebDAV 读取失败 (HTTP $code)")
                     }
-                } finally {
-                    getConn.disconnect()
+                    break
+                } else if (code == 401 || code == 403) {
+                    throw IOException("WebDAV 认证失败 (HTTP $code)，请检查账号或应用专用密码")
+                } else if (code == 404) {
+                    fileAbsent = true
+                    break
+                } else if (code == 409) {
+                    if (!ensuredParentsBeforeGet) {
+                        ensuredParentsBeforeGet = true
+                        ensureParentCollections(rawUrl, fileUrl, auth)
+                        continue
+                    }
+                    fileAbsent = true
+                    break
+                } else {
+                    throw IOException("WebDAV 读取失败 (HTTP $code)")
                 }
             }
 
@@ -1462,27 +1471,25 @@ internal object CloudSync {
             throw IOException("本地同步数据超出 8 MB 大小限制")
         }
 
-        val postConn = openConnection(endpoint, "POST", null, 12000)
-        val responseJson: String
-        try {
-            postConn.doOutput = true
-            postConn.setFixedLengthStreamingMode(outBytes.size)
-            postConn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            postConn.outputStream.use { out -> out.write(outBytes) }
-            val code = postConn.responseCode
-            if (code == 410) {
-                drainConnectionStreams(postConn)
-                throw IOException("对方设备的局域网同步会话已过期，请重新打开二维码")
-            }
-            if (code !in 200..299) {
-                drainConnectionStreams(postConn)
-                throw IOException("局域网同步未成功 (HTTP $code)")
-            }
-            responseJson = readBody(postConn.inputStream, MAX_SYNC_BYTES)
-        } finally {
-            postConn.disconnect()
+        val resp = KinoHttpClient.postJson(
+            url = toAsciiRequestUrl(endpoint),
+            jsonBody = outBytes,
+            headers = syncHeaders(null),
+            connectMs = 12_000,
+            readMs = 12_000,
+            maxBytes = MAX_SYNC_BYTES,
+            followRedirects = false,
+            includeErrorBody = false,
+            throwOnOverflow = true,
+        )
+        val code = resp.code
+        if (code == 410) {
+            throw IOException("对方设备的局域网同步会话已过期，请重新打开二维码")
         }
-        return callback.applyMergedPayload(responseJson)
+        if (code !in 200..299) {
+            throw IOException("局域网同步未成功 (HTTP $code)")
+        }
+        return callback.applyMergedPayload(resp.bodyString())
     }
 
     @Throws(IOException::class)
@@ -1493,23 +1500,25 @@ internal object CloudSync {
         ifMatch: String?,
         ifNoneMatchStar: Boolean,
     ): Int {
-        val conn = openConnection(fileUrl, "PUT", auth, 15000)
-        try {
-            conn.doOutput = true
-            conn.setFixedLengthStreamingMode(payloadBytes.size)
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            if (ifNoneMatchStar) {
-                conn.setRequestProperty("If-None-Match", "*")
-            } else if (!ifMatch.isNullOrEmpty()) {
-                conn.setRequestProperty("If-Match", ifMatch)
-            }
-            conn.outputStream.use { out -> out.write(payloadBytes) }
-            val code = conn.responseCode
-            drainConnectionStreams(conn)
-            return code
-        } finally {
-            conn.disconnect()
+        val extra = LinkedHashMap<String, String>()
+        if (ifNoneMatchStar) {
+            extra["If-None-Match"] = "*"
+        } else if (!ifMatch.isNullOrEmpty()) {
+            extra["If-Match"] = ifMatch
         }
+        val resp = KinoHttpClient.request(
+            method = "PUT",
+            url = toAsciiRequestUrl(fileUrl),
+            bodyBytes = payloadBytes,
+            contentType = "application/json; charset=utf-8",
+            headers = syncHeaders(auth, extra),
+            connectMs = 15_000,
+            readMs = 15_000,
+            maxBytes = 64 * 1024,
+            followRedirects = false,
+            includeErrorBody = false,
+        )
+        return resp.code
     }
 
     @JvmStatic
@@ -1521,8 +1530,7 @@ internal object CloudSync {
 
     /**
      * Creates missing ancestor WebDAV collections below the base address sequentially via `MKCOL`
-     * using a shared [OkHttpClient], because standard [HttpURLConnection.setRequestMethod] rejects
-     * `MKCOL`.
+     * using the shared [KinoHttpClient] pool.
      */
     @JvmStatic
     fun ensureParentCollections(rawBaseUrl: String?, fileUrl: String, auth: String?) {
@@ -1570,15 +1578,6 @@ internal object CloudSync {
         }
     }
 
-    private fun drainConnectionStreams(conn: HttpURLConnection?) {
-        if (conn == null) return
-        try {
-            conn.inputStream?.let { drainStreamQuietly(it) }
-        } catch (_: IOException) {
-            conn.errorStream?.let { drainStreamQuietly(it) }
-        }
-    }
-
     private fun drainStreamQuietly(inStream: InputStream?) {
         if (inStream == null) return
         try {
@@ -1597,42 +1596,19 @@ internal object CloudSync {
     fun toAsciiRequestUrl(targetUrl: String?): String =
         KinoCloudSyncUrlAndCodecSupport.toAsciiRequestUrl(targetUrl)
 
-    @Throws(IOException::class)
-    private fun openConnection(
-        targetUrl: String,
-        method: String,
+    private fun syncHeaders(
         auth: String?,
-        timeoutMs: Int,
-    ): HttpURLConnection {
-        val conn = URL(toAsciiRequestUrl(targetUrl)).openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = timeoutMs
-        conn.readTimeout = timeoutMs
-        conn.useCaches = false
-        conn.requestMethod = method
-        conn.setRequestProperty("User-Agent", "Kino-Sync/2.0")
-        conn.setRequestProperty("Accept", "application/json")
+        extra: Map<String, String>? = null,
+    ): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        map["User-Agent"] = "Kino-Sync/2.0"
+        map["Accept"] = "application/json"
         if (!auth.isNullOrEmpty()) {
-            conn.setRequestProperty("Authorization", auth)
+            map["Authorization"] = auth
         }
-        return conn
-    }
-
-    @Throws(IOException::class)
-    private fun readBody(inStream: InputStream?, maxBytes: Int): String {
-        if (inStream == null) return ""
-        inStream.use { src ->
-            ByteArrayOutputStream().use { bos ->
-                val buf = ByteArray(8192)
-                var n: Int
-                while (src.read(buf).also { n = it } != -1) {
-                    if (bos.size() + n > maxBytes) {
-                        throw IOException("远端同步文件超出大小限制")
-                    }
-                    bos.write(buf, 0, n)
-                }
-                return String(bos.toByteArray(), StandardCharsets.UTF_8)
-            }
+        if (extra != null) {
+            map.putAll(extra)
         }
+        return map
     }
 }

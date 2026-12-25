@@ -28,6 +28,7 @@
 -dontwarn com.frostwire.jlibtorrent.**
 -dontwarn androidx.**
 -dontwarn com.whl.quickjs.**
+-dontwarn com.dokar.quickjs.**
 -dontwarn dev.jdtech.mpv.**
 -dontwarn org.jsoup.**
 -dontwarn com.google.gson.**
@@ -57,6 +58,7 @@
 }
 -keep class dev.jdtech.mpv.** { *; }
 -keep class com.whl.quickjs.** { *; }
+-keep class com.dokar.quickjs.** { *; }
 -keep class com.frostwire.jlibtorrent.swig.** { *; }
 -keep class com.frostwire.jlibtorrent.AlertListener { *; }
 -keep class com.frostwire.jlibtorrent.alerts.** { *; }
@@ -109,3 +111,20 @@
 # 6. Native Rust streaming engine JNI bridge
 -keep class com.poixtig.kino.media.KinoRustStreamEngine { *; }
 -keep class com.poixtig.kino.media.**NativeBridge { *; }
+
+# 7. Kotlinx Serialization generated serializers
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.poixtig.kino.**$$serializer { *; }
+-keepclassmembers class com.poixtig.kino.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.poixtig.kino.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}

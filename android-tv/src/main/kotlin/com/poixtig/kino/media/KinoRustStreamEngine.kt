@@ -3,6 +3,7 @@
 package com.poixtig.kino.media
 
 import android.os.Build
+import com.poixtig.kino.core.KinoJsonCodec
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.UUID
@@ -297,25 +298,21 @@ object KinoRustStreamEngine {
         } catch (_: Throwable) {
             null
         } ?: return null
-        return try {
-            val j = JSONObject(raw)
-            RustDiagSnapshot(
-                sid = j.optString("sid", sid),
-                provider = j.optString("provider", "rust-http"),
-                modeCode = j.optString("mode_code", "B"),
-                bitrateKbps = j.optLong("bitrate_kbps", 0L),
-                rateBytesPerSec = j.optLong("rate_bytes_per_sec", 0L),
-                host = j.optString("host", ""),
-                sliceBytes = j.optInt("slice_bytes", 1024 * 1024),
-                lanes = j.optInt("lanes", 8),
-                ttfbMs = j.optLong("ttfb_ms", 0L),
-                retries = j.optInt("retries", 0),
-                cacheHitPercent = j.optInt("cache_hit_percent", 0),
-                contentLength = j.optLong("content_length", -1L),
-            )
-        } catch (_: Throwable) {
-            null
-        }
+        val j = KinoJsonCodec.parseObjectOrNull(raw) ?: return null
+        return RustDiagSnapshot(
+            sid = KinoJsonCodec.optSafeString(j, "sid", sid),
+            provider = KinoJsonCodec.optSafeString(j, "provider", "rust-http"),
+            modeCode = KinoJsonCodec.optSafeString(j, "mode_code", "B"),
+            bitrateKbps = j.optLong("bitrate_kbps", 0L),
+            rateBytesPerSec = j.optLong("rate_bytes_per_sec", 0L),
+            host = KinoJsonCodec.optSafeString(j, "host", ""),
+            sliceBytes = j.optInt("slice_bytes", 1024 * 1024),
+            lanes = j.optInt("lanes", 8),
+            ttfbMs = j.optLong("ttfb_ms", 0L),
+            retries = j.optInt("retries", 0),
+            cacheHitPercent = j.optInt("cache_hit_percent", 0),
+            contentLength = j.optLong("content_length", -1L),
+        )
     }
 
     @JvmStatic

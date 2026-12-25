@@ -22,7 +22,7 @@ object KinoImmersiveBackdropRenderer {
         val h = view.height
         if (w <= 0 || h <= 0) return
 
-        val bg = if (poster.immersiveMode) view.ambientColor else MainActivity.DARK
+        val bg = if (poster.immersiveMode) view.ambientColor else 0xff101013.toInt()
         c.drawColor(bg)
 
         if (!poster.immersiveMode) {
@@ -124,8 +124,8 @@ object KinoImmersiveBackdropRenderer {
 
         if (ImmersivePoster.useLightweightBackdropDraw(
                 Build.VERSION.SDK_INT,
-                poster.a.reduced,
-                ImmersivePoster.lowRamBudget || poster.a.isTvDevice()
+                poster.a.isReducedMotion,
+                ImmersivePoster.lowRamBudget || poster.a.isTvMode()
             )
         ) {
             val clip = c.save()

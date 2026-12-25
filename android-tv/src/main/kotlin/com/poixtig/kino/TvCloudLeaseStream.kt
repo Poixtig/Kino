@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoHttpClient
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.ArrayDeque
 import java.util.ArrayList
@@ -18,23 +18,49 @@ import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 
 /**
  * HTTP Range lease resolution, keep-alive connection handoff, and multi-lane parallel range
- * prefetch stream extracted from [TvCloudShareResolver].
+ * prefetch stream extracted from [TvCloudShareResolver], backed by the shared [KinoHttpClient]
+ * OkHttp3 connection pool.
  */
 internal object TvCloudLeaseStream {
+    private val LEASE_CLIENT: OkHttpClient by lazy {
+        KinoHttpClient.withTimeouts(
+            connectMs = 10_000,
+            readMs = 25_000,
+            callMs = 0,
+            followRedirects = false,
+        )
+    }
+
     private class OpenedConn(
-        val conn: HttpURLConnection,
+        val call: Call,
+        val response: Response,
         val code: Int,
-        val finalUrl: String
+        val finalUrl: String,
     )
+
+    private fun copyHeaderIfPresent(
+        response: Response,
+        out: MutableMap<String, String>,
+        name: String,
+    ) {
+        val value = response.header(name)
+        if (!value.isNullOrBlank()) {
+            out[name] = value.trim()
+        }
+    }
 
     @Throws(IOException::class)
     private fun openLeaseConnection(
         lease: TvCloudShareResolver.StreamLease,
         rangeHeader: String?,
-        activeSet: MutableSet<HttpURLConnection>?
+        activeSet: MutableSet<Call>?,
     ): OpenedConn? {
         val cached = lease.cachedResolvedUrl()
         if (cached != null) {
@@ -47,10 +73,10 @@ internal object TvCloudLeaseStream {
                         direct.code == 410
                     ) {
                         lease.invalidateResolvedUrl()
-                        closeQuietlyDisconnect(direct.conn, activeSet)
+                        closeQuietlyCancel(direct.call, direct.response, activeSet)
                     } else if (direct.code in 300..399) {
                         lease.invalidateResolvedUrl()
-                        closeQuietlyDisconnect(direct.conn, activeSet)
+                        closeQuietlyCancel(direct.call, direct.response, activeSet)
                     } else {
                         return direct
                     }
@@ -64,8 +90,8 @@ internal object TvCloudLeaseStream {
             val step = openSingleUrl(lease, current, rangeHeader, activeSet) ?: return null
             val code = step.code
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                val loc = step.conn.getHeaderField("Location")
-                closeQuietlyDisconnect(step.conn, activeSet)
+                val loc = step.response.header("Location")
+                closeQuietlyCancel(step.call, step.response, activeSet)
                 if (loc.isNullOrBlank()) return null
                 current = URL(URL(current), loc.trim()).toString()
                 continue
@@ -83,55 +109,52 @@ internal object TvCloudLeaseStream {
         lease: TvCloudShareResolver.StreamLease,
         targetUrl: String,
         rangeHeader: String?,
-        activeSet: MutableSet<HttpURLConnection>?
+        activeSet: MutableSet<Call>?,
     ): OpenedConn {
         val url = URL(targetUrl)
-        val conn = ProxyAddress.openHttpConnection(url)
-        conn.instanceFollowRedirects = false
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 25_000
-        conn.requestMethod = "GET"
+        val rb = Request.Builder().url(targetUrl).get()
         val host = url.host?.lowercase(Locale.ROOT) ?: ""
         val allowCookie =
             lease.cookieDomainSuffix.isNotEmpty() && host.endsWith(lease.cookieDomainSuffix)
         for ((k, v) in lease.headers) {
             if ("cookie".equals(k, ignoreCase = true) && !allowCookie) continue
-            conn.setRequestProperty(k, v)
+            if (k.isNotEmpty()) rb.header(k, v)
         }
-        conn.setRequestProperty("Accept-Encoding", "identity")
+        rb.header("Accept-Encoding", "identity")
         if (!rangeHeader.isNullOrBlank()) {
-            conn.setRequestProperty("Range", rangeHeader.trim())
+            rb.header("Range", rangeHeader.trim())
         }
+        val call = LEASE_CLIENT.newCall(rb.build())
         if (activeSet != null) {
             synchronized(activeSet) {
-                activeSet.add(conn)
+                activeSet.add(call)
             }
         }
         return try {
-            val code = conn.responseCode
-            OpenedConn(conn, code, targetUrl)
+            val response = call.execute()
+            OpenedConn(call, response, response.code, targetUrl)
         } catch (err: IOException) {
-            closeQuietlyDisconnect(conn, activeSet)
+            closeQuietlyCancel(call, null, activeSet)
             throw err
         }
     }
 
-    private fun closeQuietlyDisconnect(
-        conn: HttpURLConnection?,
-        activeSet: MutableSet<HttpURLConnection>?
+    private fun closeQuietlyCancel(
+        call: Call?,
+        response: Response?,
+        activeSet: MutableSet<Call>?,
     ) {
-        if (conn == null) return
-        if (activeSet != null) {
+        if (call != null && activeSet != null) {
             synchronized(activeSet) {
-                activeSet.remove(conn)
+                activeSet.remove(call)
             }
         }
         try {
-            conn.errorStream?.close()
+            call?.cancel()
         } catch (_: Throwable) {
         }
         try {
-            conn.disconnect()
+            response?.close()
         } catch (_: Throwable) {
         }
     }
@@ -140,7 +163,7 @@ internal object TvCloudLeaseStream {
     @Throws(IOException::class)
     fun resolveLease(
         leaseId: String?,
-        requestHeaders: Map<String, String>?
+        requestHeaders: Map<String, String>?,
     ): Array<Any>? {
         if (leaseId.isNullOrEmpty()) return null
         val lease = TvCloudShareResolver.LEASES[leaseId] ?: return null
@@ -172,25 +195,25 @@ internal object TvCloudLeaseStream {
             }
 
         val opened = openLeaseConnection(lease, upstreamRange, null) ?: return null
-        val conn = opened.conn
+        val response = opened.response
         val code = opened.code
-        val rawStream =
-            if (code in 200..399) conn.inputStream else conn.errorStream
-        if (rawStream == null) {
-            closeQuietlyDisconnect(conn, null)
+        val body = response.body
+        if (body == null) {
+            closeQuietlyCancel(opened.call, response, null)
             return arrayOf(code, "application/octet-stream", ByteArray(0))
         }
-        var mime = conn.contentType
+        val rawStream = body.byteStream()
+        var mime = response.header("Content-Type")
         if (mime.isNullOrBlank()) mime = "application/octet-stream"
 
         if (eligibleParallelProbe && code == 206) {
-            val cr = TvCloudShareResolver.parseContentRange(conn.getHeaderField("Content-Range"))
+            val cr = TvCloudShareResolver.parseContentRange(response.header("Content-Range"))
             if (cr != null && cr[0] == reqStart && cr[2] > 0) {
                 val total = cr[2]
                 val firstEnd = cr[1]
                 val clientEnd = if (reqEnd >= 0) min(reqEnd, total - 1L) else total - 1L
                 if (reqStart > clientEnd) {
-                    closeQuietlyDisconnect(conn, null)
+                    closeQuietlyCancel(opened.call, response, null)
                     val errHeaders = LinkedHashMap<String, String>()
                     errHeaders["Content-Range"] = "bytes */$total"
                     return arrayOf(416, "application/octet-stream", ByteArray(0), errHeaders)
@@ -203,10 +226,10 @@ internal object TvCloudLeaseStream {
                 if (hasRange) {
                     respHeaders["Content-Range"] = "bytes $reqStart-$clientEnd/$total"
                 }
-                TvCloudShareResolver.copyHeaderIfPresent(conn, respHeaders, "ETag")
+                copyHeaderIfPresent(response, respHeaders, "ETag")
 
                 if (firstEnd >= clientEnd) {
-                    val bounded: InputStream = KeepAliveStream(rawStream, conn, clientLen)
+                    val bounded: InputStream = KeepAliveStream(rawStream, opened.call, response, clientLen)
                     return arrayOf(responseCode, mime, bounded, respHeaders)
                 }
                 val lanes =
@@ -220,23 +243,24 @@ internal object TvCloudLeaseStream {
                 val parallel: InputStream =
                     ParallelRangeInputStream(
                         lease,
-                        conn,
+                        opened.call,
+                        response,
                         rawStream,
                         reqStart,
                         firstEnd,
                         clientEnd,
                         total,
-                        lanes
+                        lanes,
                     )
                 return arrayOf(responseCode, mime, parallel, respHeaders)
             }
         }
 
         val respHeaders = LinkedHashMap<String, String>()
-        TvCloudShareResolver.copyHeaderIfPresent(conn, respHeaders, "Content-Length")
-        TvCloudShareResolver.copyHeaderIfPresent(conn, respHeaders, "Content-Range")
-        TvCloudShareResolver.copyHeaderIfPresent(conn, respHeaders, "Accept-Ranges")
-        TvCloudShareResolver.copyHeaderIfPresent(conn, respHeaders, "ETag")
+        copyHeaderIfPresent(response, respHeaders, "Content-Length")
+        copyHeaderIfPresent(response, respHeaders, "Content-Range")
+        copyHeaderIfPresent(response, respHeaders, "Accept-Ranges")
+        copyHeaderIfPresent(response, respHeaders, "ETag")
         var declaredLen = -1L
         val cl = respHeaders["Content-Length"]
         if (cl != null) {
@@ -245,17 +269,18 @@ internal object TvCloudLeaseStream {
             } catch (_: NumberFormatException) {
             }
         }
-        return arrayOf(code, mime, KeepAliveStream(rawStream, conn, declaredLen), respHeaders)
+        return arrayOf(code, mime, KeepAliveStream(rawStream, opened.call, response, declaredLen), respHeaders)
     }
 
     /**
-     * Preserves Android's HTTP/1.1 keep-alive connection pool when a stream is read completely to
-     * EOF, and disconnects promptly if the consumer closes early (e.g. player seek/exit).
+     * Preserves OkHttp's connection pool when a stream is read completely to EOF, and cancels
+     * promptly if the consumer closes early (e.g. player seek/exit).
      */
     private class KeepAliveStream(
         input: InputStream,
-        private val conn: HttpURLConnection,
-        private val expectedBytes: Long
+        private val call: Call,
+        private val response: Response,
+        private val expectedBytes: Long,
     ) : FilterInputStream(input) {
         private var readBytes: Long = 0L
         private var reachedEof: Boolean = false
@@ -302,45 +327,49 @@ internal object TvCloudLeaseStream {
         override fun close() {
             if (closed) return
             closed = true
+            if (!reachedEof) {
+                try {
+                    call.cancel()
+                } catch (_: Throwable) {
+                }
+            }
             try {
                 super.close()
             } finally {
-                if (!reachedEof) {
-                    TvCloudShareResolver.DISCONNECT_POOL.execute {
-                        try {
-                            conn.disconnect()
-                        } catch (_: Throwable) {
-                        }
-                    }
+                try {
+                    response.close()
+                } catch (_: Throwable) {
                 }
             }
         }
     }
 
     /**
-     * Bounded multi-lane HTTP/1.1 parallel range prefetcher for cloud-drive streams (Quark/UC).
+     * Bounded multi-lane parallel range prefetcher for cloud-drive streams (Quark/UC).
      *
      * Streams the already-opened initial slice immediately while prefetching up to [lanes]
      * concurrent 512 KiB slices ahead (bounded to 3 MiB in-flight RAM at 6 lanes). Cancels all
-     * active sockets promptly on [close].
+     * active calls promptly on [close].
      */
     private class ParallelRangeInputStream(
         private val lease: TvCloudShareResolver.StreamLease,
-        firstConn: HttpURLConnection,
+        firstCall: Call,
+        firstResponse: Response,
         firstStream: InputStream,
         firstStart: Long,
         firstEnd: Long,
         private val finalEnd: Long,
         private val totalLength: Long,
-        lanes: Int
+        lanes: Int,
     ) : InputStream() {
         private val lanes: Int = max(1, min(TvCloudShareResolver.PARALLEL_LANES, lanes))
         private val closed = AtomicBoolean(false)
-        private val activeConns = HashSet<HttpURLConnection>()
+        private val activeCalls = HashSet<Call>()
         private val queue = ArrayDeque<Future<ByteArray>>()
         private val oneByte = ByteArray(1)
 
-        private var firstConn: HttpURLConnection? = firstConn
+        private var firstCall: Call? = firstCall
+        private var firstResponse: Response? = firstResponse
         private var firstStream: InputStream? = firstStream
         private var firstRemaining: Long = (firstEnd - firstStart) + 1L
         private var nextPrefetchStart: Long = firstEnd + 1L
@@ -350,8 +379,8 @@ internal object TvCloudLeaseStream {
         private var cursor: Long = firstStart
 
         init {
-            synchronized(activeConns) {
-                activeConns.add(firstConn)
+            synchronized(activeCalls) {
+                activeCalls.add(firstCall)
             }
             fillPrefetchWindow()
         }
@@ -366,7 +395,7 @@ internal object TvCloudLeaseStream {
                     queue.addLast(
                         TvCloudShareResolver.PREFETCH_POOL.submit<ByteArray> {
                             fetchSlice(sliceStart, sliceEnd)
-                        }
+                        },
                     )
                 } catch (_: Throwable) {
                     nextPrefetchStart = sliceStart
@@ -393,7 +422,7 @@ internal object TvCloudLeaseStream {
                 var opened: OpenedConn? = null
                 var reachedChunkEof = false
                 try {
-                    opened = openLeaseConnection(lease, rangeHeader, activeConns)
+                    opened = openLeaseConnection(lease, rangeHeader, activeCalls)
                         ?: throw IOException("Cloud range open failed")
                     val code = opened.code
                     if (code != 206 && !(code == 200 && reqFrom == 0L)) {
@@ -402,7 +431,7 @@ internal object TvCloudLeaseStream {
                     val cr =
                         if (code == 206) {
                             TvCloudShareResolver.parseContentRange(
-                                opened.conn.getHeaderField("Content-Range")
+                                opened.response.header("Content-Range"),
                             )
                         } else {
                             null
@@ -415,7 +444,8 @@ internal object TvCloudLeaseStream {
                         chunkLen = min(chunkLen.toLong(), cr[1] - cr[0] + 1L).toInt()
                     }
                     var got = 0
-                    opened.conn.inputStream.use { input ->
+                    val body = opened.response.body ?: throw IOException("Empty cloud range body")
+                    body.byteStream().use { input ->
                         while (got < chunkLen) {
                             if (closed.get() || Thread.currentThread().isInterrupted) {
                                 throw InterruptedIOException("Cloud range cancelled")
@@ -432,15 +462,20 @@ internal object TvCloudLeaseStream {
                         throw IOException("Empty cloud range response")
                     }
                     filled += got
-                    synchronized(activeConns) {
-                        activeConns.remove(opened.conn)
+                    synchronized(activeCalls) {
+                        activeCalls.remove(opened.call)
                     }
                     if (!reachedChunkEof) {
-                        closeQuietlyDisconnect(opened.conn, activeConns)
+                        closeQuietlyCancel(opened.call, opened.response, activeCalls)
+                    } else {
+                        try {
+                            opened.response.close()
+                        } catch (_: Throwable) {
+                        }
                     }
                 } catch (err: IOException) {
                     if (opened != null) {
-                        closeQuietlyDisconnect(opened.conn, activeConns)
+                        closeQuietlyCancel(opened.call, opened.response, activeCalls)
                     }
                     if (closed.get() || Thread.currentThread().isInterrupted) {
                         throw InterruptedIOException("Cloud range cancelled")
@@ -525,12 +560,20 @@ internal object TvCloudLeaseStream {
 
         private fun finishFirstStream(normalEof: Boolean) {
             val s = firstStream
-            val c = firstConn
+            val c = firstCall
+            val r = firstResponse
             firstStream = null
-            firstConn = null
+            firstCall = null
+            firstResponse = null
             if (c != null) {
-                synchronized(activeConns) {
-                    activeConns.remove(c)
+                synchronized(activeCalls) {
+                    activeCalls.remove(c)
+                }
+            }
+            if (!normalEof && c != null) {
+                try {
+                    c.cancel()
+                } catch (_: Throwable) {
                 }
             }
             if (s != null) {
@@ -539,12 +582,10 @@ internal object TvCloudLeaseStream {
                 } catch (_: Throwable) {
                 }
             }
-            if (!normalEof && c != null) {
-                TvCloudShareResolver.DISCONNECT_POOL.execute {
-                    try {
-                        c.disconnect()
-                    } catch (_: Throwable) {
-                    }
+            if (r != null) {
+                try {
+                    r.close()
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -558,19 +599,15 @@ internal object TvCloudLeaseStream {
             queue.clear()
             currentBuf = null
             finishFirstStream(firstRemaining <= 0)
-            val toClose: List<HttpURLConnection>
-            synchronized(activeConns) {
-                toClose = ArrayList(activeConns)
-                activeConns.clear()
+            val toClose: List<Call>
+            synchronized(activeCalls) {
+                toClose = ArrayList(activeCalls)
+                activeCalls.clear()
             }
-            if (toClose.isNotEmpty()) {
-                TvCloudShareResolver.DISCONNECT_POOL.execute {
-                    for (c in toClose) {
-                        try {
-                            c.disconnect()
-                        } catch (_: Throwable) {
-                        }
-                    }
+            for (c in toClose) {
+                try {
+                    c.cancel()
+                } catch (_: Throwable) {
                 }
             }
         }

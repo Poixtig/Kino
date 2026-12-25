@@ -44,7 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.Prefs
 
 internal data class KinoComposePlayerTelemetryState(
@@ -381,42 +381,39 @@ private fun DrawerStepperRow(
 }
 
 /**
- * Mounts and drives [KinoComposePlayerHudOverlay] on top of [MainActivity.playbackLayer].
+ * Mounts and drives [KinoComposePlayerHudOverlay] on top of the playback overlay container.
  */
-internal class KinoComposePlayerHudBridge(private val activity: MainActivity) {
+internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     private val state: MutableState<KinoComposePlayerTelemetryState> =
         mutableStateOf(KinoComposePlayerTelemetryState())
     private val history = ArrayDeque<Float>(24)
     private var composeView: ComposeView? = null
 
     fun mount(playbackLayer: FrameLayout) {
-        if (!activity.isTvDevice()) return
+        if (!activity.isTvMode()) return
         if (composeView != null && composeView?.parent === playbackLayer) return
-        val prefs = activity.prefs
+        com.poixtig.kino.core.KinoSettingsRepository.bind(activity.asActivity())
         val actions = KinoComposePlayerHudActions(
             onAdjustSubtitleSize = { delta ->
-                val cur = prefs?.getInt(Prefs.SUBTITLE_SIZE, 36) ?: 36
-                val next = (cur + delta).coerceIn(25, 65)
-                prefs?.edit()?.putInt(Prefs.SUBTITLE_SIZE, next)?.apply()
+                val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleSizeSp
+                val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleSizeSp(activity.asActivity(), cur + delta)
                 state.value = state.value.copy(subtitleSizeSp = next)
             },
             onAdjustSubtitleBottom = { delta ->
-                val cur = prefs?.getInt(Prefs.SUBTITLE_BOTTOM, 42) ?: 42
-                val next = (cur + delta).coerceIn(0, 180)
-                prefs?.edit()?.putInt(Prefs.SUBTITLE_BOTTOM, next)?.apply()
+                val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleBottomPct
+                val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleBottomPct(activity.asActivity(), cur + delta)
                 state.value = state.value.copy(subtitleBottomPct = next)
             },
             onCycleSubtitleStyle = {
-                val cur = prefs?.getInt(Prefs.SUBTITLE_STYLE, 0) ?: 0
-                val next = (cur + 1) % 8
-                prefs?.edit()?.putInt(Prefs.SUBTITLE_STYLE, next)?.apply()
+                val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleStyle
+                val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleStyle(activity.asActivity(), cur + 1)
                 state.value = state.value.copy(subtitleStyleLabel = styleLabel(next))
             },
             onCloseDrawer = {
                 state.value = state.value.copy(drawerVisible = false)
             },
         )
-        val cv = KinoComposeHostBridge.createComposeView(activity) {
+        val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
             KinoComposePlayerHudOverlay(state = state.value, actions = actions)
         }
         cv.isFocusable = false
@@ -437,6 +434,12 @@ internal class KinoComposePlayerHudBridge(private val activity: MainActivity) {
             if (history.size >= 24) history.removeFirst()
             history.addLast(bitrateMbps)
         }
+        com.poixtig.kino.core.KinoPlaybackStateStore.onTelemetry(
+            bitrateMbps = bitrateMbps,
+            resolutionLabel = resolutionLabel,
+            fpsLabel = fpsLabel,
+            bufferLabel = bufferLabel,
+        )
         state.value = state.value.copy(
             visible = visible,
             bitrateMbps = bitrateMbps,
@@ -454,11 +457,11 @@ internal class KinoComposePlayerHudBridge(private val activity: MainActivity) {
     }
 
     private fun syncPrefs() {
-        val prefs = activity.prefs ?: return
+        val cfg = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity())
         state.value = state.value.copy(
-            subtitleSizeSp = prefs.getInt(Prefs.SUBTITLE_SIZE, 36),
-            subtitleBottomPct = prefs.getInt(Prefs.SUBTITLE_BOTTOM, 42),
-            subtitleStyleLabel = styleLabel(prefs.getInt(Prefs.SUBTITLE_STYLE, 0)),
+            subtitleSizeSp = cfg.subtitleSizeSp,
+            subtitleBottomPct = cfg.subtitleBottomPct,
+            subtitleStyleLabel = styleLabel(cfg.subtitleStyle),
         )
     }
 

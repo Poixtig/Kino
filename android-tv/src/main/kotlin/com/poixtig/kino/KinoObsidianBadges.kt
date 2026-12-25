@@ -716,11 +716,11 @@ internal object KinoObsidianBadges {
     fun prewarmCommonAsync(context: Context?) {
         if (context == null) return
         val appCtx = context.applicationContext
-        Thread {
+        com.poixtig.kino.core.KinoCoroutines.launchDefault {
             val common = arrayOf("4k", "1080p", "dolby_vision", "hdr10", "hdr_vivid", "atmos", "dts_hd_ma", "5.1", "7.1", "remux", "iso")
             for (k in common) {
                 loadBitmap(appCtx, k, 44)
             }
-        }.start()
+        }
     }
 }

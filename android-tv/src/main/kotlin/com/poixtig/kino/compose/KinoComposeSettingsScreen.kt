@@ -48,7 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.AppLog
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SettingsScreen
 import com.poixtig.kino.TvFocusSound
@@ -95,19 +95,19 @@ internal object KinoComposeSettingsScreen {
     private fun actionableIndices(rows: List<ComposeSettingRow>): List<Int> =
         rows.indices.filter { rows[it] !is ComposeSettingRow.Section }
 
-    fun isActiveOn(a: MainActivity): Boolean {
-        val root = a.root ?: return false
+    fun isActiveOn(a: KinoAppHost): Boolean {
+        val root = a.hostRootView ?: return false
         val view = activeViewRef?.get() ?: return false
         return view.parent === root && view.isAttachedToWindow && view.visibility == View.VISIBLE
     }
 
-    fun dispatchTvKey(a: MainActivity, event: KeyEvent): Boolean {
+    fun dispatchTvKey(a: KinoAppHost, event: KeyEvent): Boolean {
         if (!isActiveOn(a)) return false
         val handler = activeKeyHandler ?: return false
         return handler(event)
     }
 
-    fun onActivityWindowFocusGained(a: MainActivity) {
+    fun onActivityWindowFocusGained(a: KinoAppHost) {
         if (!isActiveOn(a)) return
         val view = activeViewRef?.get() ?: return
         view.post {
@@ -116,8 +116,8 @@ internal object KinoComposeSettingsScreen {
         }
     }
 
-    fun tryRefreshInPlace(a: MainActivity, requestedCatIdx: Int?): Boolean {
-        val root = a.root ?: return false
+    fun tryRefreshInPlace(a: KinoAppHost, requestedCatIdx: Int?): Boolean {
+        val root = a.hostRootView ?: return false
         val view = activeViewRef?.get() ?: return false
         if (view.parent !== root || !view.isAttachedToWindow) {
             activeViewRef = null
@@ -137,7 +137,7 @@ internal object KinoComposeSettingsScreen {
         collectRows: (Int) -> List<ComposeSettingRow>,
     ): Boolean {
         val a = settings.a
-        val root = a.root ?: return false
+        val root = a.hostRootView ?: return false
         val initCat = initialCategoryIndex.coerceIn(0, TvSettingsRegistry.CATEGORY_COUNT - 1)
         val selectedCatState = mutableIntStateOf(initCat)
         val initialRows = collectRows(initCat)
@@ -179,7 +179,7 @@ internal object KinoComposeSettingsScreen {
             val clamped = nextIdx.coerceIn(0, TvSettingsRegistry.CATEGORY_COUNT - 1)
             if (clamped != selectedCatState.intValue) {
                 selectedCatState.intValue = clamped
-                a.prefs?.edit()?.putString(
+                a.hostPrefs.edit()?.putString(
                     Prefs.TV_SETTINGS_LAST_CATEGORY,
                     TvSettingsRegistry.specAt(clamped).id,
                 )?.apply()
@@ -211,7 +211,7 @@ internal object KinoComposeSettingsScreen {
                 is ComposeSettingRow.Action -> {
                     TvFocusSound.onConfirmKey(a)
                     row.onClick()
-                    a.ui.postDelayed({ refreshCurrentCategory() }, 180L)
+                    a.uiHandler.postDelayed({ refreshCurrentCategory() }, 180L)
                 }
                 is ComposeSettingRow.Toggle -> {
                     TvFocusSound.onConfirmKey(a)
@@ -300,7 +300,7 @@ internal object KinoComposeSettingsScreen {
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                     if (ev.action == KeyEvent.ACTION_UP) {
                         TvFocusSound.onBackKey(a)
-                        a.onBackPressed()
+                        a.navigateBack()
                     }
                     true
                 }
@@ -309,7 +309,7 @@ internal object KinoComposeSettingsScreen {
         }
 
         return try {
-            val cv = KinoComposeHostBridge.createComposeView(a) {
+            val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
                 val catIdx = selectedCatState.intValue
                 val spec = TvSettingsRegistry.specAt(catIdx)
                 SettingsSplitPaneContent(
@@ -337,7 +337,7 @@ internal object KinoComposeSettingsScreen {
                         activeRightIdxState.intValue = idx
                         invokeRowAt(idx)
                     },
-                    onBack = { a.onBackPressed() },
+                    onBack = { a.navigateBack() },
                 )
             }
             cv.tag = "primary"
@@ -345,9 +345,9 @@ internal object KinoComposeSettingsScreen {
             activeViewRef = java.lang.ref.WeakReference(cv)
             activeRefreshFn = { catOverride -> refreshCurrentCategory(catOverride) }
             activeKeyHandler = keyHandler
-            a.scroll?.visibility = View.GONE
-            a.body?.visibility = View.GONE
-            a.tvInitialFocus = cv
+            a.hostScrollView?.visibility = View.GONE
+            a.hostBodyView?.visibility = View.GONE
+            a.setTvInitialFocusView(cv)
             true
         } catch (t: Throwable) {
             android.util.Log.e("KinoComposeSettings", "Compose settings mount failed", t)
@@ -358,7 +358,7 @@ internal object KinoComposeSettingsScreen {
 
 @Composable
 private fun SettingsSplitPaneContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     selectedCatIndex: Int,
     activePane: Int,
     activeRightIdx: Int,
@@ -538,7 +538,7 @@ private fun SettingsSplitPaneContent(
 
 @Composable
 private fun SettingsSidebarItem(
-    activity: MainActivity,
+    activity: KinoAppHost,
     categoryIndex: Int,
     title: String,
     selected: Boolean,

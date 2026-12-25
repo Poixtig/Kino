@@ -875,9 +875,7 @@ object LiveEpgService {
         }
         val raceCount = minOf(3, xmlCandidates.size)
         val pool =
-            Executors.newFixedThreadPool(raceCount) { r ->
-                Thread(r, "live-epg-race").apply { isDaemon = true }
-            }
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("live-epg-race", raceCount, 15L)
         val ecs = ExecutorCompletionService<LoadedGuideBytes>(pool)
         val futures = ArrayList<Future<LoadedGuideBytes>>(raceCount)
         var lastError: IOException? = null

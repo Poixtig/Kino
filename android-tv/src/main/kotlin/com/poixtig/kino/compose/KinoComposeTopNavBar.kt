@@ -63,7 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.HomeDock
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvFocusSound
 import kotlinx.coroutines.delay
 import kotlin.math.max
@@ -94,7 +94,7 @@ internal data class ComposeTopNavUiState(
  * inflation, ValueAnimator transitions, and DockLens drawing inside [HomeDock].
  */
 internal class KinoComposeTopNavHost(
-    private val activity: MainActivity,
+    private val activity: KinoAppHost,
     private val root: FrameLayout,
     items: List<ComposeTopNavItem>,
     private val homeIndex: Int,
@@ -121,7 +121,7 @@ internal class KinoComposeTopNavHost(
     private var composeView: ComposeView? = null
     private val idleHideRunnable = Runnable {
         val cur = uiState.value
-        if (!cur.barFocused && !activity.isFinishing && !activity.isDestroyed) {
+        if (!cur.barFocused && activity.isHostAlive()) {
             uiState.value = cur.copy(idleHidden = true)
             updateContainerFocusability(canFocus = false)
         }
@@ -130,7 +130,7 @@ internal class KinoComposeTopNavHost(
     fun mount(): ComposeView? {
         if (composeView != null && composeView?.parent === root) return composeView
         return try {
-            val cv = KinoComposeHostBridge.createComposeView(activity) {
+            val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
                 KinoComposeTopNavBar(
                     activity = activity,
                     state = uiState.value,
@@ -142,7 +142,7 @@ internal class KinoComposeTopNavHost(
                 )
             }
             cv.tag = "home-dock"
-            val overlayHeightPx = activity.dp(max(112, uiState.value.topSafeInsetDp + 56).toFloat())
+            val overlayHeightPx = activity.dpPx(max(112, uiState.value.topSafeInsetDp + 56).toFloat())
             root.addView(
                 cv,
                 FrameLayout.LayoutParams(
@@ -182,7 +182,7 @@ internal class KinoComposeTopNavHost(
         val cur = uiState.value
         if (cur.items.isEmpty()) return
         val clamped = max(0, min(targetIndex, cur.items.size - 1))
-        activity.ui.removeCallbacks(idleHideRunnable)
+        activity.uiHandler.removeCallbacks(idleHideRunnable)
         updateContainerFocusability(canFocus = true)
         val nextToken = cur.focusRequestToken + 1
         uiState.value = cur.copy(
@@ -211,27 +211,27 @@ internal class KinoComposeTopNavHost(
     }
 
     fun detach() {
-        activity.ui.removeCallbacks(idleHideRunnable)
+        activity.uiHandler.removeCallbacks(idleHideRunnable)
     }
 
     private fun onBarFocusChanged(focused: Boolean) {
         val cur = uiState.value
         if (cur.barFocused == focused) return
         if (focused) {
-            activity.ui.removeCallbacks(idleHideRunnable)
+            activity.uiHandler.removeCallbacks(idleHideRunnable)
             updateContainerFocusability(canFocus = true)
             uiState.value = cur.copy(barFocused = true, idleHidden = false)
         } else {
-            activity.ui.removeCallbacks(idleHideRunnable)
+            activity.uiHandler.removeCallbacks(idleHideRunnable)
             uiState.value = cur.copy(barFocused = false, idleHidden = true)
             updateContainerFocusability(canFocus = false)
         }
     }
 
     private fun scheduleIdleHide() {
-        activity.ui.removeCallbacks(idleHideRunnable)
+        activity.uiHandler.removeCallbacks(idleHideRunnable)
         if (!uiState.value.barFocused) {
-            activity.ui.postDelayed(idleHideRunnable, IDLE_HIDE_DELAY_MS)
+            activity.uiHandler.postDelayed(idleHideRunnable, IDLE_HIDE_DELAY_MS)
         }
     }
 
@@ -254,7 +254,7 @@ internal class KinoComposeTopNavHost(
 
 @Composable
 private fun KinoComposeTopNavBar(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: ComposeTopNavUiState,
     onFocusStateChanged: (Boolean) -> Unit,
     onReturnToContent: () -> Unit,
@@ -410,7 +410,7 @@ private fun KinoComposeTopNavBar(
 
 @Composable
 private fun ComposeTopNavPill(
-    activity: MainActivity,
+    activity: KinoAppHost,
     item: ComposeTopNavItem,
     selected: Boolean,
     focused: Boolean,

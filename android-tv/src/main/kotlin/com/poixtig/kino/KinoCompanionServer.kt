@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import com.poixtig.kino.core.KinoLanServerRuntime
 import java.io.BufferedInputStream
 import java.io.IOException
@@ -439,17 +441,17 @@ object KinoCompanionServer {
     }
 
     @JvmStatic
-    fun showQrDialog(a: MainActivity) {
+    fun showQrDialog(a: KinoAppHost) {
         showQrDialog(a, null)
     }
 
     @JvmStatic
-    fun showQrDialog(a: MainActivity, initialTab: String?) {
-        if (a.privateMode) {
-            a.toast("隐私模式已开启，手机伴侣服务已暂停")
+    fun showQrDialog(a: KinoAppHost, initialTab: String?) {
+        if (a.isPrivateMode) {
+            a.showToast("隐私模式已开启，手机伴侣服务已暂停")
             return
         }
-        start(a)
+        start(a.asActivity())
         val baseUrl = currentUrl()
         val cleanTab = initialTab?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (cleanTab.isNotEmpty()) {

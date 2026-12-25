@@ -31,6 +31,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private var historyDirty: Boolean = true
     private var lastSyncMs: Long = 0L
     private var pendingSync: Runnable? = null
+    private var trendingJob: kotlinx.coroutines.Job? = null
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -154,21 +155,19 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private fun refreshOnlineTrendingAsync() {
         val a = host.a
         if (a.privateMode) return
-        Thread(
-            {
-                val online = runCatching { KinoSearchSuggestClient.fetchHotTrending(a, 12) }
-                    .getOrDefault(emptyList())
-                if (online.isNotEmpty()) {
-                    a.ui?.post {
-                        if (isMounted()) {
-                            cachedTrending = online
-                            sync()
-                        }
+        trendingJob?.cancel()
+        trendingJob = com.poixtig.kino.core.KinoCoroutines.launchIo {
+            val online = runCatching { KinoSearchSuggestClient.fetchHotTrending(a, 12) }
+                .getOrDefault(emptyList())
+            if (online.isNotEmpty()) {
+                com.poixtig.kino.core.KinoCoroutines.onMain {
+                    if (isMounted()) {
+                        cachedTrending = online
+                        sync()
                     }
                 }
-            },
-            "kino-search-hot",
-        ).apply { isDaemon = true }.start()
+            }
+        }
     }
 
     fun requestSync(immediate: Boolean = false) {

@@ -3,7 +3,7 @@ package com.poixtig.kino
 
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -159,28 +159,33 @@ internal object MediaContentProbe {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(BUDGET_MS.toLong())
         var target = address
         for (redirect in 0..3) {
-            var c: HttpURLConnection? = null
             try {
                 scope?.check()
-                var remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).toInt()
+                val remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).toInt()
                 if (remaining <= 0) return null
-                c = ProxyAddress.openHttpConnection(target)
-                RequestScope.attach(c)
-                c.connectTimeout = min(850, remaining)
-                c.readTimeout = min(850, remaining)
-                c.instanceFollowRedirects = false
-                if (userAgent != null) c.setRequestProperty("User-Agent", userAgent)
+                val reqHeaders = LinkedHashMap<String, String>()
+                if (userAgent != null) reqHeaders["User-Agent"] = userAgent
                 if (headers != null) {
                     for ((k, v) in headers) {
-                        c.setRequestProperty(k, v)
+                        reqHeaders[k] = v
                     }
                 }
                 if (requestedRange == null) {
-                    c.setRequestProperty("Range", "bytes=0-${MAX_BYTES - 1}")
+                    reqHeaders["Range"] = "bytes=0-${MAX_BYTES - 1}"
                 }
-                val status = c.responseCode
+                val timeoutMs = min(850, remaining)
+                val resp = KinoHttpClient.get(
+                    url = target.toString(),
+                    headers = reqHeaders,
+                    connectMs = timeoutMs,
+                    readMs = timeoutMs,
+                    maxBytes = MAX_BYTES,
+                    followRedirects = false,
+                    includeErrorBody = false,
+                )
+                val status = resp.code
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                    val location = c.getHeaderField("Location") ?: return null
+                    val location = resp.location.ifEmpty { return null }
                     val next = URL(target, location)
                     // Leave cross-origin/authentication/downgrade handling to the real player.
                     if (!sameOrigin(address, next)) return null
@@ -189,34 +194,15 @@ internal object MediaContentProbe {
                 }
                 if (status != 200 && status != 206) return null
                 val responseSpan = if (status == 206) {
-                    initialRangeLength(c.getHeaderField("Content-Range"))
+                    initialRangeLength(resp.header("Content-Range"))
                 } else {
                     MAX_BYTES.toLong()
                 }
                 if (responseSpan <= 0L) return null
-                val prefix = ByteArray(min(MAX_BYTES.toLong(), responseSpan).toInt())
-                var count = 0
-                c.inputStream.use { stream ->
-                    while (count < prefix.size) {
-                        scope?.check()
-                        remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).toInt()
-                        if (remaining <= 0) break
-                        c.readTimeout = min(850, remaining)
-                        val read = stream.read(prefix, count, prefix.size - count)
-                        if (read < 0) break
-                        count += read
-                        val result = classify(prefix, count, c.contentType)
-                        if (result != null) return result
-                    }
-                }
-                return classify(prefix, count, c.contentType)
+                val count = min(resp.body.size, min(MAX_BYTES.toLong(), responseSpan).toInt())
+                return classify(resp.body, count, resp.header("Content-Type"))
             } catch (_: Exception) {
                 return null // No extra retry, no mutation of the actual playback headers or URL.
-            } finally {
-                c?.let {
-                    RequestScope.detach(it)
-                    it.disconnect()
-                }
             }
         }
         return null

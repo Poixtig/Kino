@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Favorites
 import com.poixtig.kino.LocalMediaLibrary
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Full Jetpack Compose Android TV Favorites wall.
@@ -54,7 +54,7 @@ import com.poixtig.kino.MainActivity
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun KinoComposeFavoritesScreen(
-    activity: MainActivity,
+    activity: KinoAppHost,
     entries: List<Favorites.Entry>,
     privateMode: Boolean,
     onOpenEntry: (Favorites.Entry) -> Unit,
@@ -211,7 +211,7 @@ internal data class KinoComposeLocalDriveUiState(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun KinoComposeLocalDriveScreen(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: KinoComposeLocalDriveUiState,
     onSelectDrive: (String) -> Unit,
     onOpenItem: (LocalMediaLibrary.LocalVideoItem) -> Unit,
@@ -415,7 +415,7 @@ internal fun KinoComposeLocalDriveScreen(
 }
 
 internal class KinoComposeLocalDriveBridge(
-    private val activity: MainActivity,
+    private val activity: KinoAppHost,
     private val onOpenItem: (LocalMediaLibrary.LocalVideoItem) -> Unit,
     private val onScanRefresh: () -> Unit,
     private val onPickDirectory: () -> Unit,
@@ -426,8 +426,8 @@ internal class KinoComposeLocalDriveBridge(
     private var composeView: ComposeView? = null
 
     fun mountIfTv() {
-        if (!activity.isTvDevice()) return
-        val root = activity.root ?: return
+        if (!activity.isTvMode()) return
+        val root = activity.hostRootView ?: return
         if (composeView != null && composeView?.parent === root) return
         val cv = KinoComposeHostBridge.createComposeView(activity) {
             KinoComposeLocalDriveScreen(
@@ -442,7 +442,7 @@ internal class KinoComposeLocalDriveBridge(
         }
         cv.tag = "local-drive-compose"
         root.addView(cv, FrameLayout.LayoutParams(-1, -1))
-        activity.scroll?.visibility = View.GONE
+        activity.hostScrollView?.visibility = View.GONE
         composeView = cv
     }
 

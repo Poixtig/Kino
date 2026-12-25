@@ -9,12 +9,13 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.regex.Pattern
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Local-only MDBList multi-source ratings client (IMDb, TMDB, Rotten Tomatoes, Popcornmeter,
@@ -103,20 +104,21 @@ internal object TvMdbListClient {
         }
 
     @JvmStatic
-    fun showSettingsDialog(a: MainActivity?, onSaved: Runnable?) {
-        if (a == null || a.isFinishing) return
-        val box = LinearLayout(a)
+    fun showSettingsDialog(a: KinoAppHost?, onSaved: Runnable?) {
+        if (a == null || !a.isHostAlive()) return
+        val ctx = a.asActivity()
+        val box = LinearLayout(ctx)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(a.dp(20f), a.dp(8f), a.dp(20f), a.dp(6f))
+        box.setPadding(a.dpPx(20f), a.dpPx(8f), a.dpPx(20f), a.dpPx(6f))
 
-        val input = EditText(a)
+        val input = EditText(ctx)
         input.isSingleLine = true
         input.inputType =
             InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         input.hint = "输入 MDBList API Key（留空即关闭）"
-        input.setText(apiKey(a))
+        input.setText(apiKey(ctx))
         input.setSelection(input.text.length)
         box.addView(
             TvQrInputHelper.wrap(a, input, "MDBList API Key", false, true, false, null),
@@ -133,13 +135,13 @@ internal object TvMdbListClient {
             .setView(box)
             .setPositiveButton("保存") { _, _ ->
                 val value = input.text.toString().trim()
-                saveApiKey(a, value)
-                a.toast(if (value.isEmpty()) "已清除 MDBList API Key" else "已保存 MDBList API Key")
+                saveApiKey(ctx, value)
+                a.showToast(if (value.isEmpty()) "已清除 MDBList API Key" else "已保存 MDBList API Key")
                 onSaved?.run()
             }
             .setNeutralButton("清除") { _, _ ->
-                saveApiKey(a, "")
-                a.toast("已清除 MDBList API Key")
+                saveApiKey(ctx, "")
+                a.showToast("已清除 MDBList API Key")
                 onSaved?.run()
             }
             .setNegativeButton("取消", null)
@@ -392,33 +394,22 @@ internal object TvMdbListClient {
 
     @Throws(Exception::class)
     private fun httpGet(urlStr: String, timeoutMs: Int): String? {
-        var conn: HttpURLConnection? = null
-        try {
-            Cms.ensureApi23RootTrust()
-            conn = ProxyAddress.openHttpConnection(URL(urlStr))
-            conn.connectTimeout = timeoutMs
-            conn.readTimeout = timeoutMs
-            conn.requestMethod = "GET"
-            conn.setRequestProperty("Accept", "application/json")
-            conn.setRequestProperty("User-Agent", "Kino-TV/1.0")
-            RequestScope.attach(conn)
-            if (conn.responseCode != 200) return null
-            conn.inputStream.use { stream ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(4096)
-                while (true) {
-                    val n = stream.read(buf)
-                    if (n <= 0) break
-                    if (out.size() + n > MAX_BODY_BYTES) return null
-                    out.write(buf, 0, n)
-                }
-                return String(out.toByteArray(), StandardCharsets.UTF_8)
-            }
-        } finally {
-            if (conn != null) {
-                RequestScope.detach(conn)
-                conn.disconnect()
-            }
+        Cms.ensureApi23RootTrust()
+        val headers = LinkedHashMap<String, String>(2)
+        headers["Accept"] = "application/json"
+        headers["User-Agent"] = "Kino-TV/1.0"
+        val resp = try {
+            KinoHttpClient.get(
+                url = urlStr,
+                headers = headers,
+                connectMs = timeoutMs,
+                readMs = timeoutMs,
+                maxBytes = MAX_BODY_BYTES,
+                throwOnOverflow = true,
+            )
+        } catch (_: java.io.IOException) {
+            return null
         }
+        return if (resp.code == 200) resp.bodyString() else null
     }
 }

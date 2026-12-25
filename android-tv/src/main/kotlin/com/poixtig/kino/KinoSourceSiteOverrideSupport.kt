@@ -19,10 +19,10 @@ internal object KinoSourceSiteOverrideSupport {
     fun profileKey(origin: String?): String = "source-picker:" + (origin ?: "")
 
     @JvmStatic
-    fun loadGlobalRemoved(a: MainActivity?, key: String): LinkedHashMap<String, String> {
+    fun loadGlobalRemoved(a: com.poixtig.kino.core.KinoAppHost?, key: String): LinkedHashMap<String, String> {
         val out = LinkedHashMap<String, String>()
-        if (a == null || a.prefs == null) return out
-        val raw = a.prefs.getString(key, "")
+        if (a == null) return out
+        val raw = a.hostPrefs.getString(key, "")
         if (raw == null || raw.trim().isEmpty()) return out
         try {
             val obj = JSONObject(raw)
@@ -40,8 +40,8 @@ internal object KinoSourceSiteOverrideSupport {
     }
 
     @JvmStatic
-    fun saveGlobalRemoved(a: MainActivity?, key: String, map: Map<String, String>?) {
-        if (a == null || a.prefs == null) return
+    fun saveGlobalRemoved(a: com.poixtig.kino.core.KinoAppHost?, key: String, map: Map<String, String>?) {
+        if (a == null) return
         val obj = JSONObject()
         if (map != null) {
             for ((k, v) in map) {
@@ -54,7 +54,7 @@ internal object KinoSourceSiteOverrideSupport {
                 }
             }
         }
-        a.prefs.edit().putString(key, obj.toString()).apply()
+        a.hostPrefs.edit().putString(key, obj.toString()).apply()
     }
 
     @JvmStatic

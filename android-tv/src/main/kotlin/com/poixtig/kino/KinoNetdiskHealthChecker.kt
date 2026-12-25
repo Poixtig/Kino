@@ -2,22 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.app.Dialog
 import android.content.Context
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.view.Window
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import com.poixtig.kino.core.KinoHttpClient
 import com.poixtig.kino.core.NetdiskResolveCache
 import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.nio.charset.StandardCharsets
 import java.util.concurrent.Callable
 import java.util.concurrent.TimeUnit
 
@@ -163,193 +151,30 @@ object KinoNetdiskHealthChecker {
 
     private fun httpGet(urlStr: String, cookie: String, referer: String): HttpProbe {
         val startNs = System.nanoTime()
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", UA)
-                setRequestProperty("Referer", referer)
-                setRequestProperty("Cookie", cookie)
-            }
-            val code = conn.responseCode
+            val headers = LinkedHashMap<String, String>(3)
+            headers["User-Agent"] = UA
+            headers["Referer"] = referer
+            headers["Cookie"] = cookie
+            val resp = KinoHttpClient.get(
+                url = urlStr,
+                headers = headers,
+                connectMs = CONNECT_TIMEOUT_MS,
+                readMs = READ_TIMEOUT_MS,
+                maxBytes = 32 * 1024,
+                followRedirects = true,
+                includeErrorBody = true,
+            )
             val elapsedMs = maxOf(1L, (System.nanoTime() - startNs) / 1_000_000L)
-            val stream = if (code >= 400) conn.errorStream else conn.inputStream
-            val body = if (stream != null) {
-                BufferedInputStream(stream).use { bis ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(4096)
-                    var total = 0
-                    while (total < 32 * 1024) {
-                        val n = bis.read(buf)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        total += n
-                    }
-                    String(out.toByteArray(), StandardCharsets.UTF_8)
-                }
-            } else ""
-            HttpProbe(code, elapsedMs, body)
+            HttpProbe(resp.code, elapsedMs, resp.bodyString())
         } catch (t: Throwable) {
             val elapsedMs = maxOf(1L, (System.nanoTime() - startNs) / 1_000_000L)
             HttpProbe(-1, elapsedMs, "", t.javaClass.simpleName + ": " + (t.message ?: "连接失败"))
-        } finally {
-            try { conn?.disconnect() } catch (_: Throwable) {}
         }
     }
 
     @JvmStatic
-    fun showDialog(a: MainActivity) {
-        if (a.isFinishing || a.isDestroyed) return
-        val dialog = Dialog(a)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-
-        val root = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = a.dp(24f)
-            setPadding(pad, a.dp(20f), pad, a.dp(20f))
-            background = GradientDrawable().apply {
-                setColor(0xFF141418.toInt())
-                cornerRadius = a.dp(18f).toFloat()
-                setStroke(a.dp(1f), 0x33FFFFFF)
-            }
-        }
-
-        val title = TextView(a).apply {
-            text = "网盘账号一键体检与测速"
-            setTextColor(0xFFF5F7FB.toInt())
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        root.addView(title)
-
-        val subtitle = TextView(a).apply {
-            text = "并行检测夸克 / UC / 百度 Cookie 有效性、会员状态与接口首字节延迟"
-            setTextColor(0xFFA7B2C6.toInt())
-            textSize = 13f
-            setPadding(0, a.dp(6f), 0, a.dp(14f))
-        }
-        root.addView(subtitle)
-
-        val listBox = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        root.addView(listBox, LinearLayout.LayoutParams(a.dp(520f), LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        fun renderLoading() {
-            listBox.removeAllViews()
-            val loading = TextView(a).apply {
-                text = "正在并行检测夸克、UC、百度网盘节点，请稍候..."
-                setTextColor(0xFFD4D4D8.toInt())
-                textSize = 14f
-                setPadding(a.dp(14f), a.dp(16f), a.dp(14f), a.dp(16f))
-                background = GradientDrawable().apply {
-                    setColor(0x14FFFFFF)
-                    cornerRadius = a.dp(12f).toFloat()
-                }
-            }
-            listBox.addView(loading)
-        }
-
-        fun renderReports(reports: List<DriveReport>) {
-            listBox.removeAllViews()
-            for (r in reports) {
-                val card = LinearLayout(a).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(16f), a.dp(12f), a.dp(16f), a.dp(12f))
-                    background = GradientDrawable().apply {
-                        setColor(if (r.valid) 0x1EFFFFFF else 0x10FFFFFF)
-                        cornerRadius = a.dp(12f).toFloat()
-                        setStroke(a.dp(1f), if (r.valid) 0x44FFFFFF else 0x1EFFFFFF)
-                    }
-                }
-                val top = TextView(a).apply {
-                    val statusText = when {
-                        !r.loggedIn -> "未登录"
-                        r.valid -> "正常 · ${r.tierLabel}"
-                        else -> "异常 · ${r.tierLabel}"
-                    }
-                    text = "${r.displayName}    $statusText"
-                    setTextColor(if (r.valid) 0xFFF5F7FB.toInt() else 0xFFA7B2C6.toInt())
-                    textSize = 15f
-                    typeface = Typeface.DEFAULT_BOLD
-                }
-                val sub = TextView(a).apply {
-                    text = r.detail
-                    setTextColor(0xFFA7B2C6.toInt())
-                    textSize = 12.5f
-                    setPadding(0, a.dp(4f), 0, 0)
-                }
-                card.addView(top)
-                card.addView(sub)
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = a.dp(10f) }
-                listBox.addView(card, lp)
-            }
-        }
-
-        fun runProbe() {
-            renderLoading()
-            Thread({
-                val reports = probeAll(a.applicationContext)
-                if (!a.isFinishing && !a.isDestroyed && dialog.isShowing) {
-                    a.runOnUiThread {
-                        if (!a.isFinishing && !a.isDestroyed && dialog.isShowing) {
-                            renderReports(reports)
-                        }
-                    }
-                }
-            }, "kino-netdisk-health").apply {
-                isDaemon = true
-                start()
-            }
-        }
-
-        val btnRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, a.dp(8f), 0, 0)
-        }
-        val retryBtn = Button(a).apply {
-            text = "重新体检"
-            setTextColor(0xFFF5F7FB.toInt())
-            textSize = 13.5f
-            isFocusable = true
-            background = GradientDrawable().apply {
-                setColor(0x24FFFFFF)
-                cornerRadius = a.dp(10f).toFloat()
-            }
-            setPadding(a.dp(18f), a.dp(8f), a.dp(18f), a.dp(8f))
-            setOnClickListener { runProbe() }
-        }
-        val closeBtn = Button(a).apply {
-            text = "关闭"
-            setTextColor(0xFF14161B.toInt())
-            textSize = 13.5f
-            typeface = Typeface.DEFAULT_BOLD
-            isFocusable = true
-            background = GradientDrawable().apply {
-                setColor(0xFFF5F7FB.toInt())
-                cornerRadius = a.dp(10f).toFloat()
-            }
-            setPadding(a.dp(22f), a.dp(8f), a.dp(22f), a.dp(8f))
-            setOnClickListener { dialog.dismiss() }
-        }
-        val retryLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            rightMargin = a.dp(10f)
-        }
-        btnRow.addView(retryBtn, retryLp)
-        btnRow.addView(closeBtn)
-        root.addView(btnRow)
-
-        dialog.setContentView(root)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.show()
-        closeBtn.requestFocus()
-        runProbe()
+    fun showDialog(a: com.poixtig.kino.core.KinoAppHost) {
+        com.poixtig.kino.compose.KinoComposeNetdiskHealthModal.show(a)
     }
 }

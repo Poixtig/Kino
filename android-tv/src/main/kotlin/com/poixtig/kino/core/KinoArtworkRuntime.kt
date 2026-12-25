@@ -51,26 +51,14 @@ object KinoArtworkRuntime {
     private val httpSeq = AtomicInteger(1)
 
     private val backingPool: ThreadPoolExecutor =
-        ThreadPoolExecutor(
-            6,
-            6,
-            25L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue<Runnable>(),
-        ) { runnable ->
-            Thread(
-                {
-                    try {
-                        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                    } catch (_: Throwable) {
-                    }
-                    runnable.run()
-                },
-                "kino-art-worker-${workerSeq.getAndIncrement()}",
-            ).apply { isDaemon = true }
-        }.apply {
-            allowCoreThreadTimeOut(true)
-        }
+        KinoExecutors.newThreadPool(
+            namePrefix = "kino-art-worker",
+            coreThreads = 6,
+            maxThreads = 6,
+            keepAliveSeconds = 25L,
+            backgroundPriority = true,
+            threadSeq = workerSeq,
+        )
 
     private val sharedDispatcher: CoroutineDispatcher = backingPool.asCoroutineDispatcher()
     private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }
@@ -112,28 +100,15 @@ object KinoArtworkRuntime {
     private val pendingHeroPhotoReview = AtomicReference<Job?>(null)
 
     private val httpClientExecutor: ThreadPoolExecutor by lazy {
-        ThreadPoolExecutor(
-            8,
-            8,
-            30L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue<Runnable>(),
-        ) { runnable ->
-            Thread(
-                {
-                    try {
-                        runnable.run()
-                    } catch (_: RuntimeException) {
-                    }
-                },
-                "kino-art-http-${httpSeq.getAndIncrement()}",
-            ).apply {
-                isDaemon = true
-                setUncaughtExceptionHandler { _, _ -> }
-            }
-        }.apply {
-            allowCoreThreadTimeOut(true)
-        }
+        KinoExecutors.newThreadPool(
+            namePrefix = "kino-art-http",
+            coreThreads = 8,
+            maxThreads = 8,
+            keepAliveSeconds = 30L,
+            swallowRuntimeExceptions = true,
+            ignoreUncaughtExceptions = true,
+            threadSeq = httpSeq,
+        )
     }
 
     private val episodeLookupPending = AtomicInteger(0)

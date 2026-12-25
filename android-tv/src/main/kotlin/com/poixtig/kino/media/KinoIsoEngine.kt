@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import com.poixtig.kino.core.KinoExecutors
 
 import android.net.Uri
 import java.io.Closeable
@@ -275,9 +276,11 @@ object KinoIsoEngine {
     @Volatile
     private var lastMountedPlan: MountPlan? = null
 
-    private val isoWatchdogExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "kino-iso-pmt-watchdog").apply { isDaemon = true }
-    }
+    private val isoWatchdogExec = KinoExecutors.newScheduledPool(
+        namePrefix = "kino-iso-pmt-watchdog",
+        coreThreads = 1,
+        removeOnCancel = true,
+    )
 
     @Volatile private var startupFirstFrameDone = false
     @Volatile

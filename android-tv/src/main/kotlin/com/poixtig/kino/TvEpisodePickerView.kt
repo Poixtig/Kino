@@ -8,8 +8,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 
 /** Scrollable per-episode card grid with a bounded height in the TV selection dialog. */
-internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayout(host) {
-    internal class Grid(host: MainActivity) : LinearLayout(host) {
+internal class TvEpisodePickerView(private val host: com.poixtig.kino.core.KinoAppHost) : LinearLayout(host.asActivity()) {
+    internal class Grid(host: com.poixtig.kino.core.KinoAppHost) : LinearLayout(host.asActivity()) {
         init {
             orientation = VERTICAL
         }
@@ -54,12 +54,12 @@ internal class TvEpisodePickerView(private val host: MainActivity) : LinearLayou
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val maxCap = maxOf(host.dp(180f), (host.windowHeight() * 0.58f).toInt())
+        val maxCap = maxOf(host.dpPx(180f), (host.hostWindowHeight() * 0.58f).toInt())
         val specMode = MeasureSpec.getMode(heightSpec)
         val specSize = MeasureSpec.getSize(heightSpec)
         val upperBound = if (specMode == MeasureSpec.UNSPECIFIED) maxCap else minOf(maxCap, specSize)
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(upperBound, MeasureSpec.AT_MOST))
-        val desired = measuredHeight.coerceIn(minOf(host.dp(180f), upperBound), upperBound)
+        val desired = measuredHeight.coerceIn(minOf(host.dpPx(180f), upperBound), upperBound)
         if (desired != measuredHeight) {
             super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(desired, MeasureSpec.EXACTLY))
         }

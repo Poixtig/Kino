@@ -8,8 +8,8 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.poixtig.kino.core.KinoHttpClient
 import okhttp3.Call
-import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,9 +45,7 @@ internal object TvArtworkHttp {
             dispatcher.maxRequests = 24
             dispatcher.maxRequestsPerHost = 8
             val created =
-                OkHttpClient.Builder()
-                    .dns(com.poixtig.kino.core.KinoNetworkDns)
-                    .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                KinoHttpClient.baseClient().newBuilder()
                     .dispatcher(dispatcher)
                     .connectTimeout(2500, TimeUnit.MILLISECONDS)
                     .readTimeout(6000, TimeUnit.MILLISECONDS)
@@ -161,7 +159,8 @@ internal object TvArtworkHttp {
         }
         var call: Call? = null
         return try {
-            val rb = Request.Builder().url(url.trim())
+            val trimmedUrl = url.trim()
+            val rb = KinoHttpClient.applyCacheUrlOverride(Request.Builder().url(trimmedUrl), trimmedUrl)
             if (headers != null) {
                 for ((k, v) in headers.entries) {
                     if (!k.isNullOrEmpty() && v != null) {

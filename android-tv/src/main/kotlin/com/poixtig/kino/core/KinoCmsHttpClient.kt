@@ -7,7 +7,6 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
@@ -55,21 +54,17 @@ object KinoCmsHttpClient {
     }
 
     @JvmStatic
-    fun configureConnection(
-        conn: HttpURLConnection,
-        hostOrSiteKey: String?,
-        defaultConnectMs: Int,
-        defaultReadMs: Int,
-    ) {
+    fun recommendedConnectTimeoutMs(hostOrSiteKey: String?, defaultConnectMs: Int): Int {
         val adaptiveConnect =
             KinoSiteHealthTracker.recommendedTimeoutMs(hostOrSiteKey, defaultConnectMs.toLong())
+        return max(2_000, min(defaultConnectMs, adaptiveConnect.toInt()))
+    }
+
+    @JvmStatic
+    fun recommendedReadTimeoutMs(hostOrSiteKey: String?, defaultReadMs: Int): Int {
         val adaptiveRead =
             KinoSiteHealthTracker.recommendedTimeoutMs(hostOrSiteKey, defaultReadMs.toLong())
-        conn.connectTimeout = max(2_000, min(defaultConnectMs, adaptiveConnect.toInt()))
-        conn.readTimeout = max(3_500, min(defaultReadMs, adaptiveRead.toInt()))
-        if (conn.getRequestProperty("Accept-Encoding") == null) {
-            conn.setRequestProperty("Accept-Encoding", "gzip")
-        }
+        return max(3_500, min(defaultReadMs, adaptiveRead.toInt()))
     }
 
     @JvmStatic

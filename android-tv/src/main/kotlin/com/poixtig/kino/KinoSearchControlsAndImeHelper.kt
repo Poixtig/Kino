@@ -14,6 +14,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * TV action/command button factories and system IME open/suspend lifecycle helpers
@@ -22,7 +23,7 @@ import android.widget.LinearLayout
 internal object KinoSearchControlsAndImeHelper {
 
     private fun createBaseTvButton(
-        a: MainActivity,
+        a: KinoAppHost,
         label: String?,
         tag: String?,
         bold: Boolean,
@@ -31,7 +32,7 @@ internal object KinoSearchControlsAndImeHelper {
         cornerDp: Int,
         restFill: Int
     ): Pair<Button, GradientDrawable> {
-        val b = Button(a)
+        val b = Button(a.asActivity())
         b.text = label
         b.tag = tag
         b.contentDescription = label
@@ -49,7 +50,7 @@ internal object KinoSearchControlsAndImeHelper {
         b.setTypeface(null, if (bold) Typeface.BOLD else Typeface.NORMAL)
         b.setPadding(padHPx, 0, padHPx, 0)
         val bg = GradientDrawable()
-        bg.cornerRadius = a.dp(cornerDp.toFloat()).toFloat()
+        bg.cornerRadius = a.dpPx(cornerDp.toFloat()).toFloat()
         bg.setColor(restFill)
         b.background = bg
         b.setTextColor(GlobalSearchScreen.TEXT_PRIMARY)

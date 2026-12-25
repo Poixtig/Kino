@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Locale
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * One-time interactive Apple TV animated playback guide overlay. Highlights real toolbar buttons
@@ -26,11 +27,11 @@ import java.util.Locale
  * Glass card. Triggers strictly once on first playback entry unless replayed from Settings.
  */
 internal class TvFirstPlayGuideOverlay(
-    private val a: MainActivity,
+    private val a: KinoAppHost,
     private val store: Store?,
     private val buttonLookup: ButtonLookup?,
     private val onDismissed: Runnable?
-) : FrameLayout(a) {
+) : FrameLayout(a.asActivity()) {
     interface Store {
         fun getBoolean(key: String, fallback: Boolean): Boolean
         fun putBoolean(key: String, value: Boolean)
@@ -103,25 +104,25 @@ internal class TvFirstPlayGuideOverlay(
         ringPaint.style = Paint.Style.STROKE
         ringPaint.color = 0xf4ffffff.toInt()
 
-        card = LinearLayout(a).apply {
+        card = LinearLayout(a.asActivity()).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
-            background = TvGlassTier.createLiquidPanel(a, a.dp(24f).toFloat(), TvGlassTier.currentTier(a))
+            setPadding(a.dpPx(24f), a.dpPx(18f), a.dpPx(24f), a.dpPx(18f))
+            background = TvGlassTier.createLiquidPanel(a, a.dpPx(24f).toFloat(), TvGlassTier.currentTier(a))
         }
         UiCompat.setElevation(card, 0f)
 
-        val header = LinearLayout(a).apply {
+        val header = LinearLayout(a.asActivity()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        eyebrowView = a.text("", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
+        eyebrowView = hostText(a, "", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         header.addView(eyebrowView, LinearLayout.LayoutParams(0, -2, 1f))
         val hintPill =
-            a.text(
+            hostText(a, 
                 if (zh) "◀ ▶ 切换 · OK 开始观影" else "◀ ▶ Step · OK Watch",
                 11.5f,
                 TvDesignTokens.TEXT_TERTIARY
@@ -129,31 +130,31 @@ internal class TvFirstPlayGuideOverlay(
         header.addView(hintPill)
         card.addView(header, LinearLayout.LayoutParams(-1, -2))
 
-        titleView = a.text("", 21f, TvDesignTokens.TEXT_PRIMARY).apply {
+        titleView = hostText(a, "", 21f, TvDesignTokens.TEXT_PRIMARY).apply {
             setTypeface(null, Typeface.BOLD)
         }
-        val titleLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6f) }
+        val titleLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(6f) }
         card.addView(titleView, titleLp)
 
-        detailView = a.text("", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
-            setLineSpacing(a.dp(3f).toFloat(), 1f)
+        detailView = hostText(a, "", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+            setLineSpacing(a.dpPx(3f).toFloat(), 1f)
         }
-        val detailLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(4f) }
+        val detailLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(4f) }
         card.addView(detailView, detailLp)
 
-        stageView = TvAppleGuideStageView(a, zh).apply {
+        stageView = TvAppleGuideStageView(a.asActivity(), zh).apply {
             setMode(TvAppleGuideStageView.MODE_PLAYER_SHOWCASE)
-            setReducedMotion(a.reduced)
+            setReducedMotion(a.isReducedMotion)
             setAutoCycle(true)
             setOnChapterChangedListener { info ->
                 syncChapterUi(info)
                 updateSpotlightTarget()
             }
         }
-        val stageLp = LinearLayout.LayoutParams(-1, a.dp(196f)).apply { topMargin = a.dp(12f) }
+        val stageLp = LinearLayout.LayoutParams(-1, a.dpPx(196f)).apply { topMargin = a.dpPx(12f) }
         card.addView(stageView, stageLp)
 
-        val footer = LinearLayout(a).apply {
+        val footer = LinearLayout(a.asActivity()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
@@ -169,7 +170,7 @@ internal class TvFirstPlayGuideOverlay(
         }
         footer.addView(prevBtn)
 
-        dotsRow = LinearLayout(a).apply {
+        dotsRow = LinearLayout(a.asActivity()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
@@ -186,7 +187,7 @@ internal class TvFirstPlayGuideOverlay(
                 }
             }
         }
-        val nextLp = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = a.dp(10f) }
+        val nextLp = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = a.dpPx(10f) }
         footer.addView(nextBtn, nextLp)
 
         doneBtn = KinoFirstPlayGuideUiSupport.makeButton(a, if (zh) "开始观影" else "Start Watching", true).apply {
@@ -200,12 +201,12 @@ internal class TvFirstPlayGuideOverlay(
         nextBtn.nextFocusRightId = doneBtn.id
         doneBtn.nextFocusLeftId = nextBtn.id
 
-        val footLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(14f) }
+        val footLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(14f) }
         card.addView(footer, footLp)
 
-        val cardW = Math.min(a.dp(680f), Math.max(a.dp(340f), Math.round(a.windowWidth() * 0.68f)))
+        val cardW = Math.min(a.dpPx(680f), Math.max(a.dpPx(340f), Math.round(a.hostWindowWidth() * 0.68f)))
         val cardLp = FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-            bottomMargin = a.dp(68f)
+            bottomMargin = a.dpPx(68f)
         }
         addView(card, cardLp)
 
@@ -214,7 +215,7 @@ internal class TvFirstPlayGuideOverlay(
     }
 
     fun showAnimated() {
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             dismissed = true
             visibility = GONE
             markSeen(store)
@@ -226,7 +227,7 @@ internal class TvFirstPlayGuideOverlay(
         dismissed = false
         markSeen(store)
         visibility = VISIBLE
-        if (a.reduced) {
+        if (a.isReducedMotion) {
             alpha = 1f
             card.scaleX = 1f
             card.scaleY = 1f
@@ -263,7 +264,7 @@ internal class TvFirstPlayGuideOverlay(
         dismissed = true
         markSeen(store)
         stopSpotlightAnim()
-        if (a.reduced || !isAttachedToWindow) {
+        if (a.isReducedMotion || !isAttachedToWindow) {
             visibility = GONE
             onDismissed?.run()
             return
@@ -355,13 +356,13 @@ internal class TvFirstPlayGuideOverlay(
         val btn = KinoFirstPlayGuideUiSupport.findSpotlightTarget(lookup, info.buttonKey) ?: return
         getLocationInWindow(selfLoc)
         btn.getLocationInWindow(btnLoc)
-        val pad = a.dp(5f).toFloat()
+        val pad = a.dpPx(5f).toFloat()
         val l = btnLoc[0] - selfLoc[0] - pad
         val t = btnLoc[1] - selfLoc[1] - pad
         val r = l + btn.width + pad * 2f
         val b = t + btn.height + pad * 2f
 
-        if (!spotPositioned || a.reduced) {
+        if (!spotPositioned || a.isReducedMotion) {
             spotL.snap(l)
             spotT.snap(t)
             spotR.snap(r)
@@ -405,11 +406,11 @@ internal class TvFirstPlayGuideOverlay(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
         if (spotPositioned && spotR.value > spotL.value && spotB.value > spotT.value) {
             spotDrawRect.set(spotL.value, spotT.value, spotR.value, spotB.value)
-            val radius = Math.min(spotDrawRect.height() * 0.5f, a.dp(16f).toFloat())
+            val radius = Math.min(spotDrawRect.height() * 0.5f, a.dpPx(16f).toFloat())
             canvas.drawRoundRect(spotDrawRect, radius, radius, clearPaint)
-            haloPaint.strokeWidth = a.dp(4f).toFloat()
+            haloPaint.strokeWidth = a.dpPx(4f).toFloat()
             canvas.drawRoundRect(spotDrawRect, radius, radius, haloPaint)
-            ringPaint.strokeWidth = a.dp(2f).toFloat()
+            ringPaint.strokeWidth = a.dpPx(2f).toFloat()
             canvas.drawRoundRect(spotDrawRect, radius, radius, ringPaint)
         }
         super.onDraw(canvas)
@@ -434,4 +435,12 @@ internal class TvFirstPlayGuideOverlay(
             store?.putBoolean(KEY_TV_PLAY_GUIDE_SEEN, false)
         }
     }
+
+    private fun hostText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

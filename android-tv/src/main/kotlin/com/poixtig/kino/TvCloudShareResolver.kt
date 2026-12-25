@@ -6,7 +6,6 @@ import android.media.MediaCodecList
 import com.poixtig.kino.core.KinoExecutors
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
@@ -68,24 +67,15 @@ internal object TvCloudShareResolver {
     @JvmField
     val PREFETCH_POOL: ThreadPoolExecutor = createPrefetchPool()
 
-    @JvmField
-    val DISCONNECT_POOL: ExecutorService =
-        KinoExecutors.newBoundedPool("tv-cloud-disconnect", 2, 30L)
-
-    private fun createPrefetchPool(): ThreadPoolExecutor {
-        val pool =
-            ThreadPoolExecutor(
-                12,
-                12,
-                30L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue(64),
-            ) { r ->
-                Thread(r, "tv-cloud-range").apply { isDaemon = true }
-            }
-        pool.allowCoreThreadTimeOut(true)
-        return pool
-    }
+    private fun createPrefetchPool(): ThreadPoolExecutor =
+        KinoExecutors.newThreadPool(
+            namePrefix = "tv-cloud-range",
+            coreThreads = 12,
+            maxThreads = 12,
+            keepAliveSeconds = 30L,
+            queue = LinkedBlockingQueue(64),
+            numbered = false,
+        )
 
     internal fun interface AccessGuard {
         fun isCurrent(): Boolean
@@ -175,30 +165,26 @@ internal object TvCloudShareResolver {
     @JvmStatic
     fun deliversLocalProxyBytes(url: String?, headers: Map<String, String>?): Boolean {
         if (url.isNullOrBlank()) return false
-        var conn: HttpURLConnection? = null
         return try {
-            conn = ProxyAddress.openHttpConnection(URL(url))
-            conn.instanceFollowRedirects = false
-            conn.connectTimeout = 1500
-            conn.readTimeout = 3000
+            val reqHeaders = LinkedHashMap<String, String>()
             if (headers != null) {
                 for ((k, v) in headers) {
-                    if (v.isNotEmpty()) {
-                        conn.setRequestProperty(k, v)
-                    }
+                    if (v.isNotEmpty()) reqHeaders[k] = v
                 }
             }
-            conn.setRequestProperty("Range", "bytes=0-15")
-            val status = conn.responseCode
-            if (status != 200 && status != 206) {
-                false
-            } else {
-                conn.inputStream.use { input -> input.read() >= 0 }
-            }
+            reqHeaders["Range"] = "bytes=0-15"
+            val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                url = url,
+                headers = reqHeaders,
+                connectMs = 1500,
+                readMs = 3000,
+                maxBytes = 16,
+                followRedirects = false,
+                includeErrorBody = false,
+            )
+            (resp.code == 200 || resp.code == 206) && resp.body.isNotEmpty()
         } catch (_: IOException) {
             false
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -693,14 +679,6 @@ internal object TvCloudShareResolver {
         val lease = StreamLease(upstreamUrl, mediaHeaders, cookieDomainSuffix, guard)
         LEASES[lease.id] = lease
         return LocalProxy.rewrite("http://127.0.0.1:9978/proxy?do=$ACTION&lease=${lease.id}")
-    }
-
-    @JvmStatic
-    fun copyHeaderIfPresent(conn: HttpURLConnection, out: MutableMap<String, String>, name: String) {
-        val value = conn.getHeaderField(name)
-        if (!value.isNullOrBlank()) {
-            out[name] = value.trim()
-        }
     }
 
     // ---- Quark API helpers ----

@@ -422,6 +422,125 @@ def check_kotlin_no_inline_regex() -> None:
                             in_fun = False
 
 
+
+def check_architecture_layer_boundaries() -> None:
+    """Enforce modular layering boundaries and anti-regression ratchets across core/compose/media."""
+    kino_root = os.path.join(ROOT, "android-tv/src/main/kotlin/com/poixtig/kino")
+    if not os.path.isdir(kino_root):
+        return
+
+    # 1. compose/ must never couple to MainActivity (use KinoAppHost / KinoNavRouter / KinoFeatureHost)
+    compose_dir = os.path.join(kino_root, "compose")
+    if os.path.isdir(compose_dir):
+        for fn in sorted(os.listdir(compose_dir)):
+            if not fn.endswith(".kt"):
+                continue
+            full = os.path.join(compose_dir, fn)
+            txt = open(full, "r", encoding="utf-8", errors="ignore").read()
+            if re.search(r"\bMainActivity\b", txt):
+                fail("ARCH_COMPOSE_MAINACTIVITY", f"compose/{fn} references MainActivity (use KinoAppHost/KinoNavRouter/KinoFeatureHost)")
+
+    # 2. media/ must remain completely decoupled from Compose, MainActivity, and View widgets/dialogs
+    media_dir = os.path.join(kino_root, "media")
+    media_ui_pat = re.compile(
+        r"^import\s+(androidx\.compose\.\S+|com\.poixtig\.kino\.compose\.\S+|com\.poixtig\.kino\.MainActivity\b|android\.widget\.\S+|android\.app\.Dialog\b)",
+        re.M,
+    )
+    if os.path.isdir(media_dir):
+        for fn in sorted(os.listdir(media_dir)):
+            if not fn.endswith(".kt"):
+                continue
+            full = os.path.join(media_dir, fn)
+            txt = open(full, "r", encoding="utf-8", errors="ignore").read()
+            m = media_ui_pat.search(txt)
+            if m:
+                fail("ARCH_MEDIA_UI_LEAK", f"media/{fn} imports UI layer symbol: {m.group(1)}")
+
+    # 3. core/ purity ratchet: never import Compose/MainActivity; only explicit bridge files may import root/media
+    core_dir = os.path.join(kino_root, "core")
+    core_bridge_allowlist = {
+        "KinoFeatureHost.kt",
+        "KinoHttpClient.kt",
+        "KinoJsonCodec.kt",
+        "KinoMemoryGuardian.kt",
+        "KinoSettingsRepository.kt",
+    }
+    core_ui_pat = re.compile(
+        r"^import\s+(androidx\.compose\.\S+|com\.poixtig\.kino\.compose\.\S+|com\.poixtig\.kino\.MainActivity\b)",
+        re.M,
+    )
+    if os.path.isdir(core_dir):
+        for fn in sorted(os.listdir(core_dir)):
+            if not fn.endswith(".kt"):
+                continue
+            full = os.path.join(core_dir, fn)
+            txt = open(full, "r", encoding="utf-8", errors="ignore").read()
+            m = core_ui_pat.search(txt)
+            if m:
+                fail("ARCH_CORE_UI_LEAK", f"core/{fn} imports forbidden UI symbol: {m.group(1)}")
+            if fn not in core_bridge_allowlist:
+                for imp in re.findall(r"^import\s+(com\.poixtig\.kino\.\S+)", txt, re.M):
+                    if not imp.startswith("com.poixtig.kino.core."):
+                        fail("ARCH_CORE_REVERSE_DEP", f"core/{fn} imports non-core symbol: {imp}")
+
+    # 4. HttpURLConnection ratchet: prevent re-introducing unpooled HttpURLConnection outside low-level boundaries
+    http_url_conn_allowlist = {
+        "CatPawEngine.kt",
+        "DrpyEngine.kt",
+        "GuardEngine.kt",
+        "ProxyAddress.kt",
+        "RequestScope.kt",
+    }
+    # 5. Prefs.FILE direct SharedPreferences ratchet: force runtime settings access through KinoSettingsRepository
+    prefs_file_allowlist = {
+        "MainActivity.kt",
+        "SecureStorage.kt",
+        "core/KinoSettingsRepository.kt",
+    }
+    # 6. Raw Executor/ThreadPool ratchet: force new background pools through KinoExecutors / KinoCoroutines
+    raw_executor_allowlist = {
+        "core/KinoExecutors.kt",
+    }
+
+    prefs_pat = re.compile(r"getSharedPreferences\s*\(\s*Prefs\.FILE")
+    exec_pat = re.compile(r"\b(Executors\.new\w+|ThreadPoolExecutor\s*\(|ScheduledThreadPoolExecutor\s*\()")
+
+    for dp, _, fns in os.walk(kino_root):
+        for fn in sorted(fns):
+            if not fn.endswith(".kt"):
+                continue
+            full = os.path.join(dp, fn)
+            rel = os.path.relpath(full, kino_root)
+            txt = open(full, "r", encoding="utf-8", errors="ignore").read()
+            if "HttpURLConnection" in txt and rel not in http_url_conn_allowlist:
+                fail("ARCH_HTTP_URL_CONN_RATCHET", f"{rel} introduces HttpURLConnection (use KinoHttpClient)")
+            if prefs_pat.search(txt) and rel not in prefs_file_allowlist:
+                fail("ARCH_PREFS_FILE_RATCHET", f"{rel} accesses Prefs.FILE directly (use KinoSettingsRepository)")
+            if exec_pat.search(txt) and rel not in raw_executor_allowlist:
+                fail("ARCH_RAW_EXECUTOR_RATCHET", f"{rel} creates raw thread pool (use KinoExecutors/KinoCoroutines)")
+
+
+def check_native_16kb_page_alignment_contract() -> None:
+    """Verify all first-party native build scripts enforce 16KB ELF page alignment and build_android_tv audits arm64-v8a .so."""
+    required_scripts = (
+        "scripts/build_android_tv.py",
+        "scripts/build_rust_stream_core.py",
+        "scripts/build_catpaw_android.py",
+        "scripts/build_python_android.py",
+        "scripts/build_quickjs_deadline.py",
+        "scripts/native/build.py",
+    )
+    for rel in required_scripts:
+        full = os.path.join(ROOT, rel)
+        if not os.path.isfile(full):
+            continue
+        content = open(full, "r", encoding="utf-8", errors="ignore").read()
+        if "max-page-size=16384" not in content:
+            fail("NATIVE_16KB_FLAG_MISSING", f"{rel} missing -Wl,-z,max-page-size=16384 linker flag")
+    build_tv = open(os.path.join(ROOT, "scripts/build_android_tv.py"), "r", encoding="utf-8", errors="ignore").read()
+    if "compatible_16kb" not in build_tv or "inspect_elf" not in build_tv:
+        fail("NATIVE_16KB_AUDIT_MISSING", "scripts/build_android_tv.py must audit arm64-v8a .so 16KB alignment via inspect_elf")
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -433,6 +552,8 @@ def main() -> int:
     check_tv_ux_and_stability_invariants()
     check_settings_no_duplicate_rows()
     check_kotlin_no_inline_regex()
+    check_architecture_layer_boundaries()
+    check_native_16kb_page_alignment_contract()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

@@ -73,7 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.AppDialog
 import com.poixtig.kino.KinoTmdbSettingsDialog
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.PrivacyPin
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvNavConfig
@@ -93,13 +93,13 @@ import kotlinx.coroutines.launch
 internal object KinoComposeSystemToolModals {
 
     private fun createOverlayDialog(
-        a: MainActivity,
+        a: KinoAppHost,
         diagName: String = "system-tool",
         onDialogCreated: ((TvRemoteDialog) -> Unit)? = null,
         onDismiss: (() -> Unit)? = null,
         content: @Composable (dismiss: () -> Unit) -> Unit,
     ): Dialog {
-        val dlg = TvRemoteDialog(a)
+        val dlg = TvRemoteDialog(a.asActivity())
         dlg.diagName = diagName
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
@@ -111,7 +111,7 @@ internal object KinoComposeSystemToolModals {
                 WindowManager.LayoutParams.MATCH_PARENT,
             )
         }
-        val composeView = KinoComposeHostBridge.createComposeView(a) {
+        val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
                 if (dlg.isShowing) dlg.dismiss()
             }
@@ -249,7 +249,7 @@ internal object KinoComposeSystemToolModals {
             }
         }
 
-        val composeView = KinoComposeHostBridge.createComposeView(a) {
+        val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             val listState = rememberLazyListState(
                 initialFirstVisibleItemIndex = (initialItemIdx - 2).coerceAtLeast(0),
             )
@@ -408,11 +408,11 @@ internal object KinoComposeSystemToolModals {
     }
 
     fun showNavCustomize(
-        a: MainActivity,
+        a: KinoAppHost,
         onDone: Runnable?,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
-        val initial = TvNavConfig.load(a)
+        if (!a.isHostAlive()) return
+        val initial = TvNavConfig.load(a.asActivity())
         createOverlayDialog(a) { dismiss ->
             val modules = remember { mutableStateListOf<TvNavConfig.Module>().apply { addAll(initial) } }
             val firstFocus = remember { FocusRequester() }
@@ -420,7 +420,7 @@ internal object KinoComposeSystemToolModals {
             fun commit(updated: List<TvNavConfig.Module>) {
                 modules.clear()
                 modules.addAll(updated)
-                TvNavConfig.save(a, updated)
+                TvNavConfig.save(a.asActivity(), updated)
             }
 
             LaunchedEffect(Unit) {
@@ -466,8 +466,8 @@ internal object KinoComposeSystemToolModals {
                             KinoComposePlaybackToolModals.ModalPillButton(
                                 text = "恢复默认",
                                 onClick = {
-                                    TvNavConfig.reset(a)
-                                    val def = TvNavConfig.load(a)
+                                    TvNavConfig.reset(a.asActivity())
+                                    val def = TvNavConfig.load(a.asActivity())
                                     modules.clear()
                                     modules.addAll(def)
                                 },
@@ -536,14 +536,14 @@ internal object KinoComposeSystemToolModals {
     }
 
     fun showTmdbSettings(
-        a: MainActivity,
+        a: KinoAppHost,
         onSaved: Runnable?,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
+        if (!a.isHostAlive()) return
         createOverlayDialog(a) { dismiss ->
-            var apiKey by remember { mutableStateOf(TvTmdbArtworkClient.getApiKey(a)) }
-            var apiProxy by remember { mutableStateOf(TvTmdbArtworkClient.getApiProxy(a)) }
-            var imgProxy by remember { mutableStateOf(TvTmdbArtworkClient.getImageProxy(a)) }
+            var apiKey by remember { mutableStateOf(TvTmdbArtworkClient.getApiKey(a.asActivity())) }
+            var apiProxy by remember { mutableStateOf(TvTmdbArtworkClient.getApiProxy(a.asActivity())) }
+            var imgProxy by remember { mutableStateOf(TvTmdbArtworkClient.getImageProxy(a.asActivity())) }
             var testStatus by remember { mutableStateOf("") }
             var testing by remember { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
@@ -616,8 +616,8 @@ internal object KinoComposeSystemToolModals {
                                 text = "清空配置",
                                 danger = true,
                                 onClick = {
-                                    TvTmdbArtworkClient.saveConfig(a, "", "", "")
-                                    a.toast("已清空 TMDB 配置")
+                                    TvTmdbArtworkClient.saveConfig(a.asActivity(), "", "", "")
+                                    a.showToast("已清空 TMDB 配置")
                                     dismiss()
                                     onSaved?.run()
                                 },
@@ -628,9 +628,9 @@ internal object KinoComposeSystemToolModals {
                                 primary = true,
                                 modifier = Modifier.focusRequester(saveFocus),
                                 onClick = {
-                                    TvTmdbArtworkClient.saveConfig(a, apiKey, apiProxy, imgProxy)
-                                    a.toast(
-                                        if (TvTmdbArtworkClient.hasValidApiKey(a)) {
+                                    TvTmdbArtworkClient.saveConfig(a.asActivity(), apiKey, apiProxy, imgProxy)
+                                    a.showToast(
+                                        if (TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
                                             "已保存 TMDB 高清剧照与 ClearLogo 配置"
                                         } else {
                                             "已保存（当前未启用 TMDB Key）"
@@ -649,7 +649,7 @@ internal object KinoComposeSystemToolModals {
 
     @Composable
     private fun TmdbField(
-        activity: MainActivity,
+        activity: KinoAppHost,
         label: String,
         value: String,
         placeholder: String,
@@ -671,12 +671,12 @@ internal object KinoComposeSystemToolModals {
     }
 
     fun showPrivacyPin(
-        a: MainActivity,
+        a: KinoAppHost,
         setup: Boolean,
         onDismiss: () -> Unit,
         onPinSubmitted: (pin: String, confirmPin: String, onResult: (ok: Boolean, error: String?) -> Unit) -> Unit,
     ): Dialog? {
-        if (a.isFinishing || a.isDestroyed) return null
+        if (!a.isHostAlive()) return null
         return createOverlayDialog(a, onDismiss = onDismiss) { dismiss ->
             var pin by remember { mutableStateOf("") }
             var confirmPin by remember { mutableStateOf("") }
@@ -812,13 +812,13 @@ internal object KinoComposeSystemToolModals {
     }
 
     fun showRuntimeLogDialog(
-        a: MainActivity,
+        a: KinoAppHost,
         displayText: String,
         lineCount: Int,
         onExportQr: () -> Unit,
         onClear: () -> Unit,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
+        if (!a.isHostAlive()) return
         val activeBtnIdx = mutableIntStateOf(0)
         val logScrollTick = mutableIntStateOf(0)
         val logScrollDir = mutableIntStateOf(0)

@@ -59,7 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.CloudSyncDialog
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.TvHistoryPage
 import com.poixtig.kino.Favorites
 import com.poixtig.kino.Prefs
@@ -74,16 +74,16 @@ import kotlinx.coroutines.launch
 internal object KinoComposeHistoryScreen {
 
     fun show(
-        a: MainActivity,
+        a: KinoLibraryHost,
         entries: List<WatchHistory.Entry>,
         onOpenEntry: (WatchHistory.Entry) -> Unit,
         onManageEntry: (WatchHistory.Entry) -> Unit,
         onClearAll: () -> Unit,
         initialTab: Int = 0,
     ) {
-        if (a.isFinishing || a.isDestroyed) return
-        val corrupted = WatchHistory.isCorrupted() || a.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)
-        val root = FrameLayout(a).apply {
+        if (!a.isHostAlive()) return
+        val corrupted = WatchHistory.isCorrupted() || a.hostPrefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)
+        val root = FrameLayout(a.asActivity()).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -95,12 +95,12 @@ internal object KinoComposeHistoryScreen {
                 a = a,
                 entries = entries,
                 corrupted = corrupted,
-                privateMode = a.privateMode,
-                onBack = { a.onBackPressed() },
+                privateMode = a.isPrivateMode,
+                onBack = { a.navigateBack() },
                 onOpenEntry = onOpenEntry,
                 onManageEntry = onManageEntry,
                 onClearAll = onClearAll,
-                onCloudSync = { CloudSyncDialog.show(a) { a.refresh() } },
+                onCloudSync = { a.showCloudSyncDialog { a.refreshActiveScreen() } },
                 initialTab = initialTab,
             )
         }
@@ -111,12 +111,12 @@ internal object KinoComposeHistoryScreen {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        a.presentRoot(root, true)
+        a.presentRootView(root, true)
     }
 
     @Composable
     private fun HistoryPageContent(
-        a: MainActivity,
+        a: KinoLibraryHost,
         entries: List<WatchHistory.Entry>,
         corrupted: Boolean,
         privateMode: Boolean,
@@ -134,7 +134,7 @@ internal object KinoComposeHistoryScreen {
         var liveEntries by remember(entries) { mutableStateOf(entries) }
         var favRefreshTick by remember { mutableIntStateOf(0) }
         val favEntries = remember(favRefreshTick, activeTab) {
-            runCatching { Favorites.read(a.prefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
+            runCatching { Favorites.read(a.hostPrefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
         }
         val cardRequesters = remember { HashMap<Int, FocusRequester>() }
         fun cardRequester(idx: Int): FocusRequester = cardRequesters.getOrPut(idx) { FocusRequester() }
@@ -298,16 +298,16 @@ internal object KinoComposeHistoryScreen {
                                     a = a,
                                     entry = pseudo,
                                     onClick = {
-                                        val site = a.config?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
-                                        a.openListing(site, fav.video())
+                                        val site = a.currentConfig?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
+                                        a.openVideoListing(site, fav.video())
                                     },
                                     onManage = {
                                         val updated = Favorites.toggle(
-                                            a.prefs.getString(Prefs.FAVORITES, ""),
+                                            a.hostPrefs.getString(Prefs.FAVORITES, ""),
                                             fav.site,
                                             fav.video(),
                                         )
-                                        a.prefs.edit().putString(Prefs.FAVORITES, updated).apply()
+                                        a.hostPrefs.edit().putString(Prefs.FAVORITES, updated).apply()
                                         favRefreshTick++
                                     },
                                 )
@@ -504,10 +504,10 @@ internal object KinoComposeHistoryScreen {
                                 liveEntries = updated
                                 managingEntry = null
                                 focusCardAt(delIdx, updated.size)
-                                a.removeWatchHistory(delKey) {
-                                    CloudSyncDialog.onHistoryDeleted(a, delKey)
+                                a.removeWatchHistoryEntry(delKey) {
+                                    a.notifyHistoryDeleted(delKey)
                                     val label = if (delTitle.isEmpty()) "该条" else "《$delTitle》"
-                                    a.toast("已移除${label}观看记录")
+                                    a.showToast("已移除${label}观看记录")
                                 }
                             },
                         )
@@ -519,7 +519,7 @@ internal object KinoComposeHistoryScreen {
 
     @Composable
     private fun HistoryPosterCard(
-        a: MainActivity,
+        a: KinoLibraryHost,
         entry: WatchHistory.Entry,
         modifier: Modifier = Modifier,
         onClick: () -> Unit,

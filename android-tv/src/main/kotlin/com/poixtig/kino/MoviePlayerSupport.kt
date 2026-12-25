@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.content.Context
 import android.media.MediaCodec
 import android.os.SystemClock
@@ -87,15 +88,12 @@ internal object MoviePlayerSupport {
                 }
             t
         }
-        val exec =
-            ThreadPoolExecutor(
-                0,
-                Int.MAX_VALUE,
-                60L,
-                TimeUnit.SECONDS,
-                SynchronousQueue<Runnable>(),
-                factory,
-            )
+        val exec = KinoExecutors.newOkHttpPool(
+            namePrefix = poolName,
+            maxThreads = Int.MAX_VALUE,
+            keepAliveSeconds = 60L,
+            threadFactory = factory,
+        )
         val disp = Dispatcher(exec)
         disp.maxRequests = maxReq
         disp.maxRequestsPerHost = maxPerHost

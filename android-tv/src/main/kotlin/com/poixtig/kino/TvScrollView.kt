@@ -12,9 +12,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** A single focus reveal policy; retargeting retains position and velocity. */
-internal class TvScrollView(host: MainActivity) : ScrollView(host) {
+internal class TvScrollView(host: KinoAppHost) : ScrollView(host.asActivity()) {
 
     /**
      * Vertical LinearLayout that skips drawing off-viewport children inside a [TvScrollView]
@@ -22,10 +23,10 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
      * visible rows instead of hundreds of below-the-fold poster cards.
      */
     class ViewportLinearLayout(
-        host: MainActivity?,
+        host: KinoAppHost?,
         private val viewport: TvScrollView?
-    ) : LinearLayout(host) {
-        private val overscanPx: Int = host?.dp(48f) ?: 96
+    ) : LinearLayout(host?.asActivity()) {
+        private val overscanPx: Int = host?.dpPx(48f) ?: 96
         private var lastFirst = Int.MIN_VALUE
         private var lastLast = Int.MIN_VALUE
         private var previousBottom = 0
@@ -144,7 +145,7 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
         }
     }
 
-    @JvmField val a: MainActivity = host
+    @JvmField val a: KinoAppHost = host
     @JvmField val spring = MotionSpring(0f, 25f, 0.4f)
     @JvmField val tempRect = Rect()
 
@@ -210,7 +211,7 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
     fun moveTo(y: Int) {
         val end = bound(y)
         goal = end
-        if (a.reduced) {
+        if (a.isReducedMotion) {
             cancelMotion()
             spring.snap(end.toFloat())
             super.scrollTo(0, end)
@@ -243,7 +244,7 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
         offsetDescendantRectToMyCoords(focused, tempRect)
         val reference = if (motion == null) scrollY else goal
         val target = episodeRevealTarget(
-            reference, height, limit(), tempRect.top, tempRect.bottom, a.dp(12f)
+            reference, height, limit(), tempRect.top, tempRect.bottom, a.dpPx(12f)
         )
         if (target != reference) moveTo(target)
         return true
@@ -269,7 +270,7 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
     }
 
     fun reveal(area: Rect) {
-        val margin = if (readingMode) a.dp(56f) else a.dp(14f)
+        val margin = if (readingMode) a.dpPx(56f) else a.dpPx(14f)
         val reference = if (motion == null) scrollY else goal
         if (readingMode) {
             val top = reference + margin
@@ -368,7 +369,7 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
         ) {
             return true
         }
-        val pad12 = a.dp(12f)
+        val pad12 = a.dpPx(12f)
         val top = reference + pad12
         val bottom = reference + height - pad12
         val readingText = focused is TextView && !focused.isClickable
@@ -384,16 +385,16 @@ internal class TvScrollView(host: MainActivity) : ScrollView(host) {
                 val area = Rect(0, 0, next.width, next.height)
                 offsetDescendantRectToMyCoords(next, area)
                 when {
-                    direction == FOCUS_UP && area.height() > height - a.dp(28f) ->
-                        moveTo(area.bottom - height + a.dp(14f))
+                    direction == FOCUS_UP && area.height() > height - a.dpPx(28f) ->
+                        moveTo(area.bottom - height + a.dpPx(14f))
                     area.top < top -> moveTo(area.top - pad12)
                     area.bottom > bottom -> moveTo(minOf(area.top - pad12, area.bottom - height + pad12))
                 }
                 return true
             }
         }
-        val lineHeight = if (readingText && focused is TextView) focused.lineHeight else a.dp(24f)
-        val distance = TvReadingScrollPolicy.step(height - a.dp(24f), lineHeight, a.dp(48f))
+        val lineHeight = if (readingText && focused is TextView) focused.lineHeight else a.dpPx(24f)
+        val distance = TvReadingScrollPolicy.step(height - a.dpPx(24f), lineHeight, a.dpPx(48f))
         val step = distance * if (direction == FOCUS_UP) -1 else 1
         var end = bound(reference + step)
         end = end.coerceIn(scrollY - distance, scrollY + distance)

@@ -200,12 +200,12 @@ internal object KinoBackupPrefsRestorer {
     @JvmStatic
     @Throws(IOException::class)
     fun restoreSettingsPreferencesOnly(
-        a: MainActivity?,
+        a: com.poixtig.kino.core.KinoAppHost?,
         settings: JSONObject?,
         tx: ConfigLibrary.RestoreTransaction?,
     ) {
-        val prefs = a?.prefs ?: return
+        val prefs = a?.hostPrefs ?: return
         if (settings == null) return
-        applyRestorablePrefsSnapshot(prefs, settings, a.ui != null, tx)
+        applyRestorablePrefsSnapshot(prefs, settings, a.uiHandler != null, tx)
     }
 }

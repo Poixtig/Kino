@@ -23,12 +23,13 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Hero & Detail artistic title view displaying transparent PNG ClearLogos or calligraphy typography.
  */
 internal class TvArtisticTitleView private constructor(
-    private val host: MainActivity?,
+    private val host: KinoAppHost?,
     ctx: Context,
 ) : FrameLayout(ctx) {
 
@@ -60,9 +61,9 @@ internal class TvArtisticTitleView private constructor(
     private var logoLoading: Boolean = false
     private var logoGeneration: Int = 0
 
-    constructor(context: Context) : this(context as? MainActivity, context)
+    constructor(context: Context) : this(context as? KinoAppHost, context)
 
-    constructor(a: MainActivity) : this(a, a)
+    constructor(a: KinoAppHost) : this(a, a.asActivity())
 
     init {
         clipChildren = false
@@ -245,7 +246,7 @@ internal class TvArtisticTitleView private constructor(
         if (nextLogo == logoUrl &&
             ((nextLogo.isEmpty() && !showingClearLogo) ||
                 (nextLogo.isNotEmpty() && showingClearLogo) ||
-                (logoLoading && host != null && logoGeneration == host.generation))
+                (logoLoading && host != null && logoGeneration == host.hostGeneration))
         ) {
             return
         }
@@ -265,7 +266,7 @@ internal class TvArtisticTitleView private constructor(
             return
         }
         showFallbackCalligraphy()
-        val expectedTicket = activity.generation
+        val expectedTicket = activity.hostGeneration
         logoGeneration = expectedTicket
         logoLoading = true
         ImageLoader.loadTransparentArtworkBitmap(
@@ -282,7 +283,7 @@ internal class TvArtisticTitleView private constructor(
                 }
 
                 override fun onBitmap(bitmap: Bitmap?) {
-                    if (seq != bindSeq || activity.isFinishing || activity.generation != expectedTicket) {
+                    if (seq != bindSeq || !activity.isHostAlive() || activity.hostGeneration != expectedTicket) {
                         return
                     }
                     logoLoading = false
@@ -314,7 +315,7 @@ internal class TvArtisticTitleView private constructor(
         if (logoOnly) visibility = if (logoOnlyVisible) VISIBLE else GONE
         logoMirror?.applyClearLogoBitmap(bmp, false)
         logoView.visibility = VISIBLE
-        val reduce = host != null && host.reduced
+        val reduce = host != null && host.isReducedMotion
         if (animate && animateLogoArrival && !reduce && isAttachedToWindow) {
             logoView.animate().cancel()
             logoView.alpha = 0f

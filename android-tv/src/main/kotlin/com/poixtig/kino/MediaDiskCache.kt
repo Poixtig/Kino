@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
@@ -1280,57 +1281,38 @@ class MediaDiskCache(
             return arch != null && !arch.contains("64")
         }
 
-        private fun createCloudHedgePool(): ThreadPoolExecutor {
-            return ThreadPoolExecutor(
-                2,
-                4,
-                30L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue(8),
-                { r ->
-                    Thread(r, "kino-tv-cloud-hedge-${CLOUD_THREAD_SEQ.getAndIncrement()}").apply {
-                        isDaemon = true
-                    }
-                },
-                ThreadPoolExecutor.DiscardPolicy()
-            ).apply {
-                allowCoreThreadTimeOut(true)
-            }
-        }
+        private fun createCloudHedgePool(): ThreadPoolExecutor =
+            KinoExecutors.newThreadPool(
+                namePrefix = "kino-tv-cloud-hedge",
+                coreThreads = 2,
+                maxThreads = 4,
+                keepAliveSeconds = 30L,
+                queue = LinkedBlockingQueue(8),
+                rejectionHandler = ThreadPoolExecutor.DiscardPolicy(),
+                threadSeq = CLOUD_THREAD_SEQ,
+            )
 
-        private fun createCloudPool(): ThreadPoolExecutor {
-            return ThreadPoolExecutor(
-                12,
-                12,
-                30L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue(64),
-                { r ->
-                    Thread(r, "kino-tv-cloud-cache-${CLOUD_THREAD_SEQ.getAndIncrement()}").apply {
-                        isDaemon = true
-                    }
-                },
-                ThreadPoolExecutor.CallerRunsPolicy()
-            ).apply {
-                allowCoreThreadTimeOut(true)
-            }
-        }
+        private fun createCloudPool(): ThreadPoolExecutor =
+            KinoExecutors.newThreadPool(
+                namePrefix = "kino-tv-cloud-cache",
+                coreThreads = 12,
+                maxThreads = 12,
+                keepAliveSeconds = 30L,
+                queue = LinkedBlockingQueue(64),
+                rejectionHandler = ThreadPoolExecutor.CallerRunsPolicy(),
+                threadSeq = CLOUD_THREAD_SEQ,
+            )
 
-        private fun createDiskWriteExecutor(): ThreadPoolExecutor {
-            return ThreadPoolExecutor(
-                1,
-                1,
-                30L,
-                TimeUnit.SECONDS,
-                LinkedBlockingQueue(MAX_PENDING_BLOCKS * 2),
-                { r ->
-                    Thread(r, "kino-tv-cache-writer").apply { isDaemon = true }
-                },
-                ThreadPoolExecutor.AbortPolicy()
-            ).apply {
-                allowCoreThreadTimeOut(true)
-            }
-        }
+        private fun createDiskWriteExecutor(): ThreadPoolExecutor =
+            KinoExecutors.newThreadPool(
+                namePrefix = "kino-tv-cache-writer",
+                coreThreads = 1,
+                maxThreads = 1,
+                keepAliveSeconds = 30L,
+                queue = LinkedBlockingQueue(MAX_PENDING_BLOCKS * 2),
+                numbered = false,
+                rejectionHandler = ThreadPoolExecutor.AbortPolicy(),
+            )
 
         private fun getCloudParallelClient(): OkHttpClient {
             sharedCloudParallelClient?.let { return it }
@@ -1378,9 +1360,9 @@ class MediaDiskCache(
                     shared = MediaDiskCache(File(cacheDir, "media-cache-v2"), cap)
                     val legacyDir = File(cacheDir, "media-cache")
                     if (legacyDir.exists()) {
-                        Thread({ MediaCacheDiskStore.deleteRecursive(legacyDir) }, "kino-legacy-cache-clean")
-                            .apply { isDaemon = true }
-                            .start()
+                        com.poixtig.kino.core.KinoCoroutines.launchIo {
+                            MediaCacheDiskStore.deleteRecursive(legacyDir)
+                        }
                     }
                 } else {
                     shared!!.maxBytes = cap

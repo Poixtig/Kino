@@ -70,16 +70,25 @@ def resolve_signing_key(module_dir: Path, fallback_dirs=(), auto_generate=True) 
     return key
 
 
+def _ndk_ver_key(p: Path):
+    parts = []
+    for tok in p.name.split('.'):
+        parts.append(int(tok) if tok.isdigit() else 0)
+    return tuple(parts)
+
+
 def toolchain():
     custom = os.environ.get('KINO_NDK_TOOLCHAIN')
     if custom:
         return Path(custom)
-    ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_LATEST_HOME')
-    if not ndk:
-        sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
-        choices = sorted((Path(sdk) / 'ndk').glob('*')) if sdk else []
-        if choices:
-            ndk = str(choices[-1])
+    # Prefer the newest installed NDK so libc++_shared.so satisfies C++20 symbols (e.g. libmpv).
+    ndk = os.environ.get('ANDROID_NDK_LATEST_HOME') or os.environ.get('ANDROID_NDK_HOME')
+    sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    choices = sorted((Path(sdk) / 'ndk').glob('*'), key=_ndk_ver_key) if sdk else []
+    if choices:
+        newest = str(choices[-1])
+        if not ndk or _ndk_ver_key(Path(newest)) > _ndk_ver_key(Path(ndk)):
+            ndk = newest
     if not ndk:
         raise RuntimeError('Native build requires an Android NDK toolchain')
     host = {'Windows': 'windows-x86_64', 'Darwin': 'darwin-x86_64', 'Linux': 'linux-x86_64'}[platform.system()]

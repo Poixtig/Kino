@@ -225,18 +225,13 @@ internal object TvNavConfig {
     @JvmStatic
     fun toJson(modules: List<Module>?): String {
         val safe = normalizeFromModules(modules)
-        val arr = JSONArray()
-        for (m in safe) {
-            try {
-                val o = JSONObject()
-                o.put("key", m.key)
-                o.put("label", m.label)
-                o.put("defaultLabel", m.defaultLabel)
-                o.put("visible", m.visible)
-                o.put("locked", isAlwaysVisible(m.key))
-                arr.put(o)
-            } catch (_: JSONException) {
-            }
+        val arr = com.poixtig.kino.core.KinoJsonCodec.encodeArray(safe) { m ->
+            JSONObject()
+                .put("key", m.key)
+                .put("label", m.label)
+                .put("defaultLabel", m.defaultLabel)
+                .put("visible", m.visible)
+                .put("locked", isAlwaysVisible(m.key))
         }
         return try {
             JSONObject().put("items", arr).toString()
@@ -262,35 +257,31 @@ internal object TvNavConfig {
     @JvmStatic
     fun parseJson(raw: String?): List<Module> {
         if (raw.isNullOrBlank()) return defaultModules()
-        return try {
-            val trimmed = raw.trim()
-            val arr =
-                if (trimmed.startsWith("[")) {
-                    JSONArray(trimmed)
-                } else {
-                    JSONObject(trimmed).optJSONArray("items")
-                }
-            if (arr == null || arr.length() == 0) return defaultModules()
-            val keys = ArrayList<String>(arr.length())
-            val labels = LinkedHashMap<String, String>()
-            val vis = LinkedHashMap<String, Boolean>()
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                val k = item.optString("key", "").trim()
-                if (k.isEmpty()) continue
-                keys.add(k)
-                val lbl = item.optString("label", "")
-                if (lbl.trim().isNotEmpty() && !labels.containsKey(k)) {
-                    labels[k] = lbl
-                }
-                if (item.has("visible") && !vis.containsKey(k)) {
-                    vis[k] = item.optBoolean("visible", true)
-                }
+        val trimmed = raw.trim()
+        val arr =
+            if (trimmed.startsWith("[")) {
+                com.poixtig.kino.core.KinoJsonCodec.parseArrayOrNull(trimmed)
+            } else {
+                com.poixtig.kino.core.KinoJsonCodec.parseObjectOrNull(trimmed)?.optJSONArray("items")
             }
-            normalize(keys, labels, vis)
-        } catch (_: JSONException) {
-            defaultModules()
+        if (arr == null || arr.length() == 0) return defaultModules()
+        val keys = ArrayList<String>(arr.length())
+        val labels = LinkedHashMap<String, String>()
+        val vis = LinkedHashMap<String, Boolean>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val k = com.poixtig.kino.core.KinoJsonCodec.optSafeString(item, "key").trim()
+            if (k.isEmpty()) continue
+            keys.add(k)
+            val lbl = com.poixtig.kino.core.KinoJsonCodec.optSafeString(item, "label")
+            if (lbl.trim().isNotEmpty() && !labels.containsKey(k)) {
+                labels[k] = lbl
+            }
+            if (item.has("visible") && !vis.containsKey(k)) {
+                vis[k] = item.optBoolean("visible", true)
+            }
         }
+        return normalize(keys, labels, vis)
     }
 
     @JvmStatic

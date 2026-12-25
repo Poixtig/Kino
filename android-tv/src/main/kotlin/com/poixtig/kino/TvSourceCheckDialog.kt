@@ -430,26 +430,6 @@ internal class TvSourceCheckDialog private constructor(
                     onDismiss = { stop() },
                 )
                 dialog = dlg
-            } else {
-                val progressView = a.text("", 15f, MainActivity.WHITE)
-                progressView.text = initialText
-                progress = progressView
-                val box = AppDialog.Builder(a).setView(progressView)
-                if (pass.isNotEmpty()) {
-                    box.setTitle("全量核验并去重")
-                        .setMessage("逐个测试「西游记」，全部完成后保留正常源、跳过重复项。中途停止可续测。")
-                } else {
-                    box.setTitle("正在核验搜索源")
-                }
-                val dlg = box
-                    .setNegativeButton("停止并查看结果") { _, _ ->
-                        stop()
-                        menu()
-                    }
-                    .show()
-                dialog = dlg
-                dlg.setOnDismissListener { stop() }
-                dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             dispatch(targets)
             a.ui.postDelayed(tick, 250L)

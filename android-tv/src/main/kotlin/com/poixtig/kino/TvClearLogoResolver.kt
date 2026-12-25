@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
@@ -10,7 +12,8 @@ import com.poixtig.kino.core.KinoArtworkRuntime
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.util.concurrent.TimeUnit
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -26,7 +29,6 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
-import java.util.concurrent.TimeUnit
 
 /**
  * Zero-config transparent PNG ClearLogo resolver & pixel-level QA engine.
@@ -623,7 +625,7 @@ internal object TvClearLogoResolver {
     @JvmStatic
     @JvmOverloads
     fun prewarmClearLogoAsync(
-        a: MainActivity?,
+        a: KinoAppHost?,
         siteKey: String?,
         item: Cms.Video?,
         cleanTitle: String?,
@@ -633,15 +635,16 @@ internal object TvClearLogoResolver {
     ) {
         if (a == null || item == null || cleanTitle.isNullOrBlank()) return
         if (item.poster?.contains("fixture.test") == true) return
-        val cached = peekCachedLogoUrl(a, cleanTitle, cleanYear)
+        val ctx = a.asActivity()
+        val cached = peekCachedLogoUrl(ctx, cleanTitle, cleanYear)
         if (cached.isNotEmpty()) {
             if (peekCachedLogoBitmap(cached) == null) {
                 ImageLoader.loadTransparentArtworkBitmap(
                     a,
                     cached,
-                    a.dp(480f),
-                    a.dp(96f),
-                    a.generation,
+                    a.dpPx(480f),
+                    a.dpPx(96f),
+                    a.hostGeneration,
                     0,
                     null,
                 ) { bmp -> rememberCachedLogoBitmap(cached, bmp) }
@@ -654,12 +657,12 @@ internal object TvClearLogoResolver {
         ) {
             return
         }
-        val gen = a.generation
+        val gen = a.hostGeneration
         LOGO_PREWARM_POOL.execute {
-            if (gen != a.generation || a.isFinishing) return@execute
+            if (gen != a.hostGeneration || !a.isHostAlive()) return@execute
             val uri =
                 resolveClearLogoSync(
-                    a,
+                    ctx,
                     siteKey,
                     item,
                     cleanTitle,
@@ -668,8 +671,8 @@ internal object TvClearLogoResolver {
                     altTitles,
                 )
             if (isCurrentSelection(cleanTitle, cleanYear, uri) &&
-                gen == a.generation &&
-                !a.isFinishing
+                gen == a.hostGeneration &&
+                a.isHostAlive()
             ) {
                 ImmersivePoster.mergeResolvedLogoIntoBundle(cleanTitle, cleanYear, uri)
             }
@@ -1094,51 +1097,40 @@ internal object TvClearLogoResolver {
             if (pooled != null && pooled.size >= 128) return pooled
         }
         for (hop in 0 until 3) {
-            var conn: HttpURLConnection? = null
             try {
                 val u = URL(currentUrl)
                 val useDoh = TvTmdbArtworkClient.shouldUseDohForHost(u.host)
-                conn =
-                    if (useDoh) {
-                        TvTmdbArtworkClient.openDohConnection(u, true, timeoutMs, timeoutMs)
-                    } else {
-                        ProxyAddress.openHttpConnection(u)
-                    }
-                RequestScope.attach(conn)
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
-                conn.instanceFollowRedirects = false
-                conn.setRequestProperty("User-Agent", DESKTOP_CHROME_UA)
-                conn.setRequestProperty("Accept", "image/png,image/webp,*/*;q=0.8")
-                ImageLoader.applyArtworkHeaders(conn, currentUrl, emptyMap())
-                val code = conn.responseCode
+                val baseClient = if (useDoh) TvTmdbArtworkClient.getTmdbOkHttpClient() else KinoHttpClient.baseClient()
+                val client = baseClient.newBuilder()
+                    .connectTimeout(maxOf(400, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(maxOf(500, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+                val reqHeaders = LinkedHashMap<String, String>(4)
+                reqHeaders["User-Agent"] = DESKTOP_CHROME_UA
+                reqHeaders["Accept"] = "image/png,image/webp,*/*;q=0.8"
+                ImageLoader.applyArtworkHeaders(reqHeaders, currentUrl, emptyMap())
+                val resp = KinoHttpClient.getWithClient(
+                    client = client,
+                    url = currentUrl,
+                    headers = reqHeaders,
+                    maxBytes = MAX_LOGO_BYTES,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                    useCanonicalCacheUrl = true,
+                )
+                val code = resp.code
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location")
-                    if (loc.isNullOrBlank()) return null
-                    currentUrl = URL(u, loc.trim()).toString()
+                    val loc = resp.location.trim()
+                    if (loc.isEmpty()) return null
+                    currentUrl = URL(u, loc).toString()
                     continue
                 }
-                if (code < 200 || code >= 300) return null
-                conn.inputStream.use { input ->
-                    ByteArrayOutputStream().use { out ->
-                        val buf = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n == -1) break
-                            if (Thread.currentThread().isInterrupted) return null
-                            if (out.size() + n > MAX_LOGO_BYTES) return null
-                            out.write(buf, 0, n)
-                        }
-                        return out.toByteArray()
-                    }
-                }
+                if (code !in 200..299) return null
+                return resp.body
             } catch (_: Throwable) {
                 return null
-            } finally {
-                if (conn != null) {
-                    RequestScope.detach(conn)
-                    conn.disconnect()
-                }
             }
         }
         return null

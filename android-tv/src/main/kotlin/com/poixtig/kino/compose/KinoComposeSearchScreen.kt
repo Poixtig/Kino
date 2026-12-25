@@ -68,7 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.KinoSearchSuggestClient
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.PinyinKeyboardModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -168,7 +168,7 @@ private val TV_SEARCH_KEYS: List<String> = listOf(
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun KinoComposeSearchScreen(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: KinoComposeSearchUiState,
     actions: KinoComposeSearchActions,
 ) {
@@ -197,7 +197,7 @@ internal fun KinoComposeSearchScreen(
         }
         delay(170L)
         val fetched = withContext(Dispatchers.IO) {
-            runCatching { KinoSearchSuggestClient.fetch(activity, q, 10) }.getOrDefault(emptyList())
+            runCatching { KinoSearchSuggestClient.fetch(activity.asActivity(), q, 10) }.getOrDefault(emptyList())
         }
         liveSuggestions = fetched
     }
@@ -226,7 +226,7 @@ internal fun KinoComposeSearchScreen(
                         if (state.composition.isNotBlank()) {
                             actions.onBackspace()
                         } else {
-                            activity.onBackPressed()
+                            activity.navigateBack()
                         }
                         true
                     } else {

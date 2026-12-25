@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import org.json.JSONArray
+
 import android.app.ActivityManager
 import android.content.Context
 import android.media.MediaCodecList
@@ -277,52 +279,40 @@ object KinoMainStartupAndCrashGuard {
         if (ordered == null || ordered.isEmpty()) return
         val maxPrewarm =
             if (Runtime.getRuntime().maxMemory() <= 200L * 1024L * 1024L) 6 else 12
-        val prewarmer = Thread(
-            {
-                var warmed = 0
-                for (s in ordered) {
-                    if (warmed >= maxPrewarm || a.isFinishing || a.isDestroyed) break
-                    if (a.config !== snap) break
-                    try {
-                        a.engine(s)
-                        warmed++
-                    } catch (_: Throwable) {
-                    }
+        com.poixtig.kino.core.KinoCoroutines.launchIo {
+            var warmed = 0
+            for (s in ordered) {
+                if (warmed >= maxPrewarm || a.isFinishing || a.isDestroyed) break
+                if (a.config !== snap) break
+                try {
+                    a.engine(s)
+                    warmed++
+                } catch (_: Throwable) {
                 }
-                if (warmed > 0) {
-                    AppLog.i("StartupPrewarm", "应用启动后台预热片源引擎完成 count=$warmed")
-                }
-            },
-            "kino-source-prewarm"
-        )
-        prewarmer.priority = Thread.MIN_PRIORITY
-        prewarmer.isDaemon = true
-        prewarmer.start()
+            }
+            if (warmed > 0) {
+                AppLog.i("StartupPrewarm", "应用启动后台预热片源引擎完成 count=$warmed")
+            }
+        }
     }
 
     @JvmStatic
     fun prewarmPlayerRuntimeAsync(a: MainActivity) {
         if (a.prefs != null && !a.prefs.getBoolean(Prefs.PLAYER_PREWARM, true)) return
-        val t = Thread(
-            {
-                try {
-                    MpvPlayer.isAvailable()
-                } catch (_: Throwable) {
-                }
-                try {
-                    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                } catch (_: Throwable) {
-                }
-                try {
-                    ProxyAddress.ensureLoopbackDirectProxySelector()
-                } catch (_: Throwable) {
-                }
-            },
-            "kino-player-prewarm"
-        )
-        t.priority = Thread.MIN_PRIORITY
-        t.isDaemon = true
-        t.start()
+        com.poixtig.kino.core.KinoCoroutines.launchIo {
+            try {
+                MpvPlayer.isAvailable()
+            } catch (_: Throwable) {
+            }
+            try {
+                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+            } catch (_: Throwable) {
+            }
+            try {
+                ProxyAddress.ensureLoopbackDirectProxySelector()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     @JvmStatic
@@ -396,6 +386,65 @@ object KinoMainStartupAndCrashGuard {
             // The playback renderer will perform its usual decoder selection on demand.
         } catch (_: RuntimeException) {
         } catch (_: LinkageError) {
+        }
+    }
+
+    @Volatile
+    private var sharedPhoneticDictionary: PhoneticSearchIndex? = null
+
+    @JvmStatic
+    fun initializePhonetic(a: MainActivity) {
+        val publicSpace = !a.privateMode
+        val target = a.prefs
+        a.phoneticWork.execute {
+            try {
+                if (!PinyinKeyboardModel.hasWarmSharedDictionary()) {
+                    PinyinKeyboardModel.warmSharedDictionary(a.assets.open("search/pinyin-characters.tsv"))
+                }
+                PinyinKeyboardModel.warmSharedPhrases(
+                    a.assets.open("search/pinyin-phrases.dict.yaml"),
+                    a.assets.open("search/title-phrases.txt"),
+                )
+            } catch (_: Exception) {
+            }
+            try {
+                val dictionary: PhoneticSearchIndex
+                synchronized(KinoMainStartupAndCrashGuard::class.java) {
+                    if (sharedPhoneticDictionary == null) {
+                        sharedPhoneticDictionary =
+                            PhoneticSearchIndex(
+                                a.assets.open("search/pinyin-characters.tsv"),
+                                a.assets.open("search/pinyin-phrases.dict.yaml"),
+                                a.assets.open("search/title-phrases.txt"),
+                            )
+                    }
+                    dictionary = sharedPhoneticDictionary!!
+                }
+                val index = dictionary.newSession(publicSpace)
+                if (publicSpace && target != null) {
+                    try {
+                        val saved = JSONArray(target.getString(Prefs.PHONETIC_PUBLIC_TITLES_V2, "[]"))
+                        for (i in 0 until saved.length()) index.learn(saved.optString(i))
+                    } catch (_: Exception) {
+                    }
+                }
+                a.ui.post {
+                    try {
+                        if (!a.isDestroyed &&
+                            !a.isFinishing &&
+                            !a.switchingPrivacy &&
+                            publicSpace == !a.privateMode &&
+                            a.prefs === target
+                        ) {
+                            a.phonetic = index
+                        }
+                    } finally {
+                        a.phoneticReady.countDown()
+                    }
+                }
+            } catch (_: Exception) {
+                a.phoneticReady.countDown()
+            }
         }
     }
 }

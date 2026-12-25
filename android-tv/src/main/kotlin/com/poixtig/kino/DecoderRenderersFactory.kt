@@ -63,8 +63,7 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
         setExtensionRendererMode(
             if (mode == 2 ||
                 mode == 3 ||
-                context.getSharedPreferences(Prefs.FILE, 0)
-                    .getBoolean(Prefs.SOFTWARE_AUDIO, false)
+                com.poixtig.kino.core.KinoSettingsRepository.current(context).softwareAudio
             ) {
                 EXTENSION_RENDERER_MODE_PREFER
             } else {

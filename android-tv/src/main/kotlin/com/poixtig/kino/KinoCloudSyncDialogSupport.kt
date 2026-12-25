@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -14,34 +16,34 @@ import java.util.Locale
 internal object KinoCloudSyncDialogSupport {
 
     @JvmStatic
-    fun isConfigured(a: MainActivity?): Boolean {
-        if (a == null || a.prefs == null) return false
-        val url = a.prefs.getString(Prefs.WEBDAV_URL, "")?.trim() ?: ""
+    fun isConfigured(a: KinoAppHost?): Boolean {
+        if (a == null || false) return false
+        val url = a.hostPrefs.getString(Prefs.WEBDAV_URL, "")?.trim() ?: ""
         return url.isNotEmpty()
     }
 
     @JvmStatic
-    fun isAutoEnabled(a: MainActivity?): Boolean =
-        a != null && a.prefs != null && a.prefs.getBoolean(Prefs.WEBDAV_AUTO, true)
+    fun isAutoEnabled(a: KinoAppHost?): Boolean =
+        a != null && a.hostPrefs.getBoolean(Prefs.WEBDAV_AUTO, true)
 
     @JvmStatic
-    fun isSyncSubscriptionsEnabled(a: MainActivity?): Boolean =
-        a != null && a.prefs != null && a.prefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
+    fun isSyncSubscriptionsEnabled(a: KinoAppHost?): Boolean =
+        a != null && a.hostPrefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
 
     @JvmStatic
-    fun isSyncHistoryEnabled(a: MainActivity?, prefKey: String): Boolean =
-        a == null || a.prefs == null || a.prefs.getBoolean(prefKey, true)
+    fun isSyncHistoryEnabled(a: KinoAppHost?, prefKey: String): Boolean =
+        a == null || false || a.hostPrefs.getBoolean(prefKey, true)
 
     @JvmStatic
-    fun statusSummary(a: MainActivity?, prefSyncHistoryKey: String): String {
-        if (a == null || a.prefs == null) return "未配置"
-        if (a.privateMode) return "隐私空间已隔离（不参与云同步）"
+    fun statusSummary(a: KinoAppHost?, prefSyncHistoryKey: String): String {
+        if (a == null || false) return "未配置"
+        if (a.isPrivateMode) return "隐私空间已隔离（不参与云同步）"
         if (!isConfigured(a)) return "支持坚果云 / Nextcloud / Alist / 群晖 WebDAV 与局域网互传"
-        val auto = a.prefs.getBoolean(Prefs.WEBDAV_AUTO, true)
-        val subs = a.prefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
-        val hist = a.prefs.getBoolean(prefSyncHistoryKey, true)
-        val lastTs = a.prefs.getLong(Prefs.SYNC_LAST_TIME, 0L)
-        val lastStatus = a.prefs.getString(Prefs.SYNC_LAST_STATUS, "") ?: ""
+        val auto = a.hostPrefs.getBoolean(Prefs.WEBDAV_AUTO, true)
+        val subs = a.hostPrefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
+        val hist = a.hostPrefs.getBoolean(prefSyncHistoryKey, true)
+        val lastTs = a.hostPrefs.getLong(Prefs.SYNC_LAST_TIME, 0L)
+        val lastStatus = a.hostPrefs.getString(Prefs.SYNC_LAST_STATUS, "") ?: ""
         val scope = if (subs && hist) " · 含订阅源" else if (subs) " · 仅同步源" else " · 仅进度收藏"
         val mode = (if (auto) "自动云同步" else "手动云同步") + scope
         if (lastTs > 0L) {

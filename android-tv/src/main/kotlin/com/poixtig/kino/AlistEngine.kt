@@ -4,7 +4,7 @@ package com.poixtig.kino
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Collections
@@ -166,37 +166,34 @@ internal class AlistEngine : SourceEngine {
         @Throws(IOException::class)
         private fun rawPost(apiPath: String, payload: JSONObject, authToken: String?): JSONObject {
             val target = config.baseUrl + apiPath
-            var conn: HttpURLConnection? = null
             try {
-                conn = (URL(target).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    doOutput = true
-                    instanceFollowRedirects = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", Cms.USER_AGENT)
-                    if (!authToken.isNullOrEmpty()) {
-                        setRequestProperty("Authorization", authToken)
-                    }
+                val headers = LinkedHashMap<String, String>(3)
+                headers["Accept"] = "application/json"
+                headers["User-Agent"] = Cms.USER_AGENT
+                if (!authToken.isNullOrEmpty()) {
+                    headers["Authorization"] = authToken
                 }
                 val bytes = payload.toString().toByteArray(StandardCharsets.UTF_8)
-                conn.setFixedLengthStreamingMode(bytes.size)
-                conn.outputStream.use { os -> os.write(bytes) }
-                val status = conn.responseCode
-                val input = if (status >= 400) conn.errorStream else conn.inputStream
-                val text = readBoundedUtf8(input)
+                val resp = KinoHttpClient.postJson(
+                    url = target,
+                    jsonBody = bytes,
+                    headers = headers,
+                    connectMs = CONNECT_TIMEOUT_MS,
+                    readMs = READ_TIMEOUT_MS,
+                    maxBytes = MAX_RESPONSE_BYTES,
+                    followRedirects = true,
+                    includeErrorBody = true,
+                    throwOnOverflow = true,
+                )
+                val text = resp.bodyString()
                 if (text.isEmpty()) {
-                    throw IOException("AList 服务返回空响应（HTTP $status）")
+                    throw IOException("AList 服务返回空响应（HTTP ${resp.code}）")
                 }
                 return JSONObject(text)
             } catch (e: IOException) {
                 throw e
             } catch (e: Exception) {
                 throw IOException("AList 响应解析失败：${e.message}", e)
-            } finally {
-                conn?.disconnect()
             }
         }
 
@@ -403,9 +400,9 @@ internal class AlistEngine : SourceEngine {
     private val client: Client
 
     @Throws(Exception::class)
-    constructor(activity: MainActivity, site: Cms.Site?) {
+    constructor(activity: com.poixtig.kino.core.KinoAppHost, site: Cms.Site?) {
         val cfg =
-            AlistAccounts.find(activity, site?.api ?: "")
+            AlistAccounts.find(activity.asActivity(), site?.api ?: "")
                 ?: throw IOException("未找到对应的 AList 挂载配置，请在「片源与直播 → 挂载 AList」重新添加")
         this.client = Client(cfg)
     }

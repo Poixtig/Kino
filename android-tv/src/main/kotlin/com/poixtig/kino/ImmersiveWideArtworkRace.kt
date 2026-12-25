@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.content.Context
+
 import android.graphics.Bitmap
 import java.io.File
 import java.util.concurrent.Callable
@@ -33,7 +35,7 @@ internal object ImmersiveWideArtworkRace {
 
     @JvmStatic
     fun resolveWideUncached(
-        a: MainActivity,
+        a: Context,
         item: Cms.Video?,
         cleanTitle: String,
         cleanYear: String,
@@ -549,7 +551,7 @@ internal object ImmersiveWideArtworkRace {
     }
 
     private fun downloadFirstValidWideParallel(
-        a: MainActivity,
+        a: Context,
         candidates: Set<String>?,
         priority: Int,
         perReqTimeoutMs: Int,

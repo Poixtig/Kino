@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
@@ -62,7 +64,7 @@ internal object TvFocusSound {
         if (ctx == null) return false
         val cached = cachedEnabled
         if (cached != null) return cached
-        val value = ctx.getSharedPreferences(Prefs.FILE, 0).getBoolean(Prefs.TV_FOCUS_SOUND, true)
+        val value = com.poixtig.kino.core.KinoSettingsRepository.current(ctx).tvFocusSound
         cachedEnabled = value
         return value
     }
@@ -268,38 +270,38 @@ internal object TvFocusSound {
         FileOutputStream(file).use { out -> out.write(bytes) }
     }
 
-    private fun isInHiddenFullscreenPlayback(a: MainActivity?): Boolean =
-        a != null && a.current != null && a.current!!.player && !a.miniMode && !a.controlsVisible
+    private fun isInHiddenFullscreenPlayback(a: KinoAppHost?): Boolean =
+        a != null && a.isInHiddenFullscreenPlayback
 
     @JvmStatic
-    fun prewarm(a: MainActivity?) {
-        if (a != null && a.isTvDevice() && isEnabled(a)) {
-            ensureLoadedAsync(a)
+    fun prewarm(a: KinoAppHost?) {
+        if (a != null && a.isTvMode() && isEnabled(a.appContext)) {
+            ensureLoadedAsync(a.appContext)
         }
     }
 
     @JvmStatic
-    fun onFocusMoved(a: MainActivity?, oldFocus: View?, newFocus: View?) {
+    fun onFocusMoved(a: KinoAppHost?, oldFocus: View?, newFocus: View?) {
         if (a == null || oldFocus == null || newFocus == null || oldFocus === newFocus) return
-        if (!isEnabled(a)) return
+        if (!isEnabled(a.appContext)) return
         val now = SystemClock.uptimeMillis()
         if (!shouldPlayTick(true, true, isInHiddenFullscreenPlayback(a), now, lastTickUptimeMs)) {
             return
         }
         lastTickUptimeMs = now
         if (!ready || pool == null || tickSoundId == 0) {
-            ensureLoadedAsync(a)
+            ensureLoadedAsync(a.appContext)
             return
         }
         playAsync(tickSoundId, FOCUS_VOLUME)
     }
 
     @JvmStatic
-    fun onConfirmKey(a: MainActivity?) {
-        if (a == null || !isEnabled(a)) return
+    fun onConfirmKey(a: KinoAppHost?) {
+        if (a == null || !isEnabled(a.appContext)) return
         if (isInHiddenFullscreenPlayback(a)) return
         if (!ready || pool == null || confirmSoundId == 0) {
-            ensureLoadedAsync(a)
+            ensureLoadedAsync(a.appContext)
             return
         }
         lastTickUptimeMs = SystemClock.uptimeMillis()
@@ -307,25 +309,25 @@ internal object TvFocusSound {
     }
 
     @JvmStatic
-    fun onBoundaryHit(a: MainActivity?) {
-        if (a == null || !isEnabled(a)) return
+    fun onBoundaryHit(a: KinoAppHost?) {
+        if (a == null || !isEnabled(a.appContext)) return
         if (isInHiddenFullscreenPlayback(a)) return
         val now = SystemClock.uptimeMillis()
         if (now - lastBoundaryUptimeMs < MIN_BOUNDARY_INTERVAL_MS) return
         lastBoundaryUptimeMs = now
         if (!ready || pool == null || boundarySoundId == 0) {
-            ensureLoadedAsync(a)
+            ensureLoadedAsync(a.appContext)
             return
         }
         playAsync(boundarySoundId, BOUNDARY_VOLUME)
     }
 
     @JvmStatic
-    fun onBackKey(a: MainActivity?) {
-        if (a == null || !isEnabled(a)) return
+    fun onBackKey(a: KinoAppHost?) {
+        if (a == null || !isEnabled(a.appContext)) return
         if (isInHiddenFullscreenPlayback(a)) return
         if (!ready || pool == null || backSoundId == 0) {
-            ensureLoadedAsync(a)
+            ensureLoadedAsync(a.appContext)
             return
         }
         lastTickUptimeMs = SystemClock.uptimeMillis()

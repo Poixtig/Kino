@@ -19,7 +19,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.io.ByteArrayInputStream
 import java.net.URL
 import java.net.URLDecoder
 import java.util.ArrayList
@@ -63,20 +64,8 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         private val DANMAKU_TYPEFACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         private const val MIN_BOTTOM_SAFE_INSET_DP: Float = 44f
 
-        private fun createLoaderExecutor(): ExecutorService {
-            val pool =
-                ThreadPoolExecutor(
-                    1,
-                    1,
-                    15L,
-                    TimeUnit.SECONDS,
-                    LinkedBlockingQueue<Runnable>()
-                ) { r ->
-                    Thread(r, "danmaku-loader").apply { isDaemon = true }
-                }
-            pool.allowCoreThreadTimeOut(true)
-            return pool
-        }
+        private fun createLoaderExecutor(): ExecutorService =
+            com.poixtig.kino.core.KinoExecutors.newBoundedPool("danmaku-loader", 1, 15L)
 
         @JvmStatic
         @Throws(IOException::class)
@@ -187,114 +176,103 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             var reqHeaders =
                 ProxyAddress.requestHeaders(address, headers ?: Collections.emptyMap())
             var currentUrl = URL(Cms.normalizeHttp(address))
-            var connection: HttpURLConnection? = null
             val redirectCookies = LinkedHashMap<String, Cms.RedirectCookie>()
 
-            try {
-                for (redirect in 0 until 5) {
-                    connection?.disconnect()
-                    val isLoopback = LocalProxy.loopbackHost(currentUrl.host)
-                    val conn = ProxyAddress.openHttpConnection(currentUrl)
-                    connection = conn
-                    conn.instanceFollowRedirects = false
-                    conn.connectTimeout = 12000
-                    conn.readTimeout = 25000
-                    conn.setRequestProperty("User-Agent", Cms.USER_AGENT)
-                    conn.setRequestProperty("Accept", "*/*")
-                    conn.setRequestProperty(
-                        "Accept-Encoding",
-                        if (allowCompressed) "gzip, deflate" else "identity"
-                    )
-                    for ((k, v) in reqHeaders) {
-                        if (k == null) continue
-                        if (isLoopback &&
-                            ("Origin".equals(k, ignoreCase = true) ||
-                                "Host".equals(k, ignoreCase = true))
-                        ) {
-                            continue
-                        }
-                        conn.setRequestProperty(k, v)
-                    }
-                    val status = conn.responseCode
-
-                    // Track Set-Cookie headers
-                    var setCookies = conn.headerFields["Set-Cookie"]
-                    if (setCookies == null) {
-                        for ((hk, hv) in conn.headerFields) {
-                            if ("set-cookie".equals(hk, ignoreCase = true)) {
-                                setCookies = hv
-                                break
-                            }
-                        }
-                    }
-                    val newCookies = Cms.parseSetCookies(setCookies, currentUrl)
-                    for (cookie in newCookies) {
-                        redirectCookies[
-                            "${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"
-                        ] = cookie
-                    }
-
-                    if (status == 301 ||
-                        status == 302 ||
-                        status == 303 ||
-                        status == 307 ||
-                        status == 308
+            for (redirect in 0 until 5) {
+                val isLoopback = LocalProxy.loopbackHost(currentUrl.host)
+                val outHeaders = LinkedHashMap<String, String>()
+                outHeaders["User-Agent"] = Cms.USER_AGENT
+                outHeaders["Accept"] = "*/*"
+                outHeaders["Accept-Encoding"] =
+                    if (allowCompressed) "gzip, deflate" else "identity"
+                for ((k, v) in reqHeaders) {
+                    if (k == null) continue
+                    if (isLoopback &&
+                        ("Origin".equals(k, ignoreCase = true) ||
+                            "Host".equals(k, ignoreCase = true))
                     ) {
-                        val loc = conn.getHeaderField("Location")
-                        if (loc.isNullOrBlank()) {
-                            throw IOException("弹幕重定向缺少地址")
-                        }
-                        val targetUrl = URL(currentUrl, encodeDanmakuUrl(loc.trim()))
-                        if (!Cms.isHttp(targetUrl.toString())) {
-                            throw IOException("不支持此弹幕重定向协议: ${targetUrl.protocol}")
-                        }
-                        if (targetUrl.userInfo != null) {
-                            throw IOException("弹幕重定向不能注入登录凭据")
-                        }
-                        reqHeaders =
-                            Cms.inheritedHeaders(
-                                currentUrl.toString(),
-                                targetUrl.toString(),
-                                reqHeaders
-                            )
-                        Cms.mergeRedirectCookies(reqHeaders, redirectCookies.values, targetUrl)
-                        currentUrl = targetUrl
                         continue
                     }
+                    outHeaders[k] = v
+                }
+                val resp = KinoHttpClient.get(
+                    url = currentUrl.toString(),
+                    headers = outHeaders,
+                    connectMs = 12000,
+                    readMs = 25000,
+                    maxBytes = 16 * 1024 * 1024,
+                    followRedirects = false,
+                    includeErrorBody = false,
+                )
+                val status = resp.code
 
-                    if (status == 429) {
-                        val retryAfterMs =
-                            DandanplayProvider.parseRetryAfterMs(
-                                conn.getHeaderField("Retry-After")
-                            )
-                        throw DanmuProvider.HttpStatusException(
-                            429,
-                            "弹幕请求被限流 (HTTP 429)",
-                            retryAfterMs
+                // Track Set-Cookie headers
+                val setCookies = resp.headers("Set-Cookie")
+                val newCookies = Cms.parseSetCookies(setCookies.ifEmpty { null }, currentUrl)
+                for (cookie in newCookies) {
+                    redirectCookies[
+                        "${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"
+                    ] = cookie
+                }
+
+                if (status == 301 ||
+                    status == 302 ||
+                    status == 303 ||
+                    status == 307 ||
+                    status == 308
+                ) {
+                    val loc = resp.location
+                    if (loc.isBlank()) {
+                        throw IOException("弹幕重定向缺少地址")
+                    }
+                    val targetUrl = URL(currentUrl, encodeDanmakuUrl(loc.trim()))
+                    if (!Cms.isHttp(targetUrl.toString())) {
+                        throw IOException("不支持此弹幕重定向协议: ${targetUrl.protocol}")
+                    }
+                    if (targetUrl.userInfo != null) {
+                        throw IOException("弹幕重定向不能注入登录凭据")
+                    }
+                    reqHeaders =
+                        Cms.inheritedHeaders(
+                            currentUrl.toString(),
+                            targetUrl.toString(),
+                            reqHeaders
+                        )
+                    Cms.mergeRedirectCookies(reqHeaders, redirectCookies.values, targetUrl)
+                    currentUrl = targetUrl
+                    continue
+                }
+
+                if (status == 429) {
+                    val retryAfterMs =
+                        DandanplayProvider.parseRetryAfterMs(
+                            resp.header("Retry-After")
+                        )
+                    throw DanmuProvider.HttpStatusException(
+                        429,
+                        "弹幕请求被限流 (HTTP 429)",
+                        retryAfterMs
+                    )
+                }
+                if (status !in 200..299) {
+                    throw DanmuProvider.HttpStatusException(status, "弹幕服务器返回 HTTP $status")
+                }
+
+                val encoding = resp.header("Content-Encoding")
+                val contentType = resp.header("Content-Type")
+                ByteArrayInputStream(resp.body).use { input ->
+                    val text = decodeResponseStream(input, encoding)
+                    if (text.isNullOrBlank()) {
+                        AppLog.w(
+                            "DanmakuView",
+                            "Empty danmaku body from ${describeUrlForLog(currentUrl.toString())} status=$status ct=$contentType enc=$encoding",
+                            null
                         )
                     }
-                    if (status !in 200..299) {
-                        throw DanmuProvider.HttpStatusException(status, "弹幕服务器返回 HTTP $status")
-                    }
-
-                    val encoding = conn.contentEncoding
-                    val contentType = conn.contentType
-                    conn.inputStream.use { input ->
-                        val text = decodeResponseStream(input, encoding)
-                        if (text.isNullOrBlank()) {
-                            AppLog.w(
-                                "DanmakuView",
-                                "Empty danmaku body from ${describeUrlForLog(currentUrl.toString())} status=$status ct=$contentType enc=$encoding",
-                                null
-                            )
-                        }
-                        return text
-                    }
+                    return text
                 }
-                throw IOException("弹幕重定向次数过多")
-            } finally {
-                connection?.disconnect()
             }
+            throw IOException("弹幕重定向次数过多")
         }
 
         private fun convertLegacyComments(values: List<Comment>?): List<DanmuItem> =

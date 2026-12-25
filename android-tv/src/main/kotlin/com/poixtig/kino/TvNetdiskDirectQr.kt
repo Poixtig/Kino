@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import java.io.ByteArrayOutputStream
+import com.poixtig.kino.core.KinoHttpClient
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Call
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
@@ -55,14 +53,14 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         @JvmField val cookies: MutableMap<String, String> = ConcurrentHashMap()
         @JvmField val cachedTicket: AtomicReference<String> = AtomicReference("")
         @JvmField val aborted: AtomicBoolean = AtomicBoolean(false)
-        @JvmField val activeConn: AtomicReference<HttpURLConnection?> = AtomicReference(null)
+        @JvmField val activeCall: AtomicReference<Call?> = AtomicReference(null)
 
         fun abort() {
             aborted.set(true)
-            val conn = activeConn.getAndSet(null)
-            if (conn != null) {
+            val call = activeCall.getAndSet(null)
+            if (call != null) {
                 try {
-                    conn.disconnect()
+                    call.cancel()
                 } catch (_: Throwable) {
                 }
             }
@@ -580,24 +578,28 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
             cookieJar: MutableMap<String, String>?,
             session: QrSession?
         ): HttpResult {
-            val conn = ProxyAddress.openHttpConnection(URL(urlStr))
-            session?.activeConn?.set(conn)
+            var trackedCall: Call? = null
             return try {
-                conn.requestMethod = "GET"
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = min(12_000, timeoutMs)
-                conn.readTimeout = timeoutMs
-                if (headers != null) {
-                    for ((k, v) in headers) conn.setRequestProperty(k, v)
-                }
-                val code = conn.responseCode
-                collectSetCookies(conn, cookieJar)
-                val stream = if (code >= 400) conn.errorStream else conn.inputStream
-                val body = if (stream != null) readUtf8(stream, 2 * 1024 * 1024) else ""
-                HttpResult(code, body)
+                val resp = KinoHttpClient.request(
+                    method = "GET",
+                    url = urlStr,
+                    headers = headers,
+                    connectMs = min(12_000, timeoutMs),
+                    readMs = timeoutMs,
+                    maxBytes = 2 * 1024 * 1024,
+                    followRedirects = false,
+                    includeErrorBody = true,
+                    throwOnOverflow = true,
+                    onCallCreated = { call ->
+                        trackedCall = call
+                        session?.activeCall?.set(call)
+                        if (session?.aborted?.get() == true) call.cancel()
+                    }
+                )
+                collectSetCookies(resp.headers, cookieJar)
+                HttpResult(resp.code, resp.bodyString())
             } finally {
-                session?.activeConn?.compareAndSet(conn, null)
-                conn.disconnect()
+                trackedCall?.let { session?.activeCall?.compareAndSet(it, null) }
             }
         }
 
@@ -609,32 +611,41 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
             timeoutMs: Int,
             session: QrSession?
         ): HttpResult {
-            val conn = ProxyAddress.openHttpConnection(URL(urlStr))
-            session?.activeConn?.set(conn)
+            var trackedCall: Call? = null
+            val contentType = headers?.entries
+                ?.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                ?.value
+                ?: "application/x-www-form-urlencoded; charset=utf-8"
             return try {
-                conn.requestMethod = "POST"
-                conn.doOutput = true
-                conn.instanceFollowRedirects = false
-                conn.connectTimeout = timeoutMs
-                conn.readTimeout = timeoutMs
-                if (headers != null) {
-                    for ((k, v) in headers) conn.setRequestProperty(k, v)
-                }
-                val payload = formBody.toByteArray(StandardCharsets.UTF_8)
-                conn.setFixedLengthStreamingMode(payload.size)
-                conn.outputStream.use { it.write(payload) }
-                val code = conn.responseCode
-                val stream = if (code >= 400) conn.errorStream else conn.inputStream
-                val body = if (stream != null) readUtf8(stream, 2 * 1024 * 1024) else ""
-                HttpResult(code, body)
+                val resp = KinoHttpClient.request(
+                    method = "POST",
+                    url = urlStr,
+                    bodyBytes = formBody.toByteArray(StandardCharsets.UTF_8),
+                    contentType = contentType,
+                    headers = headers,
+                    connectMs = timeoutMs,
+                    readMs = timeoutMs,
+                    maxBytes = 2 * 1024 * 1024,
+                    followRedirects = false,
+                    includeErrorBody = true,
+                    throwOnOverflow = true,
+                    onCallCreated = { call ->
+                        trackedCall = call
+                        session?.activeCall?.set(call)
+                        if (session?.aborted?.get() == true) call.cancel()
+                    }
+                )
+                HttpResult(resp.code, resp.bodyString())
             } finally {
-                session?.activeConn?.compareAndSet(conn, null)
-                conn.disconnect()
+                trackedCall?.let { session?.activeCall?.compareAndSet(it, null) }
             }
         }
 
-        private fun collectSetCookies(conn: HttpURLConnection, jar: MutableMap<String, String>?) {
-            KinoNetdiskDirectQrSupport.collectSetCookies(conn, jar)
+        private fun collectSetCookies(
+            headers: Map<String, List<String>>?,
+            jar: MutableMap<String, String>?
+        ) {
+            KinoNetdiskDirectQrSupport.collectSetCookies(headers, jar)
         }
 
         private fun hasCookie(jar: Map<String, String>, key: String): Boolean =
@@ -652,21 +663,6 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         private fun putIfNonEmpty(map: MutableMap<String, String>, key: String, value: String?) {
             val trimmed = value?.trim()
             if (!trimmed.isNullOrEmpty()) map[key] = trimmed
-        }
-
-        @Throws(IOException::class)
-        private fun readUtf8(input: InputStream, maxBytes: Int): String = input.use { stream ->
-            val bos = ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val n = stream.read(buf)
-                if (n == -1) break
-                total += n
-                if (total > maxBytes) throw IOException("响应体超出大小限制")
-                bos.write(buf, 0, n)
-            }
-            String(bos.toByteArray(), StandardCharsets.UTF_8)
         }
 
         @Throws(IOException::class)
@@ -714,44 +710,36 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
                 "https://pc-api.uc.cn/1/clouddrive/member?pr=UCBrowser&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true"
             )
             for (i in urls.indices) {
-                val conn = URL(urls[i]).openConnection() as HttpURLConnection
-                try {
-                    conn.requestMethod = "GET"
-                    conn.connectTimeout = 10000
-                    conn.readTimeout = 10000
-                    conn.setRequestProperty("User-Agent", DESKTOP_UA)
-                    conn.setRequestProperty("Referer", "https://drive.uc.cn/")
-                    conn.setRequestProperty("Origin", "https://drive.uc.cn")
-                    val hdr = StringBuilder()
-                    for ((k, v) in cookies) {
-                        if (hdr.isNotEmpty()) hdr.append("; ")
-                        hdr.append(k).append('=').append(v)
-                    }
-                    if (hdr.isNotEmpty()) conn.setRequestProperty("Cookie", hdr.toString())
-                    val code = conn.responseCode
-                    val respHeaders = conn.headerFields
-                    if (respHeaders != null) {
-                        for ((hk, hv) in respHeaders) {
-                            if (hk == null || !hk.equals("Set-Cookie", ignoreCase = true) || hv == null) {
-                                continue
-                            }
-                            for (sc in hv) {
-                                if (sc == null) continue
-                                val semi = sc.indexOf(';')
-                                val pair = if (semi >= 0) sc.substring(0, semi) else sc
-                                val eq = pair.indexOf('=')
-                                if (eq <= 0) continue
-                                val ck = pair.substring(0, eq).trim()
-                                val cv = pair.substring(eq + 1).trim()
-                                if (ck.isNotEmpty()) cookies[ck] = cv
-                            }
-                        }
-                    }
-                    if (i == 0 && code == 401) {
-                        throw IOException("UC 网盘授权已失效，请在「网盘登录」重新扫码并同步")
-                    }
-                } finally {
-                    conn.disconnect()
+                val reqHeaders = LinkedHashMap<String, String>()
+                reqHeaders["User-Agent"] = DESKTOP_UA
+                reqHeaders["Referer"] = "https://drive.uc.cn/"
+                reqHeaders["Origin"] = "https://drive.uc.cn"
+                val hdr = StringBuilder()
+                for ((k, v) in cookies) {
+                    if (hdr.isNotEmpty()) hdr.append("; ")
+                    hdr.append(k).append('=').append(v)
+                }
+                if (hdr.isNotEmpty()) reqHeaders["Cookie"] = hdr.toString()
+                val resp = KinoHttpClient.get(
+                    url = urls[i],
+                    headers = reqHeaders,
+                    connectMs = 10_000,
+                    readMs = 10_000,
+                    maxBytes = 256 * 1024,
+                    followRedirects = true,
+                    includeErrorBody = false
+                )
+                for (sc in resp.headers("Set-Cookie")) {
+                    val semi = sc.indexOf(';')
+                    val pair = if (semi >= 0) sc.substring(0, semi) else sc
+                    val eq = pair.indexOf('=')
+                    if (eq <= 0) continue
+                    val ck = pair.substring(0, eq).trim()
+                    val cv = pair.substring(eq + 1).trim()
+                    if (ck.isNotEmpty()) cookies[ck] = cv
+                }
+                if (i == 0 && resp.code == 401) {
+                    throw IOException("UC 网盘授权已失效，请在「网盘登录」重新扫码并同步")
                 }
                 val hasPuus = cookies.any { (k, v) ->
                     k.equals("__puus", ignoreCase = true) && v.isNotEmpty()

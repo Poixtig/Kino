@@ -38,19 +38,13 @@ object KinoLanServerRuntime {
     private val workerSeq = AtomicInteger(1)
 
     private val backingPool: ThreadPoolExecutor =
-        ThreadPoolExecutor(
-            10,
-            16,
-            20L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue<Runnable>(),
-        ) { runnable ->
-            Thread(runnable, "kino-lan-worker-${workerSeq.getAndIncrement()}").apply {
-                isDaemon = true
-            }
-        }.apply {
-            allowCoreThreadTimeOut(true)
-        }
+        KinoExecutors.newThreadPool(
+            namePrefix = "kino-lan-worker",
+            coreThreads = 10,
+            maxThreads = 16,
+            keepAliveSeconds = 20L,
+            threadSeq = workerSeq,
+        )
 
     private val sharedDispatcher: CoroutineDispatcher = backingPool.asCoroutineDispatcher()
     private val exceptionHandler = CoroutineExceptionHandler { _, _ -> }

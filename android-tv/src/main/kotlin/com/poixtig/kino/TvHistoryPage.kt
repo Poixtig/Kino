@@ -232,12 +232,10 @@ internal object TvHistoryPage {
         if (!PREWARM_IN_FLIGHT.compareAndSet(false, true)) return
         val activityRef = WeakReference(activity)
         try {
-            val t =
-                Thread(
-                    {
+            com.poixtig.kino.core.KinoCoroutines.launchDefault {
                         try {
                             val a = activityRef.get()
-                            if (a == null || a.isFinishing || a.isDestroyed || a.privateMode) return@Thread
+                            if (a == null || a.isFinishing || a.isDestroyed || a.privateMode) return@launchDefault
                             Class.forName(RecyclerView::class.java.name)
                             Class.forName(GridLayoutManager::class.java.name)
                             Class.forName(TvHistoryPageHost::class.java.name)
@@ -321,12 +319,7 @@ internal object TvHistoryPage {
                         } finally {
                             PREWARM_IN_FLIGHT.set(false)
                         }
-                    },
-                    "tv-history-prewarm",
-                )
-            t.isDaemon = true
-            t.priority = Thread.NORM_PRIORITY - 1
-            t.start()
+            }
         } catch (_: Throwable) {
             PREWARM_IN_FLIGHT.set(false)
         }
@@ -656,211 +649,13 @@ internal object TvHistoryPage {
         val entries = a.watchHistory()
         profile.entriesReadNs = SystemClock.elapsedRealtimeNanos()
         profile.entryCount = entries.size
-        if (a.isTvDevice()) {
-            com.poixtig.kino.compose.KinoComposeHistoryScreen.show(
-                a = a,
-                entries = entries,
-                onOpenEntry = { entry -> CatalogScreen.resumeHistory(a, entry) },
-                onManageEntry = { entry -> manageHistoryEntry(a, entry) },
-                onClearAll = { confirmClearHistory(a) },
-            )
-            return
-        }
-        if (entries.isEmpty()) {
-            tvHistoryHostRef?.get()?.lastFingerprint = ""
-            a.renderPage("", "")
-            a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
-            CatalogScreen.addModernHeader(
-                a,
-                "观看历史",
-                "暂无记录",
-                CatalogScreen.buildHeaderPill(a, "‹ 返回", "history-back") { a.onBackPressed() },
-            )
-            val corrupted = WatchHistory.isCorrupted() || a.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)
-            a.paragraph(
-                if (corrupted) "观看历史数据异常，已暂停更新并保留本地损坏备份。可重置历史后恢复记录。" else "播放后会在这里记录集数和进度。"
-            )
-            if (corrupted) {
-                a.addButton(a.body!!, a.navButton("重置观看历史（保留损坏备份）", "history-reset-corrupted") { confirmClearHistory(a) })
-            }
-            if (!a.privateMode) {
-                a.addButton(a.body!!, a.navButton("多端云同步", "history-cloud-sync") { CloudSyncDialog.show(a) { a.refresh() } })
-            }
-            return
-        }
-        if (a.isTvDevice()) {
-            val columns = historyColumns(a)
-            val availPx = max(1, a.windowWidth() - a.dp(92f))
-            val cellPx = max(a.dp(116f), availPx / columns)
-            val sideMargin = a.dp(4f)
-            val padH = a.dp(5f)
-            val cardW = max(a.dp(108f), cellPx - sideMargin * 2)
-            val artWPx = max(a.dp(100f), cardW - padH * 2)
-            val artHPx = (artWPx * 1.5f).roundToInt()
-            val theme = obtainTvHistoryTheme(a, cardW, artWPx, artHPx)
-            theme.prepareBitmapsAsync(a)
-            val gridH = max(a.dp(360f), a.resources.displayMetrics.heightPixels - a.dp(112f))
-            val host = obtainOrCreateTvHistoryHost(a, columns, theme, gridH, profile)
-            val attachWatcher = !host.layoutWatcherAttached
-            host.layoutWatcherAttached = true
-            a.presentDirectTvRoot(host.root, host.body, attachWatcher)
-            host.ensureHeaderActionsDeferred(a)
-            host.setSummaryText("${entries.size} 部观看记录 · 确认继续观看，长按确认或按菜单键管理")
-            profile.headerDoneNs = SystemClock.elapsedRealtimeNanos()
-
-            val hasExistingChildren = host.grid.childCount > 0
-            val fingerprint = if (hasExistingChildren) historyEntriesFingerprint(entries) else ""
-            val freshOpen = a.current == null || a.current!!.focus == null
-            val expectedFirstTag = "history:${entries[0].key()}"
-            val savedFocusTag = if (!freshOpen && a.current != null) a.current!!.focus else null
-            val savedFocusPos =
-                if (savedFocusTag != null && savedFocusTag.startsWith("history:")) {
-                    entries.indexOfFirst { savedFocusTag == "history:${it.key()}" }
-                } else {
-                    -1
-                }
-            val unchanged =
-                hasExistingChildren && fingerprint == host.lastFingerprint && host.adapter.itemCount == entries.size
-            val grid = host.grid
-            val adapter = host.adapter
-            val expectedGen = a.generation
-            if (unchanged) {
-                adapter.rebindSession(entries, expectedGen, profile, grid)
-                val needsScrollToTop = freshOpen && host.lm.findFirstCompletelyVisibleItemPosition() != 0
-                if (needsScrollToTop) {
-                    grid.stopScroll()
-                    host.lm.scrollToPositionWithOffset(0, 0)
-                }
-                for (c in 0 until grid.childCount) {
-                    val child = grid.getChildAt(c) as? TvHistoryGridSupport.TvHistoryCardView ?: continue
-                    child.openProfile = profile
-                    val resident = child.posterBitmap
-                    if (resident != null && !resident.isRecycled) {
-                        profile.posterCacheHits++
-                    } else {
-                        val pos = grid.getChildAdapterPosition(child)
-                        if (pos in entries.indices) {
-                            val entry = entries[pos]
-                            val p0 = SystemClock.elapsedRealtimeNanos()
-                            val bmp = ImageLoader.cachedPosterBitmap(a, entry.poster, theme.artW, theme.artH)
-                            profile.posterCacheHitTotalNs += SystemClock.elapsedRealtimeNanos() - p0
-                            if (bmp != null || !entry.poster.isNullOrEmpty()) {
-                                val vh = grid.getChildViewHolder(child)
-                                if (vh is TvHistoryGridSupport.TvHistoryCardHolder) {
-                                    profile.posterDeferredCount++
-                                    adapter.queueDeferredPoster(vh, vh.bindSeq, entry.poster, bmp)
-                                }
-                            }
-                        }
-                    }
-                }
-                val verifiedFirst = if (!needsScrollToTop) host.findExactCardAtPosition(0, expectedFirstTag) else null
-                a.tvInitialFocus = verifiedFirst ?: grid
-                if (freshOpen && verifiedFirst != null && verifiedFirst.isAttachedToWindow && !verifiedFirst.hasFocus()) {
-                    verifiedFirst.requestFocus()
-                } else if (!freshOpen && savedFocusPos >= 0) {
-                    val savedCard = host.findExactCardAtPosition(savedFocusPos, savedFocusTag)
-                    if (savedCard != null && savedCard.isAttachedToWindow && !savedCard.hasFocus()) {
-                        savedCard.requestFocus()
-                    }
-                }
-            } else {
-                host.lastFingerprint = fingerprint
-                adapter.pendingFreshFocusTag = if (freshOpen) expectedFirstTag else null
-                adapter.replaceEntries(entries, expectedGen, profile, freshOpen)
-                grid.stopScroll()
-                if (!freshOpen && savedFocusPos > 0) {
-                    host.lm.scrollToPosition(savedFocusPos)
-                } else {
-                    host.lm.scrollToPositionWithOffset(0, 0)
-                }
-                a.tvInitialFocus = grid
-            }
-            profile.gridAttachNs = SystemClock.elapsedRealtimeNanos()
-
-            grid.viewTreeObserver.addOnPreDrawListener(
-                object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        if (grid.viewTreeObserver.isAlive) {
-                            grid.viewTreeObserver.removeOnPreDrawListener(this)
-                        }
-                        if (a.generation == expectedGen) {
-                            if (freshOpen) {
-                                val c0 = host.findExactCardAtPosition(0, expectedFirstTag)
-                                if (c0 != null) {
-                                    a.tvInitialFocus = c0
-                                    a.autoFocus = c0
-                                    if (c0.isAttachedToWindow && !c0.hasFocus()) c0.requestFocus()
-                                } else {
-                                    grid.post {
-                                        if (a.generation != expectedGen) return@post
-                                        val late0 = host.findExactCardAtPosition(0, expectedFirstTag)
-                                        if (late0 != null && late0.isAttachedToWindow) {
-                                            a.tvInitialFocus = late0
-                                            a.autoFocus = late0
-                                            if (!late0.hasFocus()) late0.requestFocus()
-                                        }
-                                    }
-                                }
-                            } else if (savedFocusPos >= 0) {
-                                val savedCard = host.findExactCardAtPosition(savedFocusPos, savedFocusTag)
-                                if (savedCard != null && savedCard.isAttachedToWindow && !savedCard.hasFocus()) {
-                                    savedCard.requestFocus()
-                                    a.autoFocus = savedCard
-                                }
-                            }
-                        }
-                        if (profile.firstPreDrawNs == 0L) {
-                            profile.firstPreDrawNs = SystemClock.elapsedRealtimeNanos()
-                        }
-                        grid.post {
-                            if (profile.firstFramePostedNs == 0L) {
-                                profile.firstFramePostedNs = SystemClock.elapsedRealtimeNanos()
-                            }
-                            if (host.lastFingerprint.isEmpty()) {
-                                host.lastFingerprint = historyEntriesFingerprint(entries)
-                            }
-                            adapter.flushDeferredPosters(grid)
-                        }
-                        return true
-                    }
-                }
-            )
-            return
-        }
-        a.renderPage("", "")
-        CatalogScreen.addModernHeader(a, "观看历史", "${entries.size} 条记录")
-        val topActions = a.row()
-        if (!a.privateMode) {
-            a.addButton(topActions, a.navButton("多端云同步", "history-cloud-sync") { CloudSyncDialog.show(a) { a.refresh() } })
-        }
-        a.addButton(topActions, a.navButton("清空观看历史", "history-clear") { confirmClearHistory(a) })
-        a.body!!.addView(topActions)
-        for (e in entries) {
-            val line = a.row()
-            line.clipChildren = false
-            line.clipToPadding = false
-            line.setPadding(0, a.dp(6f), 0, a.dp(6f))
-            val item =
-                a.button("${e.title} · ${CatalogScreen.historyLabel(e)}", "history:${e.key()}") {
-                    CatalogScreen.resumeHistory(a, e)
-                }
-            item.isSingleLine = true
-            item.ellipsize = TextUtils.TruncateAt.END
-            line.addView(item, LinearLayout.LayoutParams(0, a.dp(52f), 1f))
-            a.addButton(
-                line,
-                a.navButton("移除", "history-remove:${e.key()}") {
-                    val entryKey = e.key()
-                    a.removeWatchHistory(entryKey) {
-                        CloudSyncDialog.onHistoryDeleted(a, entryKey)
-                        a.refresh()
-                    }
-                },
-            )
-            a.body!!.addView(line)
-            a.gap(a.body!!, 8)
-        }
+        com.poixtig.kino.compose.KinoComposeHistoryScreen.show(
+            a = a,
+            entries = entries,
+            onOpenEntry = { entry -> CatalogScreen.resumeHistory(a, entry) },
+            onManageEntry = { entry -> manageHistoryEntry(a, entry) },
+            onClearAll = { confirmClearHistory(a) },
+        )
     }
 
     @JvmStatic

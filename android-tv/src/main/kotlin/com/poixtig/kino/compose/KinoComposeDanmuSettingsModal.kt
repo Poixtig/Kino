@@ -50,7 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.DanmuSettingsPanel
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -63,29 +63,29 @@ import kotlin.math.roundToInt
 internal object KinoComposeDanmuSettingsModal {
 
     fun show(
-        ma: MainActivity,
+        ma: KinoAppHost,
         series: String,
         listener: DanmuSettingsPanel.OnConfigChangedListener?,
         afterDismiss: DialogInterface.OnDismissListener?,
     ): Dialog {
-        val dlg = Dialog(ma, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(ma.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-danmu-settings" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        val initialCfg = DanmuSettingsPanel.loadConfig(ma, true, series)
+        val initialCfg = DanmuSettingsPanel.loadConfig(ma.asActivity(), true, series)
 
-        val cv = KinoComposeHostBridge.createComposeView(ma) {
+        val cv = KinoComposeHostBridge.createComposeView(ma.asActivity()) {
             DanmuSettingsContent(
                 activity = ma,
                 series = series,
                 initialConfig = initialCfg,
                 onApply = { nextCfg, toggledEnabled ->
                     if (toggledEnabled) {
-                        DanmuSettingsPanel.setEnabled(ma, series, nextCfg.enabled)
+                        DanmuSettingsPanel.setEnabled(ma.asActivity(), series, nextCfg.enabled)
                     }
-                    DanmuSettingsPanel.saveConfig(ma, nextCfg)
+                    DanmuSettingsPanel.saveConfig(ma.asActivity(), nextCfg)
                     listener?.onDanmuConfigChanged(nextCfg)
                 },
                 onClose = { dlg.dismiss() },
@@ -120,7 +120,7 @@ internal object KinoComposeDanmuSettingsModal {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DanmuSettingsContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     series: String,
     initialConfig: DanmuSettingsPanel.DanmuConfig,
     onApply: (DanmuSettingsPanel.DanmuConfig, Boolean) -> Unit,
@@ -346,7 +346,7 @@ private fun DanmuSettingsContent(
                         registerWhenUnfocused = true,
                         onSubmit = {
                             update { serverUrls = serverUrlsText.trim() }
-                            activity.toast("已保存弹幕服务配置")
+                            activity.showToast("已保存弹幕服务配置")
                         },
                         modifier = Modifier.weight(1f),
                     )
@@ -355,7 +355,7 @@ private fun DanmuSettingsContent(
                         selected = true,
                         onClick = {
                             update { serverUrls = serverUrlsText.trim() }
-                            activity.toast("已保存弹幕服务配置")
+                            activity.showToast("已保存弹幕服务配置")
                         },
                     )
                 }

@@ -53,7 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.LiveCatalog
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 
 internal data class ComposeLiveSourceTab(
     val index: Int,
@@ -466,20 +466,20 @@ internal fun KinoComposeLiveScreen(
 }
 
 /**
- * Mounts and updates [KinoComposeLiveScreen] inside [MainActivity.root] for [com.poixtig.kino.TvLiveScreen].
+ * Mounts and updates [KinoComposeLiveScreen] inside [KinoAppHost.hostRootView] for [com.poixtig.kino.TvLiveScreen].
  */
 internal class KinoComposeLiveBridge(
-    private val activity: MainActivity,
+    private val activity: KinoAppHost,
     private val actions: KinoComposeLiveActions,
 ) {
     private val state: MutableState<KinoComposeLiveUiState> = mutableStateOf(KinoComposeLiveUiState())
     private var composeView: ComposeView? = null
 
     fun mountIfTv(legacyShell: View) {
-        if (!activity.isTvDevice()) return
-        val root = activity.root ?: return
+        if (!activity.isTvMode()) return
+        val root = activity.hostRootView ?: return
         if (composeView != null && composeView?.parent === root) return
-        val cv = KinoComposeHostBridge.createComposeView(activity) {
+        val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
             KinoComposeLiveScreen(state = state.value, actions = actions)
         }
         cv.tag = "v17-live-compose"

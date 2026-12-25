@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -37,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,37 +46,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoPlaybackHost
 import com.poixtig.kino.PlaybackControls
 import com.poixtig.kino.SeriesScrapeStore
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.TvSeriesScraper
 import com.poixtig.kino.core.KinoArtworkRuntime
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.delay
 
 private object EpisodePickerMetaCache {
     private val map = ConcurrentHashMap<String, TvEpisodeMetadata>()
@@ -92,15 +85,15 @@ private object EpisodePickerMetaCache {
 /**
  * Dedicated TV Episode Picker modal aligned with Detail Screen's 16:9 Cinema Episode Still Cards:
  * 1. Displays per-episode 16:9 HD still, episode badge, official title, and short overview.
- * 2. Auto-focuses the current episode (or episode 1 if none) immediately on open.
+ * 2. Deterministic native [TvRemoteDialog.onDispatchDpadKey] grid navigation focusing the current
+ *    episode on frame 0 with zero FocusRequester/delay races.
  * 3. No Cancel/Close button — closes cleanly via Back key.
- * 4. Hard-clamps D-pad focus at top/bottom/left/right boundaries with [clipToBounds] and zero
- *    flashing top mask or content overflow.
+ * 4. Hard-clamps D-pad focus at top/bottom/left/right boundaries with [clipToBounds].
  */
 internal object KinoComposeEpisodePickerModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoPlaybackHost,
         site: Cms.Site?,
         video: Cms.Video,
         line: Cms.Line,
@@ -108,10 +101,16 @@ internal object KinoComposeEpisodePickerModal {
         onDismiss: Runnable?,
     ): Dialog {
         val episodes = line.episodes ?: emptyList()
+        val total = episodes.size
+        val columns = when {
+            total <= 3 -> total.coerceAtLeast(1)
+            total <= 8 -> 3
+            else -> 4
+        }
         val safeInitial = if (initialEpisodeIndex in episodes.indices) initialEpisodeIndex else 0
         val siteKey = site?.key ?: ""
         val storedOverride = try {
-            SeriesScrapeStore.load(a, siteKey, video.id ?: "", video.title ?: "", video.year)
+            SeriesScrapeStore.load(a.asActivity(), siteKey, video.id ?: "", video.title ?: "", video.year)
         } catch (_: Throwable) {
             null
         }
@@ -126,14 +125,87 @@ internal object KinoComposeEpisodePickerModal {
             .ifEmpty { storedOverride?.posterUrl?.trim().orEmpty() }
             .ifEmpty { video.poster?.trim().orEmpty() }
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val activeIdx = mutableIntStateOf(safeInitial)
+
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
+            diagName = "compose-episode-picker"
+        }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
+        fun selectEpisode(idx: Int) {
+            val target = episodes.getOrNull(idx) ?: return
+            dlg.dismiss()
+            try {
+                target.media?.remove("_isoPlaylistId")
+                target.media?.remove("_isoPlaylistLabel")
+            } catch (_: Throwable) {
+            }
+            if (a.isPlaybackActiveForVideo(video)) {
+                PlaybackControls.markSleepTimerInPlaceSwitch()
+                a.switchPlaybackEpisode(site, video, line, target)
+            } else {
+                a.startPlaybackEpisode(site, video, line, target)
+            }
+        }
+
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
+                        val idx = activeIdx.intValue
+                        if (idx % columns > 0) activeIdx.intValue = idx - 1
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
+                        val idx = activeIdx.intValue
+                        if (idx % columns < columns - 1 && idx + 1 < total) {
+                            activeIdx.intValue = idx + 1
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
+                        val idx = activeIdx.intValue
+                        if (idx >= columns) activeIdx.intValue = idx - columns
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
+                        val idx = activeIdx.intValue
+                        val next = idx + columns
+                        if (next < total) {
+                            activeIdx.intValue = next
+                        } else if (idx / columns < (total - 1) / columns) {
+                            activeIdx.intValue = total - 1
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_UP && total > 0) {
+                        TvFocusSound.onConfirmKey(a)
+                        selectEpisode(activeIdx.intValue)
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP && dlg.isShowing) {
+                        dlg.dismiss()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        var hostViewRef: ViewGroup? = null
-        val isPlaybackActive = a.playbackControls != null && a.playbackLayer != null
+        val isPlaybackActive = a.isAnyPlaybackActive()
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
             EpisodePickerModalContent(
@@ -143,38 +215,20 @@ internal object KinoComposeEpisodePickerModal {
                 line = line,
                 title = line.name?.trim().orEmpty().ifEmpty { "选集" },
                 episodes = episodes,
+                columns = columns,
                 scrapedLine = scrapedLine,
                 storedOverride = storedOverride,
                 fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
+                focusedIndex = activeIdx.intValue,
                 isPlaybackActive = isPlaybackActive,
-                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocus() },
                 onSelectEpisode = { idx ->
-                    val target = episodes.getOrNull(idx) ?: return@EpisodePickerModalContent
-                    dlg.dismiss()
-                    try {
-                        target.media?.remove("_isoPlaylistId")
-                        target.media?.remove("_isoPlaylistLabel")
-                    } catch (_: Throwable) {
-                    }
-                    if (a.playbackControls != null && a.playbackControls?.video === video && a.playbackLayer != null) {
-                        PlaybackControls.markSleepTimerInPlaceSwitch()
-                        a.changeEpisode(site, video, line, target, 0)
-                    } else {
-                        a.resumeAt = 0
-                        a.resolvePlayer(site, video, line, target)
-                    }
-                },
-                onBack = {
-                    if (dlg.isShowing) dlg.dismiss()
+                    activeIdx.intValue = idx
+                    selectEpisode(idx)
                 },
             )
         }
 
-        hostViewRef = cv
-        cv.isFocusable = false
-        cv.isFocusableInTouchMode = false
-        cv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         dlg.setContentView(
             cv,
             ViewGroup.LayoutParams(
@@ -182,11 +236,6 @@ internal object KinoComposeEpisodePickerModal {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        dlg.setOnShowListener {
-            cv.post {
-                cv.getChildAt(0)?.requestFocus()
-            }
-        }
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
@@ -208,48 +257,34 @@ internal object KinoComposeEpisodePickerModal {
 
 @Composable
 private fun EpisodePickerModalContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     site: Cms.Site?,
     video: Cms.Video,
     line: Cms.Line,
     title: String,
     episodes: List<Cms.Episode>,
+    columns: Int,
     scrapedLine: TvSeriesScraper.ScrapedLine,
     storedOverride: SeriesScrapeStore.OverrideRecord?,
     fallbackStillUrl: String,
     currentIndex: Int,
+    focusedIndex: Int,
     isPlaybackActive: Boolean,
-    requestHostFocus: () -> Unit,
     onSelectEpisode: (Int) -> Unit,
-    onBack: () -> Unit,
 ) {
     val total = episodes.size
-    val columns = when {
-        total <= 3 -> total.coerceAtLeast(1)
-        total <= 8 -> 3
-        else -> 4
-    }
-    val totalRows = if (total == 0) 0 else (total + columns - 1) / columns
     val safeTarget = if (total > 0) currentIndex.coerceIn(0, total - 1) else -1
-    val gridState = rememberLazyGridState()
-    val targetRequester = remember(safeTarget, total) { FocusRequester() }
-    val anyCardFocused = remember { mutableStateOf(false) }
-    val inputModeManager = LocalInputModeManager.current
+    val initialScrollIdx = remember(safeTarget, columns) {
+        if (safeTarget >= 0) ((safeTarget / columns) * columns - columns).coerceAtLeast(0) else 0
+    }
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialScrollIdx)
 
-    LaunchedEffect(safeTarget, total) {
-        if (safeTarget in 0 until total) {
-            val targetRowStart = (safeTarget / columns) * columns
-            val scrollIdx = (targetRowStart - columns).coerceAtLeast(0)
-            runCatching { gridState.scrollToItem(scrollIdx) }
-            val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
-            for (waitMs in retryDelays) {
-                delay(waitMs)
-                if (anyCardFocused.value) break
-                runCatching {
-                    requestHostFocus()
-                    inputModeManager.requestInputMode(InputMode.Keyboard)
-                    targetRequester.requestFocus()
-                }
+    LaunchedEffect(focusedIndex, total) {
+        if (focusedIndex in 0 until total) {
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            val isVisible = visible.any { it.index == focusedIndex }
+            if (!isVisible) {
+                runCatching { gridState.animateScrollToItem(focusedIndex) }
             }
         }
     }
@@ -261,21 +296,7 @@ private fun EpisodePickerModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KinoComposeTokens.LiquidGlassScrim)
-            .onPreviewKeyEvent { ev ->
-                if (ev.key == Key.Back || ev.key == Key.Escape) {
-                    if (ev.type == KeyEventType.KeyDown) {
-                        true
-                    } else if (ev.type == KeyEventType.KeyUp) {
-                        onBack()
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            },
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -285,7 +306,6 @@ private fun EpisodePickerModalContent(
                 .clip(RoundedCornerShape(22.dp))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(22.dp))
-                .onFocusChanged { if (it.hasFocus) anyCardFocused.value = true }
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -342,12 +362,6 @@ private fun EpisodePickerModalContent(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(episodes, key = { idx, _ -> idx }) { idx, ep ->
-                        val row = idx / columns
-                        val col = idx % columns
-                        val isFirstRow = row == 0
-                        val isLastRow = row == totalRows - 1
-                        val isFirstCol = col == 0
-                        val isLastCol = col == columns - 1 || idx == total - 1
                         val scrapedEp = scrapedLine.atSourceIndex(idx)
                         val epNum = if (isSingleMovieFile) 1 else (scrapedEp?.episodeNumber ?: (idx + 1))
                         val episodeBadge = when {
@@ -376,11 +390,7 @@ private fun EpisodePickerModalContent(
                             fallbackTitle = fallbackTitle,
                             fallbackStillUrl = fallbackStillUrl,
                             isCurrent = idx == safeTarget,
-                            focusRequester = if (idx == safeTarget) targetRequester else null,
-                            isFirstRow = isFirstRow,
-                            isLastRow = isLastRow,
-                            isFirstCol = isFirstCol,
-                            isLastCol = isLastCol,
+                            focused = idx == focusedIndex,
                             isPlaybackActive = isPlaybackActive,
                             onClick = { onSelectEpisode(idx) },
                         )
@@ -393,7 +403,7 @@ private fun EpisodePickerModalContent(
 
 @Composable
 private fun EpisodePickerStillCard(
-    activity: MainActivity,
+    activity: KinoAppHost,
     site: Cms.Site?,
     video: Cms.Video,
     lineName: String,
@@ -404,15 +414,10 @@ private fun EpisodePickerStillCard(
     fallbackTitle: String,
     fallbackStillUrl: String,
     isCurrent: Boolean,
-    focusRequester: FocusRequester?,
-    isFirstRow: Boolean,
-    isLastRow: Boolean,
-    isFirstCol: Boolean,
-    isLastCol: Boolean,
+    focused: Boolean,
     isPlaybackActive: Boolean,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = 1f,
         animationSpec = tween(130, easing = FastOutSlowInEasing),
@@ -449,7 +454,7 @@ private fun EpisodePickerStillCard(
                 KinoArtworkRuntime.submitEpisodeLookup {
                     if (cancelled) return@submitEpisodeLookup
                     val resolved = TvEpisodeMetadata.resolve(
-                        activity,
+                        activity.asActivity(),
                         site,
                         video,
                         episode,
@@ -460,7 +465,7 @@ private fun EpisodePickerStillCard(
                     ) {
                         EpisodePickerMetaCache.put(metaKey, resolved)
                     }
-                    activity.ui?.post {
+                    activity.uiHandler.post {
                         if (!cancelled) {
                             episodeMeta = resolved
                         }
@@ -481,7 +486,6 @@ private fun EpisodePickerStillCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -493,17 +497,6 @@ private fun EpisodePickerStillCard(
                 color = borderColor,
                 shape = cardShape,
             )
-            .onFocusChanged { focused = it.hasFocus }
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.key) {
-                    Key.DirectionUp -> isFirstRow
-                    Key.DirectionDown -> isLastRow
-                    Key.DirectionLeft -> isFirstCol
-                    Key.DirectionRight -> isLastCol
-                    else -> false
-                }
-            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

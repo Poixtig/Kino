@@ -26,14 +26,15 @@ import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** Shared app-owned dialog chrome for lists, confirmations, text and forms. */
 internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     private var securityDialog = false
 
-    @JvmField val a: MainActivity = b.a
+    @JvmField val a: KinoAppHost = b.a
     @JvmField val actions: MutableMap<Int, Button> = HashMap()
-    @JvmField val anchor: View? = a.currentFocus
+    @JvmField val anchor: View? = a.asActivity().currentFocus
     @JvmField val spec: Builder = b
     @JvmField var focusToken: TvDialogFocusCoordinator.Token? = null
 
@@ -55,11 +56,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     fun getButton(which: Int): Button? = actions[which]
 
     private fun useLiquidGlassButtons(): Boolean =
-        a.prefs == null || !a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+        !a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
 
     private fun liquidButtonBg(focused: Boolean, selected: Boolean): GradientDrawable {
         if (!focused && selected) {
-            return TvSurface.selectedUnfocusedPill(a.dp((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat())
+            return TvSurface.selectedUnfocusedPill(a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat())
         }
         return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -69,9 +70,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 intArrayOf(0xCC161922.toInt(), TvDesignTokens.SURFACE_GLASS_LOW)
             }
         ).apply {
-            cornerRadius = a.dp((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat()
+            cornerRadius = a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat()
             setStroke(
-                max(1, a.dp(if (focused) 2f else 1f)),
+                max(1, a.dpPx(if (focused) 2f else 1f)),
                 if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
             )
         }
@@ -82,9 +83,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         button.elevation = 0f
         button.background = liquidButtonBg(focused, selected)
         button.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
-        val targetScale = if (focused) (if (a.reduced) 1.0f else 1.045f) else 1.0f
+        val targetScale = if (focused) (if (a.isReducedMotion) 1.0f else 1.045f) else 1.0f
         button.animate().cancel()
-        if (a.reduced || !button.isAttachedToWindow) {
+        if (a.isReducedMotion || !button.isAttachedToWindow) {
             button.scaleX = targetScale
             button.scaleY = targetScale
         } else {
@@ -103,9 +104,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val restColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
         button.background = TvSurface.rounded(
             restColor,
-            a.dp((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat(),
+            a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat(),
             if (button.isSelected) TvDesignTokens.STROKE_STRONG else TvDesignTokens.STROKE_HAIRLINE,
-            max(1, a.dp(1f)),
+            max(1, a.dpPx(1f)),
         )
         button.setOnFocusChangeListener { _, focused ->
             val baseColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
@@ -145,9 +146,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         TvSurface.applyRounded(
             cb,
             if (focused) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
-            a.dp(12f).toFloat(),
+            a.dpPx(12f).toFloat(),
             if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-            max(1, a.dp(if (focused) 2f else 1f))
+            max(1, a.dpPx(if (focused) 2f else 1f))
         )
     }
 
@@ -202,7 +203,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
 
     @Suppress("DEPRECATION")
     override fun show() {
-        if (a.isTvDevice() && spec.view == null) {
+        if (a.isTvMode() && spec.view == null) {
             setOnCancelListener(spec.cancel)
             if (!NetdiskQrBubble.isBubblePopupShowing()) {
                 AccountPanel.setTvOverlaySuspended(a, true)
@@ -210,7 +211,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null)
             com.poixtig.kino.compose.KinoComposeSystemToolModals.attachStandardAppDialog(this)
             super.show()
-            a.appDialog = this
+            a.setActiveAppDialog(this)
             if (!securityDialog) activeNonSecurityDialogRef = this
             window?.let { w ->
                 w.setBackgroundDrawableResource(android.R.color.transparent)
@@ -224,43 +225,43 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             }
             return
         }
-        val panel = a.vertical()
+        val panel = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         panel.tag = "app-dialog"
         panel.minimumWidth = 0
-        var padH = a.dp(if (a.isTvDevice()) 22f else 20f)
-        val padTop = a.dp(20f)
-        val padBottom = a.dp(16f)
+        var padH = a.dpPx(if (a.isTvMode()) 22f else 20f)
+        val padTop = a.dpPx(20f)
+        val padBottom = a.dpPx(16f)
         panel.setPadding(padH, padTop, padH, padBottom)
         val glassTier = TvGlassTier.currentTier(a)
-        panel.background = TvGlassTier.createLiquidPanel(a, a.dp(TvTheme.RADIUS_MODAL_DP.toFloat()).toFloat(), glassTier)
+        panel.background = TvGlassTier.createLiquidPanel(a, a.dpPx(TvTheme.RADIUS_MODAL_DP.toFloat()).toFloat(), glassTier)
 
         var titleView: TextView? = null
         if (spec.title != null) {
-            titleView = a.text(
+            titleView = dialogText(a, 
                 spec.title,
-                if (a.isTvDevice()) TvTheme.TEXT_TITLE_SP.toFloat() else 20f,
+                if (a.isTvMode()) TvTheme.TEXT_TITLE_SP.toFloat() else 20f,
                 TvTheme.TEXT
             ).apply {
                 setTypeface(null, Typeface.BOLD)
-                setPadding(a.dp(6f), 0, a.dp(6f), 0)
+                setPadding(a.dpPx(6f), 0, a.dpPx(6f), 0)
             }
             panel.addView(titleView)
-            a.gap(panel, 12)
+            dialogGap(a, panel, 12)
         }
 
-        val content = a.vertical().apply {
+        val content = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dp(6f), a.dp(4f), a.dp(6f), a.dp(4f))
+            setPadding(a.dpPx(6f), a.dpPx(4f), a.dpPx(6f), a.dpPx(4f))
         }
         var messageView: TextView? = null
         if (spec.message != null) {
-            messageView = a.text(spec.message, 15f, TvTheme.TEXT_SECONDARY).apply {
-                setLineSpacing(a.dp(4f).toFloat(), 1f)
+            messageView = dialogText(a, spec.message, 15f, TvTheme.TEXT_SECONDARY).apply {
+                setLineSpacing(a.dpPx(4f).toFloat(), 1f)
                 isFocusable = false
             }
             content.addView(messageView)
-            a.gap(content, 10)
+            dialogGap(a, content, 10)
         }
         spec.view?.let { customView ->
             val vlp = customView.layoutParams
@@ -277,7 +278,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             for (i in labels.indices) {
                 val index = i
                 val checked = i == spec.selected
-                val item = a.button(
+                val item = a.makeHostButton(
                     (if (checked) "✓  " else "") + labels[i].orEmpty(),
                     "dialog-option:$i"
                 ) {
@@ -292,26 +293,26 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 if (spec.wrapChoices) item.maxLines = Int.MAX_VALUE
                 val lp = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    if (spec.wrapChoices) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(50f)
+                    if (spec.wrapChoices) ViewGroup.LayoutParams.WRAP_CONTENT else a.dpPx(50f)
                 )
-                lp.bottomMargin = a.dp(8f)
+                lp.bottomMargin = a.dpPx(8f)
                 content.addView(item, lp)
                 if (checked || selected == null) selected = item
             }
         }
 
         val visibleRect = Rect()
-        a.window?.decorView?.getWindowVisibleDisplayFrame(visibleRect)
+        a.asActivity().window?.decorView?.getWindowVisibleDisplayFrame(visibleRect)
         val visibleW =
-            if (visibleRect.width() > 0) min(a.windowWidth(), visibleRect.width()) else a.windowWidth()
+            if (visibleRect.width() > 0) min(a.hostWindowWidth(), visibleRect.width()) else a.hostWindowWidth()
         val visibleH =
-            if (visibleRect.height() > 0) min(a.windowHeight(), visibleRect.height()) else a.windowHeight()
+            if (visibleRect.height() > 0) min(a.hostWindowHeight(), visibleRect.height()) else a.hostWindowHeight()
         val marginH =
-            if (a.isTvDevice()) a.dp(min(72, max(24, visibleW / 14)).toFloat()) else a.dp(32f)
-        val defaultOuterMarginY = a.dp(if (a.isTvDevice()) 72f else 80f)
+            if (a.isTvMode()) a.dpPx(min(72, max(24, visibleW / 14)).toFloat()) else a.dpPx(32f)
+        val defaultOuterMarginY = a.dpPx(if (a.isTvMode()) 72f else 80f)
         val maxWidthPx =
-            if (spec.maxWidthDp > 0) a.dp((spec.maxWidthDp).toFloat())
-            else a.dp((if (spec.wide) 840 else if (spec.view == null) 520 else 660).toFloat())
+            if (spec.maxWidthDp > 0) a.dpPx((spec.maxWidthDp).toFloat())
+            else a.dpPx((if (spec.wide) 840 else if (spec.view == null) 520 else 660).toFloat())
         val bounds = computeDialogWindowBounds(
             visibleW,
             visibleH,
@@ -332,7 +333,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         for (code in intArrayOf(-3, -2, -1)) {
             if (spec.buttons.containsKey(code)) {
                 val lblText = spec.buttons[code]
-                val button = a.button(lblText, "dialog-action:$code") {
+                val button = a.makeHostButton(lblText, "dialog-action:$code") {
                     dismiss()
                     spec.callbacks[code]?.onClick(this, code)
                 }
@@ -340,20 +341,20 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 button.minWidth = 0
                 button.minimumWidth = 0
                 button.textSize = if (spec.buttons.size >= 3) 13.5f else 14f
-                button.setPadding(a.dp(12f), a.dp(6f), a.dp(12f), a.dp(6f))
+                button.setPadding(a.dpPx(12f), a.dpPx(6f), a.dpPx(12f), a.dpPx(6f))
                 val measuredNeed =
-                    button.paint.measureText(lblText ?: "").roundToInt() + a.dp(28f)
+                    button.paint.measureText(lblText ?: "").roundToInt() + a.dpPx(28f)
                 if (measuredNeed > maxActionNeedPx) maxActionNeedPx = measuredNeed
                 actions[code] = button
                 orderedActions.add(button)
             }
         }
-        val footerInnerWidth = max(1, innerWidth - a.dp(12f))
+        val footerInnerWidth = max(1, innerWidth - a.dpPx(12f))
         val footerCols =
             if (orderedActions.isEmpty()) 1
-            else computeFooterColumns(footerInnerWidth, maxActionNeedPx, a.dp(8f), orderedActions.size)
-        val footer = a.vertical().apply {
-            setPadding(a.dp(6f), 0, a.dp(6f), 0)
+            else computeFooterColumns(footerInnerWidth, maxActionNeedPx, a.dpPx(8f), orderedActions.size)
+        val footer = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
+            setPadding(a.dpPx(6f), 0, a.dpPx(6f), 0)
             clipChildren = false
             clipToPadding = false
         }
@@ -363,8 +364,8 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             val compactRightAligned =
                 footerCols >= orderedActions.size &&
                     orderedActions.size <= 2 &&
-                    a.isTvDevice() &&
-                    maxActionNeedPx * orderedActions.size + a.dp(16f) <= footerInnerWidth
+                    a.isTvMode() &&
+                    maxActionNeedPx * orderedActions.size + a.dpPx(16f) <= footerInnerWidth
             for (i in orderedActions.indices) {
                 val button = orderedActions[i]
                 button.isSingleLine = !wrapFooterLabels
@@ -373,7 +374,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 val col = i % footerCols
                 val lastInRow = col == footerCols - 1 || i == orderedActions.size - 1
                 if (col == 0) {
-                    fRow = a.row().apply {
+                    fRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply {
                         gravity =
                             if (footerCols >= orderedActions.size && orderedActions.size <= 2) {
                                 Gravity.RIGHT or Gravity.CENTER_VERTICAL
@@ -392,24 +393,24 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     )
                 }
                 if (compactRightAligned) {
-                    val minBtnW = if (orderedActions.size == 1) a.dp(120f) else a.dp(92f)
+                    val minBtnW = if (orderedActions.size == 1) a.dpPx(120f) else a.dpPx(92f)
                     val lp = LinearLayout.LayoutParams(
                         max(minBtnW, maxActionNeedPx),
-                        if (wrapFooterLabels) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(42f)
+                        if (wrapFooterLabels) ViewGroup.LayoutParams.WRAP_CONTENT else a.dpPx(42f)
                     )
-                    lp.setMargins(if (col == 0) 0 else a.dp(8f), a.dp(4f), 0, a.dp(4f))
+                    lp.setMargins(if (col == 0) 0 else a.dpPx(8f), a.dpPx(4f), 0, a.dpPx(4f))
                     fRow?.addView(button, lp)
                 } else {
                     val lp = LinearLayout.LayoutParams(
                         0,
-                        if (wrapFooterLabels) ViewGroup.LayoutParams.WRAP_CONTENT else a.dp(42f),
+                        if (wrapFooterLabels) ViewGroup.LayoutParams.WRAP_CONTENT else a.dpPx(42f),
                         1f
                     )
                     lp.setMargins(
-                        if (col == 0) 0 else a.dp(4f),
-                        a.dp(4f),
-                        if (lastInRow) 0 else a.dp(4f),
-                        a.dp(4f)
+                        if (col == 0) 0 else a.dpPx(4f),
+                        a.dpPx(4f),
+                        if (lastInRow) 0 else a.dpPx(4f),
+                        a.dpPx(4f)
                     )
                     fRow?.addView(button, lp)
                 }
@@ -422,14 +423,14 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 View.MeasureSpec.makeMeasureSpec(innerWidth, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            chromeHeight += titleView.measuredHeight + a.dp(12f)
+            chromeHeight += titleView.measuredHeight + a.dpPx(12f)
         }
         if (footer.childCount > 0) {
             footer.measure(
                 View.MeasureSpec.makeMeasureSpec(innerWidth, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
             )
-            chromeHeight += footer.measuredHeight + a.dp(14f)
+            chromeHeight += footer.measuredHeight + a.dpPx(14f)
         }
         val outerMarginY = bounds.outerMarginY
         val dialogMaxH = bounds.maxHeight
@@ -437,13 +438,13 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             visibleH,
             chromeHeight,
             outerMarginY,
-            min(a.dp(96f), dialogMaxH / 2)
+            min(a.dpPx(96f), dialogMaxH / 2)
         )
         val needOuterScroll =
             !spec.disableContentScroll &&
-                maxHeight < min(a.dp(80f), max(1, dialogMaxH / 2))
+                maxHeight < min(a.dpPx(80f), max(1, dialogMaxH / 2))
         val bodyCapH =
-            if (needOuterScroll) max(1, min(dialogMaxH, max(a.dp(48f), dialogMaxH / 2)))
+            if (needOuterScroll) max(1, min(dialogMaxH, max(a.dpPx(48f), dialogMaxH / 2)))
             else maxHeight
 
         styleContentSubtree(content)
@@ -460,21 +461,21 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 (spec.view == null || spec.readingContent)
         if (messageView != null && !useWheelReader && (contentScrollable || orderedActions.isEmpty())) {
             messageView.isFocusable = true
-            messageView.isFocusableInTouchMode = a.isTvDevice()
+            messageView.isFocusableInTouchMode = a.isTvMode()
         }
         if (spec.disableContentScroll) {
             panel.clipChildren = false
             panel.clipToPadding = false
-            val safeBodyCapH = max(a.dp(96f), bodyCapH - a.dp(16f))
+            val safeBodyCapH = max(a.dpPx(96f), bodyCapH - a.dpPx(16f))
             panel.addView(
                 content,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    min(safeBodyCapH, max(a.dp(24f), content.measuredHeight))
+                    min(safeBodyCapH, max(a.dpPx(24f), content.measuredHeight))
                 )
             )
             content.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
-                val measured = max(a.dp(24f), b - t)
+                val measured = max(a.dpPx(24f), b - t)
                 val desired = min(safeBodyCapH, measured)
                 val clp = content.layoutParams
                 if (clp != null && clp.height != desired) {
@@ -493,7 +494,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     )
                 )
             }
-            val clip = object : FrameLayout(a) {
+            val clip = object : FrameLayout(a.asActivity()) {
                 override fun dispatchDraw(c: Canvas) {
                     val save = c.save()
                     c.clipRect(0, 0, width, height)
@@ -518,9 +519,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     isFocusableInTouchMode = false
                 }
                 val wheelHint =
-                    a.text("按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作", 11.5f, 0x99d4d4dc.toInt()).apply {
+                    dialogText(a, "按 OK 进入滚轮浏览  ·  按 ↓ 跳至底部操作", 11.5f, 0x99d4d4dc.toInt()).apply {
                         gravity = Gravity.CENTER
-                        setPadding(a.dp(8f), a.dp(4f), a.dp(8f), a.dp(2f))
+                        setPadding(a.dpPx(8f), a.dpPx(4f), a.dpPx(8f), a.dpPx(2f))
                     }
                 val syncWheelStyle = Runnable {
                     val focused = clip.isFocused
@@ -534,9 +535,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                         else 0x0a000000
                     clip.background = TvSurface.rounded(
                         fillColor,
-                        a.dp(12f).toFloat(),
+                        a.dpPx(12f).toFloat(),
                         strokeColor,
-                        max(1, a.dp(if (readingWheelActive || focused) 1.5f else 1f))
+                        max(1, a.dpPx(if (readingWheelActive || focused) 1.5f else 1f))
                     )
                     when {
                         readingWheelActive -> {
@@ -561,9 +562,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 }
                 clip.id = View.generateViewId()
                 clip.isFocusable = true
-                clip.isFocusableInTouchMode = a.isTvDevice()
+                clip.isFocusableInTouchMode = a.isTvMode()
                 clip.isClickable = true
-                clip.setPadding(a.dp(8f), a.dp(6f), a.dp(8f), a.dp(6f))
+                clip.setPadding(a.dpPx(8f), a.dpPx(6f), a.dpPx(8f), a.dpPx(6f))
                 if (orderedActions.isNotEmpty()) {
                     val footerTarget =
                         actions[DialogInterface.BUTTON_POSITIVE] ?: orderedActions[0]
@@ -606,7 +607,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                             keyCode == KeyEvent.KEYCODE_DPAD_DOWN
                         ) {
                             if (event.action == KeyEvent.ACTION_DOWN) {
-                                val step = max(a.dp(72f), clip.height / 3)
+                                val step = max(a.dpPx(72f), clip.height / 3)
                                 scroller.smoothScrollBy(
                                     0,
                                     if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -step else step
@@ -618,12 +619,12 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     false
                 }
                 syncWheelStyle.run()
-                val wheelMaxH = max(a.dp(48f), bodyCapH - a.dp(26f))
+                val wheelMaxH = max(a.dpPx(48f), bodyCapH - a.dpPx(26f))
                 panel.addView(
                     clip,
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        min(wheelMaxH, max(a.dp(24f), content.measuredHeight + a.dp(12f)))
+                        min(wheelMaxH, max(a.dpPx(24f), content.measuredHeight + a.dpPx(12f)))
                     )
                 )
                 panel.addView(
@@ -634,7 +635,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     )
                 )
                 content.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
-                    val desired = min(wheelMaxH, max(a.dp(24f), (b - t) + a.dp(12f)))
+                    val desired = min(wheelMaxH, max(a.dpPx(24f), (b - t) + a.dpPx(12f)))
                     val clp = clip.layoutParams
                     if (clp != null && clp.height != desired) {
                         clp.height = desired
@@ -646,11 +647,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     clip,
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        min(bodyCapH, max(a.dp(24f), content.measuredHeight))
+                        min(bodyCapH, max(a.dpPx(24f), content.measuredHeight))
                     )
                 )
                 content.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
-                    val desired = min(bodyCapH, max(a.dp(24f), b - t))
+                    val desired = min(bodyCapH, max(a.dpPx(24f), b - t))
                     val clp = clip.layoutParams
                     if (clp != null && clp.height != desired) {
                         clp.height = desired
@@ -661,7 +662,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         }
 
         if (footer.childCount > 0) {
-            a.gap(panel, 12)
+            dialogGap(a, panel, 12)
             panel.addView(
                 footer,
                 LinearLayout.LayoutParams(
@@ -686,7 +687,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null)
         super.show()
-        a.appDialog = this
+        a.setActiveAppDialog(this)
         if (!securityDialog) activeNonSecurityDialogRef = this
         window?.let { w ->
             w.setBackgroundDrawableResource(android.R.color.transparent)
@@ -699,7 +700,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             TvGlassTier.frostWindow(a, w)
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val attrs = w.attributes
-            attrs.dimAmount = if (a.isTvDevice()) 0.5f else 0.62f
+            attrs.dimAmount = if (a.isTvMode()) 0.5f else 0.62f
             w.attributes = attrs
             w.decorView.systemUiVisibility = 5894
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -761,8 +762,8 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             TvDialogFocusCoordinator.ensureDialogInitialFocus(this, null)
         }
 
-        if (!a.reduced) {
-            val startScale = if (a.isTvDevice()) 0.985f else 0.97f
+        if (!a.isReducedMotion) {
+            val startScale = if (a.isTvMode()) 0.985f else 0.97f
             panel.alpha = 0f
             panel.scaleX = startScale
             panel.scaleY = startScale
@@ -772,7 +773,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 .scaleY(1f)
                 .setDuration(180L)
                 .setInterpolator(
-                    if (a.isTvDevice()) FocusMotion.tvSpringCurve() else DecelerateInterpolator()
+                    if (a.isTvMode()) FocusMotion.tvSpringCurve() else DecelerateInterpolator()
                 )
                 .start()
         }
@@ -790,16 +791,16 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
 
     override fun dismiss() {
         super.dismiss()
-        if (a.appDialog === this) a.appDialog = null
+        a.clearActiveAppDialog(this)
         if (activeNonSecurityDialogRef === this) activeNonSecurityDialogRef = null
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             AccountPanel.setTvOverlaySuspended(a, false)
         }
         TvDialogFocusCoordinator.onDismiss(a, this, focusToken, false)
     }
 
-    class Builder(activity: MainActivity) {
-        @JvmField val a: MainActivity = activity
+    class Builder(activity: KinoAppHost) {
+        @JvmField val a: KinoAppHost = activity
         @JvmField var wrapChoices: Boolean = false
         @JvmField var wide: Boolean = false
         @JvmField var maxWidthDp: Int = 0
@@ -931,5 +932,17 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             gapPx,
             buttonCount
         )
+    }
+
+    private fun dialogText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
+
+    private fun dialogGap(host: KinoAppHost, parent: LinearLayout, dp: Int) {
+        parent.addView(View(host.asActivity()), LinearLayout.LayoutParams(1, host.dpPx(dp.toFloat())))
     }
 }

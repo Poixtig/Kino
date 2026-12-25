@@ -24,7 +24,7 @@ import kotlin.math.min
  * Zero allocations during [draw].
  */
 class KinoPlayerBubbleIconDrawable @JvmOverloads constructor(
-    @Suppress("UNUSED_PARAMETER") a: MainActivity,
+    @Suppress("UNUSED_PARAMETER") a: com.poixtig.kino.core.KinoAppHost,
     context: String?,
     private val checked: Boolean,
     private val rowLabel: String? = null,

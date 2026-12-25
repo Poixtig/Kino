@@ -209,8 +209,8 @@ internal object GlobalSearchInputSupport {
                     0xff29292e.toInt(),
                     0xff35353e.toInt(),
                     10,
-                    MainActivity.WHITE,
-                    MainActivity.WHITE,
+                    0xfff5f5f7.toInt(),
+                    0xfff5f5f7.toInt(),
                     true,
                     1.01f
                 )

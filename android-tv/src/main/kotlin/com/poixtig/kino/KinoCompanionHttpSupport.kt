@@ -8,7 +8,7 @@ import android.net.NetworkCapabilities
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.Socket
@@ -377,40 +377,33 @@ internal object KinoCompanionHttpSupport {
         bodyBytes: ByteArray,
     ) {
         val cleanTarget = if (targetPath.startsWith("/")) targetPath else "/$targetPath"
-        var conn: HttpURLConnection? = null
         try {
-            val url = URL("http://127.0.0.1:$targetPort$cleanTarget")
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                connectTimeout = 4000
-                readTimeout = 45000
-                requestMethod = method
-                setRequestProperty("X-Kino-Proxy-Secret", ConfigTransferServer.INTERNAL_PROXY_SECRET)
-                if (contentType.isNotEmpty()) setRequestProperty("Content-Type", contentType)
-                if (method != "GET" && method != "HEAD") {
-                    doOutput = true
-                    setFixedLengthStreamingMode(bodyBytes.size)
-                }
-            }
-            if (method != "GET" && method != "HEAD" && bodyBytes.isNotEmpty()) {
-                conn.outputStream.use { it.write(bodyBytes) }
-            }
-            val code = conn.responseCode
-            val respType = conn.contentType ?: "text/html; charset=utf-8"
-            val stream = if (code >= 400) conn.errorStream ?: conn.inputStream else conn.inputStream
-            val respBytes = if (stream == null) {
-                ByteArray(0)
+            val reqHeaders = LinkedHashMap<String, String>(2)
+            reqHeaders["X-Kino-Proxy-Secret"] = ConfigTransferServer.INTERNAL_PROXY_SECRET
+            if (contentType.isNotEmpty()) reqHeaders["Content-Type"] = contentType
+            val sendBody = if (method != "GET" && method != "HEAD") bodyBytes else null
+            val resp = KinoHttpClient.request(
+                method = method,
+                url = "http://127.0.0.1:$targetPort$cleanTarget",
+                bodyBytes = sendBody,
+                contentType = contentType.ifEmpty { null },
+                headers = reqHeaders,
+                connectMs = 4000,
+                readMs = 45000,
+                maxBytes = MAX_PROXY_RESPONSE_BYTES,
+                followRedirects = false,
+                includeErrorBody = true,
+                throwOnOverflow = true,
+            )
+            val respType = resp.header("Content-Type") ?: "text/html; charset=utf-8"
+            writeResponse(output, resp.code, respType, resp.body)
+        } catch (e: Exception) {
+            val errCode = if (e.message?.contains("大小限制") == true) {
+                "proxy_response_too_large"
             } else {
-                stream.use { readBoundedBytes(it, MAX_PROXY_RESPONSE_BYTES) } ?: run {
-                    writeJson(output, 502, JSONObject().put("ok", false).put("error", "proxy_response_too_large"))
-                    return
-                }
+                "proxy_failed"
             }
-            writeResponse(output, code, respType, respBytes)
-        } catch (_: Exception) {
-            writeJson(output, 502, JSONObject().put("ok", false).put("error", "proxy_failed"))
-        } finally {
-            try { conn?.disconnect() } catch (_: Exception) {}
+            writeJson(output, 502, JSONObject().put("ok", false).put("error", errCode))
         }
     }
 

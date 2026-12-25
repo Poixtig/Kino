@@ -20,6 +20,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Overflow-row normalization, horizontal button bar styling, and spider drive row layout
@@ -28,7 +29,7 @@ import kotlin.math.roundToInt
 internal object PluginDialogRowLayoutSupport {
 
     @JvmStatic
-    fun normalizeRelativeOverflowRow(a: MainActivity, row: RelativeLayout, maxInnerW: Int) {
+    fun normalizeRelativeOverflowRow(a: KinoAppHost, row: RelativeLayout, maxInnerW: Int) {
         row.minimumWidth = 0
         row.clipChildren = true
         row.clipToPadding = true
@@ -47,23 +48,23 @@ internal object PluginDialogRowLayoutSupport {
                 row.layoutParams = rowLp
             }
         }
-        if (row.paddingLeft > a.dp(16f) || row.paddingRight > a.dp(16f)) {
+        if (row.paddingLeft > a.dpPx(16f) || row.paddingRight > a.dpPx(16f)) {
             row.setPadding(
-                min(row.paddingLeft, a.dp(12f)),
+                min(row.paddingLeft, a.dpPx(12f)),
                 row.paddingTop,
-                min(row.paddingRight, a.dp(12f)),
+                min(row.paddingRight, a.dpPx(12f)),
                 row.paddingBottom
             )
         }
-        val capM = a.dp(10f)
+        val capM = a.dpPx(10f)
         var rightReserved = 0
         var rightAnchor: View? = null
         val childCount = row.childCount
         for (i in 0 until childCount) {
             val c = row.getChildAt(i)
             c.minimumWidth = 0
-            if (abs(c.translationX) > a.dp(4f)) c.translationX = 0f
-            if (abs(c.translationY) > a.dp(4f)) c.translationY = 0f
+            if (abs(c.translationX) > a.dpPx(4f)) c.translationX = 0f
+            if (abs(c.translationY) > a.dpPx(4f)) c.translationY = 0f
             if (c.visibility == View.GONE) continue
             val lp = c.layoutParams
             if (lp is RelativeLayout.LayoutParams) {
@@ -96,14 +97,14 @@ internal object PluginDialogRowLayoutSupport {
                     }
                     var estW = if (c.measuredWidth > 0) c.measuredWidth else lp.width
                     if (estW <= 0) {
-                        estW = if (PluginDialogStyler.isPluginToggleWidget(c)) a.dp(84f) else a.dp(96f)
+                        estW = if (PluginDialogStyler.isPluginToggleWidget(c)) a.dpPx(84f) else a.dpPx(96f)
                     }
                     estW = min(estW, maxInnerW / 2)
-                    rightReserved = max(rightReserved, estW + a.dp(10f) + rm)
+                    rightReserved = max(rightReserved, estW + a.dpPx(10f) + rm)
                 }
             }
         }
-        val leftBudget = max(a.dp(88f), maxInnerW - rightReserved)
+        val leftBudget = max(a.dpPx(88f), maxInnerW - rightReserved)
         if (rightAnchor != null && rightAnchor.id == View.NO_ID) {
             rightAnchor.id = View.generateViewId()
         }
@@ -137,21 +138,21 @@ internal object PluginDialogRowLayoutSupport {
 
     @JvmStatic
     fun clampOversizedBounds(
-        a: MainActivity,
+        a: KinoAppHost,
         v: View,
         maxInnerW: Int,
         winH: Int,
         inHorizontalRow: Boolean
     ) {
-        if (abs(v.translationX) > a.dp(4f)) {
+        if (abs(v.translationX) > a.dpPx(4f)) {
             v.translationX = 0f
         }
-        if (abs(v.translationY) > a.dp(4f)) {
+        if (abs(v.translationY) > a.dpPx(4f)) {
             v.translationY = 0f
         }
         val lp = v.layoutParams ?: return
         var changed = false
-        val maxChildH = max(a.dp(180f), (winH * 0.68f).roundToInt())
+        val maxChildH = max(a.dpPx(180f), (winH * 0.68f).roundToInt())
         if (lp.width > maxInnerW) {
             lp.width = if (inHorizontalRow) maxInnerW else ViewGroup.LayoutParams.MATCH_PARENT
             changed = true
@@ -161,7 +162,7 @@ internal object PluginDialogRowLayoutSupport {
             changed = true
         }
         if (lp is ViewGroup.MarginLayoutParams) {
-            val capM = a.dp(10f)
+            val capM = a.dpPx(10f)
             val leftM = max(0, min(lp.leftMargin, capM))
             val rightM = max(0, min(lp.rightMargin, capM))
             val topM = max(0, lp.topMargin)
@@ -269,16 +270,16 @@ internal object PluginDialogRowLayoutSupport {
     }
 
     @JvmStatic
-    fun normalizeHorizontalOverflowRow(a: MainActivity, row: LinearLayout, maxInnerW: Int) {
+    fun normalizeHorizontalOverflowRow(a: KinoAppHost, row: LinearLayout, maxInnerW: Int) {
         row.minimumWidth = 0
         row.weightSum = -1f
         row.clipChildren = true
         row.clipToPadding = true
-        if (row.paddingLeft > a.dp(14f) || row.paddingRight > a.dp(14f)) {
+        if (row.paddingLeft > a.dpPx(14f) || row.paddingRight > a.dpPx(14f)) {
             row.setPadding(
-                min(row.paddingLeft, a.dp(12f)),
+                min(row.paddingLeft, a.dpPx(12f)),
                 row.paddingTop,
-                min(row.paddingRight, a.dp(12f)),
+                min(row.paddingRight, a.dpPx(12f)),
                 row.paddingBottom
             )
         }
@@ -342,8 +343,8 @@ internal object PluginDialogRowLayoutSupport {
             }
             return
         }
-        val gap = a.dp(8f)
-        val maxFixedBadgePx = a.dp(64f)
+        val gap = a.dpPx(8f)
+        val maxFixedBadgePx = a.dpPx(64f)
         val isTwoColWithTrailingControl =
             visible.size == 2 &&
                 (visible[0] is TextView || visible[0] is ViewGroup) &&
@@ -362,8 +363,8 @@ internal object PluginDialogRowLayoutSupport {
         for (i in visible.indices) {
             val c = visible[i]
             c.minimumWidth = 0
-            if (abs(c.translationX) > a.dp(4f)) c.translationX = 0f
-            if (abs(c.translationY) > a.dp(4f)) c.translationY = 0f
+            if (abs(c.translationX) > a.dpPx(4f)) c.translationX = 0f
+            if (abs(c.translationY) > a.dpPx(4f)) c.translationY = 0f
             val isToggle = PluginDialogStyler.isPluginToggleWidget(c)
             val isBtnOrInput = (c is Button && !isToggle) || c is EditText
             val isShortLabel =
@@ -375,11 +376,11 @@ internal object PluginDialogRowLayoutSupport {
                     c.layoutParams.width == ViewGroup.LayoutParams.WRAP_CONTENT
             if (c is TextView && !isToggle) {
                 c.minWidth = 0
-                if (c.paddingLeft > a.dp(18f) || c.paddingRight > a.dp(18f)) {
+                if (c.paddingLeft > a.dpPx(18f) || c.paddingRight > a.dpPx(18f)) {
                     c.setPadding(
-                        min(c.paddingLeft, a.dp(12f)),
+                        min(c.paddingLeft, a.dpPx(12f)),
                         c.paddingTop,
-                        min(c.paddingRight, a.dp(12f)),
+                        min(c.paddingRight, a.dpPx(12f)),
                         c.paddingBottom
                     )
                 }
@@ -396,7 +397,7 @@ internal object PluginDialogRowLayoutSupport {
                     c !is ViewGroup &&
                     c !is ImageView &&
                     c.background == null &&
-                    (clp.width > a.dp(24f) || clp.weight > 0f)
+                    (clp.width > a.dpPx(24f) || clp.weight > 0f)
                 ) {
                     clp.width = 0
                     clp.weight = 1f
@@ -484,12 +485,12 @@ internal object PluginDialogRowLayoutSupport {
     }
 
     @JvmStatic
-    fun stylePluginHorizontalButtonBar(a: MainActivity, row: LinearLayout, maxInnerW: Int) {
+    fun stylePluginHorizontalButtonBar(a: KinoAppHost, row: LinearLayout, maxInnerW: Int) {
         PluginDialogStyler.STYLED_BUTTON_ROWS.add(row)
         row.setBackgroundColor(Color.TRANSPARENT)
         row.minimumWidth = 0
         row.weightSum = -1f
-        row.setPadding(0, a.dp(6f), 0, a.dp(2f))
+        row.setPadding(0, a.dpPx(6f), 0, a.dpPx(2f))
         val rawLp = row.layoutParams
         if (rawLp != null) {
             val parent = row.parent
@@ -529,30 +530,30 @@ internal object PluginDialogRowLayoutSupport {
             }
         }
 
-        val btnH = a.dp(if (a.isTvDevice()) 40f else 38f)
+        val btnH = a.dpPx(if (a.isTvMode()) 40f else 38f)
         if (buttons.size == 1) {
             val only = buttons[0]
             row.gravity = Gravity.END or Gravity.CENTER_VERTICAL
             only.minWidth = 0
             only.minimumWidth = 0
             only.maxWidth = maxInnerW
-            only.minHeight = a.dp(36f)
-            only.minimumHeight = a.dp(36f)
+            only.minHeight = a.dpPx(36f)
+            only.minimumHeight = a.dpPx(36f)
             val blp = only.layoutParams
             if (blp is LinearLayout.LayoutParams) {
                 blp.width = ViewGroup.LayoutParams.WRAP_CONTENT
-                blp.height = a.dp(36f)
+                blp.height = a.dpPx(36f)
                 blp.weight = 0f
                 PluginDialogStyler.applyHorizontalMargins(blp, 0, 0, 0, 0)
                 only.layoutParams = blp
             }
-            only.setPadding(a.dp(18f), 0, a.dp(18f), 0)
+            only.setPadding(a.dpPx(18f), 0, a.dpPx(18f), 0)
             PluginDialogStyler.applyIosActionCapsuleStyle(a, only, false)
         } else if (buttons.size > 4) {
             // Too many buttons for a single horizontal row on TV: stack cleanly vertically!
             row.orientation = LinearLayout.VERTICAL
             row.gravity = Gravity.CENTER_HORIZONTAL
-            val vGap = a.dp(6f)
+            val vGap = a.dpPx(6f)
             for (i in buttons.indices) {
                 val b = buttons[i]
                 b.minWidth = 0
@@ -574,7 +575,7 @@ internal object PluginDialogRowLayoutSupport {
                     )
                     b.layoutParams = blp
                 }
-                b.setPadding(a.dp(12f), 0, a.dp(12f), 0)
+                b.setPadding(a.dpPx(12f), 0, a.dpPx(12f), 0)
                 PluginDialogStyler.applyIosActionCapsuleStyle(
                     a,
                     b,
@@ -584,7 +585,7 @@ internal object PluginDialogRowLayoutSupport {
         } else if (buttons.size > 1) {
             row.gravity = Gravity.CENTER_VERTICAL
             row.weightSum = buttons.size.toFloat()
-            val gap = a.dp(if (a.isTvDevice()) 10f else 8f)
+            val gap = a.dpPx(if (a.isTvMode()) 10f else 8f)
             for (i in buttons.indices) {
                 val b = buttons[i]
                 b.minWidth = 0
@@ -606,7 +607,7 @@ internal object PluginDialogRowLayoutSupport {
                     )
                     b.layoutParams = blp
                 }
-                b.setPadding(a.dp(10f), 0, a.dp(10f), 0)
+                b.setPadding(a.dpPx(10f), 0, a.dpPx(10f), 0)
                 PluginDialogStyler.applyIosActionCapsuleStyle(
                     a,
                     b,
@@ -621,7 +622,7 @@ internal object PluginDialogRowLayoutSupport {
         text != null && (text.contains("取消") || text.contains("关闭") || text.contains("返回"))
 
     @JvmStatic
-    fun styleSpiderDriveRow(a: MainActivity, row: LinearLayout) {
+    fun styleSpiderDriveRow(a: KinoAppHost, row: LinearLayout) {
         var accountBtn: TextView? = null
         var statusBtn: TextView? = null
         for (i in 0 until row.childCount) {
@@ -661,7 +662,7 @@ internal object PluginDialogRowLayoutSupport {
                 statusLabel.contains("已配置")
         val enabled = statusLabel.contains("启用中") || statusLabel.contains("已启用")
         val rowClickableOnly =
-            a.isTvDevice() &&
+            a.isTvMode() &&
                 (row.hasOnClickListeners() || row.isClickable) &&
                 !acct.hasOnClickListeners() &&
                 (statusBtn == null || !statusBtn.hasOnClickListeners())
@@ -676,7 +677,7 @@ internal object PluginDialogRowLayoutSupport {
                     PluginDialogStyler.buildStatefulPill(
                         a,
                         rowStateKey,
-                        a.dp(16f),
+                        a.dpPx(16f),
                         if (loggedIn) 0xcc202d26.toInt() else 0xc4262832.toInt(),
                         if (loggedIn) 0x60FFFFFF else 0x26ffffff,
                         0.8f,
@@ -691,9 +692,9 @@ internal object PluginDialogRowLayoutSupport {
                         GradientDrawable.Orientation.TOP_BOTTOM,
                         intArrayOf(0xc42e2e36.toInt(), 0xc41e1e24.toInt())
                     )
-                rowCard.cornerRadius = a.dp(16f).toFloat()
+                rowCard.cornerRadius = a.dpPx(16f).toFloat()
                 rowCard.setStroke(
-                    max(1, a.dp(0.8f)),
+                    max(1, a.dpPx(0.8f)),
                     if (loggedIn && enabled) 0x7AFFFFFF else if (loggedIn) 0x48FFFFFF else 0x24ffffff
                 )
                 row.background = rowCard
@@ -704,14 +705,14 @@ internal object PluginDialogRowLayoutSupport {
             row.gravity = Gravity.CENTER_VERTICAL
             row.minimumWidth = 0
             row.weightSum = -1f
-            val tv = a.isTvDevice()
-            row.setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
+            val tv = a.isTvMode()
+            row.setPadding(a.dpPx(12f), a.dpPx(8f), a.dpPx(10f), a.dpPx(8f))
 
             val rawLp = row.layoutParams
             if (rawLp != null) {
                 rawLp.width = ViewGroup.LayoutParams.MATCH_PARENT
                 if (rawLp is ViewGroup.MarginLayoutParams) {
-                    PluginDialogStyler.applyHorizontalMargins(rawLp, 0, 0, 0, a.dp(9f))
+                    PluginDialogStyler.applyHorizontalMargins(rawLp, 0, 0, 0, a.dpPx(9f))
                 }
                 row.layoutParams = rawLp
             }
@@ -720,38 +721,38 @@ internal object PluginDialogRowLayoutSupport {
             acct.minimumWidth = 0
             acct.minHeight = 0
             acct.minimumHeight = 0
-            if (abs(acct.translationX) > a.dp(4f)) acct.translationX = 0f
+            if (abs(acct.translationX) > a.dpPx(4f)) acct.translationX = 0f
             val leftLp = acct.layoutParams
             if (leftLp is LinearLayout.LayoutParams) {
                 leftLp.width = 0
                 leftLp.weight = 1f
-                leftLp.height = a.dp(if (tv) 42f else 38f)
+                leftLp.height = a.dpPx(if (tv) 42f else 38f)
                 PluginDialogStyler.applyHorizontalMargins(
                     leftLp,
                     0,
                     0,
-                    if (statusBtn != null) a.dp(10f) else 0,
+                    if (statusBtn != null) a.dpPx(10f) else 0,
                     0
                 )
                 acct.layoutParams = leftLp
             }
-            acct.setPadding(a.dp(12f), 0, a.dp(10f), 0)
+            acct.setPadding(a.dpPx(12f), 0, a.dpPx(10f), 0)
 
             if (statusBtn != null) {
                 statusBtn.minWidth = 0
                 statusBtn.minimumWidth = 0
                 statusBtn.minHeight = 0
                 statusBtn.minimumHeight = 0
-                if (abs(statusBtn.translationX) > a.dp(4f)) statusBtn.translationX = 0f
+                if (abs(statusBtn.translationX) > a.dpPx(4f)) statusBtn.translationX = 0f
                 val rightLp = statusBtn.layoutParams
                 if (rightLp is LinearLayout.LayoutParams) {
-                    rightLp.width = a.dp(if (tv) 88f else 74f)
+                    rightLp.width = a.dpPx(if (tv) 88f else 74f)
                     rightLp.weight = 0f
-                    rightLp.height = a.dp(if (tv) 34f else 32f)
+                    rightLp.height = a.dpPx(if (tv) 34f else 32f)
                     PluginDialogStyler.applyHorizontalMargins(rightLp, 0, 0, 0, 0)
                     statusBtn.layoutParams = rightLp
                 }
-                statusBtn.setPadding(a.dp(8f), 0, a.dp(8f), 0)
+                statusBtn.setPadding(a.dpPx(8f), 0, a.dpPx(8f), 0)
             }
 
             if (tv) {

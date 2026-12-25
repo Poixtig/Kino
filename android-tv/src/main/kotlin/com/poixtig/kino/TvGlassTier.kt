@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.Window
 import android.view.WindowManager
 import java.util.Locale
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Tiered Apple TV (tvOS) Liquid Glass surface & frameless loading scrim factory tailored for Android
@@ -114,8 +115,8 @@ internal object TvGlassTier {
     }
 
     @JvmStatic
-    fun currentTier(a: MainActivity?): Int {
-        val prefs = a?.prefs ?: return TIER_BALANCED
+    fun currentTier(a: KinoAppHost?): Int {
+        val prefs = a?.hostPrefs ?: return TIER_BALANCED
         val pref = prefs.getInt(Prefs.TV_GLASS_TIER, PREF_AUTO)
         val reduceTrans = prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         return resolveEffectiveTier(
@@ -133,7 +134,7 @@ internal object TvGlassTier {
      */
     @JvmStatic
     fun createLiquidCapsule(
-        a: MainActivity?,
+        a: KinoAppHost?,
         radiusPx: Float,
         tier: Int,
         elevated: Boolean,
@@ -171,7 +172,7 @@ internal object TvGlassTier {
 
         val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, baseColors)
         base.cornerRadius = radiusPx
-        val strokePx = maxOf(1, a?.dp(0.95f) ?: 1)
+        val strokePx = maxOf(1, a?.dpPx(0.95f) ?: 1)
         base.setStroke(strokePx, rimColor)
 
         if (specularTop == 0) {
@@ -192,25 +193,24 @@ internal object TvGlassTier {
     }
 
     @JvmStatic
-    fun frostWindow(a: MainActivity?, window: Window?) {
+    fun frostWindow(a: KinoAppHost?, window: Window?) {
         if (a == null ||
             window == null ||
-            a.isFinishing ||
-            a.isDestroyed ||
+            !a.isHostAlive() ||
             Build.VERSION.SDK_INT < 31 ||
             currentTier(a) != TIER_CINEMA
         ) return
         // Never run 4K cross-window Gaussian blur on top of active fullscreen video decoding.
-        if (a.current != null && a.current!!.player && !a.miniMode && a.player != null) return
+        if (a.isFullscreenVideoActive) return
         FrostApi31.apply(a, window)
     }
 
     private object FrostApi31 {
-        fun apply(a: MainActivity, window: Window) {
-            val wm = a.windowManager ?: return
+        fun apply(a: KinoAppHost, window: Window) {
+            val wm = a.asActivity().windowManager ?: return
             if (!wm.isCrossWindowBlurEnabled) return
             val attrs = window.attributes ?: return
-            attrs.blurBehindRadius = a.dp(16f)
+            attrs.blurBehindRadius = a.dpPx(16f)
             attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             window.attributes = attrs
         }
@@ -218,7 +218,7 @@ internal object TvGlassTier {
 
     /** Liquid Glass surface for modal dialogs, playback error panels, and guide cards. */
     @JvmStatic
-    fun createLiquidPanel(a: MainActivity?, radiusPx: Float, tier: Int): Drawable {
+    fun createLiquidPanel(a: KinoAppHost?, radiusPx: Float, tier: Int): Drawable {
         val baseColors: IntArray
         val rimColor: Int
         val specularTop: Int
@@ -242,7 +242,7 @@ internal object TvGlassTier {
 
         val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, baseColors)
         base.cornerRadius = radiusPx
-        val strokePx = maxOf(1, a?.dp(1f) ?: 1)
+        val strokePx = maxOf(1, a?.dpPx(1f) ?: 1)
         base.setStroke(strokePx, rimColor)
         if (specularTop == 0) {
             return base
@@ -264,11 +264,11 @@ internal object TvGlassTier {
      * rectangular outline while preserving speed text readability on bright frames.
      */
     @JvmStatic
-    fun framelessLoadingScrim(a: MainActivity?): GradientDrawable {
+    fun framelessLoadingScrim(a: KinoAppHost?): GradientDrawable {
         val radial = GradientDrawable()
         radial.gradientType = GradientDrawable.RADIAL_GRADIENT
         radial.setGradientCenter(0.5f, 0.5f)
-        radial.gradientRadius = (a?.dp(84f) ?: 168).toFloat()
+        radial.gradientRadius = (a?.dpPx(84f) ?: 168).toFloat()
         radial.colors = intArrayOf(0x7808090D, 0x3A08090D, Color.TRANSPARENT)
         return radial
     }

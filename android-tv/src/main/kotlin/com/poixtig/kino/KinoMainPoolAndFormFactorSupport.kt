@@ -21,31 +21,8 @@ import kotlin.math.roundToInt
 object KinoMainPoolAndFormFactorSupport {
 
     @JvmStatic
-    fun boundedTvPool(maxThreads: Int, threadName: String): ThreadPoolExecutor {
-        val pool = ThreadPoolExecutor(
-            maxThreads,
-            maxThreads,
-            25L,
-            TimeUnit.SECONDS,
-            LinkedBlockingQueue(),
-            ThreadFactory { r ->
-                val t = Thread(
-                    {
-                        try {
-                            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                        } catch (_: Throwable) {
-                        }
-                        r.run()
-                    },
-                    threadName,
-                )
-                t.isDaemon = true
-                t
-            },
-        )
-        pool.allowCoreThreadTimeOut(true)
-        return pool
-    }
+    fun boundedTvPool(maxThreads: Int, threadName: String): ThreadPoolExecutor =
+        com.poixtig.kino.core.KinoExecutors.newBackgroundBoundedPool(threadName, maxThreads, 25L)
 
     @JvmStatic
     fun detectFormFactor(base: Context, widthPixels: Int, heightPixels: Int, densityDpi: Int): Int {

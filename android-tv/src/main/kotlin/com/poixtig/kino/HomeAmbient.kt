@@ -22,12 +22,13 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Dynamic, luminous ambient aurora field for TV and Home backdrops.
  */
-internal class HomeAmbient(host: MainActivity) : View(host) {
-    @JvmField val a: MainActivity = host
+internal class HomeAmbient(host: KinoAppHost) : View(host.asActivity()) {
+    @JvmField val a: KinoAppHost = host
     @JvmField val colors: LruCache<String, IntArray> = LruCache(64)
 
     private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -106,7 +107,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             loopRunning = false
             return false
         }
-        val tv = a.isTvDevice()
+        val tv = a.isTvMode()
         val morphing = morphProgress < 1f
         if (morphing) {
             morphProgress = min(1f, morphProgress + dt / MORPH_SECONDS)
@@ -116,8 +117,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             curMid = mix(startMid, targetMid, eased)
             if (!tv) {
                 shadersDirty = true
-                if (morphProgress >= 1f && a.root != null) {
-                    GlassworkSurface.invalidateBackdrop(a.root)
+                if (morphProgress >= 1f && a.hostRootView != null) {
+                    GlassworkSurface.invalidateBackdrop(a.hostRootView)
                 }
             } else if (morphProgress >= 1f) {
                 cachedPrevBitmap = null
@@ -145,8 +146,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
     fun applyFromPrefs(animate: Boolean) {
         val mode = effectiveBgMode(a)
         strength =
-            if (a.isTvDevice()) {
-                Prefs.tvAmbientStrength(a.prefs?.getInt(Prefs.TV_AMBIENT_PERCENT, 75) ?: 75)
+            if (a.isTvMode()) {
+                Prefs.tvAmbientStrength(a.hostPrefs.getInt(Prefs.TV_AMBIENT_PERCENT, 75) ?: 75)
             } else {
                 1f
             }
@@ -208,7 +209,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                     transition(cached[0], cached[1])
                     return@Runnable
                 }
-                if (a.reduced) {
+                if (a.isReducedMotion) {
                     val c0 = sample(bitmap, 0)
                     val c1 = harmonizeSecondary(c0, sample(bitmap, 1))
                     colors.put(key, intArrayOf(c0, c1))
@@ -216,7 +217,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                     return@Runnable
                 }
                 val revision = appearanceRevision
-                a.artwork.execute {
+                a.artworkExecutor.execute {
                     try {
                         if (bitmap.isRecycled) return@execute
                         val c0 = sample(bitmap, 0)
@@ -236,7 +237,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
                 }
             }
         pending = task
-        postDelayed(task, if (a.reduced) 0L else if (a.isTvDevice()) 260L else 80L)
+        postDelayed(task, if (a.isReducedMotion) 0L else if (a.isTvMode()) 260L else 80L)
     }
 
     fun setStrength(value: Float) {
@@ -277,7 +278,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             return
         }
         if (left == first && right == second) {
-            if (a.reduced && morphProgress < 1f) {
+            if (a.isReducedMotion && morphProgress < 1f) {
                 snapColors(first, second)
                 syncMotionLoop()
             }
@@ -290,12 +291,12 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
         left = first
         right = second
         targetMid = deriveTertiary(first, second)
-        if (a.reduced) {
+        if (a.isReducedMotion) {
             snapColors(first, second)
             syncMotionLoop()
             return
         }
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             cachedPrevBitmap = cachedCurrBitmap
             cachedCurrBitmap = renderCachedField(left, right)
             cachedBitmapDirty = false
@@ -425,12 +426,12 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             !isAttachedToWindow ||
             visibility != VISIBLE ||
             windowVisibility != VISIBLE ||
-            a.reduced ||
+            a.isReducedMotion ||
             strength <= 0.01f
         ) {
             return false
         }
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             return morphProgress < 1f
         }
         return true
@@ -497,7 +498,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
     }
 
     override fun hasOverlappingRendering(): Boolean {
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             val prev = cachedPrevBitmap
             return morphProgress < 1f && prev != null && !prev.isRecycled
         }
@@ -508,7 +509,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
-        if (a.isTvDevice()) {
+        if (a.isTvMode()) {
             var curr = cachedCurrBitmap
             if (cachedBitmapDirty || curr == null || curr.isRecycled) {
                 curr = renderCachedField(left, right)
@@ -537,7 +538,7 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), basePaint)
         if (strength <= 0.005f) return
 
-        val t = if (a.reduced) 0f else phase
+        val t = if (a.isReducedMotion) 0f else phase
 
         val cx1 = w * (0.24f + 0.16f * sin(t * 0.52).toFloat())
         val cy1 = h * (0.22f + 0.15f * cos(t * 0.41).toFloat())
@@ -638,8 +639,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
             KinoHomeAmbientColorMathSupport.computeScrollReveal(scrollY, heroHeightPx)
 
         @JvmStatic
-        fun effectiveBgMode(host: MainActivity?): Int {
-            val prefs = host?.prefs ?: return Prefs.BG_MODE_ADAPTIVE
+        fun effectiveBgMode(host: KinoAppHost?): Int {
+            val prefs = host?.hostPrefs ?: return Prefs.BG_MODE_ADAPTIVE
             return Prefs.resolveTvBgMode(
                 prefs.contains(Prefs.TV_BG_MODE),
                 prefs.getInt(Prefs.TV_BG_MODE, Prefs.BG_MODE_ADAPTIVE),
@@ -649,8 +650,8 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
         }
 
         @JvmStatic
-        fun activeGradientColors(host: MainActivity?): IntArray {
-            val prefs = host?.prefs ?: return intArrayOf(PRESET_LEFT[0], PRESET_RIGHT[0])
+        fun activeGradientColors(host: KinoAppHost?): IntArray {
+            val prefs = host?.hostPrefs ?: return intArrayOf(PRESET_LEFT[0], PRESET_RIGHT[0])
             val preset = Prefs.clampGlowPreset(prefs.getInt(Prefs.TV_GLOW_PRESET, 0))
             if (preset == PRESET_CUSTOM) {
                 val l =
@@ -666,16 +667,16 @@ internal class HomeAmbient(host: MainActivity) : View(host) {
         }
 
         @JvmStatic
-        fun activeBackgroundSummary(host: MainActivity?): String {
+        fun activeBackgroundSummary(host: KinoAppHost?): String {
             val mode = effectiveBgMode(host)
             if (mode == Prefs.BG_MODE_WALLPAPER) return "自定义图片壁纸"
             if (mode == Prefs.BG_MODE_DARK) return "纯深色影院"
             if (mode == Prefs.BG_MODE_GRADIENT) {
                 val preset =
-                    if (host?.prefs == null) {
+                    if (host?.hostPrefs == null) {
                         0
                     } else {
-                        Prefs.clampGlowPreset(host.prefs.getInt(Prefs.TV_GLOW_PRESET, 0))
+                        Prefs.clampGlowPreset(host.hostPrefs.getInt(Prefs.TV_GLOW_PRESET, 0))
                     }
                 return if (preset == PRESET_CUSTOM) {
                     "动态柔光渐变 · 自定义双色"

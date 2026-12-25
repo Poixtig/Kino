@@ -15,6 +15,7 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Pure color interpolation, ancestor unclipping, zero-shadow outline, focus scale/stroke policy,
@@ -31,10 +32,9 @@ internal object KinoFocusMotionPolicySupport {
             keyCode == KeyEvent.KEYCODE_DPAD_DOWN
 
     @JvmStatic
-    fun isBoundaryFeedbackEligible(a: MainActivity?, focused: View?): Boolean {
+    fun isBoundaryFeedbackEligible(a: KinoAppHost?, focused: View?): Boolean {
         if (a == null || focused == null || !focused.isAttachedToWindow) return false
-        val current = a.current
-        if (current != null && current.player && !a.miniMode && !a.controlsVisible) return false
+        if (a.isInHiddenFullscreenPlayback) return false
         if (focused is EditText || focused is SeekBar || focused is WebView) return false
         return true
     }
@@ -163,13 +163,13 @@ internal object KinoFocusMotionPolicySupport {
     }
 
     @JvmStatic
-    fun resolveEffectiveGain(a: MainActivity?, view: View, gain: Float): Float {
+    fun resolveEffectiveGain(a: KinoAppHost?, view: View, gain: Float): Float {
         if (a == null) return gain
         if (gain <= 1.001f) return 1f
         if ("home-curated-hero-play" == view.tag) return maxOf(gain, 1.055f)
         val w = view.width
-        if (w >= a.dp(360f)) return minOf(maxOf(gain, 1.024f), 1.034f)
-        if (w >= a.dp(160f)) return minOf(maxOf(gain, 1.045f), 1.062f)
+        if (w >= a.dpPx(360f)) return minOf(maxOf(gain, 1.024f), 1.034f)
+        if (w >= a.dpPx(160f)) return minOf(maxOf(gain, 1.045f), 1.062f)
         return minOf(maxOf(gain, 1.052f), 1.072f)
     }
 
@@ -180,10 +180,12 @@ internal object KinoFocusMotionPolicySupport {
                 Color.red(active) * 0.299f +
                     Color.green(active) * 0.587f +
                     Color.blue(active) * 0.114f
+            val darkText = 0xff101013.toInt()
+            val whiteText = 0xfff5f5f7.toInt()
             return if (light > 150f) {
-                MainActivity.DARK
-            } else if (activeText == MainActivity.DARK) {
-                MainActivity.WHITE
+                darkText
+            } else if (activeText == darkText) {
+                whiteText
             } else {
                 activeText
             }

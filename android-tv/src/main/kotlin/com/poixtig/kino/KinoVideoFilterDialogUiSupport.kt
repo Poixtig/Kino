@@ -22,7 +22,7 @@ internal object KinoVideoFilterDialogUiSupport {
         rowScrolls: List<HorizontalScrollView>,
         selectedCols: IntArray,
         rowIdx: Int,
-        a: MainActivity,
+        a: com.poixtig.kino.core.KinoAppHost,
     ) {
         if (rowIdx < 0 || rowIdx >= pillGrid.size) return
         val pills = pillGrid[rowIdx]
@@ -31,7 +31,7 @@ internal object KinoVideoFilterDialogUiSupport {
         val target = pills[col]
         target.requestFocus()
         if (rowIdx < rowScrolls.size) {
-            scrollPillIntoView(rowScrolls[rowIdx], target, a.dp(16f))
+            scrollPillIntoView(rowScrolls[rowIdx], target, a.dpPx(16f))
         }
     }
 
@@ -53,50 +53,50 @@ internal object KinoVideoFilterDialogUiSupport {
     }
 
     @JvmStatic
-    fun styleClearPill(a: MainActivity, tv: TextView, focused: Boolean, hasActive: Boolean) {
+    fun styleClearPill(a: com.poixtig.kino.core.KinoAppHost, tv: TextView, focused: Boolean, hasActive: Boolean) {
         if (focused) {
             tv.background =
                 TvSurface.rounded(
                     TvDesignTokens.FOCUS_FILL_PEARL,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.FOCUS_RIM_WHITE,
-                    max(2, a.dp(2f)),
+                    max(2, a.dpPx(2f)),
                 )
             tv.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
         } else if (hasActive) {
             tv.background =
                 TvSurface.rounded(
                     TvDesignTokens.SURFACE_GLASS_HIGH,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.STROKE_STRONG,
-                    max(1, a.dp(1f)),
+                    max(1, a.dpPx(1f)),
                 )
             tv.setTextColor(TvDesignTokens.TEXT_PRIMARY)
         } else {
             tv.background =
                 TvSurface.rounded(
                     TvDesignTokens.SURFACE_GLASS_LOW,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.STROKE_HAIRLINE,
-                    max(1, a.dp(1f)),
+                    max(1, a.dpPx(1f)),
                 )
             tv.setTextColor(TvDesignTokens.TEXT_SECONDARY)
         }
-        val s = if (focused && !a.reduced) 1.03f else 1f
+        val s = if (focused && !a.isReducedMotion) 1.03f else 1f
         tv.scaleX = s
         tv.scaleY = s
         UiCompat.setElevation(tv, 0f)
     }
 
     @JvmStatic
-    fun styleOptionPill(a: MainActivity, pill: TextView, focused: Boolean, selected: Boolean) {
+    fun styleOptionPill(a: com.poixtig.kino.core.KinoAppHost, pill: TextView, focused: Boolean, selected: Boolean) {
         if (focused) {
             pill.background =
                 TvSurface.rounded(
                     TvDesignTokens.FOCUS_FILL_PEARL,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.FOCUS_RIM_WHITE,
-                    max(2, a.dp(2f)),
+                    max(2, a.dpPx(2f)),
                 )
             pill.setTextColor(TvDesignTokens.TEXT_ON_FOCUS)
             pill.setTypeface(null, Typeface.BOLD)
@@ -104,9 +104,9 @@ internal object KinoVideoFilterDialogUiSupport {
             pill.background =
                 TvSurface.rounded(
                     TvDesignTokens.SURFACE_GLASS_HIGH,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.STROKE_STRONG,
-                    max(1, a.dp(1f)),
+                    max(1, a.dpPx(1f)),
                 )
             pill.setTextColor(TvDesignTokens.TEXT_PRIMARY)
             pill.setTypeface(null, Typeface.BOLD)
@@ -114,14 +114,14 @@ internal object KinoVideoFilterDialogUiSupport {
             pill.background =
                 TvSurface.rounded(
                     TvDesignTokens.SURFACE_GLASS_LOW,
-                    a.dp(999f).toFloat(),
+                    a.dpPx(999f).toFloat(),
                     TvDesignTokens.STROKE_HAIRLINE,
-                    max(1, a.dp(1f)),
+                    max(1, a.dpPx(1f)),
                 )
             pill.setTextColor(TvDesignTokens.TEXT_SECONDARY)
             pill.setTypeface(null, Typeface.NORMAL)
         }
-        val s = if (focused && !a.reduced) 1.03f else 1f
+        val s = if (focused && !a.isReducedMotion) 1.03f else 1f
         pill.scaleX = s
         pill.scaleY = s
         UiCompat.setElevation(pill, 0f)

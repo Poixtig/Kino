@@ -178,7 +178,7 @@ internal object TvSearchDiscoverySupport {
             val note = a.text(
                 "手机与电视连接同一局域网，用手机相机或浏览器扫码即可直接输入中文、英文或拼音并推送到电视全站搜索。",
                 14f,
-                MainActivity.MUTED,
+                0xffa1a1aa.toInt(),
             )
             note.setLineSpacing(a.dp(4f).toFloat(), 1f)
             panel.addView(note)
@@ -199,7 +199,7 @@ internal object TvSearchDiscoverySupport {
             url.gravity = Gravity.CENTER
             url.setPadding(0, a.dp(10f), 0, a.dp(4f))
             panel.addView(url)
-            panel.addView(a.text("二维码 10 分钟内有效 · 退出搜索页后自动停止监听", 12f, MainActivity.MUTED))
+            panel.addView(a.text("二维码 10 分钟内有效 · 退出搜索页后自动停止监听", 12f, 0xffa1a1aa.toInt()))
             val dlg = AppDialog.Builder(a)
                 .setTitle("手机扫码输入搜索词")
                 .setView(panel)

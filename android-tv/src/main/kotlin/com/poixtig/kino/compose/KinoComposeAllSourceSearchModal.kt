@@ -61,7 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.GlobalSearchScreen
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.TvDetailAllSourceSearchDialog
@@ -105,15 +106,15 @@ internal data class ComposeAllSourceUiState(
 internal object KinoComposeAllSourceSearchModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoLibraryHost,
         query: String,
         callback: TvDetailAllSourceSearchDialog.OnResultSelected?,
     ): Dialog {
-        val pageTicket = a.generation
-        val searchContext = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
+        val pageTicket = a.hostGeneration
+        val searchContext = TvSearchContext(a.currentConfig, a.isPrivateMode, a.hostEngineEpoch)
         val uiState = mutableStateOf(ComposeAllSourceUiState(query = query))
         val results = LinkedHashMap<String, GlobalSearchScreen.SourceResult>()
-        val allSites = ArrayList<Cms.Site>(TvDetailHost.collectUserSearchableSites(a))
+        val allSites = ArrayList<Cms.Site>(a.collectUserSearchableSites())
 
         var closed = false
         var coordinator: SearchCoordinator? = null
@@ -122,8 +123,8 @@ internal object KinoComposeAllSourceSearchModal {
         var matched = 0
 
         fun alive(): Boolean =
-            !closed && !a.isFinishing && pageTicket == a.generation &&
-                searchContext.matches(a.config, a.privateMode, a.engineEpoch)
+            !closed && a.isHostAlive() && pageTicket == a.hostGeneration &&
+                searchContext.matches(a.currentConfig, a.isPrivateMode, a.hostEngineEpoch)
 
         fun rebuildState() {
             val activeFilter = uiState.value.activeFilter
@@ -205,20 +206,20 @@ internal object KinoComposeAllSourceSearchModal {
                 return
             }
             val threads = GlobalSearchScreen.computeEffectiveSearchThreads(
-                a.prefs.getInt(Prefs.SEARCH_THREADS, 8),
+                a.hostPrefs.getInt(Prefs.SEARCH_THREADS, 8),
                 true,
                 false,
             )
             SearchCoordinator.configureMaxPoolThreads(16)
             SearchCoordinator.configureThreads(threads)
-            val rawTimeoutMs = Prefs.clampSearchTimeoutSeconds(a.prefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L
+            val rawTimeoutMs = Prefs.clampSearchTimeoutSeconds(a.hostPrefs.getInt(Prefs.SEARCH_TIMEOUT, 20)) * 1000L
             val perSourceMs = if (sitesToQuery.size >= 60) minOf(7500L, rawTimeoutMs) else minOf(9500L, rawTimeoutMs)
             val sessionMs = SearchCoordinator.computeSessionTimeoutMs(sitesToQuery.size, perSourceMs, threads)
 
             val coord = SearchCoordinator(
                 { site, keyword ->
                     if (Thread.currentThread().isInterrupted || !alive()) return@SearchCoordinator emptyList()
-                    val listing = TvNativeCheckClient.fetchPage(a, searchContext, site, keyword, 1)
+                    val listing = a.fetchAllSourceSearchPage(searchContext, site, keyword, 1)
                     if (listing?.videos == null) return@SearchCoordinator emptyList()
                     val seen = HashSet<String>()
                     val out = ArrayList<Cms.Video>()
@@ -228,7 +229,7 @@ internal object KinoComposeAllSourceSearchModal {
                     out
                 },
                 { site, videos, outcome ->
-                    a.ui.post {
+                    a.uiHandler.post {
                         if (!alive() || serial != searchSerial) return@post
                         val retained = if (videos == null) emptyList() else ArrayList(videos)
                         val eff = if (outcome == SearchCoordinator.Outcome.RESULT && retained.isEmpty()) {
@@ -252,7 +253,7 @@ internal object KinoComposeAllSourceSearchModal {
             coord.start(sitesToQuery, query)
         }
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-all-source" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
@@ -304,7 +305,7 @@ internal object KinoComposeAllSourceSearchModal {
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
@@ -316,7 +317,7 @@ internal object KinoComposeAllSourceSearchModal {
 
 @Composable
 private fun AllSourceSearchModalContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: ComposeAllSourceUiState,
     onSelectFilter: (String) -> Unit,
     onPickResult: (Cms.Site, Cms.Video) -> Unit,
@@ -484,7 +485,7 @@ private fun AllSourceSearchModalContent(
 
 @Composable
 private fun AllSourceResultCard(
-    activity: MainActivity,
+    activity: KinoAppHost,
     card: ComposeAllSourceCard,
     focusRequester: FocusRequester?,
     onClick: () -> Unit,
@@ -530,8 +531,8 @@ private fun AllSourceResultCard(
             KinoPosterImage(
                 activity = activity,
                 url = card.video.poster.orEmpty(),
-                targetWidthPx = activity.dp(54f),
-                targetHeightPx = activity.dp(80f),
+                targetWidthPx = activity.dpPx(54f),
+                targetHeightPx = activity.dpPx(80f),
                 modifier = Modifier.fillMaxSize(),
             )
         }

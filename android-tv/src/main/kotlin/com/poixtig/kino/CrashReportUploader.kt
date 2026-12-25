@@ -4,11 +4,9 @@ package com.poixtig.kino
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import com.poixtig.kino.core.KinoHttpClient
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
-import java.net.URL
 import java.nio.charset.StandardCharsets
 
 /**
@@ -149,46 +147,19 @@ internal object CrashReportUploader {
 
     @Throws(IOException::class)
     private fun httpPostJson(endpointUrl: String, jsonBody: ByteArray): Response {
-        var conn: HttpURLConnection? = null
-        return try {
-            val connection = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                doOutput = true
-                instanceFollowRedirects = false
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "Kino-CrashReporter/1.0")
-                setFixedLengthStreamingMode(jsonBody.size)
-            }
-            conn = connection
-            connection.outputStream.use { out ->
-                out.write(jsonBody)
-                out.flush()
-            }
-            val code = connection.responseCode
-            val input = if (code >= 400) connection.errorStream else connection.inputStream
-            val text = if (input != null) {
-                input.use { stream ->
-                    val buf = ByteArrayOutputStream()
-                    val chunk = ByteArray(2048)
-                    var total = 0
-                    while (true) {
-                        val n = stream.read(chunk)
-                        if (n == -1) break
-                        total += n
-                        if (total > MAX_RESPONSE_BYTES) break
-                        buf.write(chunk, 0, n)
-                    }
-                    String(buf.toByteArray(), StandardCharsets.UTF_8)
-                }
-            } else {
-                ""
-            }
-            Response(code, text)
-        } finally {
-            conn?.disconnect()
-        }
+        val headers = LinkedHashMap<String, String>(2)
+        headers["Accept"] = "application/json"
+        headers["User-Agent"] = "Kino-CrashReporter/1.0"
+        val resp = KinoHttpClient.postJson(
+            url = endpointUrl,
+            jsonBody = jsonBody,
+            headers = headers,
+            connectMs = CONNECT_TIMEOUT_MS,
+            readMs = READ_TIMEOUT_MS,
+            maxBytes = MAX_RESPONSE_BYTES,
+            followRedirects = false,
+            includeErrorBody = true,
+        )
+        return Response(resp.code, resp.bodyString())
     }
 }

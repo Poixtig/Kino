@@ -342,7 +342,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         }
         if (a.isLive() || a.isCast()) return
         if (!host.danmakuLoaded &&
-            a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true) &&
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).danmakuDefault &&
             collectResolvedDanmakuUrls().isNotEmpty()
         ) {
             loadDanmakuCandidateChain(collectResolvedDanmakuUrls(), 0, false)
@@ -505,7 +505,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         host.danmuStatus.episodeLabel = host.currentEpisodeDisplayLabel()
         val statusHeadline = host.danmuStatus.statusHeadline()
         val dmCur = playbackDanmuConfig()
-        val autoLoad = a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true)
+        val autoLoad = com.poixtig.kino.core.KinoSettingsRepository.current(a).danmakuDefault
         val currentlyShown = dmCur.enabled
 
         val rows =
@@ -571,7 +571,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     4 -> a.pickDanmaku()
                     5 -> {
                         val nextAuto = !autoLoad
-                        a.prefs.edit().putBoolean(Prefs.DANMAKU_DEFAULT, nextAuto).apply()
+                        com.poixtig.kino.core.KinoSettingsRepository.setDanmakuDefault(a, nextAuto)
                         a.toast(
                             if (nextAuto) "以后播放将自动加载片源弹幕" else "已关闭以后播放自动加载片源弹幕"
                         )
@@ -616,7 +616,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         } catch (_: Exception) {
         }
         if (playbackDanmuConfig().enabled &&
-            a.prefs.getBoolean(Prefs.DANMAKU_DEFAULT, true) &&
+            com.poixtig.kino.core.KinoSettingsRepository.current(a).danmakuDefault &&
             (!host.danmakuLoaded || rewritten != previous)
         ) {
             val loadSer = ++host.danmuLoadSerial

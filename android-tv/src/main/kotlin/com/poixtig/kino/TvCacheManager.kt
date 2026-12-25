@@ -22,6 +22,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Built-in Android TV cache manager supporting automatic scheduled/cap cleanup, configurable disk
@@ -390,24 +391,24 @@ object TvCacheManager {
     }
 
     @JvmStatic
-    fun runStartupAutoCleanAsync(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
+    fun runStartupAutoCleanAsync(a: KinoAppHost?) {
+        if (a == null || !a.isHostAlive()) return
         if (!STARTUP_CLEAN_RAN.compareAndSet(false, true)) return
-        val worker = a.worker ?: return
+        val worker = a.workerExecutor
         worker.execute {
             try {
-                val mode = getAutoMode(a)
-                val limitMb = getCacheLimitMb(a)
+                val mode = getAutoMode(a.asActivity())
+                val limitMb = getCacheLimitMb(a.asActivity())
                 val now = System.currentTimeMillis()
-                val last = getLastAutoCleanMs(a)
+                val last = getLastAutoCleanMs(a.asActivity())
                 if (mode == AUTO_OFF) return@execute
                 if (shouldRunScheduledAutoClean(mode, last, now)) {
                     val res = cleanManual(a, CATEGORY_ALL)
-                    recordAutoClean(a, now, res.freedBytes)
+                    recordAutoClean(a.asActivity(), now, res.freedBytes)
                     return@execute
                 }
                 if (limitMb > 0) {
-                    enforceLimitNow(a)
+                    enforceLimitNow(a.asActivity())
                 }
             } catch (_: Throwable) {
             }
@@ -415,12 +416,12 @@ object TvCacheManager {
     }
 
     @JvmStatic
-    fun cleanManual(a: MainActivity?, category: String?): CleanOutcome {
+    fun cleanManual(a: KinoAppHost?, category: String?): CleanOutcome {
         if (a == null) return CleanOutcome(0, 0L, 0L, "清理失败")
         val cat = if (category.isNullOrBlank()) CATEGORY_ALL else category.trim()
         if (cat == CATEGORY_ALL || cat == CATEGORY_IMAGES) {
             try {
-                a.images?.evictAll()
+                a.bitmapCache.evictAll()
             } catch (_: Throwable) {
             }
             try {
@@ -439,11 +440,11 @@ object TvCacheManager {
         }
         if (cat == CATEGORY_ALL || cat == CATEGORY_SNAPSHOTS) {
             try {
-                a.homeData?.clear()
+                a.clearHomeDataCache()
             } catch (_: Throwable) {
             }
         }
-        val (internal, external) = resolveCacheDirs(a)
+        val (internal, external) = resolveCacheDirs(a.asActivity())
         val targets = ArrayList<File>()
         collectDeletableFiles(internal, cat, targets)
         collectDeletableFiles(external, cat, targets)
@@ -546,62 +547,62 @@ object TvCacheManager {
     // -------------------------------------------------------------------------
 
     @JvmStatic
-    fun showDialog(a: MainActivity?, onChanged: Runnable?) {
-        if (a == null || a.isFinishing) return
+    fun showDialog(a: KinoAppHost?, onChanged: Runnable?) {
+        if (a == null || !a.isHostAlive()) return
 
-        val body = a.vertical().apply {
+        val body = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f))
+            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
         }
 
         // 1. Live Storage Usage Card
-        val meterCard = a.vertical().apply {
-            setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
+        val meterCard = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
+            setPadding(a.dpPx(14f), a.dpPx(12f), a.dpPx(14f), a.dpPx(12f))
             background = TvSurface.rounded(
                 TvDesignTokens.SURFACE_GLASS_LOW,
-                a.dp(12f).toFloat(),
+                a.dpPx(12f).toFloat(),
                 TvDesignTokens.STROKE_HAIRLINE,
-                maxOf(1, a.dp(1f)),
+                maxOf(1, a.dpPx(1f)),
             )
         }
 
-        val meterTop = a.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        val usedTitleTv = a.text("正在统计缓存占用…", 15f, MainActivity.WHITE).apply {
+        val meterTop = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply { gravity = Gravity.CENTER_VERTICAL }
+        val usedTitleTv = cacheText(a, "正在统计缓存占用…", 15f, 0xfff5f5f7.toInt()).apply {
             setTypeface(null, Typeface.BOLD)
         }
         meterTop.addView(usedTitleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val capBadgeTv = a.text("", 12.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+        val capBadgeTv = cacheText(a, "", 12.5f, TvDesignTokens.TEXT_SECONDARY).apply {
             if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
         }
         meterTop.addView(capBadgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         meterCard.addView(meterTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // Usage progress track
-        val barTrack = FrameLayout(a).apply { background = a.bg(TvDesignTokens.PROGRESS_TRACK, 5f) }
+        val barTrack = FrameLayout(a.asActivity()).apply { background = cacheBg(a, TvDesignTokens.PROGRESS_TRACK, 5f) }
         val barFillBg = GradientDrawable().apply {
             setColor(TvDesignTokens.FOCUS_FILL_PEARL)
-            cornerRadius = a.dp(5f).toFloat()
+            cornerRadius = a.dpPx(5f).toFloat()
         }
-        val barFill = View(a).apply { background = barFillBg }
-        barTrack.addView(barFill, FrameLayout.LayoutParams(a.dp(6f), a.dp(8f)))
-        val barLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(8f)).apply {
-            topMargin = a.dp(8f)
-            bottomMargin = a.dp(8f)
+        val barFill = View(a.asActivity()).apply { background = barFillBg }
+        barTrack.addView(barFill, FrameLayout.LayoutParams(a.dpPx(6f), a.dpPx(8f)))
+        val barLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpPx(8f)).apply {
+            topMargin = a.dpPx(8f)
+            bottomMargin = a.dpPx(8f)
         }
         meterCard.addView(barTrack, barLp)
 
-        val breakdownTv = a.text("", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
-            setLineSpacing(a.dp(2f).toFloat(), 1.08f)
+        val breakdownTv = cacheText(a, "", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
+            setLineSpacing(a.dpPx(2f).toFloat(), 1.08f)
             if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
         }
         meterCard.addView(breakdownTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(meterCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        a.gap(body, 12)
+        cacheGap(a, body, 12)
 
         // 2. Policy Settings (Auto Clean Mode + Cache Limit)
-        val autoSubTv = a.text("", 12.5f, 0xffd1d5db.toInt())
-        val limitSubTv = a.text("", 12.5f, 0xffd1d5db.toInt())
+        val autoSubTv = cacheText(a, "", 12.5f, 0xffd1d5db.toInt())
+        val limitSubTv = cacheText(a, "", 12.5f, 0xffd1d5db.toInt())
         val refreshHolder = arrayOfNulls<Runnable>(1)
 
         body.addView(
@@ -625,43 +626,43 @@ object TvCacheManager {
         )
 
         // 3. Granular Manual Cleanup Buttons
-        val manualHdr = a.text("手动精准清理（保留收藏、观看历史、来源配置与登录状态）", 12f, TvDesignTokens.TEXT_SECONDARY)
+        val manualHdr = cacheText(a, "手动精准清理（保留收藏、观看历史、来源配置与登录状态）", 12f, TvDesignTokens.TEXT_SECONDARY)
         body.addView(manualHdr, rowLp(a, 8))
 
-        val quickRow = a.row().apply {
+        val quickRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply {
             clipChildren = false
             clipToPadding = false
         }
-        val btnAll = a.button("一键清理全部缓存", "cache-clean-all") {
+        val btnAll = a.makeHostButton("一键清理全部缓存", "cache-clean-all") {
             runManualCleanWithRefresh(a, CATEGORY_ALL, refreshHolder, onChanged)
         }
-        val btnImg = a.button("仅清海报剧照", "cache-clean-images") {
+        val btnImg = a.makeHostButton("仅清海报剧照", "cache-clean-images") {
             runManualCleanWithRefresh(a, CATEGORY_IMAGES, refreshHolder, onChanged)
         }
-        val btnSnap = a.button("仅清片单快照", "cache-clean-snaps") {
+        val btnSnap = a.makeHostButton("仅清片单快照", "cache-clean-snaps") {
             runManualCleanWithRefresh(a, CATEGORY_SNAPSHOTS, refreshHolder, onChanged)
         }
-        val btnTemp = a.button("仅清播放临时", "cache-clean-media") {
+        val btnTemp = a.makeHostButton("仅清播放临时", "cache-clean-media") {
             runManualCleanWithRefresh(a, CATEGORY_MEDIA_TEMP, refreshHolder, onChanged)
         }
 
-        val b1 = LinearLayout.LayoutParams(0, a.dp(42f), 1.35f).apply { rightMargin = a.dp(8f) }
+        val b1 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1.35f).apply { rightMargin = a.dpPx(8f) }
         quickRow.addView(btnAll, b1)
-        val b2 = LinearLayout.LayoutParams(0, a.dp(42f), 1f).apply { rightMargin = a.dp(8f) }
+        val b2 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1f).apply { rightMargin = a.dpPx(8f) }
         quickRow.addView(btnImg, b2)
-        val b3 = LinearLayout.LayoutParams(0, a.dp(42f), 1f).apply { rightMargin = a.dp(8f) }
+        val b3 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1f).apply { rightMargin = a.dpPx(8f) }
         quickRow.addView(btnSnap, b3)
-        quickRow.addView(btnTemp, LinearLayout.LayoutParams(0, a.dp(42f), 1f))
+        quickRow.addView(btnTemp, LinearLayout.LayoutParams(0, a.dpPx(42f), 1f))
         body.addView(quickRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         refreshHolder[0] = Runnable {
-            a.worker?.execute {
-                val r = measure(a)
-                val mode = getAutoMode(a)
-                val limitMb = getCacheLimitMb(a)
-                val lastFreed = getLastAutoCleanFreed(a)
-                a.ui.post {
-                    if (a.isFinishing) return@post
+            a.workerExecutor.execute {
+                val r = measure(a.asActivity())
+                val mode = getAutoMode(a.asActivity())
+                val limitMb = getCacheLimitMb(a.asActivity())
+                val lastFreed = getLastAutoCleanFreed(a.asActivity())
+                a.uiHandler.post {
+                    if (!a.isHostAlive()) return@post
                     usedTitleTv.text = "当前已用 ${formatBytes(r.totalBytes)}（${r.fileCount} 个文件）"
                     var ratio = 0f
                     val capText =
@@ -685,7 +686,7 @@ object TvCacheManager {
                         val trackW = barTrack.width
                         if (trackW > 0) {
                             val fillW = max(
-                                if (r.totalBytes > 0L) a.dp(8f) else 0,
+                                if (r.totalBytes > 0L) a.dpPx(8f) else 0,
                                 (trackW * finalRatio).roundToInt()
                             )
                             val flp = barFill.layoutParams as FrameLayout.LayoutParams
@@ -719,48 +720,48 @@ object TvCacheManager {
         refreshHolder[0]?.run()
     }
 
-    private fun rowLp(a: MainActivity, bottomDp: Int): LinearLayout.LayoutParams =
+    private fun rowLp(a: KinoAppHost, bottomDp: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp((bottomDp).toFloat())
+            bottomMargin = a.dpPx((bottomDp).toFloat())
         }
 
     private fun buildPolicyRow(
-        a: MainActivity,
+        a: KinoAppHost,
         title: String,
         valueTv: TextView,
         tag: String,
         onClick: Runnable
     ): View {
-        val row = a.row().apply {
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply {
             this.tag = tag
             isFocusable = true
             isClickable = true
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
+            setPadding(a.dpPx(14f), a.dpPx(11f), a.dpPx(14f), a.dpPx(11f))
         }
         val sld = StateListDrawable()
-        val focused = a.bg(0xe61a1e29.toInt(), 10f).apply { setStroke(maxOf(2, a.dp(2f)), TvDesignTokens.FOCUS_RIM_WHITE) }
-        val normal = a.bg(TvDesignTokens.SURFACE_GLASS_LOW, 10f).apply { setStroke(maxOf(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE) }
+        val focused = cacheBg(a, 0xe61a1e29.toInt(), 10f).apply { setStroke(maxOf(2, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE) }
+        val normal = cacheBg(a, TvDesignTokens.SURFACE_GLASS_LOW, 10f).apply { setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE) }
         sld.addState(intArrayOf(android.R.attr.state_focused), focused)
         sld.addState(intArrayOf(android.R.attr.state_pressed), focused)
         sld.addState(IntArray(0), normal)
         row.background = sld
         UiCompat.setElevation(row, 0f)
 
-        val col = a.vertical()
-        val t = a.text(title, 14f, MainActivity.WHITE).apply { setTypeface(null, Typeface.BOLD) }
+        val col = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
+        val t = cacheText(a, title, 14f, 0xfff5f5f7.toInt()).apply { setTypeface(null, Typeface.BOLD) }
         col.addView(t)
-        valueTv.setPadding(0, a.dp(2f), 0, 0)
+        valueTv.setPadding(0, a.dpPx(2f), 0, 0)
         col.addView(valueTv)
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val arrow = a.text("修改 ›", 13f, TvDesignTokens.TEXT_SECONDARY)
+        val arrow = cacheText(a, "修改 ›", 13f, TvDesignTokens.TEXT_SECONDARY)
         row.addView(arrow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         row.setOnClickListener { onClick.run() }
         return row
     }
 
-    private fun showAutoModePicker(a: MainActivity, onUpdated: Runnable?) {
-        val cur = getAutoMode(a)
+    private fun showAutoModePicker(a: KinoAppHost, onUpdated: Runnable?) {
+        val cur = getAutoMode(a.asActivity())
         var checked = 1
         for (i in AUTO_MODE_VALUES.indices) {
             if (AUTO_MODE_VALUES[i] == cur) {
@@ -773,13 +774,13 @@ object TvCacheManager {
             .setSingleChoiceItems(AUTO_MODE_LABELS, checked) { d, which ->
                 d.dismiss()
                 val next = AUTO_MODE_VALUES[which]
-                setAutoMode(a, next)
-                a.toast("已设置自动清理：${autoModeLabel(next)}")
-                if (next == AUTO_ON_LIMIT && getCacheLimitMb(a) > 0) {
-                    a.worker?.execute {
-                        val trim = enforceLimitNow(a)
-                        a.ui.post {
-                            if (trim.freedBytes > 0L) a.toast(trim.message)
+                setAutoMode(a.asActivity(), next)
+                a.showToast("已设置自动清理：${autoModeLabel(next)}")
+                if (next == AUTO_ON_LIMIT && getCacheLimitMb(a.asActivity()) > 0) {
+                    a.workerExecutor.execute {
+                        val trim = enforceLimitNow(a.asActivity())
+                        a.uiHandler.post {
+                            if (trim.freedBytes > 0L) a.showToast(trim.message)
                             onUpdated?.run()
                         }
                     }
@@ -791,8 +792,8 @@ object TvCacheManager {
             .show()
     }
 
-    private fun showLimitPicker(a: MainActivity, onUpdated: Runnable?) {
-        val cur = getCacheLimitMb(a)
+    private fun showLimitPicker(a: KinoAppHost, onUpdated: Runnable?) {
+        val cur = getCacheLimitMb(a.asActivity())
         var checked = 2
         for (i in LIMIT_MB_VALUES.indices) {
             if (LIMIT_MB_VALUES[i] == cur) {
@@ -805,13 +806,13 @@ object TvCacheManager {
             .setSingleChoiceItems(LIMIT_MB_LABELS, checked) { d, which ->
                 d.dismiss()
                 val nextMb = LIMIT_MB_VALUES[which]
-                setCacheLimitMb(a, nextMb)
-                a.toast("缓存上限已设为：${limitLabel(nextMb)}")
+                setCacheLimitMb(a.asActivity(), nextMb)
+                a.showToast("缓存上限已设为：${limitLabel(nextMb)}")
                 if (nextMb > 0) {
-                    a.worker?.execute {
-                        val trim = enforceLimitNow(a)
-                        a.ui.post {
-                            if (trim.freedBytes > 0L) a.toast(trim.message)
+                    a.workerExecutor.execute {
+                        val trim = enforceLimitNow(a.asActivity())
+                        a.uiHandler.post {
+                            if (trim.freedBytes > 0L) a.showToast(trim.message)
                             onUpdated?.run()
                         }
                     }
@@ -824,19 +825,37 @@ object TvCacheManager {
     }
 
     private fun runManualCleanWithRefresh(
-        a: MainActivity,
+        a: KinoAppHost,
         category: String,
         refreshHolder: Array<Runnable?>?,
         onChanged: Runnable?
     ) {
-        a.worker?.execute {
+        a.workerExecutor.execute {
             val res = cleanManual(a, category)
-            a.ui.post {
-                if (a.isFinishing) return@post
-                a.toast(res.message)
+            a.uiHandler.post {
+                if (!a.isHostAlive()) return@post
+                a.showToast(res.message)
                 refreshHolder?.get(0)?.run()
                 onChanged?.run()
             }
         }
+    }
+
+    private fun cacheBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = host.dpPx(radius).toFloat()
+        }
+
+    private fun cacheText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
+
+    private fun cacheGap(host: KinoAppHost, parent: LinearLayout, dp: Int) {
+        parent.addView(View(host.asActivity()), LinearLayout.LayoutParams(1, host.dpPx(dp.toFloat())))
     }
 }

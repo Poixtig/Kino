@@ -733,17 +733,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     fun show() {
-        if (a.isTvDevice()) {
-            val savedCat = a.prefs?.getString(Prefs.TV_SETTINGS_LAST_CATEGORY, "") ?: ""
-            val initialCatId = TvSettingsRegistry.resolveInitialHomeEntryCategory(savedCat)
-            openTvCategoryById(initialCatId, null, false)
-            return
-        }
-        page("设置", "")
-        link("首页与壁纸", "", "settings-appearance") { open(Runnable(::appearance)) }
-        link("播放与字幕", "", "settings-playback") { open(Runnable(::playback)) }
-        link("搜索与数据", "", "settings-data") { open(Runnable(::data)) }
-        link("软件更新", "", "settings-updates") { open { UpdateScreen(a).show() } }
+        val savedCat = a.prefs?.getString(Prefs.TV_SETTINGS_LAST_CATEGORY, "") ?: ""
+        val initialCatId = TvSettingsRegistry.resolveInitialHomeEntryCategory(savedCat)
+        openTvCategoryById(initialCatId, null, false)
     }
 
     fun openTvCategoryById(
@@ -971,8 +963,8 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             null,
         )
         // 电视端每次进入剧集默认 1.0× 原速（同剧连播保持，返回主页自动重置）
-        if (a.prefs != null && kotlin.math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
-            a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply()
+        if (kotlin.math.abs(com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed - 1f) > 0.001f) {
+            com.poixtig.kino.core.KinoSettingsRepository.setPlaySpeed(a, 1f)
         }
         toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null)
         toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null)
@@ -1101,9 +1093,10 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val dmCfg = DanmuSettingsPanel.loadConfig(a, a.isTvDevice())
         val dmSummary = DanmuSettingsPanel.formatConfigSummary(dmCfg)
         link("弹幕服务与偏好", dmSummary, "setting-danmu-panel", Runnable(::openDanmuPanelFromSettings))
-        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
-        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
-        val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
+        val subCfg = com.poixtig.kino.core.KinoSettingsRepository.current(a)
+        val subSize = subCfg.subtitleSizeSp
+        val subBottom = subCfg.subtitleBottomPct
+        val subStyle = subCfg.subtitleStyle
         link(
             "字幕外观与排版",
             "字号 $subSize · 高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
@@ -1240,7 +1233,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     private fun addUiScaleRow() {
-        val currentPercent = a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100)
+        val currentPercent = com.poixtig.kino.core.KinoSettingsRepository.current(a).uiScalePercent
         link(
             "界面大小",
             "${TvLayoutPolicy.percent(currentPercent)}% · 按钮、文字与图标一起调整",
@@ -1248,7 +1241,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         ) {
             val scaleLabels = arrayOf("标准 · 自动适配", "放大 · 110%", "更大 · 120%")
             val scaleValues = intArrayOf(100, 110, 120)
-            val saved = a.prefs.getInt(Prefs.UI_SCALE_PERCENT, 100)
+            val saved = com.poixtig.kino.core.KinoSettingsRepository.current(a).uiScalePercent
             val curScale =
                 when (saved) {
                     120 -> 2
@@ -1259,7 +1252,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 .setTitle("界面大小")
                 .setMessage("标准会自动适配屏幕分辨率。观看距离较远时可放大；选择后界面重新载入。")
                 .setSingleChoiceItems(scaleLabels, curScale) { _, n ->
-                    a.prefs.edit().putInt(Prefs.UI_SCALE_PERCENT, scaleValues[n]).apply()
+                    com.poixtig.kino.core.KinoSettingsRepository.setUiScalePercent(a, scaleValues[n])
                     a.recreate()
                 }
                 .setNegativeButton("返回", null)
@@ -1351,55 +1344,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     @JvmOverloads
     fun accountAction(action: String, explicitConfigSite: Cms.Site? = null) {
         KinoSettingsAccountRouter.accountAction(this, action, explicitConfigSite)
-    }
-
-    fun appearance() {
-        if (a.isTvDevice()) {
-            openTvCategoryById(TvSettingsRegistry.CAT_APPEARANCE_REMOTE, null, false)
-            return
-        }
-        page("外观与壁纸", "界面按屏幕分辨率自动适配，支持首页封面自适应柔光、自定义柔光渐变与扫码上传壁纸。")
-        appearanceRows()
-    }
-
-    fun appearanceRows() {
-        link("首页壁纸与柔光主题", HomeAmbient.activeBackgroundSummary(a), "settings-wallpaper") {
-            open(Runnable(::wallpaper))
-        }
-        if (a.isTvDevice()) {
-            addTvBackgroundStudioInline(true)
-        }
-        addUiScaleRow()
-        if (a.isTvDevice()) {
-            addDockPositionRow()
-            link("自定义导航栏顺序与名称", TvNavConfig.summaryLabel(a), "setting-tv-nav-custom") {
-                TvNavCustomizeDialog.show(a) { a.refresh() }
-            }
-        }
-        ints(
-            "导航栏字体与按钮大小",
-            Prefs.NAV_SCALE_PERCENT,
-            arrayOf("紧凑 · 85%", "标准 · 100%", "偏大 · 115%", "大号 · 130%", "特大 · 140%"),
-            intArrayOf(85, 100, 115, 130, 140),
-            100,
-        )
-        ints(
-            "每行海报",
-            Prefs.HOME_COLUMNS,
-            arrayOf("最多 5 张 · 舒展", "最多 6 张", "最多 7 张", "最多 8 张"),
-            intArrayOf(5, 6, 7, 8),
-            5,
-        )
-        addGlassTierRow()
-        toggle("遥控焦点轻触音效", Prefs.TV_FOCUS_SOUND, true) {
-            TvFocusSound.invalidateEnabledCache()
-        }
-        toggle("减少透明效果", Prefs.REDUCED_TRANSPARENCY, false) {
-            GlassworkSurface.invalidateBackdrop(a.root)
-        }
-        toggle("减少动态效果", Prefs.REDUCED, false) {
-            a.reduced = a.prefs.getBoolean(Prefs.REDUCED, false)
-        }
     }
 
     fun applyTvBackgroundMode(mode: Int) {
@@ -1524,291 +1468,12 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         TvAppearanceStudioSupport.wallpaper(this)
     }
 
-    fun playback() {
-        if (a.isTvDevice()) {
-            openTvCategoryById(TvSettingsRegistry.CAT_PLAYBACK, null, false)
-            return
-        }
-        page("播放与字幕", "作为之后播放的默认设置；播放界面中仍可随时调整。")
-        playbackRows()
-    }
-
-    fun playbackRows() {
-        if (a.isTvDevice()) {
-            ints(
-                "播放界面样式",
-                Prefs.TV_PLAYER_STYLE,
-                arrayOf("极简无框影院（默认）", "专业双层无大框仪表面板"),
-                intArrayOf(0, 1),
-                0,
-            )
-            val modernPlayerStyle = a.prefs.getInt(Prefs.TV_PLAYER_STYLE, 0) == 0
-            link(
-                "播放工具条按钮顺序",
-                TvPlayerToolbarOrder.settingsSummary(
-                    a.prefs.getString(Prefs.TV_PLAYER_TOOLBAR_ORDER, ""),
-                    modernPlayerStyle,
-                ),
-                "setting-" + Prefs.TV_PLAYER_TOOLBAR_ORDER,
-                Runnable(::showTvToolbarOrderDialog),
-            )
-        }
-        ints(
-            "画面输出",
-            Prefs.VIDEO_OUTPUT,
-            arrayOf("保真输出 · HDR 与流畅度优先", "兼容输出 · 支持应用内调色"),
-            intArrayOf(0, 1),
-            0,
-        )
-        ints(
-            "播放器",
-            Prefs.PLAYER_ENGINE,
-            arrayOf(
-                "Exo (Media3 · 默认)",
-                "MPV 高画质 (libmpv · HDR / Anime4K / ASS)",
-                "IJK 兼容模式 (Media3 + FFmpeg)",
-                "系统播放器",
-            ),
-            intArrayOf(0, 3, 2, 1),
-            0,
-        )
-        ints("解码方式", Prefs.DECODER_MODE, arrayOf("自动", "硬件解码", "软件解码优先"), intArrayOf(0, 1, 2), 0)
-        toggle("4K HDR 隧道模式", Prefs.TUNNELED_PLAYBACK, false, null)
-        toggle("MPV HDR 自动峰值色调映射 (libplacebo)", Prefs.HDR_TONE_MAPPING, true, null)
-        toggle("MPV Anime4K 实时超分滤镜", Prefs.ANIME4K_ENABLED, false, null)
-        toggle("HLS 伪装分片实时修正代理", Prefs.HLS_PROXY_ENABLED, true, null)
-        toggle("去除 m3u8 插播广告", "自动识别并跳过点播 m3u8 中混入的异源插播广告片段", Prefs.HLS_AD_STRIP, true, null)
-        ints(
-            "直链本地分块缓存",
-            Prefs.MEDIA_CACHE_MB,
-            arrayOf("关闭", "128 MB", "256 MB（默认）", "512 MB", "1024 MB"),
-            intArrayOf(0, 128, 256, 512, 1024),
-            256,
-        )
-        ints(
-            "网盘传输模式",
-            Prefs.NETDISK_TRANSPORT_MODE,
-            arrayOf("自动（默认 · 自适应稳健/冲刺）", "稳健（6 通道 · 512 KiB）", "冲刺（8 通道 · 1 MiB）"),
-            intArrayOf(0, 1, 2),
-            0,
-        )
-        toggle("Rust 高速流媒体引擎（实验 · 异常自动回退）", Prefs.RUST_STREAM_ENGINE, false, null)
-        ints("人声与响度增益", Prefs.LOUDNESS_BOOST, arrayOf("关闭", "+4 dB", "+8 dB", "+12 dB"), intArrayOf(0, 4, 8, 12), 0)
-        toggle("异步 JS 源 WebView 兜底引擎", Prefs.WEBVIEW_JS_FALLBACK, true) { a.closeEngines() }
-        toggle("优先使用兼容音频解码", Prefs.SOFTWARE_AUDIO, false, null)
-        toggle("优先选择 AAC 音轨", Prefs.PREFER_AAC, false, null)
-        link("解码组件", "查看本机已加载的音频与视频扩展", "settings-decoders") { open(Runnable(::decoders)) }
-        ints(
-            "画面比例",
-            Prefs.ASPECT,
-            arrayOf("适应", "铺满", "16:9", "4:3", "裁切填充"),
-            intArrayOf(0, 1, 2, 3, 4),
-            0,
-        )
-        ints(
-            "网络缓冲",
-            Prefs.BUFFER_SECONDS,
-            arrayOf("50 秒（默认 · 均衡）", "100 秒 · 弱网预载", "150 秒 · 极限抗抖（受内存上限约束）"),
-            intArrayOf(50, 100, 150),
-            50,
-        )
-        link("默认速度", "${a.prefs.getFloat(Prefs.PLAY_SPEED, 1f)}×", "setting-play_speed") {
-            if (a.prefs != null && kotlin.math.abs(a.prefs.getFloat(Prefs.PLAY_SPEED, 1f) - 1f) > 0.001f) {
-                a.prefs.edit().putFloat(Prefs.PLAY_SPEED, 1f).apply()
-            }
-            AppDialog.Builder(a)
-                .setTitle("默认倍速说明")
-                .setMessage(
-                    "电视端每次从主页或新剧集进入均默认 1.0× 原速播放；播放中调节的倍速仅在同一部剧连续选集播放时保持，返回主页或切换其他剧集后自动重置为 1.0×。",
-                )
-                .setPositiveButton("知道了", null)
-                .show()
-        }
-        toggle("内核预热", "启动后后台预加载解码与原盘代理，加快首帧起播", Prefs.PLAYER_PREWARM, true, null)
-        toggle("进详情页自动播放", "进入详情页加载剧集后自动开始续播或第 1 集", Prefs.AUTO_PLAY_DETAIL, false, null)
-        toggle("自动播放下一集", Prefs.AUTO_NEXT, true, null)
-        toggle("播放中右上角显示进度与时间", Prefs.TV_PLAYER_TOP_RIGHT_HUD, true, null)
-        link(
-            "起播画质规格提示",
-            if (PlayerHudPrefs.isStartSpecHudEnabled(a)) "开启" else "关闭",
-            "setting-" + PlayerHudPrefs.KEY_START_SPEC_HUD,
-        ) {
-            PlayerHudPrefs.setStartSpecHudEnabled(a, !PlayerHudPrefs.isStartSpecHudEnabled(a))
-            a.refresh()
-        }
-        link(
-            "播放中底部细进度条",
-            if (PlayerHudPrefs.isSlimProgressEnabled(a)) "开启" else "关闭",
-            "setting-" + PlayerHudPrefs.KEY_SLIM_PROGRESS,
-        ) {
-            PlayerHudPrefs.setSlimProgressEnabled(a, !PlayerHudPrefs.isSlimProgressEnabled(a))
-            a.refresh()
-        }
-        link(
-            "跳过片头片尾",
-            buildSkipSettingsSummary(),
-            "setting-" + Prefs.VIDEO_SKIP_RECORDS,
-            Runnable(::showUnifiedSkipSettingsMenu),
-        )
-        ints("循环", Prefs.REPEAT_MODE, arrayOf("关闭", "单集循环", "列表循环"), intArrayOf(0, 1, 2), 0)
-        val subSize = Prefs.clampSubtitleSize(a.prefs.getInt(Prefs.SUBTITLE_SIZE, SubtitleOverlayView.DEFAULT_SIZE))
-        val subBottom = Prefs.clampSubtitleBottom(a.prefs.getInt(Prefs.SUBTITLE_BOTTOM, SubtitleOverlayView.DEFAULT_BOTTOM_DP))
-        val subStyle = Prefs.clampSubtitleStyle(a.prefs.getInt(Prefs.SUBTITLE_STYLE, 0))
-        link(
-            if (a.isTvDevice()) "字幕外观与排版" else "字幕外观与排版（双指缩放 · 按住拖拽）",
-            "字号 $subSize · 高度 ${subBottom}dp · ${SubtitleOverlayView.STYLE_LABELS[subStyle]}",
-            "setting-" + Prefs.SUBTITLE_SIZE,
-        ) {
-            PlaybackControls.showSubtitleAdjuster(a, null) { a.refresh() }
-        }
-        ints(
-            "自动音轨偏好",
-            Prefs.AUDIO_TRACK_PREFERENCE,
-            arrayOf("智能原声（优先影片原声，避开解说音轨）", "优先中文 / 国语", "优先原声 / 片源默认"),
-            intArrayOf(0, 1, 2),
-            0,
-        )
-        toggle("自动加载来源弹幕", Prefs.DANMAKU_DEFAULT, true, null)
-        val dmCfg = DanmuSettingsPanel.loadConfig(a, a.isTvDevice())
-        val dmSummary = DanmuSettingsPanel.formatConfigSummary(dmCfg)
-        link("弹幕设置", dmSummary, "setting-danmu-panel", Runnable(::openDanmuPanelFromSettings))
-        ints("画面色彩", Prefs.PICTURE_EFFECT, arrayOf("原始", "明亮", "影院", "柔和"), intArrayOf(0, 1, 2, 3), 0)
-        ints("音效", Prefs.AUDIO_EFFECT, arrayOf("原声", "影院", "人声清晰", "柔和低音"), intArrayOf(0, 1, 2, 3), 0)
-        a.paragraph(
-            "有画无声时可开启「兼容音频解码」（保留视频硬解）；旧电视或回音壁播多声道无声时可开启「AAC 优先」。播放界面内的字幕按钮支持在线搜字幕与本地导入。",
-        )
-    }
-
     fun showTvToolbarOrderDialog() {
         TvToolbarOrderDialog.showTvToolbarOrderDialog(a)
     }
 
     fun showTvToolbarOrderDialogForPlayer(onApplied: Runnable?, onBackToMore: Runnable?) {
         TvToolbarOrderDialog.showTvToolbarOrderDialogForPlayer(a, onApplied, onBackToMore)
-    }
-
-    fun data() {
-        page("搜索与数据", "搜索默认识别首拼和全拼，并检索配置中全部可搜索来源。")
-        contentRows()
-        backupRows()
-    }
-
-    fun content() {
-        if (a.isTvDevice()) {
-            openTvCategoryById(TvSettingsRegistry.CAT_SOURCES, null, false)
-            return
-        }
-        page("内容与连接", "搜索默认识别首拼和全拼，并检索配置中全部可搜索来源。")
-        contentRows()
-    }
-
-    fun backup() {
-        if (a.isTvDevice()) {
-            openTvCategoryById(TvSettingsRegistry.CAT_DATA_SYNC, null, false)
-            return
-        }
-        page("数据与备份", "管理同步、备份和本机记录。")
-        backupRows()
-    }
-
-    fun contentRows() {
-        ints(
-            "同时搜索的来源数",
-            Prefs.SEARCH_THREADS,
-            arrayOf("2 个 · 轻量", "4 个 · 均衡", "6 个 · 快速", "8 个 · 极速"),
-            intArrayOf(2, 4, 6, 8),
-            8,
-        )
-        ints(
-            "单个来源等待时间",
-            Prefs.SEARCH_TIMEOUT,
-            arrayOf("6 秒 · 极速", "10 秒 · 均衡", "20 秒 · 宽松", "30 秒"),
-            intArrayOf(6, 10, 20, 30),
-            10,
-        )
-        link(
-            "导入或更新配置源",
-            if (a.isTvDevice()) {
-                "手机扫码、遥控输入或本地包（支持多行地址自动分组）"
-            } else {
-                "剪贴板粘贴、网址输入或本地包 (.json/.js/.py/.zip)"
-            },
-            "settings-import",
-        ) {
-            a.importDialog()
-        }
-        if (a.isTvDevice()) {
-            link("已添加源与线路管理", "切换订阅、多源合并自动分组或管理线路", "settings-source-manager") {
-                a.chooseOrImport()
-            }
-        }
-        toggle("导入的订阅源每天自动更新", Prefs.SUBSCRIPTION_AUTO_UPDATE, true, null)
-        link(
-            "立即刷新全部订阅源",
-            SourceController.subscriptionAutoUpdateSummary(a),
-            "settings-refresh-subs",
-        ) {
-            SourceController.runDailyAutoUpdateIfNeeded(a, true)
-        }
-        link("导入或管理电视直播源", "支持叠加多份 M3U / TXT / JSON 源与组播单播配置", "settings-live-import") {
-            SourceController.showLiveImportDialog(a)
-        }
-        val udpxyAddr = a.prefs.getString(Prefs.LIVE_UDPXY_URL, "") ?: ""
-        link(
-            "组播转单播网关 (udpxy)",
-            if (udpxyAddr.isEmpty()) {
-                "配置路由器 udpxy / rtp2httpd 地址播放原画 1080i50 / 4K 组播源"
-            } else {
-                "当前：$udpxyAddr"
-            },
-            "settings-live-udpxy",
-        ) {
-            SourceController.showUdpxyDialog(a)
-        }
-        val epgAddr = a.prefs.getString(Prefs.LIVE_EPG_URL, "") ?: ""
-        link(
-            "自定义 XMLTV 节目单 (EPG)",
-            if (epgAddr.isEmpty()) "支持 .xml / .xml.gz 节目单与回看时移（默认读取列表 x-tvg-url）" else "当前：$epgAddr",
-            "settings-live-epg",
-        ) {
-            SourceController.showEpgDialog(a)
-        }
-        toggle("直播优先最高画质与 IPv6", Prefs.LIVE_HIGH_QUALITY, true, null)
-        toggle("跨源同名频道智能聚合", Prefs.LIVE_MERGE_SOURCES, true, null)
-        if (a.config != null && a.config!!.depots.length() > 1) {
-            link(
-                "切换影视仓线路",
-                "当前订阅包含 ${a.config!!.depots.length()} 个子仓库，点击切换",
-                "settings-depots",
-            ) {
-                SourcePicker.showWarehouses(a)
-            }
-        }
-        toggle("启用来源扩展", Prefs.EXPERIMENTAL_CSP, true) { a.closeEngines() }
-        toggle("仅允许 HTTPS 插件", Prefs.ONLY_ALLOW_HTTPS_PLUGINS, false) { a.closeEngines() }
-        link("网盘与账号", "网盘扫码登录、凭据与网盘顺序（由配置提供）", "settings-accounts") {
-            AccountPanel.show(a, null)
-        }
-        link("挂载 AList 网盘 / 媒体库", AlistAccounts.statusSummary(a), "settings-alist-mount") {
-            AlistAccounts.openManager(a) { a.refresh() }
-        }
-        link("存储权限（网盘扫码 Cookie 保存）", a.storagePermissionStatusText(), "settings-storage-permission") {
-            if (Build.VERSION.SDK_INT >= 30) {
-                a.openTvStoragePermissionSettings()
-            } else {
-                a.requestRuntimeStoragePermission { a.refresh() }
-            }
-        }
-        link("TMDB 高清剧照与官方艺术字", TvTmdbArtworkClient.statusSummary(a), "settings-tmdb-artwork") {
-            TvTmdbArtworkClient.showSettingsDialog(a) { a.refresh() }
-        }
-        link("MDBList 多元评分", TvMdbListClient.statusSummary(a), "settings-mdblist-ratings") {
-            TvMdbListClient.showSettingsDialog(a) { a.refresh() }
-        }
-    }
-
-    fun backupRows() {
-        SettingsScreenDriveAndWallpaperSupport.backupRows(this)
     }
 
     fun confirm(title: String, action: Runnable) {

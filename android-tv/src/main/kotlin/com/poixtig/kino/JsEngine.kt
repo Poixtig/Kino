@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoExecutors
 import android.app.Application
 import android.content.SharedPreferences
 import android.text.TextUtils
@@ -26,7 +27,6 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.CookieManager
 import java.net.CookiePolicy
-import java.net.HttpURLConnection
 import java.net.MalformedURLException
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -101,9 +101,7 @@ class JsEngine @JvmOverloads constructor(
 
     private val proxyKey: String = UUID.randomUUID().toString().replace("-", "")
     private val storage: SharedPreferences
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "movie-js-source").apply { isDaemon = true }
-    }
+    private val executor: ExecutorService = KinoExecutors.newSingleThreadPool("movie-js-source")
     private val modules = HashMap<String, String>()
     private val approvedExt: Any?
     private val approvedNetdiskCredentials: Map<String, String>
@@ -1150,13 +1148,12 @@ class JsEngine @JvmOverloads constructor(
             return if (end == s.length) s else s.substring(0, end)
         }
 
-        private fun createRequestTimeouts(): ScheduledThreadPoolExecutor {
-            return ScheduledThreadPoolExecutor(1) { r ->
-                Thread(r, "movie-catvod-http-deadline").apply { isDaemon = true }
-            }.apply {
-                removeOnCancelPolicy = true
-            }
-        }
+        private fun createRequestTimeouts(): ScheduledThreadPoolExecutor =
+            KinoExecutors.newScheduledPool(
+                namePrefix = "movie-catvod-http-deadline",
+                coreThreads = 1,
+                removeOnCancel = true,
+            )
 
         @JvmStatic
         fun isQuickJsBytecode(source: String?): Boolean {

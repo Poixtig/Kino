@@ -29,6 +29,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlin.math.max
 import kotlin.math.min
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * TV remote input helper: adapts [EditText] controls for D-pad navigation, attaches a crisp
@@ -178,12 +179,12 @@ internal object TvQrInputHelper {
     }
 
     @JvmStatic
-    fun wrap(a: MainActivity?, input: EditText?, fieldLabel: String?): View? =
+    fun wrap(a: KinoAppHost?, input: EditText?, fieldLabel: String?): View? =
         wrap(a, input, fieldLabel, false, false, false, null)
 
     @JvmStatic
     fun wrap(
-        a: MainActivity?,
+        a: KinoAppHost?,
         input: EditText?,
         fieldLabel: String?,
         multiline: Boolean,
@@ -194,7 +195,7 @@ internal object TvQrInputHelper {
 
     @JvmStatic
     fun wrapWithFileUpload(
-        a: MainActivity?,
+        a: KinoAppHost?,
         input: EditText?,
         fieldLabel: String?,
         multiline: Boolean,
@@ -205,7 +206,7 @@ internal object TvQrInputHelper {
     ): View? = wrapInternal(a, input, fieldLabel, multiline, false, false, null, fileAccept, fileHint, fileListener, onFileImported)
 
     private fun wrapInternal(
-        a: MainActivity?,
+        a: KinoAppHost?,
         input: EditText?,
         fieldLabel: String?,
         multiline: Boolean,
@@ -219,14 +220,14 @@ internal object TvQrInputHelper {
     ): View? {
         if (a == null || input == null) return input
         adaptEditTextForTv(a, input)
-        val row = a.row()
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         row.tag = TAG_WRAPPED_INPUT
         row.gravity = if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL
         row.clipChildren = false
         row.clipToPadding = false
         row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        val btnSize = a.dp(40f)
+        val btnSize = a.dpPx(40f)
         val qrBtn = buildQrIconButton(a, TAG_QR_BUTTON, "扫码输入${if (fieldLabel == null) "" else " $fieldLabel"}")
         qrBtn.setOnClickListener {
             showFieldBubble(
@@ -235,14 +236,14 @@ internal object TvQrInputHelper {
             )
         }
         val qrLp = LinearLayout.LayoutParams(btnSize, btnSize)
-        qrLp.leftMargin = a.dp(8f)
-        if (multiline) qrLp.topMargin = a.dp(2f)
+        qrLp.leftMargin = a.dpPx(8f)
+        if (multiline) qrLp.topMargin = a.dpPx(2f)
         row.addView(qrBtn, qrLp)
         return row
     }
 
     @JvmStatic
-    fun attachToExistingPluginEditText(a: MainActivity?, input: EditText?) {
+    fun attachToExistingPluginEditText(a: KinoAppHost?, input: EditText?) {
         if (a == null || input == null) return
         if (java.lang.Boolean.TRUE == input.getTag(AppDialog.TAG_EDIT_STYLED)) return
         val ll = input.parent as? LinearLayout ?: return
@@ -270,9 +271,9 @@ internal object TvQrInputHelper {
             }
             val qrBtn = buildQrIconButton(a, TAG_QR_BUTTON, "扫码输入")
             qrBtn.setOnClickListener { showFieldBubble(a, qrBtn, input, label, multiline, password, false, null) }
-            val qrLp = LinearLayout.LayoutParams(a.dp(40f), a.dp(40f))
-            qrLp.leftMargin = a.dp(6f)
-            qrLp.rightMargin = a.dp(6f)
+            val qrLp = LinearLayout.LayoutParams(a.dpPx(40f), a.dpPx(40f))
+            qrLp.leftMargin = a.dpPx(6f)
+            qrLp.rightMargin = a.dpPx(6f)
             qrLp.gravity = Gravity.CENTER_VERTICAL
             ll.addView(qrBtn, idx + 1, qrLp)
             return
@@ -284,7 +285,7 @@ internal object TvQrInputHelper {
         val oldLp = input.layoutParams
         ll.removeViewAt(idx)
 
-        val row = a.row()
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         row.tag = TAG_WRAPPED_INPUT
         row.gravity = if (multiline) Gravity.TOP else Gravity.CENTER_VERTICAL
         row.clipChildren = false
@@ -293,8 +294,8 @@ internal object TvQrInputHelper {
 
         val qrBtn = buildQrIconButton(a, TAG_QR_BUTTON, "扫码输入")
         qrBtn.setOnClickListener { showFieldBubble(a, qrBtn, input, label, multiline, password, false, null) }
-        val qrLp = LinearLayout.LayoutParams(a.dp(40f), a.dp(40f))
-        qrLp.leftMargin = a.dp(8f)
+        val qrLp = LinearLayout.LayoutParams(a.dpPx(40f), a.dpPx(40f))
+        qrLp.leftMargin = a.dpPx(8f)
         row.addView(qrBtn, qrLp)
 
         val wrapLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -305,23 +306,23 @@ internal object TvQrInputHelper {
     }
 
     @JvmStatic
-    fun showLanConfigQrDialog(a: MainActivity?, title: String?, lanUrl: String?) {
-        if (a == null || a.isFinishing || lanUrl.isNullOrEmpty()) return
-        val box = a.vertical()
+    fun showLanConfigQrDialog(a: KinoAppHost?, title: String?, lanUrl: String?) {
+        if (a == null || !a.isHostAlive() || lanUrl.isNullOrEmpty()) return
+        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         box.gravity = Gravity.CENTER_HORIZONTAL
-        val tip = a.text("请确保手机同 Wi-Fi 且关闭 VPN 后扫码打开：\n$lanUrl", 13f, 0xffd0d6e2.toInt())
+        val tip = qrText(a, "请确保手机同 Wi-Fi 且关闭 VPN 后扫码打开：\n$lanUrl", 13f, 0xffd0d6e2.toInt())
         tip.gravity = Gravity.CENTER
-        tip.setPadding(0, 0, 0, a.dp(12f))
+        tip.setPadding(0, 0, 0, a.dpPx(12f))
         box.addView(tip)
 
-        val sz = a.dp(if (a.isTvDevice()) 172f else 196f)
-        val iv = ImageView(a)
+        val sz = a.dpPx(if (a.isTvMode()) 172f else 196f)
+        val iv = ImageView(a.asActivity())
         iv.scaleType = ImageView.ScaleType.FIT_CENTER
         val frame = GradientDrawable()
         frame.setColor(Color.WHITE)
-        frame.cornerRadius = a.dp(14f).toFloat()
+        frame.cornerRadius = a.dpPx(14f).toFloat()
         iv.background = frame
-        val pad = a.dp(8f)
+        val pad = a.dpPx(8f)
         iv.setPadding(pad, pad, pad, pad)
         try {
             iv.setImageBitmap(renderQrBitmap(lanUrl, sz))
@@ -337,7 +338,7 @@ internal object TvQrInputHelper {
     }
 
     @JvmStatic
-    fun adaptEditTextForTv(a: MainActivity?, input: EditText?) {
+    fun adaptEditTextForTv(a: KinoAppHost?, input: EditText?) {
         if (a == null || input == null) return
         UiCompat.setDefaultFocusHighlightEnabled(input, false)
         UiCompat.setShowSoftInputOnFocus(input, false)
@@ -347,7 +348,7 @@ internal object TvQrInputHelper {
             UiCompat.setShowSoftInputOnFocus(input, true)
             input.requestFocus()
             try {
-                val imm = a.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                val imm = a.asActivity().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
             } catch (_: Throwable) {
             }
@@ -360,15 +361,15 @@ internal object TvQrInputHelper {
             } else {
                 FocusMotion.style(
                     a, input, focused, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.SURFACE_GLASS_HIGH,
-                    12, MainActivity.WHITE, MainActivity.WHITE, true, 1.005f
+                    12, 0xfff5f5f7.toInt(), 0xfff5f5f7.toInt(), true, 1.005f
                 )
             }
         }
     }
 
     @JvmStatic
-    fun buildQrIconButton(a: MainActivity, tag: String?, contentDescription: String?): View {
-        val iconBtn = object : View(a) {
+    fun buildQrIconButton(a: KinoAppHost, tag: String?, contentDescription: String?): View {
+        val iconBtn = object : View(a.asActivity()) {
             private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             private val box = RectF()
@@ -426,22 +427,22 @@ internal object TvQrInputHelper {
         iconBtn.isClickable = true
         UiCompat.setDefaultFocusHighlightEnabled(iconBtn, false)
         iconBtn.elevation = 0f
-        iconBtn.background = TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(10f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
-        a.pressFeedback(iconBtn)
+        iconBtn.background = TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dpPx(10f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dpPx(1f)))
+        a.attachPressFeedback(iconBtn)
         iconBtn.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             FocusMotion.unclipAncestors(iconBtn)
             TvSurface.applyRounded(
                 iconBtn,
                 if (focused) TvDesignTokens.FOCUS_FILL_PEARL else TvDesignTokens.SURFACE_GLASS_LOW,
-                a.dp(10f).toFloat(),
+                a.dpPx(10f).toFloat(),
                 if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-                if (focused) maxOf(2, a.dp(2f)) else maxOf(1, a.dp(1f))
+                if (focused) maxOf(2, a.dpPx(2f)) else maxOf(1, a.dpPx(1f))
             )
-            UiCompat.setElevation(iconBtn, if (focused) a.dp(6f).toFloat() else 0f)
+            UiCompat.setElevation(iconBtn, if (focused) a.dpPx(6f).toFloat() else 0f)
             iconBtn.animate()
                 .scaleX(if (focused) 1.07f else 1f)
                 .scaleY(if (focused) 1.07f else 1f)
-                .setDuration(if (a.reduced) 0 else 120)
+                .setDuration(if (a.isReducedMotion) 0 else 120)
                 .start()
             iconBtn.invalidate()
         }
@@ -450,7 +451,7 @@ internal object TvQrInputHelper {
 
     @JvmStatic
     fun showFieldBubble(
-        a: MainActivity?,
+        a: KinoAppHost?,
         anchor: View?,
         targetInput: EditText?,
         fieldLabel: String?,
@@ -464,7 +465,7 @@ internal object TvQrInputHelper {
 
     @JvmStatic
     fun showFieldBubble(
-        a: MainActivity?,
+        a: KinoAppHost?,
         anchor: View?,
         targetInput: EditText?,
         fieldLabel: String?,
@@ -477,7 +478,7 @@ internal object TvQrInputHelper {
         fileListener: RemoteInputServer.FileListener?,
         onFileImported: Runnable?
     ) {
-        if (a == null || anchor == null || targetInput == null || a.isFinishing) return
+        if (a == null || anchor == null || targetInput == null || !a.isHostAlive()) return
         val cur = activeBubble
         if (cur != null && cur.anchor === anchor && !cur.dismissed) {
             dismissActive()
@@ -498,13 +499,13 @@ internal object TvQrInputHelper {
             val wrappedFileHandler = fileListener?.let { fl ->
                 RemoteInputServer.FileListener { fileName, data ->
                     val resultMsg = fl.onFile(fileName, data)
-                    a.ui.post {
-                        if (a.isFinishing) return@post
+                    a.uiHandler.post {
+                        if (!a.isHostAlive()) return@post
                         statusHolder[0]?.let {
                             it.text = if (!resultMsg.isNullOrEmpty()) "✓ $resultMsg" else "✓ 文件已导入"
                             it.setTextColor(0xFFF2F4F8.toInt())
                         }
-                        a.ui.postDelayed({
+                        a.uiHandler.postDelayed({
                             bubbleRef[0]?.close()
                             onFileImported?.run()
                         }, 450L)
@@ -513,8 +514,8 @@ internal object TvQrInputHelper {
                 }
             }
             val textDelivery = KinoCompanionServer.PromptHandler { text, clear ->
-                a.ui.post {
-                    if (a.isFinishing) return@post
+                a.uiHandler.post {
+                    if (!a.isHostAlive()) return@post
                     val next = if (clear || text == null) "" else text
                     targetInput.setText(next)
                     targetInput.setSelection(next.length)
@@ -522,10 +523,10 @@ internal object TvQrInputHelper {
                         it.text = if (clear) "✓ 已清空" else "✓ 已填入输入框"
                         it.setTextColor(0xFFF2F4F8.toInt())
                     }
-                    a.toast(if (clear) "已清空输入内容" else "已接收手机同步输入")
+                    a.showToast(if (clear) "已清空输入内容" else "已接收手机同步输入")
                     onSubmitted?.run()
                     if (!clear) {
-                        a.ui.postDelayed({
+                        a.uiHandler.postDelayed({
                             bubbleRef[0]?.close()
                             targetInput.requestFocus()
                         }, 350L)
@@ -534,7 +535,7 @@ internal object TvQrInputHelper {
             }
             if (!KinoCompanionServer.isRunning()) {
                 try {
-                    KinoCompanionServer.start(a)
+                    a.ensureCompanionServerStarted()
                 } catch (_: Throwable) {
                 }
             }
@@ -562,13 +563,13 @@ internal object TvQrInputHelper {
             showAnchoredBubble(a, anchor, label, url, bubbleHint, false, server, statusHolder, bubbleRef)
             if (routeToken.isNotEmpty()) bubbleRef[0]?.companionRouteToken = routeToken
         } catch (_: Exception) {
-            a.toast("未检测到局域网连接，请确认电视已连网")
+            a.showToast("未检测到局域网连接，请确认电视已连网")
         }
     }
 
     @JvmStatic
-    fun showSearchBubble(a: MainActivity?, anchor: View?, url: String?) {
-        if (a == null || anchor == null || url.isNullOrEmpty() || a.isFinishing) return
+    fun showSearchBubble(a: KinoAppHost?, anchor: View?, url: String?) {
+        if (a == null || anchor == null || url.isNullOrEmpty() || !a.isHostAlive()) return
         val cur = activeBubble
         if (cur != null && cur.anchor === anchor && !cur.dismissed) {
             dismissActive()
@@ -581,13 +582,13 @@ internal object TvQrInputHelper {
                 true, null, arrayOfNulls(1), arrayOfNulls(1)
             )
         } catch (_: Exception) {
-            a.toast("无法生成扫码气泡，请稍后重试")
+            a.showToast("无法生成扫码气泡，请稍后重试")
         }
     }
 
     @Throws(Exception::class)
     private fun showAnchoredBubble(
-        a: MainActivity,
+        a: KinoAppHost,
         anchor: View,
         title: String,
         url: String,
@@ -599,38 +600,38 @@ internal object TvQrInputHelper {
     ) {
         val loc = IntArray(2)
         anchor.getLocationOnScreen(loc)
-        val anchorW = if (anchor.width > 0) anchor.width else a.dp(40f)
-        val anchorH = if (anchor.height > 0) anchor.height else a.dp(40f)
+        val anchorW = if (anchor.width > 0) anchor.width else a.dpPx(40f)
+        val anchorH = if (anchor.height > 0) anchor.height else a.dpPx(40f)
         val visibleRect = Rect()
-        a.window?.decorView?.getWindowVisibleDisplayFrame(visibleRect)
+        a.asActivity().window?.decorView?.getWindowVisibleDisplayFrame(visibleRect)
         val screenW = if (visibleRect.width() > 0) {
-            min(a.windowWidth(), visibleRect.width())
+            min(a.hostWindowWidth(), visibleRect.width())
         } else {
-            max(a.windowWidth(), a.resources.displayMetrics.widthPixels)
+            max(a.hostWindowWidth(), a.asActivity().resources.displayMetrics.widthPixels)
         }
         val screenH = if (visibleRect.height() > 0) {
-            min(a.windowHeight(), visibleRect.height())
+            min(a.hostWindowHeight(), visibleRect.height())
         } else {
-            max(a.windowHeight(), a.resources.displayMetrics.heightPixels)
+            max(a.hostWindowHeight(), a.asActivity().resources.displayMetrics.heightPixels)
         }
-        val marginPx = a.dp(14f)
-        val availW = max(a.dp(150f), screenW - marginPx * 2)
-        val availH = max(a.dp(140f), screenH - marginPx * 2)
-        val qrPx = min(a.dp(146f), max(a.dp(104f), min(availW - a.dp(42f), availH - a.dp(110f))))
-        val qrBoxPx = qrPx + a.dp(14f)
-        val bubbleContentW = min(a.dp(224f), max(qrBoxPx + a.dp(24f), availW - a.dp(12f)))
-        val arrowDepth = a.dp(9f)
-        val padH = a.dp(14f)
-        val padV = a.dp(12f)
-        val estBubbleH = qrBoxPx + a.dp(98f) + arrowDepth
+        val marginPx = a.dpPx(14f)
+        val availW = max(a.dpPx(150f), screenW - marginPx * 2)
+        val availH = max(a.dpPx(140f), screenH - marginPx * 2)
+        val qrPx = min(a.dpPx(146f), max(a.dpPx(104f), min(availW - a.dpPx(42f), availH - a.dpPx(110f))))
+        val qrBoxPx = qrPx + a.dpPx(14f)
+        val bubbleContentW = min(a.dpPx(224f), max(qrBoxPx + a.dpPx(24f), availW - a.dpPx(12f)))
+        val arrowDepth = a.dpPx(9f)
+        val padH = a.dpPx(14f)
+        val padV = a.dpPx(12f)
+        val estBubbleH = qrBoxPx + a.dpPx(98f) + arrowDepth
         val estBubbleW = bubbleContentW + if (preferSide) arrowDepth else 0
 
         val placement = computeBubblePlacement(
             loc[0], loc[1], anchorW, anchorH, estBubbleW, estBubbleH,
-            screenW, screenH, marginPx, a.dp(4f), a.dp(24f), preferSide
+            screenW, screenH, marginPx, a.dpPx(4f), a.dpPx(24f), preferSide
         )
 
-        val card = BubbleCardView(a, placement.pointerEdge, placement.pointerOffsetPx, arrowDepth, a.dp(16f))
+        val card = BubbleCardView(a.asActivity(), placement.pointerEdge, placement.pointerOffsetPx, arrowDepth, a.dpPx(16f))
         card.tag = TAG_QR_BUBBLE
         card.orientation = LinearLayout.VERTICAL
         card.gravity = Gravity.CENTER_HORIZONTAL
@@ -641,7 +642,7 @@ internal object TvQrInputHelper {
             padV + if (placement.pointerEdge == EDGE_BOTTOM) arrowDepth else 0
         )
 
-        val titleView = a.text(title, 13f, MainActivity.WHITE)
+        val titleView = qrText(a, title, 13f, 0xfff5f5f7.toInt())
         titleView.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         titleView.isSingleLine = true
         titleView.ellipsize = TextUtils.TruncateAt.END
@@ -649,34 +650,34 @@ internal object TvQrInputHelper {
         titleView.maxWidth = bubbleContentW - padH * 2
         card.addView(titleView, LinearLayout.LayoutParams(-2, -2))
 
-        val qrImg = ImageView(a)
+        val qrImg = ImageView(a.asActivity())
         qrImg.tag = "tv-qr-bubble-image"
         qrImg.contentDescription = title
         qrImg.setImageBitmap(renderQrBitmap(url, qrPx))
-        val qrPad = a.dp(7f)
+        val qrPad = a.dpPx(7f)
         qrImg.setPadding(qrPad, qrPad, qrPad, qrPad)
-        qrImg.background = a.bg(Color.WHITE, 12f)
+        qrImg.background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = a.dpPx(12f).toFloat() }
         val qrLp = LinearLayout.LayoutParams(qrBoxPx, qrBoxPx)
-        qrLp.topMargin = a.dp(9f)
+        qrLp.topMargin = a.dpPx(9f)
         card.addView(qrImg, qrLp)
 
-        val statusView = a.text(hintText, 11.0f, TvDesignTokens.TEXT_SECONDARY)
+        val statusView = qrText(a, hintText, 11.0f, TvDesignTokens.TEXT_SECONDARY)
         statusView.gravity = Gravity.CENTER
         statusView.maxLines = 2
         statusView.ellipsize = TextUtils.TruncateAt.END
         statusView.maxWidth = bubbleContentW - padH * 2
         val stLp = LinearLayout.LayoutParams(-2, -2)
-        stLp.topMargin = a.dp(8f)
+        stLp.topMargin = a.dpPx(8f)
         card.addView(statusView, stLp)
         statusHolder[0] = statusView
 
-        val addrView = a.text(url, 10f, TvDesignTokens.TEXT_PRIMARY)
+        val addrView = qrText(a, url, 10f, TvDesignTokens.TEXT_PRIMARY)
         addrView.gravity = Gravity.CENTER
         addrView.isSingleLine = true
         addrView.ellipsize = TextUtils.TruncateAt.MIDDLE
         addrView.maxWidth = bubbleContentW - padH * 2
         val adLp = LinearLayout.LayoutParams(-2, -2)
-        adLp.topMargin = a.dp(3f)
+        adLp.topMargin = a.dpPx(3f)
         card.addView(addrView, adLp)
 
         val popupW = min(availW, bubbleContentW + if (placement.pointerEdge == EDGE_LEFT) arrowDepth else 0)
@@ -684,10 +685,10 @@ internal object TvQrInputHelper {
             View.MeasureSpec.makeMeasureSpec(popupW, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
-        val actualH = max(qrBoxPx + a.dp(72f), card.measuredHeight)
+        val actualH = max(qrBoxPx + a.dpPx(72f), card.measuredHeight)
         val finalPlacement = computeBubblePlacement(
             loc[0], loc[1], anchorW, anchorH, popupW, actualH,
-            screenW, screenH, marginPx, a.dp(4f), a.dp(24f), preferSide
+            screenW, screenH, marginPx, a.dpPx(4f), a.dpPx(24f), preferSide
         )
         card.updatePointer(finalPlacement.pointerEdge, finalPlacement.pointerOffsetPx)
         card.setPadding(
@@ -705,13 +706,13 @@ internal object TvQrInputHelper {
             ViewGroup.LayoutParams.WRAP_CONTENT
         }
         if (finalPlacement.needsScroll && finalPlacement.resolvedHeight > 0) {
-            val closeBtn = a.navButton("关闭", "tv-qr-bubble-close") { dismissActive() }
+            val closeBtn = a.makeNavButton("关闭", "tv-qr-bubble-close") { dismissActive() }
             closeBtn.textSize = 12.5f
-            val minH = a.dp(34f)
+            val minH = a.dpPx(34f)
             closeBtn.minHeight = minH
             closeBtn.minimumHeight = minH
             val cLp = LinearLayout.LayoutParams(-1, minH)
-            cLp.topMargin = a.dp(8f)
+            cLp.topMargin = a.dpPx(8f)
             card.addView(closeBtn, cLp)
             val sc = TvScrollView(a)
             sc.isVerticalScrollBarEnabled = false
@@ -722,7 +723,7 @@ internal object TvQrInputHelper {
         popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         popup.isOutsideTouchable = true
         popup.isFocusable = true
-        UiCompat.setElevation(card, a.dp(16f).toFloat())
+        UiCompat.setElevation(card, a.dpPx(16f).toFloat())
 
         card.isFocusable = true
         card.isFocusableInTouchMode = true
@@ -755,14 +756,14 @@ internal object TvQrInputHelper {
             if (anchor.isAttachedToWindow) anchor.requestFocus()
         }
 
-        if (!a.reduced) {
+        if (!a.isReducedMotion) {
             card.alpha = 0f
             card.scaleX = 0.92f
             card.scaleY = 0.92f
         }
         popup.showAtLocation(anchor, Gravity.NO_GRAVITY, finalPlacement.x, finalPlacement.y)
         card.requestFocus()
-        if (!a.reduced) {
+        if (!a.isReducedMotion) {
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140L).start()
         }
     }
@@ -888,4 +889,12 @@ internal object TvQrInputHelper {
             super.onDraw(canvas)
         }
     }
+
+    private fun qrText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

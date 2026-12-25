@@ -19,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import java.util.Collections
 import kotlin.math.max
 import kotlin.math.min
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * RecyclerView adapters, ViewHolders, item decoration, and TV focus-locking grid layout manager
@@ -36,8 +37,8 @@ internal object SourcePickerAdapters {
         }
     }
 
-    class SiteViewHolder(a: MainActivity, @JvmField val tv: Boolean) :
-        RecyclerView.ViewHolder(a.vertical()) {
+    class SiteViewHolder(a: KinoAppHost, @JvmField val tv: Boolean) :
+        RecyclerView.ViewHolder(LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }) {
         @JvmField val card: LinearLayout = itemView as LinearLayout
         @JvmField val titleView: TextView
         @JvmField val statusPill: TextView
@@ -60,7 +61,7 @@ internal object SourcePickerAdapters {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
 
-            strokePx = max(1, a.dp(if (tv) 2f else 1f))
+            strokePx = max(1, a.dpPx(if (tv) 2f else 1f))
             cardBg = SourcePicker.makeCardDrawable(a, TvDesignTokens.SURFACE_GLASS_LOW, TvDesignTokens.STROKE_HAIRLINE, 1, 14)
 
             card.isFocusable = true
@@ -68,53 +69,53 @@ internal object SourcePickerAdapters {
             card.isClickable = true
             card.gravity = Gravity.CENTER_VERTICAL
             card.setPadding(
-                a.dp(if (tv) 16f else 12f),
-                a.dp(if (tv) 12f else 10f),
-                a.dp(if (tv) 16f else 12f),
-                a.dp(if (tv) 12f else 10f)
+                a.dpPx(if (tv) 16f else 12f),
+                a.dpPx(if (tv) 12f else 10f),
+                a.dpPx(if (tv) 16f else 12f),
+                a.dpPx(if (tv) 12f else 10f)
             )
-            card.minimumHeight = a.dp(if (tv) 78f else 64f)
+            card.minimumHeight = a.dpPx(if (tv) 78f else 64f)
             UiCompat.setDefaultFocusHighlightEnabled(card, false)
             card.background = cardBg
 
-            val headerRow = a.row()
+            val headerRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             headerRow.gravity = Gravity.CENTER_VERTICAL
 
-            titleView = a.text("", if (tv) 16f else 14.5f, MainActivity.WHITE)
+            titleView = pickerText(a, "", if (tv) 16f else 14.5f, 0xfff5f5f7.toInt())
             titleView.setTypeface(null, Typeface.BOLD)
             titleView.maxLines = 2
             titleView.ellipsize = TextUtils.TruncateAt.END
-            titleView.setLineSpacing(a.dp(2f).toFloat(), 1.05f)
+            titleView.setLineSpacing(a.dpPx(2f).toFloat(), 1.05f)
             SourcePicker.applyFastTextProps(titleView)
             headerRow.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
 
-            statusPill = a.text("", if (tv) 11.5f else 10.5f, 0xfff5f5f7.toInt())
+            statusPill = pickerText(a, "", if (tv) 11.5f else 10.5f, 0xfff5f5f7.toInt())
             statusPill.setTypeface(null, Typeface.BOLD)
             statusPill.setSingleLine(true)
-            statusPill.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
+            statusPill.setPadding(a.dpPx(8f), a.dpPx(2f), a.dpPx(8f), a.dpPx(2f))
             statusPill.background = SourcePicker.makeCardDrawable(a, TvDesignTokens.SURFACE_GLASS_MID, TvDesignTokens.STROKE_SPECULAR, 1, 999)
             statusPill.visibility = View.GONE
             val badgeLp = LinearLayout.LayoutParams(-2, -2)
-            badgeLp.leftMargin = a.dp(8f)
+            badgeLp.leftMargin = a.dpPx(8f)
             headerRow.addView(statusPill, badgeLp)
             card.addView(headerRow, LinearLayout.LayoutParams(-1, -2))
 
-            val metaRow = a.row()
+            val metaRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             metaRow.gravity = Gravity.CENTER_VERTICAL
             val mlp = LinearLayout.LayoutParams(-1, -2)
-            mlp.topMargin = a.dp(5f)
+            mlp.topMargin = a.dpPx(5f)
 
-            subView = a.text("", if (tv) 12.5f else 11.5f, 0xffa6a6ad.toInt())
+            subView = pickerText(a, "", if (tv) 12.5f else 11.5f, 0xffa6a6ad.toInt())
             subView.setSingleLine(true)
             subView.ellipsize = TextUtils.TruncateAt.END
             SourcePicker.applyFastTextProps(subView)
             metaRow.addView(subView, LinearLayout.LayoutParams(0, -2, 1f))
 
-            hintView = a.text("菜单管理", if (tv) 11f else 10f, 0xffd1d1d6.toInt())
+            hintView = pickerText(a, "菜单管理", if (tv) 11f else 10f, 0xffd1d1d6.toInt())
             hintView.setSingleLine(true)
             hintView.visibility = View.GONE
             val hlp = LinearLayout.LayoutParams(-2, -2)
-            hlp.leftMargin = a.dp(8f)
+            hlp.leftMargin = a.dpPx(8f)
             metaRow.addView(hintView, hlp)
             card.addView(metaRow, mlp)
 
@@ -139,7 +140,7 @@ internal object SourcePickerAdapters {
                     cardBg.setColor(FocusMotion.lerpColor(idleFill, focusFill, p))
                     cardBg.setStroke(strokePx, FocusMotion.lerpColor(idleStroke, focusStroke, p))
                     titleView.setTextColor(
-                        FocusMotion.lerpColor(idleTitle, MainActivity.WHITE, p)
+                        FocusMotion.lerpColor(idleTitle, 0xfff5f5f7.toInt(), p)
                     )
                     subView.setTextColor(FocusMotion.lerpColor(idleSub, focusSub, p))
                 }
@@ -163,7 +164,7 @@ internal object SourcePickerAdapters {
     }
 
     class SiteGridAdapter(
-        private val a: MainActivity,
+        private val a: KinoAppHost,
         private val tv: Boolean,
         private val listener: SiteRowListener
     ) : RecyclerView.Adapter<SiteViewHolder>() {
@@ -271,8 +272,8 @@ internal object SourcePickerAdapters {
         }
     }
 
-    class SubscriptionViewHolder(a: MainActivity, tv: Boolean, cardGap: Int) :
-        RecyclerView.ViewHolder(FrameLayout(a)) {
+    class SubscriptionViewHolder(a: KinoAppHost, tv: Boolean, cardGap: Int) :
+        RecyclerView.ViewHolder(FrameLayout(a.asActivity())) {
         @JvmField val card: LinearLayout
         @JvmField val titleView: TextView
         @JvmField val metaView: TextView
@@ -296,55 +297,55 @@ internal object SourcePickerAdapters {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
 
-            strokePx = max(1, a.dp(2f))
+            strokePx = max(1, a.dpPx(2f))
             cardBg = SourcePicker.makeCardDrawable(a, 0x18ffffff, 0x2cffffff, 1, 14)
 
-            card = a.vertical()
+            card = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
             card.isFocusable = true
             card.isFocusableInTouchMode = tv
             card.isClickable = true
-            card.setPadding(a.dp(18f), a.dp(14f), a.dp(18f), a.dp(14f))
-            card.minimumHeight = a.dp(if (tv) 112f else 92f)
+            card.setPadding(a.dpPx(18f), a.dpPx(14f), a.dpPx(18f), a.dpPx(14f))
+            card.minimumHeight = a.dpPx(if (tv) 112f else 92f)
             UiCompat.setDefaultFocusHighlightEnabled(card, false)
             card.background = cardBg
 
-            titleView = a.text("", if (tv) 18f else 15.5f, MainActivity.WHITE)
+            titleView = pickerText(a, "", if (tv) 18f else 15.5f, 0xfff5f5f7.toInt())
             titleView.setTypeface(null, Typeface.BOLD)
             titleView.maxLines = 2
             titleView.ellipsize = TextUtils.TruncateAt.END
             card.addView(titleView, LinearLayout.LayoutParams(-1, -2))
 
-            metaView = a.text("", if (tv) 13f else 12f, 0xffb9c4cf.toInt())
+            metaView = pickerText(a, "", if (tv) 13f else 12f, 0xffb9c4cf.toInt())
             metaView.maxLines = 2
             metaView.ellipsize = TextUtils.TruncateAt.END
             val mlp = LinearLayout.LayoutParams(-1, -2)
-            mlp.topMargin = a.dp(5f)
+            mlp.topMargin = a.dpPx(5f)
             card.addView(metaView, mlp)
 
-            val statesRow = a.row()
+            val statesRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             statesRow.gravity = Gravity.CENTER_VERTICAL
             val srLp = LinearLayout.LayoutParams(-1, -2)
-            srLp.topMargin = a.dp(10f)
+            srLp.topMargin = a.dpPx(10f)
 
-            enabledBadge = a.text("", if (tv) 12.5f else 11.5f, 0xffe5e7eb.toInt())
+            enabledBadge = pickerText(a, "", if (tv) 12.5f else 11.5f, 0xffe5e7eb.toInt())
             enabledBadge.setTypeface(null, Typeface.BOLD)
-            enabledBadge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
-            enabledBadgeBg = a.bg(0x26ffffff, 999f)
+            enabledBadge.setPadding(a.dpPx(8f), a.dpPx(2f), a.dpPx(8f), a.dpPx(2f))
+            enabledBadgeBg = pickerBg(a, 0x26ffffff, 999f)
             enabledBadge.background = enabledBadgeBg
             statesRow.addView(enabledBadge, LinearLayout.LayoutParams(-2, -2))
 
-            currentBadge = a.text("当前浏览", if (tv) 12.5f else 11.5f, 0xffffffff.toInt())
+            currentBadge = pickerText(a, "当前浏览", if (tv) 12.5f else 11.5f, 0xffffffff.toInt())
             currentBadge.setTypeface(null, Typeface.BOLD)
-            currentBadge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
-            currentBadge.background = a.bg(0x38ffffff, 999f)
+            currentBadge.setPadding(a.dpPx(8f), a.dpPx(2f), a.dpPx(8f), a.dpPx(2f))
+            currentBadge.background = pickerBg(a, 0x38ffffff, 999f)
             val cbLp = LinearLayout.LayoutParams(-2, -2)
-            cbLp.leftMargin = a.dp(8f)
+            cbLp.leftMargin = a.dpPx(8f)
             statesRow.addView(currentBadge, cbLp)
 
-            val subHint = a.text("确认管理 · 菜单开关", if (tv) 11f else 10f, 0xff9e9ea6.toInt())
+            val subHint = pickerText(a, "确认管理 · 菜单开关", if (tv) 11f else 10f, 0xff9e9ea6.toInt())
             subHint.setSingleLine(true)
             val shLp = LinearLayout.LayoutParams(-2, -2)
-            shLp.leftMargin = a.dp(10f)
+            shLp.leftMargin = a.dpPx(10f)
             statesRow.addView(subHint, shLp)
 
             card.addView(statesRow, srLp)
@@ -358,7 +359,7 @@ internal object SourcePickerAdapters {
                     cardBg.setColor(FocusMotion.lerpColor(idleFill, focusFill, p))
                     cardBg.setStroke(
                         strokePx,
-                        FocusMotion.lerpColor(idleStroke, MainActivity.WHITE, p)
+                        FocusMotion.lerpColor(idleStroke, 0xfff5f5f7.toInt(), p)
                     )
                 }
         }
@@ -381,7 +382,7 @@ internal object SourcePickerAdapters {
     }
 
     class SubscriptionGridAdapter(
-        private val a: MainActivity,
+        private val a: KinoAppHost,
         private val tv: Boolean,
         private val cardGap: Int,
         private val listener: SubscriptionCardListener
@@ -444,7 +445,7 @@ internal object SourcePickerAdapters {
 
             val meta = StringBuilder()
             val recoveryHint =
-                if (a.multiSourceStore != null) a.multiSourceStore.recoveryHintFor(rec.id) else ""
+                a.subscriptionRecoveryHint(rec.id)
             val warningText =
                 if (!rec.lastError.isNullOrEmpty()) rec.lastError else recoveryHint
             if (!warningText.isNullOrEmpty()) {
@@ -563,4 +564,18 @@ internal object SourcePickerAdapters {
         override fun getSpanGroupIndex(adapterPosition: Int, spanCount: Int): Int =
             if (spanCount > 0) adapterPosition / spanCount else 0
     }
+
+    private fun pickerBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = host.dpPx(radius).toFloat()
+        }
+
+    private fun pickerText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

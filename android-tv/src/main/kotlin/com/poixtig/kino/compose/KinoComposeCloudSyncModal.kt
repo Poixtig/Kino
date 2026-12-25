@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.CloudSync
 import com.poixtig.kino.CloudSyncDialog
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.TvDialogFocusCoordinator
 import kotlinx.coroutines.delay
@@ -60,23 +60,23 @@ import kotlinx.coroutines.delay
 internal object KinoComposeCloudSyncModal {
 
     fun show(
-        a: MainActivity,
+        a: KinoAppHost,
         onSaveAndSync: (url: String, user: String, pass: String, passEdited: Boolean, autoSync: Boolean, syncSubs: Boolean) -> Unit,
         onOpenLanSync: () -> Unit,
     ): Dialog {
-        val initialUrl = a.prefs.getString(Prefs.WEBDAV_URL, "").orEmpty()
-        val initialUser = a.prefs.getString(Prefs.WEBDAV_USER, "").orEmpty()
-        val initialAuto = a.prefs.getBoolean(Prefs.WEBDAV_AUTO, true)
-        val initialSubs = a.prefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
+        val initialUrl = a.hostPrefs.getString(Prefs.WEBDAV_URL, "").orEmpty()
+        val initialUser = a.hostPrefs.getString(Prefs.WEBDAV_USER, "").orEmpty()
+        val initialAuto = a.hostPrefs.getBoolean(Prefs.WEBDAV_AUTO, true)
+        val initialSubs = a.hostPrefs.getBoolean(Prefs.WEBDAV_SYNC_SUBS, true)
         val initialStatus = CloudSyncDialog.statusSummary(a)
 
-        val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val dlg = com.poixtig.kino.TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply { diagName = "compose-cloud-sync" }
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        val cv = KinoComposeHostBridge.createComposeView(a) {
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             CloudSyncModalContent(
                 activity = a,
                 initialUrl = initialUrl,
@@ -87,13 +87,13 @@ internal object KinoComposeCloudSyncModal {
                 onSaveAndSync = { u, usr, pwd, pwdEdited, auto, subs ->
                     val trimmed = u.trim()
                     if (trimmed.isEmpty()) {
-                        a.toast("请先填写 WebDAV 地址")
+                        a.showToast("请先填写 WebDAV 地址")
                         return@CloudSyncModalContent
                     }
                     try {
                         CloudSync.resolveWebdavFileUrl(trimmed)
                     } catch (ex: Exception) {
-                        a.toast(ex.message ?: "WebDAV 地址无效")
+                        a.showToast(ex.message ?: "WebDAV 地址无效")
                         return@CloudSyncModalContent
                     }
                     dlg.dismiss()
@@ -117,7 +117,7 @@ internal object KinoComposeCloudSyncModal {
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            if (a.isTvDevice()) {
+            if (a.isTvMode()) {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
@@ -128,7 +128,7 @@ internal object KinoComposeCloudSyncModal {
 
 @Composable
 private fun CloudSyncModalContent(
-    activity: MainActivity,
+    activity: KinoAppHost,
     initialUrl: String,
     initialUser: String,
     initialAuto: Boolean,
@@ -244,7 +244,7 @@ private fun CloudSyncModalContent(
 
 @Composable
 private fun CloudInputField(
-    activity: MainActivity,
+    activity: KinoAppHost,
     label: String,
     value: String,
     password: Boolean = false,

@@ -100,7 +100,7 @@ internal object GuardEngine {
         val artifact = CspEngine.obtain(context, declaration)
         var nodeEnabledByUser = true
         try {
-            val prefs = context.getSharedPreferences(Prefs.FILE, Context.MODE_PRIVATE)
+            val prefs = com.poixtig.kino.core.KinoSettingsRepository.bind(context)
             if (prefs != null) {
                 nodeEnabledByUser = prefs.getBoolean(Prefs.CATPAW_NODE_ENABLED, true)
             }

@@ -14,7 +14,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.ConnectException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.util.concurrent.TimeUnit
+import okhttp3.Dns
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.IDN
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -1774,143 +1779,109 @@ object Cms {
             val canFallbackDirect =
                 !forceDirect && dohOverride == null && hasActiveHttpProxy(next)
             val reqStartedAt = SystemClock.elapsedRealtime()
-            val c = openConnectionWithOverride(next, dohOverride, forceDirect)
-            KinoCmsHttpClient.configureConnection(c, next.host, 6500, 11000)
-            c.instanceFollowRedirects = false
-            c.setRequestProperty("User-Agent", effectiveUa ?: USER_AGENT)
+            if ("https".equals(next.protocol, ignoreCase = true)) {
+                ensureApi23RootTrust()
+            }
+            val connectMs = KinoCmsHttpClient.recommendedConnectTimeoutMs(next.host, 6500)
+            val readMs = KinoCmsHttpClient.recommendedReadTimeoutMs(next.host, 11000)
+            val clientBuilder = KinoHttpClient.withTimeouts(connectMs, readMs, 0, false).newBuilder()
+            if (forceDirect || isLoopbackUrlHost(next.host)) {
+                clientBuilder.proxy(Proxy.NO_PROXY)
+            }
+            if (dohOverride != null) {
+                val pinned = listOf(dohOverride)
+                clientBuilder.dns(Dns { pinned })
+            }
+            val rb = Request.Builder().url(next)
+            val reqHeaders = LinkedHashMap<String, String>()
+            reqHeaders["User-Agent"] = effectiveUa ?: USER_AGENT
             for ((k, v) in forwarded) {
-                c.setRequestProperty(k, v)
+                if (!k.equals("Accept-Encoding", ignoreCase = true)) {
+                    reqHeaders[k] = v
+                }
             }
             if (forceUaOverride && effectiveUa != null) {
-                c.setRequestProperty("User-Agent", effectiveUa)
+                reqHeaders["User-Agent"] = effectiveUa
             }
-            try {
-                RequestScope.attach(c)
-                val status: Int
-                try {
-                    if (body != null) {
-                        c.requestMethod = "POST"
-                        c.doOutput = true
-                        c.setRequestProperty(
-                            "Content-Type",
-                            "application/x-www-form-urlencoded; charset=UTF-8"
-                        )
-                        c.setFixedLengthStreamingMode(body.size)
-                        c.outputStream.use { output -> output.write(body) }
-                    }
-                    status = c.responseCode
-                } catch (proxyIo: IOException) {
-                    if ((proxyIo is ConnectException || proxyIo is SocketTimeoutException) &&
-                        canFallbackDirect
-                    ) {
-                        forceDirect = true
-                        continue
-                    }
-                    throw proxyIo
+            for ((k, v) in reqHeaders) {
+                if (k.isNotEmpty()) rb.header(k, v)
+            }
+            if (body != null) {
+                rb.post(body.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType()))
+            } else {
+                rb.get()
+            }
+            val resp = try {
+                KinoHttpClient.executeRequest(
+                    client = clientBuilder.build(),
+                    request = rb.build(),
+                    maxBytes = MAX_JSON,
+                    includeErrorBody = false,
+                    throwOnOverflow = true,
+                )
+            } catch (proxyIo: IOException) {
+                val msg = proxyIo.message
+                if (msg != null && (msg.contains("大小限制") || msg.contains("配置图片"))) {
+                    throw NonRetryableFetchException(proxyIo)
                 }
-                if (canFallbackDirect && KinoCmsHttpClient.isRetryableGatewayStatus(status)) {
+                if ((proxyIo is ConnectException || proxyIo is SocketTimeoutException) &&
+                    canFallbackDirect
+                ) {
                     forceDirect = true
                     continue
                 }
-                var setCookies = c.headerFields["Set-Cookie"]
-                if (setCookies == null) {
-                    for ((k, v) in c.headerFields) {
-                        if ("set-cookie".equals(k, ignoreCase = true)) {
-                            setCookies = v
-                            break
-                        }
-                    }
+                throw proxyIo
+            }
+            val status = resp.code
+            if (canFallbackDirect && KinoCmsHttpClient.isRetryableGatewayStatus(status)) {
+                forceDirect = true
+                continue
+            }
+            val setCookies = resp.headers("Set-Cookie")
+            val newCookies = parseSetCookies(if (setCookies.isEmpty()) null else setCookies, next)
+            for (cookie in newCookies) {
+                redirectCookies["${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"] =
+                    cookie
+            }
+            if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                val loc = resp.location.ifBlank {
+                    throw NonRetryableFetchException("重定向缺少地址")
                 }
-                val newCookies = parseSetCookies(setCookies, next)
-                for (cookie in newCookies) {
-                    redirectCookies["${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"] =
-                        cookie
+                val target = URL(next, loc)
+                if (!isHttp(target.toString())) {
+                    throw NonRetryableFetchException("不支持此重定向协议")
                 }
-                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                    val loc = c.getHeaderField("Location")
-                        ?: throw NonRetryableFetchException("重定向缺少地址")
-                    val target = URL(next, loc)
-                    if (!isHttp(target.toString())) {
-                        throw NonRetryableFetchException("不支持此重定向协议")
-                    }
-                    if (target.userInfo != null) {
-                        throw NonRetryableFetchException("来源重定向不能注入登录凭据")
-                    }
-                    forwarded = inheritedHeaders(next.toString(), target.toString(), forwarded)
-                    mergeRedirectCookies(forwarded, redirectCookies.values, target)
-                    if (status == 301 || status == 302 || status == 303) body = null
-                    next = target
-                    hop++
-                    continue
+                if (target.userInfo != null) {
+                    throw NonRetryableFetchException("来源重定向不能注入登录凭据")
                 }
-                if (status < 200 || status >= 300) {
-                    if (KinoCmsHttpClient.isRetryableStatus(status)) {
-                        KinoSiteHealthTracker.recordFailure(next.host, "HTTP $status")
-                    }
-                    throw HttpStatusException(status)
+                forwarded = inheritedHeaders(next.toString(), target.toString(), forwarded)
+                mergeRedirectCookies(forwarded, redirectCookies.values, target)
+                if (status == 301 || status == 302 || status == 303) body = null
+                next = target
+                hop++
+                continue
+            }
+            if (status < 200 || status >= 300) {
+                if (KinoCmsHttpClient.isRetryableStatus(status)) {
+                    KinoSiteHealthTracker.recordFailure(next.host, "HTTP $status")
                 }
-                KinoSiteHealthTracker.recordSuccess(
-                    next.host,
-                    maxOf(1L, SystemClock.elapsedRealtime() - reqStartedAt)
-                )
-                var rawIn: InputStream = c.inputStream
-                if ("gzip".equals(c.contentEncoding, ignoreCase = true)) {
-                    rawIn = GZIPInputStream(rawIn)
+                throw HttpStatusException(status)
+            }
+            KinoSiteHealthTracker.recordSuccess(
+                next.host,
+                maxOf(1L, SystemClock.elapsedRealtime() - reqStartedAt)
+            )
+            return try {
+                read(resp.body.inputStream(), MAX_JSON)
+            } catch (payloadErr: IOException) {
+                val msg = payloadErr.message
+                if (msg != null && (msg.contains("大小限制") || msg.contains("配置图片"))) {
+                    throw NonRetryableFetchException(payloadErr)
                 }
-                rawIn.use { input ->
-                    try {
-                        return read(input, MAX_JSON)
-                    } catch (payloadErr: IOException) {
-                        val msg = payloadErr.message
-                        if (msg != null && (msg.contains("大小限制") || msg.contains("配置图片"))) {
-                            throw NonRetryableFetchException(payloadErr)
-                        }
-                        throw payloadErr
-                    }
-                }
-            } finally {
-                RequestScope.detach(c)
-                c.disconnect()
+                throw payloadErr
             }
         }
         throw NonRetryableFetchException("来源重定向次数过多")
-    }
-
-    @Throws(IOException::class)
-    private fun openConnectionWithOverride(
-        url: URL,
-        overrideIp: InetAddress?,
-        forceDirect: Boolean
-    ): HttpURLConnection {
-        if (overrideIp == null) {
-            return openHttpConnection(url, forceDirect)
-        }
-        val originalHost = url.host
-        val port = url.port
-        val ipLiteral =
-            if (overrideIp is Inet6Address) "[${overrideIp.hostAddress}]"
-            else overrideIp.hostAddress
-        val hostHeader =
-            if (port >= 0 && port != url.defaultPort) "$originalHost:$port" else originalHost
-        if ("https".equals(url.protocol, ignoreCase = true)) {
-            val rewritten = URL("https", ipLiteral, port, url.file)
-            val https = openHttpConnection(rewritten, forceDirect) as HttpsURLConnection
-            https.sslSocketFactory =
-                SniOverrideSocketFactory(
-                    HttpsURLConnection.getDefaultSSLSocketFactory(),
-                    originalHost
-                )
-            https.hostnameVerifier =
-                javax.net.ssl.HostnameVerifier { _, session ->
-                    HttpsURLConnection.getDefaultHostnameVerifier().verify(originalHost, session)
-                }
-            https.setRequestProperty("Host", hostHeader)
-            return https
-        }
-        val rewritten = URL("http", ipLiteral, port, url.file)
-        val http = openHttpConnection(rewritten, forceDirect)
-        http.setRequestProperty("Host", hostHeader)
-        return http
     }
 
     @JvmStatic
@@ -2025,44 +1996,36 @@ object Cms {
     }
 
     @JvmStatic
-    @Throws(IOException::class)
-    fun openHttpConnection(url: URL, forceDirect: Boolean): HttpURLConnection {
-        if ("https".equals(url.protocol, ignoreCase = true)) {
-            ensureApi23RootTrust()
-        }
-        if (forceDirect || isLoopbackUrlHost(url.host)) {
-            return url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        }
-        return url.openConnection() as HttpURLConnection
-    }
-
-    @JvmStatic
     @Throws(Exception::class)
     fun assertMedia(address: String, headers: Map<String, String>?) {
         if (!isHttp(address)) throw IOException("此剧集不是 HTTP(S) 直连媒体，基础版不能播放")
-        val c = openHttpConnection(URL(normalizeHttp(address)), false)
-        c.requestMethod = "HEAD"
-        c.connectTimeout = 7000
-        c.readTimeout = 10000
-        c.instanceFollowRedirects = true
-        c.setRequestProperty("User-Agent", USER_AGENT)
+        val normalized = normalizeHttp(address)
+        if (normalized.startsWith("https://", ignoreCase = true)) {
+            ensureApi23RootTrust()
+        }
+        val reqHeaders = LinkedHashMap<String, String>()
+        reqHeaders["User-Agent"] = USER_AGENT
         if (headers != null) {
-            for ((k, v) in headers) {
-                c.setRequestProperty(k, v)
-            }
+            reqHeaders.putAll(headers)
         }
-        try {
-            val status = c.responseCode
-            val type = c.contentType
-            if (type != null &&
-                (type.lowercase(Locale.ROOT).contains("text/html") ||
-                    type.lowercase(Locale.ROOT).contains("application/json"))
-            ) {
-                throw IOException("剧集返回网页或 JSON，需要额外解析，基础版尚未支持")
-            }
-            if (status >= 400 && status != 405) throw IOException("媒体地址返回 HTTP $status")
-        } finally {
-            c.disconnect()
+        val resp = KinoHttpClient.request(
+            method = "HEAD",
+            url = normalized,
+            headers = reqHeaders,
+            connectMs = 7000,
+            readMs = 10000,
+            maxBytes = 0,
+            followRedirects = true,
+            includeErrorBody = false,
+        )
+        val status = resp.code
+        val type = resp.header("Content-Type")
+        if (type != null &&
+            (type.lowercase(Locale.ROOT).contains("text/html") ||
+                type.lowercase(Locale.ROOT).contains("application/json"))
+        ) {
+            throw IOException("剧集返回网页或 JSON，需要额外解析，基础版尚未支持")
         }
+        if (status >= 400 && status != 405) throw IOException("媒体地址返回 HTTP $status")
     }
 }

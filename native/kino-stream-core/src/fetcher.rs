@@ -29,17 +29,32 @@ async fn wait_cancelled(rx: &mut tokio::sync::watch::Receiver<bool>) {
     }
 }
 
+fn build_rustls_config() -> Option<rustls::ClientConfig> {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .ok()
+        .map(|builder| {
+            builder
+                .with_root_certificates(root_store)
+                .with_no_client_auth()
+        })
+}
+
 pub fn build_http_client() -> Client {
-    Client::builder()
+    let mut builder = Client::builder()
         .pool_max_idle_per_host(24)
         .pool_idle_timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .tcp_nodelay(true)
         .tcp_keepalive(Some(Duration::from_secs(30)))
-        .http1_only()
-        .build()
-        .unwrap_or_else(|_| Client::new())
+        .http1_only();
+    if let Some(tls_cfg) = build_rustls_config() {
+        builder = builder.tls_backend_preconfigured(tls_cfg);
+    }
+    builder.build().expect("reqwest 0.13 rustls client")
 }
 
 fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<&str>) -> HeaderMap {

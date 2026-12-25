@@ -25,6 +25,7 @@ import com.poixtig.kino.ui.KinoPosterShimmerDrawable
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
 
 /** Presentation only: callers own image loading, identity, actions and focus restoration. */
 internal object TvPosterCard {
@@ -47,8 +48,8 @@ internal object TvPosterCard {
 
     /** Keep the lifted bitmap inside the card's own compositing bounds while pressed. */
     @JvmStatic
-    fun padHomePoster(a: MainActivity, card: View, artWidth: Int, artHeight: Int) {
-        val minimum = a.dp(4f)
+    fun padHomePoster(a: KinoAppHost, card: View, artWidth: Int, artHeight: Int) {
+        val minimum = a.dpPx(4f)
         val horizontal = focusInsetPx(artWidth, minimum)
         card.setPadding(horizontal, focusInsetPx(artHeight, minimum), horizontal, minimum)
     }
@@ -249,42 +250,42 @@ internal object TvPosterCard {
     }
 
     @JvmStatic
-    fun artwork(a: MainActivity, art: ImageView) {
+    fun artwork(a: KinoAppHost, art: ImageView) {
         art.scaleType = ImageView.ScaleType.CENTER_CROP
         art.background = KinoPosterShimmerDrawable(
-            art, TvTheme.CARD_PLACEHOLDER, a.dp(12f).toFloat(), a.reduced
+            art, TvTheme.CARD_PLACEHOLDER, a.dpPx(12f).toFloat(), a.isReducedMotion
         )
         art.clipToOutline = true
     }
 
     /** Creates a consistent, sleek top-right Douban rating badge pill over poster artwork. */
     @JvmStatic
-    fun createDoubanBadge(a: MainActivity): TextView {
-        val badge = a.text("", 11.5f, 0xfff2c55c.toInt())
+    fun createDoubanBadge(a: KinoAppHost): TextView {
+        val badge = posterText(a, "", 11.5f, 0xfff2c55c.toInt())
         badge.tag = "card-douban-score"
         badge.setTypeface(null, Typeface.BOLD)
         badge.isSingleLine = true
         badge.includeFontPadding = false
-        val padH = a.dp(6.5f)
-        val padV = a.dp(2.5f)
+        val padH = a.dpPx(6.5f)
+        val padV = a.dpPx(2.5f)
         badge.setPadding(padH, padV, padH, padV)
         val bg = GradientDrawable()
         bg.setColor(0xd8121216.toInt())
-        bg.cornerRadius = a.dp(6f).toFloat()
-        bg.setStroke(maxOf(1, a.dp(0.8f)), 0x38f2c55c)
+        bg.cornerRadius = a.dpPx(6f).toFloat()
+        bg.setStroke(maxOf(1, a.dpPx(0.8f)), 0x38f2c55c)
         badge.background = bg
         badge.visibility = View.GONE
         return badge
     }
 
     @JvmStatic
-    fun attachDoubanBadge(a: MainActivity?, container: FrameLayout?, video: Cms.Video?) {
+    fun attachDoubanBadge(a: KinoAppHost?, container: FrameLayout?, video: Cms.Video?) {
         attachDoubanBadge(a, container, video, 0)
     }
 
     @JvmStatic
     fun attachDoubanBadge(
-        a: MainActivity?,
+        a: KinoAppHost?,
         container: FrameLayout?,
         video: Cms.Video?,
         scopeToken: Int
@@ -292,7 +293,7 @@ internal object TvPosterCard {
         if (a == null || container == null || video == null) return
         val badge = createDoubanBadge(a)
         val lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-        val margin = a.dp(6f)
+        val margin = a.dpPx(6f)
         lp.topMargin = margin
         lp.rightMargin = margin
         container.addView(badge, lp)
@@ -302,7 +303,7 @@ internal object TvPosterCard {
 
     @JvmStatic
     fun wrapArtworkWithDoubanBadge(
-        a: MainActivity,
+        a: KinoAppHost,
         art: ImageView,
         video: Cms.Video?,
         showBadge: Boolean
@@ -310,13 +311,13 @@ internal object TvPosterCard {
 
     @JvmStatic
     fun wrapArtworkWithDoubanBadge(
-        a: MainActivity,
+        a: KinoAppHost,
         art: ImageView,
         video: Cms.Video?,
         showBadge: Boolean,
         scopeToken: Int
     ): FrameLayout {
-        val wrap = FrameLayout(a)
+        val wrap = FrameLayout(a.asActivity())
         wrap.clipChildren = true
         wrap.addView(art, FrameLayout.LayoutParams(-1, -1))
         wrap.setTag(TAG_POSTER_VIEW, art)
@@ -378,12 +379,12 @@ internal object TvPosterCard {
     }
 
     @JvmStatic
-    fun focus(a: MainActivity?, card: View?, title: TextView?, focused: Boolean) {
+    fun focus(a: KinoAppHost?, card: View?, title: TextView?, focused: Boolean) {
         focus(a, card, title, focused, 12)
     }
 
     @JvmStatic
-    fun focus(a: MainActivity?, card: View?, title: TextView?, focused: Boolean, cornerDp: Int) {
+    fun focus(a: KinoAppHost?, card: View?, title: TextView?, focused: Boolean, cornerDp: Int) {
         if (card == null || a == null) return
         card.animate().cancel()
         if (card.scaleX != 1f) card.scaleX = 1f
@@ -404,7 +405,7 @@ internal object TvPosterCard {
 
         val artSurface = resolveArtworkSurface(card) ?: return
 
-        val radiusPx = maxOf(1, a.dp(cornerDp.toFloat()))
+        val radiusPx = maxOf(1, a.dpPx(cornerDp.toFloat()))
         val fmState = FocusMotion.state(card)
         fmState.gain = FOCUS_SCALE
         fmState.radiusPx = radiusPx
@@ -438,7 +439,7 @@ internal object TvPosterCard {
                 rim = existingRim
             } else {
                 rim = PosterRimDrawable(
-                    radiusPx.toFloat(), a.dp(0.8f).toFloat(), a.dp(1.9f).toFloat()
+                    radiusPx.toFloat(), a.dpPx(0.8f).toFloat(), a.dpPx(1.9f).toFloat()
                 )
                 artSurface.setTag(TAG_RIM_DRAWABLE, rim)
                 artSurface.foreground = rim
@@ -465,6 +466,14 @@ internal object TvPosterCard {
         // Pure GPU matrix scaleX/scaleY + rim alpha is lightweight even during shelf scrolling;
         // only fast-snap on sustained D-pad key-repeat hold so normal movie browsing always keeps smooth spring lift.
         val immediate = FocusMotion.isRapidKeyRepeatActive()
-        ctrl.update(focused, reduced, immediate, a.dp(5.5f).toFloat(), a.dp(4f).toFloat())
+        ctrl.update(focused, reduced, immediate, a.dpPx(5.5f).toFloat(), a.dpPx(4f).toFloat())
     }
+
+    private fun posterText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

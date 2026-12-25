@@ -12,6 +12,7 @@ import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Display capability queries, HDR window color mode policy, Surface frame-rate reflection, and
@@ -25,7 +26,7 @@ internal object KinoVideoOutputPolicySupport {
 
     @JvmStatic
     fun detectTvContext(context: Context?): Boolean {
-        if (context is MainActivity) return context.isTvDevice()
+        if (context is KinoAppHost) return context.isTvMode()
         if (context == null) return false
         return try {
             val ui = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager

@@ -4,7 +4,6 @@ package com.poixtig.kino
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -74,13 +73,11 @@ internal object KinoNetdiskDirectQrSupport {
     }
 
     @JvmStatic
-    fun collectSetCookies(conn: HttpURLConnection?, jar: MutableMap<String, String>?) {
-        if (conn == null || jar == null) return
-        val hdrs = conn.headerFields ?: return
-        for ((hdrKey, values) in hdrs) {
-            if (hdrKey != null && "Set-Cookie".equals(hdrKey, ignoreCase = true) && values != null) {
+    fun collectSetCookies(headers: Map<String, List<String>>?, jar: MutableMap<String, String>?) {
+        if (headers == null || jar == null) return
+        for ((hdrKey, values) in headers) {
+            if ("Set-Cookie".equals(hdrKey, ignoreCase = true)) {
                 for (raw in values) {
-                    if (raw == null) continue
                     val semi = raw.indexOf(';')
                     val pair = if (semi >= 0) raw.substring(0, semi).trim() else raw.trim()
                     val eq = pair.indexOf('=')

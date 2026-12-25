@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -12,6 +13,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,53 +25,57 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
-import kotlinx.coroutines.delay
+import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.TvRemoteDialog
+import java.util.WeakHashMap
 
 /**
- * Unified Jetpack Compose TV application root coordinator & alert modal host.
+ * Unified Jetpack Compose TV application root coordinator, same-window overlay host,
+ * and deterministic DPAD alert modal host.
  *
  * Centralizes Activity-level Compose owner installation, full-screen Compose page mounting,
- * and pure-Compose TV notice/confirmation modals so [MainActivity] remains a thin lifecycle shell.
+ * zero-window-switch same-window overlays, and pure-Compose TV notice/confirmation modals.
  */
 internal object KinoComposeAppRoot {
 
+    private class ActiveOverlay(
+        val view: View,
+        val onDispatchKey: ((KeyEvent) -> Boolean)?,
+        val onDismiss: (() -> Unit)?,
+    )
+
+    private val activeOverlays = WeakHashMap<KinoAppHost, ActiveOverlay>()
+
     /** Pre-installs the Activity-scoped Lifecycle/SavedState/ViewModel owners for Compose. */
-    fun ensureInstalled(activity: MainActivity) {
+    fun ensureInstalled(activity: KinoAppHost) {
         try {
-            KinoComposeHostBridge.ensureInstalled(activity)
+            KinoComposeHostBridge.ensureInstalled(activity.asActivity())
         } catch (_: Throwable) {
         }
     }
 
-    /** Mounts a full-screen Jetpack Compose surface directly onto [MainActivity.root]. */
+    /** Mounts a full-screen Jetpack Compose surface directly onto [KinoAppHost.hostRootView]. */
     fun mountFullScreen(
-        activity: MainActivity,
+        activity: KinoAppHost,
         tag: String,
         content: @Composable () -> Unit,
     ): Boolean {
-        val root = activity.root ?: return false
+        val root = activity.hostRootView ?: return false
         return try {
-            val cv = KinoComposeHostBridge.createComposeView(activity, content)
+            val cv = KinoComposeHostBridge.createComposeView(activity.asActivity(), content)
             cv.tag = tag
-            activity.scroll?.visibility = View.GONE
+            activity.hostScrollView?.visibility = View.GONE
             root.removeAllViews()
             root.addView(
                 cv,
@@ -84,15 +90,87 @@ internal object KinoComposeAppRoot {
         }
     }
 
-    /** Shows a pure Jetpack Compose TV notice modal (replacing legacy AlertDialog/AppDialog). */
+    /**
+     * Mounts a same-window Compose overlay directly on `android.R.id.content` without creating
+     * a separate Android [Dialog] window — avoiding `onWindowFocusChanged` loss on Android TV.
+     */
+    fun showInWindowOverlay(
+        activity: KinoAppHost,
+        tag: String = "kino-compose-overlay",
+        onDispatchKey: ((KeyEvent) -> Boolean)? = null,
+        onDismiss: (() -> Unit)? = null,
+        content: @Composable () -> Unit,
+    ): Boolean {
+        if (!activity.isHostAlive()) return false
+        val contentHost = activity.asActivity().window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+            ?: return false
+        dismissInWindowOverlay(activity, invokeCallback = false)
+        return try {
+            val cv = KinoComposeHostBridge.createComposeView(activity.asActivity(), content)
+            cv.tag = tag
+            cv.isFocusable = true
+            cv.isFocusableInTouchMode = false
+            contentHost.addView(
+                cv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            activeOverlays[activity] = ActiveOverlay(cv, onDispatchKey, onDismiss)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun dismissInWindowOverlay(activity: KinoAppHost, invokeCallback: Boolean = true) {
+        val existing = activeOverlays.remove(activity) ?: return
+        try {
+            (existing.view.parent as? ViewGroup)?.removeView(existing.view)
+        } catch (_: Throwable) {
+        }
+        if (invokeCallback) {
+            existing.onDismiss?.invoke()
+        }
+    }
+
+    fun hasInWindowOverlay(activity: KinoAppHost): Boolean = activeOverlays.containsKey(activity)
+
+    /** Routes Activity-level DPAD/Back keys to any active same-window Compose overlay. */
+    fun dispatchOverlayKeyEvent(activity: KinoAppHost, event: KeyEvent?): Boolean {
+        if (event == null) return false
+        val overlay = activeOverlays[activity] ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                    TvFocusSound.onConfirmKey(activity)
+                KeyEvent.KEYCODE_BACK ->
+                    TvFocusSound.onBackKey(activity)
+            }
+        }
+        val handler = overlay.onDispatchKey
+        if (handler != null && handler.invoke(event)) {
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                dismissInWindowOverlay(activity, invokeCallback = true)
+            }
+            return true
+        }
+        return true
+    }
+
+    /** Shows a pure Jetpack Compose TV notice modal with deterministic DPAD focus. */
     fun showNotice(
-        activity: MainActivity,
+        activity: KinoAppHost,
         title: String = "提示",
         message: String?,
         positiveLabel: String = "知道了",
         onConfirm: (() -> Unit)? = null,
     ): Dialog? {
-        if (activity.isFinishing || activity.isDestroyed) return null
+        if (!activity.isHostAlive()) return null
         return showConfirm(
             activity = activity,
             title = title,
@@ -103,28 +181,72 @@ internal object KinoComposeAppRoot {
         )
     }
 
-    /** Shows a pure Jetpack Compose TV confirmation modal with 1 or 2 action pills. */
+    /** Shows a pure Jetpack Compose TV confirmation modal with deterministic native DPAD state. */
     fun showConfirm(
-        activity: MainActivity,
+        activity: KinoAppHost,
         title: String,
         message: String,
         positiveLabel: String,
         negativeLabel: String?,
         onConfirm: (() -> Unit)? = null,
     ): Dialog? {
-        if (activity.isFinishing || activity.isDestroyed) return null
-        val dlg = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        if (!activity.isHostAlive()) return null
+        val hasNegative = !negativeLabel.isNullOrEmpty()
+        val btnCount = if (hasNegative) 2 else 1
+        val activeBtn = mutableIntStateOf(if (hasNegative) 1 else 0)
+
+        val dlg = TvRemoteDialog(activity.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        dlg.diagName = "compose-confirm"
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
+        fun triggerActive() {
+            val isPositive = if (hasNegative) activeBtn.intValue == 1 else true
+            dlg.dismiss()
+            if (isPositive) {
+                onConfirm?.invoke()
+            }
+        }
+
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && btnCount > 1) {
+                        activeBtn.intValue = 0
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && btnCount > 1) {
+                        activeBtn.intValue = 1
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        triggerActive()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        dlg.dismiss()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        val cv = KinoComposeHostBridge.createComposeView(activity) {
+        val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
             ComposeAlertModalContent(
                 title = title,
                 message = message,
                 positiveLabel = positiveLabel,
                 negativeLabel = negativeLabel,
+                activeBtnIndex = activeBtn.intValue,
                 onConfirm = {
                     dlg.dismiss()
                     onConfirm?.invoke()
@@ -162,32 +284,18 @@ private fun ComposeAlertModalContent(
     message: String,
     positiveLabel: String,
     negativeLabel: String?,
+    activeBtnIndex: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val primaryFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(50)
-        try {
-            primaryFocus.requestFocus()
-        } catch (_: Throwable) {
-        }
-    }
+    val hasNegative = !negativeLabel.isNullOrEmpty()
+    val negFocused = hasNegative && activeBtnIndex == 0
+    val posFocused = if (hasNegative) activeBtnIndex == 1 else true
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA6000000))
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp &&
-                    (ev.key == Key.Back || ev.key == Key.Escape)
-                ) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
+            .background(Color(0xA6000000)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -224,21 +332,50 @@ private fun ComposeAlertModalContent(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!negativeLabel.isNullOrEmpty()) {
-                    TvComposeFilterChip(
-                        label = negativeLabel,
-                        selected = false,
+                if (hasNegative) {
+                    DeterministicModalPill(
+                        label = negativeLabel!!,
+                        focused = negFocused,
                         onClick = onDismiss,
                         modifier = Modifier.padding(end = 10.dp),
                     )
                 }
-                TvComposeFilterChip(
+                DeterministicModalPill(
                     label = positiveLabel,
-                    selected = true,
-                    focusRequester = primaryFocus,
+                    focused = posFocused,
                     onClick = onConfirm,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DeterministicModalPill(
+    label: String,
+    focused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (focused) Color(0xFFF5F7FB) else Color(0x22FFFFFF)
+    val border = if (focused) Color(0xFFFFFFFF) else Color(0x38FFFFFF)
+    val textColor = if (focused) Color(0xFF0E1015) else Color(0xFFE6ECF5)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = label,
+            style = TextStyle(
+                color = textColor,
+                fontSize = 14.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            ),
+        )
     }
 }

@@ -72,7 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.core.KinoArtworkRuntime
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvSeriesScraper
 import java.util.concurrent.ConcurrentHashMap
@@ -199,7 +199,7 @@ private const val EPISODE_GROUP_SIZE = 20
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun KinoComposeDetailScreen(
-    activity: MainActivity,
+    activity: KinoAppHost,
     state: KinoComposeDetailUiState,
     actions: KinoComposeDetailActions,
     windowFocusTick: Int = 0,
@@ -931,7 +931,7 @@ internal fun KinoComposeDetailScreen(
 
 @Composable
 private fun CinemaEpisodeStillCard(
-    activity: MainActivity,
+    activity: KinoAppHost,
     site: Cms.Site?,
     video: Cms.Video?,
     item: ComposeDetailEpisodeItem,
@@ -982,7 +982,7 @@ private fun CinemaEpisodeStillCard(
                 KinoArtworkRuntime.submitEpisodeLookup {
                     if (cancelled) return@submitEpisodeLookup
                     val resolved = TvEpisodeMetadata.resolve(
-                        activity,
+                        activity.asActivity(),
                         site,
                         video,
                         item.episode,
@@ -996,7 +996,7 @@ private fun CinemaEpisodeStillCard(
                     ) {
                         ComposeEpisodeMetaCache.put(metaKey, resolved)
                     }
-                    activity.ui?.post {
+                    activity.uiHandler.post {
                         if (!cancelled) {
                             episodeMeta = resolved
                         }

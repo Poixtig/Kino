@@ -25,7 +25,7 @@ import java.util.WeakHashMap
 
 /**
  * Lightweight bridge allowing Jetpack Compose [ComposeView] screens to run cleanly inside a plain
- * [android.app.Activity] (such as [com.poixtig.kino.MainActivity]) without altering its
+ * [android.app.Activity] (such as a [com.poixtig.kino.core.KinoAppHost]) without altering its
  * inheritance hierarchy or disrupting legacy TV D-pad window focus.
  *
  * Installs a single Activity-scoped [LifecycleOwner], [SavedStateRegistryOwner], and

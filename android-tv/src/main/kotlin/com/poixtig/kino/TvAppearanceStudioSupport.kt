@@ -42,7 +42,7 @@ internal object TvAppearanceStudioSupport {
         studioCard.setPadding(a.dp(18f), a.dp(16f), a.dp(18f), a.dp(16f))
         studioCard.background = TvSurface.rounded(0x9918181e.toInt(), a.dp(18f).toFloat(), 0x24ffffff, a.dp(1f))
 
-        val modeHeader = a.text("背景渲染模式", 15f, MainActivity.WHITE)
+        val modeHeader = a.text("背景渲染模式", 15f, 0xfff5f5f7.toInt())
         modeHeader.setTypeface(null, Typeface.BOLD)
         studioCard.addView(modeHeader)
         val modeSub = a.text("选择封面自适应柔光、自定义柔光渐变或手机扫码上传壁纸，切换即时生效", 12f, 0xa6ebebf5.toInt())
@@ -123,7 +123,7 @@ internal object TvAppearanceStudioSupport {
 
             val themeHead = a.row()
             themeHead.gravity = Gravity.CENTER_VERTICAL
-            val themeTitle = a.text("客厅全局渐变柔光主题", 15.5f, MainActivity.WHITE)
+            val themeTitle = a.text("客厅全局渐变柔光主题", 15.5f, 0xfff5f5f7.toInt())
             themeTitle.setTypeface(null, Typeface.BOLD)
             themeHead.addView(themeTitle, LinearLayout.LayoutParams(0, -2, 1f))
             val customBtn = host.makeStudioPill(

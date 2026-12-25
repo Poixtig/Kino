@@ -6,7 +6,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.ComposeView
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDetailHost
 import com.poixtig.kino.TvDetailScreen
 import java.lang.ref.WeakReference
@@ -37,7 +37,7 @@ internal class KinoComposeDetailBridge(
         private var activeBridgeRef: WeakReference<KinoComposeDetailBridge>? = null
 
         @JvmStatic
-        fun onActivityWindowFocusGained(a: MainActivity) {
+        fun onActivityWindowFocusGained(a: KinoAppHost) {
             val bridge = activeBridgeRef?.get() ?: return
             if (bridge.host.host !== a || !bridge.isMounted()) return
             bridge.notifyWindowFocusGained()

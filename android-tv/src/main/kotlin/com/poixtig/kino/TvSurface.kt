@@ -5,6 +5,7 @@ package com.poixtig.kino
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import com.poixtig.kino.core.KinoAppHost
 
 /** Lightweight tinted surfaces; no video capture, blur, or output-surface replacement. */
 internal object TvSurface {
@@ -65,7 +66,7 @@ internal object TvSurface {
     fun focusPill(radiusPx: Float): GradientDrawable = rounded(TvTheme.FOCUS, radiusPx, 0, 0)
 
     @JvmStatic
-    fun liquidPanel(a: MainActivity, radiusPx: Float): Drawable =
+    fun liquidPanel(a: KinoAppHost, radiusPx: Float): Drawable =
         TvGlassTier.createLiquidPanel(a, radiusPx, TvGlassTier.currentTier(a))
 
     /** Static frosted tint: no blur passes, video readback or continuous repaint. */

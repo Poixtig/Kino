@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoAppHost
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -15,7 +17,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.ConnectException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import java.util.concurrent.TimeUnit
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
@@ -74,7 +77,7 @@ internal object ImageLoaderArtworkHttpSupport {
     @JvmStatic
     @Throws(Exception::class)
     fun fetchPosterBytesWithFallback(
-        a: MainActivity,
+        a: KinoAppHost,
         source: Cms.ImageRequest,
         resolvedUrl: String,
         targetUrl: String,
@@ -113,7 +116,7 @@ internal object ImageLoaderArtworkHttpSupport {
             if (candHost.isNotEmpty() && TvTmdbArtworkClient.shouldUseDohForHost(candHost)) {
                 val tmdbBytes =
                     TvTmdbArtworkClient.fetchImageBytes(
-                        a,
+                        a.asActivity(),
                         candidate,
                         connectTimeoutMs,
                         readTimeoutMs
@@ -127,7 +130,7 @@ internal object ImageLoaderArtworkHttpSupport {
 
             // Fast HTTP/2 pooled path for standard external CDNs (Douban, Bilibili, Bing, etc.)
             if (TvArtworkHttp.canUsePooledClient(candidate)) {
-                val embyFast = resolveEmbyImageHeaders(a, candidate)
+                val embyFast = resolveEmbyImageHeaders(a.asActivity(), candidate)
                 if (embyFast.isEmpty()) {
                     val fastHeaders =
                         LinkedHashMap<String, String>(
@@ -206,65 +209,55 @@ internal object ImageLoaderArtworkHttpSupport {
 
             for (attempt in 0 until 2) {
                 val retryAfter403 = attempt == 1
-                var connection: HttpURLConnection? = null
                 try {
                     var currentUrl = candidate
                     var lastCode = 0
+                    var finalBytes: ByteArray? = null
                     for (hop in 0 until 4) {
-                        if (connection != null) {
-                            RequestScope.detach(connection)
-                            connection.disconnect()
-                        }
                         val u = URL(currentUrl)
                         val useDoh = TvTmdbArtworkClient.shouldUseDohForHost(u.host)
-                        val conn =
-                            if (useDoh) {
-                                TvTmdbArtworkClient.openDohConnection(
-                                    u,
-                                    true,
-                                    connectTimeoutMs,
-                                    readTimeoutMs
-                                )
-                            } else {
-                                ProxyAddress.openHttpConnection(u)
-                            }
-                        connection = conn
-                        conn.instanceFollowRedirects = false
-                        conn.connectTimeout = connectTimeoutMs
-                        conn.readTimeout = readTimeoutMs
-                        val mergedHeaders =
-                            ProxyAddress.requestHeaders(currentUrl, source.headers)
-                        for ((k, v) in mergedHeaders) {
-                            conn.setRequestProperty(k, v)
-                        }
-                        conn.setRequestProperty(
-                            "Accept",
-                            "image/webp,image/png,image/jpeg,*/*;q=0.8"
-                        )
-                        val embyHeaders = resolveEmbyImageHeaders(a, currentUrl)
-                        for ((k, v) in embyHeaders) {
-                            conn.setRequestProperty(k, v)
-                        }
+                        val baseClient = if (useDoh) TvTmdbArtworkClient.getTmdbOkHttpClient() else KinoHttpClient.baseClient()
+                        val client = baseClient.newBuilder()
+                            .connectTimeout(maxOf(400, connectTimeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                            .readTimeout(maxOf(500, readTimeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                            .followRedirects(false)
+                            .followSslRedirects(false)
+                            .build()
+                        val mergedHeaders = ProxyAddress.requestHeaders(currentUrl, source.headers)
+                        val reqHeaders = LinkedHashMap<String, String>(mergedHeaders)
+                        reqHeaders["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
+                        val embyHeaders = resolveEmbyImageHeaders(a.asActivity(), currentUrl)
+                        reqHeaders.putAll(embyHeaders)
                         if (!retryAfter403) {
-                            applyArtworkHeaders(conn, currentUrl, mergedHeaders)
+                            applyArtworkHeaders(reqHeaders, currentUrl, mergedHeaders)
                         } else if (!hasExplicitReferer) {
-                            conn.setRequestProperty("Referer", "${u.protocol}://${u.host}/")
+                            reqHeaders["Referer"] = "${u.protocol}://${u.host}/"
                         }
                         val ua = if (retryAfter403 && !hasCustomUa) Cms.USER_AGENT else primaryUa
                         if (!hasCustomUa && ua != null) {
-                            conn.setRequestProperty("User-Agent", ua)
+                            reqHeaders["User-Agent"] = ua
                         }
-                        RequestScope.attach(conn)
-                        lastCode = conn.responseCode
+                        val resp = KinoHttpClient.getWithClient(
+                            client = client,
+                            url = currentUrl,
+                            headers = reqHeaders,
+                            maxBytes = maxPosterBytes,
+                            includeErrorBody = false,
+                            throwOnOverflow = true,
+                            useCanonicalCacheUrl = true,
+                        )
+                        lastCode = resp.code
                         if (lastCode in 300..399 && lastCode != 304) {
-                            val loc = conn.getHeaderField("Location")
-                            if (loc.isNullOrBlank()) break
-                            currentUrl = Cms.normalizeHttp(URL(u, loc.trim()).toString())
+                            val loc = resp.location.trim()
+                            if (loc.isEmpty()) break
+                            currentUrl = Cms.normalizeHttp(URL(u, loc).toString())
                             continue
+                        }
+                        if (lastCode in 200..299) {
+                            finalBytes = resp.body
                         }
                         break
                     }
-                    val activeConn = connection ?: break
                     if (lastCode == 403 && !retryAfter403 && !hasExplicitReferer) {
                         continue // single 403 fallback with origin Referer + Cms.USER_AGENT
                     }
@@ -277,23 +270,10 @@ internal object ImageLoaderArtworkHttpSupport {
                         lastError = Cms.HttpStatusException(lastCode)
                         break
                     }
-                    activeConn.inputStream.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val n = input.read(buffer)
-                            if (n == -1) break
-                            RequestScope.current()?.check()
-                            if (out.size() + n > maxPosterBytes) {
-                                throw IOException("Poster too large")
-                            }
-                            out.write(buffer, 0, n)
-                        }
-                        val bytes = out.toByteArray()
-                        if (ImageLoader.isDecodablePosterBytes(bytes)) {
-                            ImageLoader.writeDiskCachedPoster(a, candidate, bytes)
-                            return bytes
-                        }
+                    val bytes = finalBytes
+                    if (bytes != null && ImageLoader.isDecodablePosterBytes(bytes)) {
+                        ImageLoader.writeDiskCachedPoster(a, candidate, bytes)
+                        return bytes
                     }
                     break
                 } catch (e: Exception) {
@@ -319,11 +299,6 @@ internal object ImageLoaderArtworkHttpSupport {
                         }
                     }
                     break
-                } finally {
-                    if (connection != null) {
-                        RequestScope.detach(connection)
-                        connection.disconnect()
-                    }
                 }
             }
         }
@@ -446,26 +421,26 @@ internal object ImageLoaderArtworkHttpSupport {
 
     @JvmStatic
     fun applyArtworkHeaders(
-        connection: HttpURLConnection,
+        headers: MutableMap<String, String>,
         url: String?,
         existing: Map<String, String>?
     ) {
         if (ImageLoader.hasHeaderIgnoreCase(existing, "Referer")) return
         val ref = defaultArtworkReferer(url)
         if (ref.isNotEmpty()) {
-            connection.setRequestProperty("Referer", ref)
+            headers["Referer"] = ref
         }
     }
 
     @JvmStatic
-    fun createAtmosphere(a: MainActivity): View = Atmosphere(a)
+    fun createAtmosphere(a: KinoAppHost): View = Atmosphere(a)
 
     @JvmStatic
     fun clearWallpaperCache() {
         Atmosphere.clearCache()
     }
 
-    internal class Atmosphere(c: Context) : View(c) {
+    internal class Atmosphere(private val host: KinoAppHost) : View(host.asActivity()) {
         companion object {
             private val WALLPAPER_LOCK = Any()
             private var cachedWallpaperKey: String = ""
@@ -497,7 +472,7 @@ internal object ImageLoaderArtworkHttpSupport {
             }
         }
 
-        @JvmField val a: MainActivity = c as MainActivity
+        @JvmField val a: KinoAppHost = host
         @JvmField val paint: Paint = Paint(3)
         @JvmField var wallpaper: Bitmap? = null
         @JvmField var decodeSerial: Int = 0
@@ -511,25 +486,25 @@ internal object ImageLoaderArtworkHttpSupport {
         fun reloadWallpaper() {
             val serial = ++decodeSerial
             val showWallpaper =
-                if (a.isTvDevice()) {
-                    HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER
+                if (a.isTvMode()) {
+                    HomeAmbient.effectiveBgMode(a.asActivity()) == Prefs.BG_MODE_WALLPAPER
                 } else {
-                    a.prefs.getBoolean(Prefs.WALLPAPER_ENABLED, false)
+                    a.hostPrefs.getBoolean(Prefs.WALLPAPER_ENABLED, false)
                 }
             if (!showWallpaper) {
                 wallpaper = null
                 invalidate()
                 return
             }
-            val f = File(a.filesDir, "wallpaper.jpg")
+            val f = File(a.asActivity().filesDir, "wallpaper.jpg")
             if (!f.exists()) {
                 wallpaper = null
                 clearCache()
                 invalidate()
                 return
             }
-            val targetW = max(640, min(1920, a.windowWidth()))
-            val targetH = max(360, min(1080, a.windowHeight()))
+            val targetW = max(640, min(1920, a.hostWindowWidth()))
+            val targetH = max(360, min(1080, a.hostWindowHeight()))
             val revKey =
                 "${f.absolutePath}|${f.lastModified()}|${f.length()}|${targetW}x${targetH}"
             val cached = lookupCachedWallpaper(revKey)
@@ -540,7 +515,7 @@ internal object ImageLoaderArtworkHttpSupport {
             }
             wallpaper = null
             invalidate()
-            a.worker.execute {
+            a.workerExecutor.execute {
                 var decoded: Bitmap? = null
                 try {
                     val bounds = BitmapFactory.Options()
@@ -565,11 +540,10 @@ internal object ImageLoaderArtworkHttpSupport {
                     storeCachedWallpaper(revKey, decoded)
                 }
                 val ready = decoded
-                a.ui.post {
+                a.uiHandler.post {
                     if (detached ||
                         serial != decodeSerial ||
-                        a.isFinishing ||
-                        a.isDestroyed ||
+                        !a.isHostAlive() ||
                         (ready != null && ready.isRecycled)
                     ) {
                         return@post
@@ -581,7 +555,7 @@ internal object ImageLoaderArtworkHttpSupport {
         }
 
         override fun onDraw(canvas: Canvas) {
-            canvas.drawColor(MainActivity.DARK)
+            canvas.drawColor(0xff101013.toInt())
             val bmp = wallpaper
             if (bmp != null && !bmp.isRecycled) {
                 val scale =
@@ -598,7 +572,7 @@ internal object ImageLoaderArtworkHttpSupport {
                     (height + h) / 2f
                 )
                 canvas.drawBitmap(bmp, null, wallpaperDst, paint)
-                val dim = Prefs.clampWallpaperDim(a.prefs.getInt(Prefs.WALLPAPER_DIM, 60))
+                val dim = Prefs.clampWallpaperDim(a.hostPrefs.getInt(Prefs.WALLPAPER_DIM, 60))
                 canvas.drawColor(Color.argb((255 * dim / 100f).roundToInt(), 0, 0, 0))
             }
         }

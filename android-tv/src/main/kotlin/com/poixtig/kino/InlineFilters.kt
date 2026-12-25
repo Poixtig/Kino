@@ -10,6 +10,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.roundToInt
+import com.poixtig.kino.core.KinoAppHost
+import android.graphics.drawable.GradientDrawable
 
 /**
  * Category-scoped TV filter panel: renders all source-advertised (or smart fallback) filter rows in
@@ -21,7 +23,7 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     val home: HomeScreen = screen
 
     @JvmField
-    val a: MainActivity = screen.a
+    val a: KinoAppHost = screen.a
 
     @JvmField
     val rows: MutableList<MutableList<View>> = ArrayList()
@@ -56,13 +58,13 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     init {
         orientation = VERTICAL
         tag = "home-inline-filters"
-        setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-        background = a.bg(0x7216161a, 18f)
+        setPadding(a.dpPx(12f), a.dpPx(8f), a.dpPx(10f), a.dpPx(8f))
+        background = filterBg(a, 0x7216161a, 18f)
         visibility = GONE
     }
 
     fun canShowForCurrentCategory(): Boolean =
-        a.isTvDevice() &&
+        a.isTvMode() &&
             home.snapshot != null &&
             !SourceController.isConfigOrNetdiskSite(home.site) &&
             home.state?.category?.isNotEmpty() == true
@@ -108,36 +110,36 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 KinoInlineFiltersPolicySupport.buildSchemaSignature(definitions, remoteBacked)
             if (mode != "expanded" || signature != schema) {
                 val focus =
-                    if (hasFocus() && a.currentFocus != null) {
-                        a.currentFocus?.tag?.toString()
+                    if (hasFocus() && a.asActivity().currentFocus != null) {
+                        a.asActivity().currentFocus?.tag?.toString()
                     } else {
                         null
                     }
                 clearViews()
                 mode = "expanded"
                 schema = signature
-                setPadding(a.dp(12f), a.dp(8f), a.dp(10f), a.dp(8f))
-                val panelBg = a.bg(TvDesignTokens.SURFACE_GLASS_HIGH, 18f)
-                panelBg.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+                setPadding(a.dpPx(12f), a.dpPx(8f), a.dpPx(10f), a.dpPx(8f))
+                val panelBg = filterBg(a, TvDesignTokens.SURFACE_GLASS_HIGH, 18f)
+                panelBg.setStroke(max(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE)
                 background = panelBg
 
-                val header = a.row()
+                val header = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
                 header.gravity = Gravity.CENTER_VERTICAL
-                header.setPadding(a.dp(2f), 0, a.dp(2f), a.dp(6f))
-                val badge = a.text(
+                header.setPadding(a.dpPx(2f), 0, a.dpPx(2f), a.dpPx(6f))
+                val badge = filterText(a, 
                     if (remoteBacked) "来源筛选" else "智能筛选",
                     10.5f * home.navScale,
                     TvDesignTokens.TEXT_PRIMARY
                 )
                 badge.setTypeface(null, Typeface.BOLD)
                 badge.isSingleLine = true
-                badge.setPadding(a.dp(8f), a.dp(2.5f), a.dp(8f), a.dp(2.5f))
-                badge.background = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 999f).apply {
-                    setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_SPECULAR)
+                badge.setPadding(a.dpPx(8f), a.dpPx(2.5f), a.dpPx(8f), a.dpPx(2.5f))
+                badge.background = filterBg(a, TvDesignTokens.SURFACE_GLASS_MID, 999f).apply {
+                    setStroke(max(1, a.dpPx(1f)), TvDesignTokens.STROKE_SPECULAR)
                 }
                 header.addView(badge, LayoutParams(-2, -2))
 
-                val hint = a.text(
+                val hint = filterText(a, 
                     if (remoteBacked) {
                         "  点选下方条件实时刷新 · 片单中连按三次上键回到分类"
                     } else {
@@ -188,16 +190,16 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             clearViews()
             mode = "summary"
             schema = ""
-            setPadding(a.dp(14f), a.dp(5f), a.dp(8f), a.dp(5f))
-            val barBg = a.bg(TvDesignTokens.SURFACE_GLASS_MID, 16f)
-            barBg.setStroke(max(1, a.dp(1f)), TvDesignTokens.STROKE_HAIRLINE)
+            setPadding(a.dpPx(14f), a.dpPx(5f), a.dpPx(8f), a.dpPx(5f))
+            val barBg = filterBg(a, TvDesignTokens.SURFACE_GLASS_MID, 16f)
+            barBg.setStroke(max(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE)
             background = barBg
-            val row = a.row()
+            val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
             row.tag = "home-filter-summary"
             row.gravity = Gravity.CENTER_VERTICAL
             summaryRow = row
 
-            val label = a.text("", 12f * home.navScale, 0xffefeff2.toInt())
+            val label = filterText(a, "", 12f * home.navScale, 0xffefeff2.toInt())
             label.tag = "home-filter-summary-text"
             label.isSingleLine = true
             label.includeFontPadding = false
@@ -218,8 +220,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                     home.applyingFilters = wasApplying
                 }
             }
-            val expandLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
-            expandLp.leftMargin = a.dp(10f)
+            val expandLp = LayoutParams(-2, a.dpPx((30 * home.navScale).roundToInt().toFloat()))
+            expandLp.leftMargin = a.dpPx(10f)
             row.addView(expBtn, expandLp)
             expandButton = expBtn
 
@@ -228,8 +230,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 home.state?.filtersExpanded = false
                 home.applyFilters()
             }
-            val resetLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
-            resetLp.leftMargin = a.dp(6f)
+            val resetLp = LayoutParams(-2, a.dpPx((30 * home.navScale).roundToInt().toFloat()))
+            resetLp.leftMargin = a.dpPx(6f)
             row.addView(rstBtn, resetLp)
             resetButton = rstBtn
             addView(row, LayoutParams(-1, -2))
@@ -241,9 +243,9 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     }
 
     private fun addExpandedFooterRow() {
-        val footer = a.row()
+        val footer = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         footer.gravity = Gravity.CENTER_VERTICAL
-        footer.setPadding(a.dp((82 * home.navScale).roundToInt().toFloat()), a.dp(4f), 0, a.dp(2f))
+        footer.setPadding(a.dpPx((82 * home.navScale).roundToInt().toFloat()), a.dpPx(4f), 0, a.dpPx(2f))
         val clearBtn = actionChip("清空筛选", "home-filter-reset") {
             val stNow = home.state
             if (stNow != null && stNow.selectedFilters.isNotEmpty()) {
@@ -251,8 +253,8 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                 home.applyFilters()
             }
         }
-        val clearLp = LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat()))
-        clearLp.rightMargin = a.dp(8f)
+        val clearLp = LayoutParams(-2, a.dpPx((30 * home.navScale).roundToInt().toFloat()))
+        clearLp.rightMargin = a.dpPx(8f)
         footer.addView(clearBtn, clearLp)
         expandedClearBtn = clearBtn
 
@@ -265,18 +267,18 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
             val fallback = if (ft != null && ft.isShown) ft else home.selectedTab()
             fallback?.requestFocus()
         }
-        footer.addView(collapseBtn, LayoutParams(-2, a.dp((30 * home.navScale).roundToInt().toFloat())))
+        footer.addView(collapseBtn, LayoutParams(-2, a.dpPx((30 * home.navScale).roundToInt().toFloat())))
         expandedCollapseBtn = collapseBtn
         addView(footer, LayoutParams(-1, -2))
         rows.add(arrayListOf(clearBtn, collapseBtn))
     }
 
     fun actionChip(label: String, tag: String, action: Runnable): TextView {
-        val button = a.text(label, 11.5f * home.navScale, MainActivity.WHITE)
+        val button = filterText(a, label, 11.5f * home.navScale, 0xfff5f5f7.toInt())
         button.gravity = Gravity.CENTER
         button.isSingleLine = true
         button.includeFontPadding = false
-        button.setPadding(a.dp(12f), 0, a.dp(12f), 0)
+        button.setPadding(a.dpPx(12f), 0, a.dpPx(12f), 0)
         home.focusable(button, tag)
         UiCompat.setDefaultFocusHighlightEnabled(button, false)
         button.setOnClickListener { action.run() }
@@ -292,28 +294,28 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
     }
 
     fun addRow(def: VideoFilters.Definition) {
-        val row = a.row()
+        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         row.gravity = Gravity.CENTER_VERTICAL
-        val title = a.text(def.label, 11.5f * home.navScale, MainActivity.MUTED)
+        val title = filterText(a, def.label, 11.5f * home.navScale, 0xffa1a1aa.toInt())
         title.isSingleLine = true
         title.ellipsize = TextUtils.TruncateAt.END
-        row.addView(title, LayoutParams(a.dp((82 * home.navScale).roundToInt().toFloat()), -2))
-        val viewport = HorizontalScrollView(a)
+        row.addView(title, LayoutParams(a.dpPx((82 * home.navScale).roundToInt().toFloat()), -2))
+        val viewport = HorizontalScrollView(a.asActivity())
         viewport.isHorizontalScrollBarEnabled = false
         viewport.overScrollMode = OVER_SCROLL_NEVER
         viewport.isSmoothScrollingEnabled = true
         viewport.isFocusable = false
-        val options = a.row()
+        val options = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         options.gravity = Gravity.CENTER_VERTICAL
         val line: MutableList<View> = ArrayList()
         rows.add(line)
         for (index in def.choices.indices) {
             val choice = def.choices[index]
-            val button = a.text(choice.label, 12f * home.navScale, MainActivity.WHITE)
+            val button = filterText(a, choice.label, 12f * home.navScale, 0xfff5f5f7.toInt())
             button.gravity = Gravity.CENTER
             button.isSingleLine = true
             button.includeFontPadding = false
-            button.setPadding(a.dp(12f), 0, a.dp(12f), 0)
+            button.setPadding(a.dpPx(12f), 0, a.dpPx(12f), 0)
             home.focusable(button, "home-filter:${def.dimension}:$index")
             UiCompat.setDefaultFocusHighlightEnabled(button, false)
             choices[button] = arrayOf(def.dimension, choice.value)
@@ -343,19 +345,19 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
                         val targetX = KinoInlineFiltersPolicySupport.computeCenteredScrollTarget(
                             vw, options.width, button.left, button.width
                         )
-                        if (a.reduced) viewport.scrollTo(targetX, 0)
+                        if (a.isReducedMotion) viewport.scrollTo(targetX, 0)
                         else viewport.smoothScrollTo(targetX, 0)
                     }
                     post { home.wireNavigation() }
                 }
             }
-            val size = LayoutParams(-2, a.dp((32 * home.navScale).roundToInt().toFloat()))
-            size.rightMargin = a.dp(5f)
+            val size = LayoutParams(-2, a.dpPx((32 * home.navScale).roundToInt().toFloat()))
+            size.rightMargin = a.dpPx(5f)
             options.addView(button, size)
             line.add(button)
         }
         viewport.addView(options, android.widget.FrameLayout.LayoutParams(-2, -1))
-        row.addView(viewport, LayoutParams(0, a.dp((38 * home.navScale).roundToInt().toFloat()), 1f))
+        row.addView(viewport, LayoutParams(0, a.dpPx((38 * home.navScale).roundToInt().toFloat()), 1f))
         addView(row, LayoutParams(-1, -2))
     }
 
@@ -382,4 +384,18 @@ internal class InlineFilters(screen: HomeScreen) : LinearLayout(screen.a) {
         super.onLayout(changed, l, t, r, b)
         home.wireNavigation()
     }
+
+    private fun filterBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = host.dpPx(radius).toFloat()
+        }
+
+    private fun filterText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

@@ -4,7 +4,9 @@ package com.poixtig.kino
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
+import okhttp3.Call
+import okhttp3.Request
 import java.net.URI
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -211,13 +213,10 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
             if (uri == null) throw IOException("Preview unavailable")
             if (!budget.active()) throw IOException("Preview cancelled")
             val deadline = System.nanoTime() + if (budget.seekHls) 3_750_000_000L else 3_000_000_000L
-            fun openDownloadConn(target: java.net.URL): HttpURLConnection {
-                val c = target.openConnection() as HttpURLConnection
-                c.instanceFollowRedirects = false
-                val timeout = if (budget.seekHls) 2500 else 1800
-                c.connectTimeout = timeout
-                c.readTimeout = timeout
-                c.useCaches = false
+            val timeout = if (budget.seekHls) 2500 else 1800
+            val client = KinoHttpClient.withTimeouts(timeout, timeout, 0, false)
+            fun openDownloadCall(target: java.net.URL): Call {
+                val rb = Request.Builder().url(target.toString()).get()
                 for ((name, value) in budget.headers) {
                     if (name.equals("User-Agent", ignoreCase = true) ||
                         name.equals("Referer", ignoreCase = true) ||
@@ -226,76 +225,86 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
                         name.equals("Cookie", ignoreCase = true) ||
                         name.equals("Accept", ignoreCase = true)
                     ) {
-                        c.setRequestProperty(name, value)
+                        rb.header(name, value)
                     }
                 }
-                c.setRequestProperty("Accept-Encoding", "identity")
-                if (prefix) c.setRequestProperty("Range", "bytes=0-${maxBytes - 1}")
+                rb.header("Accept-Encoding", "identity")
+                rb.header("Cache-Control", "no-cache")
+                if (prefix) rb.header("Range", "bytes=0-${maxBytes - 1}")
                 if (budget.userAgent != null) {
-                    c.setRequestProperty("User-Agent", budget.userAgent)
+                    rb.header("User-Agent", budget.userAgent)
                 }
-                return c
+                return client.newCall(rb.build())
             }
             var currentUrl = uri.toURL()
-            var connection = openDownloadConn(currentUrl)
+            var activeCall: Call? = null
             try {
+                var resp: okhttp3.Response? = null
                 var hops = 0
                 var status = -1
                 while (hops < 4) {
-                    budget.attach(connection)
-                    status = connection.responseCode
+                    val call = openDownloadCall(currentUrl)
+                    activeCall = call
+                    budget.attach(call)
+                    val step = call.execute()
+                    status = step.code
                     if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                        val loc = connection.getHeaderField("Location") ?: break
-                        budget.detach(connection)
-                        connection.disconnect()
+                        val loc = step.header("Location")
+                        step.close()
+                        budget.detach(call)
+                        activeCall = null
+                        if (loc == null) break
                         currentUrl = java.net.URL(currentUrl, loc)
-                        connection = openDownloadConn(currentUrl)
                         hops++
                         continue
                     }
+                    resp = step
                     break
                 }
-                if (status != 200 && !(prefix && status == 206)) throw HttpFailure(status)
-                var length = connection.contentLength
-                if (status == 206) {
-                    val range = connection.getHeaderField("Content-Range") ?: ""
-                    val m = PREFIX_RANGE.matcher(range)
-                    if (!m.matches()) throw IOException("Invalid preview range")
-                    val last = (m.group(1) ?: throw IOException("Invalid preview range")).toLong()
-                    val total = (m.group(2) ?: throw IOException("Invalid preview range")).toLong()
-                    if (last >= total || last >= maxBytes || (length >= 0 && length.toLong() != last + 1L)) {
-                        throw IOException("Invalid preview range")
+                val finalResp = resp ?: throw HttpFailure(status)
+                finalResp.use { r ->
+                    if (status != 200 && !(prefix && status == 206)) throw HttpFailure(status)
+                    val body = r.body ?: throw IOException("Incomplete preview")
+                    var length = body.contentLength().let { if (it in 0..Int.MAX_VALUE) it.toInt() else -1 }
+                    if (status == 206) {
+                        val range = r.header("Content-Range") ?: ""
+                        val m = PREFIX_RANGE.matcher(range)
+                        if (!m.matches()) throw IOException("Invalid preview range")
+                        val last = (m.group(1) ?: throw IOException("Invalid preview range")).toLong()
+                        val total = (m.group(2) ?: throw IOException("Invalid preview range")).toLong()
+                        if (last >= total || last >= maxBytes || (length >= 0 && length.toLong() != last + 1L)) {
+                            throw IOException("Invalid preview range")
+                        }
+                        length = last.toInt() + 1
                     }
-                    length = last.toInt() + 1
-                }
-                val coding = connection.getHeaderField("Content-Encoding")
-                if ((!prefix && length > maxBytes) ||
-                    (coding != null && !"identity".equals(coding, ignoreCase = true))
-                ) {
-                    throw IOException("Preview too large")
-                }
-                val bytes = ByteArrayOutputStream(minOf(maxBytes, if (length > 0) length else 8192))
-                val buf = ByteArray(8192)
-                connection.inputStream.use { input ->
-                    while (!prefix || bytes.size() < maxBytes) {
-                        val toRead =
-                            if (prefix) minOf(buf.size, maxBytes - bytes.size()) else buf.size
-                        val n = input.read(buf, 0, toRead)
-                        if (n <= 0) break
-                        budget.charge(n)
-                        if (System.nanoTime() > deadline) throw IOException("Preview deadline")
-                        if (n > maxBytes - bytes.size()) throw IOException("Preview limit")
-                        bytes.write(buf, 0, n)
+                    val coding = r.header("Content-Encoding")
+                    if ((!prefix && length > maxBytes) ||
+                        (coding != null && !"identity".equals(coding, ignoreCase = true))
+                    ) {
+                        throw IOException("Preview too large")
                     }
+                    val bytes = ByteArrayOutputStream(minOf(maxBytes, if (length > 0) length else 8192))
+                    val buf = ByteArray(8192)
+                    body.byteStream().use { input ->
+                        while (!prefix || bytes.size() < maxBytes) {
+                            val toRead =
+                                if (prefix) minOf(buf.size, maxBytes - bytes.size()) else buf.size
+                            val n = input.read(buf, 0, toRead)
+                            if (n <= 0) break
+                            budget.charge(n)
+                            if (System.nanoTime() > deadline) throw IOException("Preview deadline")
+                            if (n > maxBytes - bytes.size()) throw IOException("Preview limit")
+                            bytes.write(buf, 0, n)
+                        }
+                    }
+                    val expected = if (prefix) minOf(maxBytes, length) else length
+                    if (length >= 0 && expected != bytes.size()) {
+                        throw IOException("Incomplete preview")
+                    }
+                    return bytes.toByteArray()
                 }
-                val expected = if (prefix) minOf(maxBytes, length) else length
-                if (length >= 0 && expected != bytes.size()) {
-                    throw IOException("Incomplete preview")
-                }
-                return bytes.toByteArray()
             } finally {
-                budget.detach(connection)
-                connection.disconnect()
+                activeCall?.let { budget.detach(it) }
             }
         }
     }

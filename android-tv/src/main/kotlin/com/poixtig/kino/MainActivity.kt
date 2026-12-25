@@ -46,7 +46,12 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.poixtig.kino.emby.EmbyLibrary
 import com.poixtig.kino.glass.GlassworkSurface
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.core.KinoImageBudget
+import com.poixtig.kino.core.KinoLibraryHost
+import com.poixtig.kino.core.KinoNavRouter
+import com.poixtig.kino.core.KinoPlaybackHost
+import com.poixtig.kino.core.KinoSourceHost
 import com.poixtig.kino.core.KinoSourceRuntime
 import org.json.JSONArray
 import java.io.File
@@ -67,7 +72,231 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Independent first native build. No original APK code or artwork is embedded. */
-public class MainActivity : Activity() {
+public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlaybackHost, KinoLibraryHost, KinoSourceHost {
+
+    // ── KinoAppHost & KinoNavRouter contracts ────────────────────────────────
+    override fun asActivity(): Activity = this
+    override val uiHandler: Handler get() = ui
+    override val workerExecutor: ExecutorService get() = worker
+    override val artworkExecutor: ExecutorService get() = artwork
+    override val artworkRequestList: MutableList<Future<*>> get() = artworkRequests
+    override val bitmapCache: LruCache<String, Bitmap> get() = images
+    override val hostPrefs: SharedPreferences get() = prefs
+    override val isPrivateMode: Boolean get() = privateMode
+    override val isReducedMotion: Boolean get() = reduced
+    override val hostGeneration: Int get() = generation
+    override val hostEngineEpoch: Int get() = engineEpoch
+    override val hostRootView: FrameLayout? get() = root
+    override val hostScrollView: ScrollView? get() = scroll
+    override val hostBodyView: LinearLayout? get() = body
+    override val isInHiddenFullscreenPlayback: Boolean
+        get() = current != null && current!!.player && !miniMode && !controlsVisible
+    override val isFullscreenVideoActive: Boolean
+        get() = current != null && current!!.player && !miniMode && player != null
+    override val isSwitchingPrivacy: Boolean
+        get() = switchingPrivacy
+    override fun handleQuickExitKey(event: KeyEvent?): Boolean = handleQuickExit(event)
+    override val isPlaybackPrepared: Boolean get() = prepared
+    override val isPlaybackPlaying: Boolean get() = playing
+    override val isLivePlaybackActive: Boolean get() = isLive()
+    override val activeAccountDialog: Dialog? get() = accountDialog
+    override val activeAppDialog: Dialog? get() = appDialog
+    override fun setActiveAppDialog(dialog: Dialog?) { appDialog = dialog as? AppDialog }
+    override fun clearActiveAppDialog(dialog: Dialog) { if (appDialog === dialog) appDialog = null }
+    override fun makeHostButton(label: String?, tag: String?, action: Runnable?): Button = button(label, tag, action)
+    override fun makeNavButton(label: String?, tag: String?, action: Runnable): Button = navButton(label, tag, action)
+    override fun attachPressFeedback(view: View) = pressFeedback(view)
+    override fun ensureCompanionServerStarted() = KinoCompanionServer.start(this)
+    override fun clearHomeDataCache() { homeData?.clear() }
+    override fun subscriptionRecoveryHint(subId: String?): String =
+        if (subId.isNullOrEmpty()) "" else multiSourceStore.recoveryHintFor(subId)
+    override fun isTvMode(): Boolean = isTvDevice()
+    override fun dpPx(value: Float): Int = dp(value)
+    override fun hostWindowWidth(): Int = windowWidth()
+    override fun hostWindowHeight(): Int = windowHeight()
+    override fun showToast(message: String?) = toast(message)
+    override fun refreshActiveScreen() = refresh()
+    override fun navigateBack() = onBackPressed()
+    override fun setTvInitialFocusView(view: View?) { tvInitialFocus = view }
+    override fun findVisibleFocusableByTag(root: View?, tag: String): View? =
+        Companion.findVisibleFocusableByTag(root, tag)
+    override fun openSettingsScreen() = settings()
+    override fun openSearchScreen(initialQuery: String?) = openSearch(initialQuery)
+    override fun openHistoryScreen() = historyPage()
+    override fun openSourcePickerOrImport() = chooseOrImport()
+    override fun openImportSourceDialog() = importDialog()
+    override fun refreshCurrentScreen() = refresh()
+    override fun popBackScreen() = onBackPressed()
+
+    // ── KinoPlaybackHost contract ────────────────────────────────────────────
+    override fun getVideoSkipSeconds(site: Cms.Site?, video: Cms.Video?, intro: Boolean): Int =
+        if (intro) PlaybackDialogs.getVideoIntro(this, site, video)
+        else PlaybackDialogs.getVideoOutro(this, site, video)
+
+    override fun setVideoSkipSeconds(site: Cms.Site?, video: Cms.Video?, intro: Boolean, seconds: Int) =
+        PlaybackDialogs.setVideoSkip(this, site, video, intro, seconds)
+
+    override fun attachPlaybackSubmenuDialog(dlg: Dialog): Boolean {
+        val owner = playbackControls ?: return false
+        owner.activeDialog?.dismiss()
+        owner.activeDialog = dlg
+        owner.dialogOpen = true
+        owner.hideButtonTooltip(true)
+        hideControls?.let { ui.removeCallbacks(it) }
+        return true
+    }
+
+    override fun detachPlaybackSubmenuDialog(dlg: Dialog) {
+        val owner = playbackControls ?: return
+        if (owner.activeDialog === dlg) {
+            owner.activeDialog = null
+            owner.dialogOpen = false
+            scheduleHide()
+            if (controlsVisible) owner.restoreToolbarFocusAfterSubmenu()
+        }
+    }
+
+    override fun isPlaybackActiveForVideo(video: Cms.Video?): Boolean =
+        playbackControls != null && playbackControls?.video === video && playbackLayer != null
+
+    override fun isAnyPlaybackActive(): Boolean =
+        playbackControls != null && playbackLayer != null
+
+    override fun switchPlaybackEpisode(site: Cms.Site, video: Cms.Video, line: Cms.Line, episode: Cms.Episode) =
+        changeEpisode(site, video, line, episode, 0)
+
+    override fun startPlaybackEpisode(site: Cms.Site, video: Cms.Video, line: Cms.Line, episode: Cms.Episode) {
+        resumeAt = 0
+        resolvePlayer(site, video, line, episode)
+    }
+
+    override val activeLiveSession: LiveSession? get() = liveSession
+
+    override fun beginLiveDrawerOverlay() {
+        if (controlsVisible) PlaybackController.showControls(this, false)
+        playbackControls?.let { pc ->
+            pc.dialogOpen = true
+            pc.hideButtonTooltip(true)
+        }
+    }
+
+    override fun endLiveDrawerOverlay() {
+        playbackControls?.let { pc ->
+            if (pc.activeDialog == null || pc.activeDialog?.isShowing != true) {
+                pc.dialogOpen = false
+            }
+        }
+    }
+
+    override fun refreshLiveSession(session: LiveSession) = LivePreferences.refreshSession(this, session)
+
+    override fun loadLiveFavorites(): Set<String> = LivePreferences.loadFavorites(this)
+
+    override fun toggleLiveFavorite(channel: LiveCatalog.Channel): Boolean = LivePreferences.toggleFavorite(this, channel)
+
+    override fun ensureLiveEpgGuideAsync(session: LiveSession, onUpdated: () -> Unit) =
+        LiveController.ensureEpgGuideAsync(this, session, Runnable { onUpdated() })
+
+    override fun playLiveChannel(source: LiveCatalog.Source, channel: LiveCatalog.Channel, stream: LiveCatalog.Stream?) =
+        LiveController.playLive(this, source, channel, stream)
+
+    override fun chooseLiveStream() = LiveController.chooseLiveStream(this)
+
+    override fun showLiveOrderQrDialog(groupName: String, channels: List<LiveCatalog.Channel>, onUpdated: () -> Unit) =
+        TvLiveChannelDrawer.showOrderQrDialog(this, groupName, channels, Runnable { onUpdated() })
+
+    // ── KinoLibraryHost & KinoSourceHost contracts ───────────────────────────
+    override val currentConfig: Cms.Config? get() = config
+
+    override fun presentRootView(nextRoot: FrameLayout?, preserveRetainedHome: Boolean) =
+        presentRoot(nextRoot, preserveRetainedHome)
+
+    override fun openVideoListing(site: Cms.Site, video: Cms.Video) = openListing(site, video)
+
+    override fun showCloudSyncDialog(onSynced: () -> Unit) = CloudSyncDialog.show(this, Runnable { onSynced() })
+
+    override fun removeWatchHistoryEntry(key: String, onRemoved: () -> Unit) =
+        removeWatchHistory(key, Runnable { onRemoved() })
+
+    override fun notifyHistoryDeleted(key: String) = CloudSyncDialog.onHistoryDeleted(this, key)
+
+    override fun collectUserSearchableSites(): List<Cms.Site> = TvDetailHost.collectUserSearchableSites(this)
+
+    override fun fetchAllSourceSearchPage(
+        searchContext: TvSearchContext,
+        site: Cms.Site,
+        keyword: String,
+        page: Int,
+    ): Cms.Listing = TvNativeCheckClient.fetchPage(this, searchContext, site, keyword, page)
+
+    override fun armLanAccountBridge() {
+        ensureProxy(config)
+        TvLanConfigBridge.arm(
+            application,
+            config,
+            CspEngine::proxy,
+            ProxyAddress.port,
+            TvLanConfigBridge.DEFAULT_ARM_MS,
+        )
+    }
+
+    override fun showDriveAccountMenu(spec: AccountPanel.DriveSpec, onRefreshed: () -> Unit) =
+        AccountPanelDriveRoutingSupport.showDriveCardMenu(
+            this,
+            null,
+            spec,
+            AccountPanel.findConfigCenterSite(this),
+            Runnable { onRefreshed() },
+            null,
+        )
+
+    override fun showNetdiskRemoteConfig(onRefreshed: () -> Unit) =
+        TvRemoteConfigDialog.show(this, Runnable { onRefreshed() }, "netdisk")
+
+    override fun isDriveAccountLoggedIn(specKey: String): Boolean = AccountPanel.isDriveLoggedIn(this, specKey)
+
+    override fun registerActiveAccountDialog(dlg: Dialog) { accountDialog = dlg }
+
+    override fun clearActiveAccountDialog(dlg: Dialog) { if (accountDialog === dlg) accountDialog = null }
+
+    override fun obtainSourcePickerSnapshot(): SourcePicker.PickerSnapshot =
+        KinoSourcePickerSnapshotCache.obtainSnapshot(this)
+
+    override fun reorderSourceSites(ordered: List<Cms.Site>): Boolean =
+        SourceSiteManager.reorderSitesProgrammatic(this, ordered)
+
+    override fun removeSourceSites(sites: List<Cms.Site>): Int =
+        SourceSiteManager.removeSitesProgrammatic(this, sites)
+
+    override fun setSourceSitesGroup(sites: List<Cms.Site>, group: String): Int =
+        SourcePicker.setSiteGroupProgrammatic(this, sites, group)
+
+    override fun handleSourceSiteSelected(
+        dlg: Dialog,
+        origin: SourcePicker.Origin?,
+        row: SourcePicker.SiteRow,
+        activeGroup: String,
+    ) = KinoSourcePickerSubscriptionActions.handleSiteCardSelected(this, dlg, origin, null, row, activeGroup)
+
+    override fun showSourceReorderDialog() = SourceSiteManager.showReorderModeDialog(this, config, null)
+
+    override fun showSourceCleanDialog(onDone: () -> Unit) = TvSourceHealthTools.showCleanDialog(this, Runnable { onDone() })
+
+    override fun showSourceVerifyDialog(onDone: () -> Unit) = TvSourceHealthTools.showVerifyDialog(this, Runnable { onDone() })
+
+    override fun openImportSourceModal() = importDialog()
+
+    override fun showSourceWarehousesDialog() = KinoSourcePickerDepotDialogs.showWarehouses(this)
+
+    override fun showLegacySavedConfigsDialog() = KinoSourcePickerDepotDialogs.showLegacySavedConfigs(this)
+
+    override fun showRestoreRemovedSourcesDialog() {
+        config?.let { cfg -> SourceSiteManager.showRestoreRemovedDialog(this, cfg) }
+    }
+
+    override fun registerActiveSourceDialog(dlg: Dialog) { sourceDialog = dlg }
+
+    override fun clearActiveSourceDialog(dlg: Dialog) { if (sourceDialog === dlg) sourceDialog = null }
 
     @JvmField val ui: Handler = Handler(Looper.getMainLooper())
     @JvmField val worker: ExecutorService = boundedTvPool(4, "tv-worker")
@@ -464,7 +693,7 @@ public class MainActivity : Activity() {
 
     fun isTvDevice(): Boolean = true
 
-    fun isLowRamTv(): Boolean {
+    override fun isLowRamTv(): Boolean {
         var cached = lowRamTvCached
         if (cached == null) {
             var lowRam = false
@@ -559,9 +788,11 @@ public class MainActivity : Activity() {
         window?.decorView?.systemUiVisibility = 5894
         val sp = getSharedPreferences(if (privateMode) "movie-private" else Prefs.FILE, MODE_PRIVATE)
         prefs = sp
+        com.poixtig.kino.core.KinoSettingsRepository.bindPreferences(sp)
         CrashReportStore.noteExitState(this, CrashReportStore.ExitPhase.STARTUP, -1, -1)
         // Keep the watch guard tiny and ordered with onPause/onDestroy cleanup. The actual
         // restore, recursive cache cleanup, reads and subscription parsing run on a worker.
+        com.poixtig.kino.core.KinoHttpClient.configureDiskCache(java.io.File(cacheDir, "okhttp_http_cache"), 32L * 1024 * 1024)
         val priorBootCrashes = recordStartupBootGuard(cacheDir)
         reduced = sp.getBoolean(Prefs.REDUCED, false)
         // Defer heavy cold-start pinyin/YAML parsing past initial TV navigation and any open
@@ -1662,60 +1893,7 @@ public class MainActivity : Activity() {
     }
 
     fun initializePhonetic() {
-        val publicSpace = !privateMode
-        val target = prefs
-        phoneticWork.execute {
-            try {
-                if (!PinyinKeyboardModel.hasWarmSharedDictionary()) {
-                    PinyinKeyboardModel.warmSharedDictionary(assets.open("search/pinyin-characters.tsv"))
-                }
-                PinyinKeyboardModel.warmSharedPhrases(
-                    assets.open("search/pinyin-phrases.dict.yaml"),
-                    assets.open("search/title-phrases.txt"),
-                )
-            } catch (_: Exception) {
-            }
-            try {
-                val dictionary: PhoneticSearchIndex
-                synchronized(MainActivity::class.java) {
-                    if (sharedPhoneticDictionary == null) {
-                        sharedPhoneticDictionary =
-                            PhoneticSearchIndex(
-                                assets.open("search/pinyin-characters.tsv"),
-                                assets.open("search/pinyin-phrases.dict.yaml"),
-                                assets.open("search/title-phrases.txt")
-                            )
-                    }
-                    dictionary = sharedPhoneticDictionary!!
-                }
-                val index = dictionary.newSession(publicSpace)
-                // Old cache/history stay byte-for-byte intact. They have no learning provenance,
-                // so rebuild suggestions from newly observed public titles instead of importing.
-                if (publicSpace && target != null) {
-                    try {
-                        val saved = JSONArray(target.getString(Prefs.PHONETIC_PUBLIC_TITLES_V2, "[]"))
-                        for (i in 0 until saved.length()) index.learn(saved.optString(i))
-                    } catch (_: Exception) {
-                    }
-                }
-                ui.post {
-                    try {
-                        if (!isDestroyed &&
-                            !isFinishing &&
-                            !switchingPrivacy &&
-                            publicSpace == !privateMode &&
-                            prefs === target
-                        ) {
-                            phonetic = index
-                        }
-                    } finally {
-                        phoneticReady.countDown()
-                    }
-                }
-            } catch (_: Exception) {
-                phoneticReady.countDown()
-            }
-        }
+        KinoMainStartupAndCrashGuard.initializePhonetic(this)
     }
 
     fun sourceAction(site: Cms.Site?, action: String?) {
@@ -2072,6 +2250,9 @@ public class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+        if (com.poixtig.kino.compose.KinoComposeAppRoot.dispatchOverlayKeyEvent(this, event)) {
+            return true
+        }
         if (KinoMainNavigationController.dispatchKeyEventBeforeSuper(this, event)) {
             return true
         }
@@ -2359,7 +2540,6 @@ public class MainActivity : Activity() {
             "本产品仅为播放工具，不内置、不提供、不托管任何影视资源或配置地址。请自行合法获取内容与配置，并确保拥有相应使用权。"
 
         // Assets only. Never publish an Activity's learned/private index into this template.
-        @Volatile private var sharedPhoneticDictionary: PhoneticSearchIndex? = null
 
         @JvmField var codecWarmupSubmitted = false
         @JvmField var viewportHint: IntArray? = null

@@ -23,6 +23,7 @@ from android_build_common import (
 from prepare_android_tv_platform import prepare as tv_compile_sdk
 from android_package_names import compatibility_alias, package_name
 from android_build_common import toolchain
+from native_elf import inspect_elf, missing_libcpp_symbols
 from build_python_android import TARGETS as PYTHON_TARGETS, build_for_module as build_python_module
 from build_quickjs_deadline import build as build_quickjs_deadline
 from build_rust_stream_core import build as build_rust_stream_core
@@ -64,8 +65,10 @@ def main():
     dependencies = []
     compiler_plugins = []
     native_files = {}
+    cpp_candidates = {abi: [] for abi in ABIS}
     java_resources = {}
     resource_dirs = []
+    aar_asset_dirs = []
     packages = []
     dep_proguard_files = []
 
@@ -130,8 +133,13 @@ def main():
                         packages.append(pkg)
                 for name in z.namelist():
                     if any(name.startswith(f'jni/{abi}/') for abi in ABIS) and name.endswith('.so'):
-                        native_files['lib/' + name[4:]] = z.read(name)
-                    if name.startswith('res/') and not name.endswith('/'):
+                        so_bytes = z.read(name)
+                        rel_lib = 'lib/' + name[4:]
+                        native_files[rel_lib] = so_bytes
+                        if rel_lib.endswith('/libc++_shared.so'):
+                            abi_part = rel_lib.split('/')[1]
+                            cpp_candidates[abi_part].append((f"aar:{item['name']}", so_bytes))
+                    if (name.startswith('res/') or name.startswith('assets/')) and not name.endswith('/'):
                         target = (unpack / name).resolve()
                         if not target.is_relative_to(unpack.resolve()):
                             raise RuntimeError('Invalid AAR resource path')
@@ -143,16 +151,19 @@ def main():
                     dep_proguard_files.append(pg)
                 if (unpack / 'res').exists() and any(p.is_file() for p in (unpack / 'res').rglob('*')):
                     resource_dirs.append(unpack / 'res')
+                if (unpack / 'assets').exists() and any(p.is_file() for p in (unpack / 'assets').rglob('*')):
+                    aar_asset_dirs.append(unpack / 'assets')
         else:
             if item.get('compiler_plugin'):
                 compiler_plugins.append(jar)
             if item.get('java_classes', True):
                 dependencies.append(jar)
             if item['name'] == 'OkHttp':
-                # Loaded with Class.getResourceAsStream for domain cookies. D8 only packages code.
+                # Legacy OkHttp 4 JAR stores publicsuffixes.gz in classpath; OkHttp 5 AAR ships assets/PublicSuffixDatabase.list.
                 suffix_list = 'okhttp3/internal/publicsuffix/publicsuffixes.gz'
                 with zipfile.ZipFile(jar) as z:
-                    java_resources[suffix_list] = z.read(suffix_list)
+                    if suffix_list in z.namelist():
+                        java_resources[suffix_list] = z.read(suffix_list)
             if item['name'] in ('Kotlinx Coroutines Core', 'Kotlinx Coroutines Android'):
                 with zipfile.ZipFile(jar) as z:
                     for name in z.namelist():
@@ -174,6 +185,13 @@ def main():
     rust_stream_files = build_rust_stream_core(abis=ABIS)
     native_files.update(rust_stream_files)
 
+    bundle_cpython = os.environ.get('KINO_BUNDLE_CPYTHON', '1').strip().lower() not in ('0', 'false', 'no')
+    if bundle_cpython:
+        python_tv_libs, python_tv_assets = build_tv_python_runtime()
+        native_files.update(python_tv_libs)
+    else:
+        python_tv_libs, python_tv_assets = {}, {}
+
     ndk_dir = toolchain()
     abi_triples = {
         'armeabi-v7a': 'arm-linux-androideabi',
@@ -182,14 +200,39 @@ def main():
     for abi in ABIS:
         cpp_key = f'lib/{abi}/libc++_shared.so'
         cpp_src = ndk_dir / 'sysroot/usr/lib' / abi_triples[abi] / 'libc++_shared.so'
-        if not cpp_src.is_file():
-            raise RuntimeError(f'Missing NDK libc++_shared.so: {cpp_src}')
-        # Always use the NDK's libc++_shared.so so newer C++20 symbols (e.g. libmpv's
-        # __from_chars_floating_point on armeabi-v7a) are never shadowed by older bundled copies.
-        native_files[cpp_key] = cpp_src.read_bytes()
+        if cpp_src.is_file():
+            cpp_candidates[abi].insert(0, (f'ndk:{ndk_dir.parent.parent.parent.name}', cpp_src.read_bytes()))
+        if not cpp_candidates[abi]:
+            raise RuntimeError(f'Missing libc++_shared.so candidate for {abi}: {cpp_src}')
 
-    python_tv_libs, python_tv_assets = build_tv_python_runtime()
-    native_files.update(python_tv_libs)
+        abi_prefix = f'lib/{abi}/'
+        abi_blobs = {
+            k[len(abi_prefix):]: v
+            for k, v in native_files.items()
+            if k.startswith(abi_prefix) and k.endswith('.so')
+        }
+        chosen_name = None
+        chosen_bytes = None
+        best_missing = None
+        for cand_name, cand_bytes in cpp_candidates[abi]:
+            missing = missing_libcpp_symbols(abi_blobs, cand_bytes)
+            if not missing:
+                chosen_name, chosen_bytes, best_missing = cand_name, cand_bytes, missing
+                break
+            total_miss = sum(len(v) for v in missing.values())
+            if best_missing is None or total_miss < sum(len(v) for v in best_missing.values()):
+                chosen_name, chosen_bytes, best_missing = cand_name, cand_bytes, missing
+
+        if best_missing:
+            summary = '; '.join(
+                f'{so}({len(syms)} missing: {", ".join(syms[:3])})'
+                for so, syms in best_missing.items()
+            )
+            raise RuntimeError(
+                f'Unresolved libc++_shared.so symbols for {abi} (best={chosen_name}): {summary}'
+            )
+        native_files[cpp_key] = chosen_bytes
+        print(f'Verified libc++_shared.so for {abi}: source={chosen_name}, missing=0')
 
     strip_candidates = sorted((ndk_dir / 'bin').glob('llvm-strip*'))
     if strip_candidates:
@@ -216,6 +259,28 @@ def main():
             else:
                 after_bytes += len(raw_bytes)
         print(f'Stripped native .so: {before_bytes // 1024} KB -> {after_bytes // 1024} KB (saved {(before_bytes - after_bytes) // 1024} KB)')
+
+    first_party_arm64_prefixes = (
+        'lib/arm64-v8a/libkino_',
+        'lib/arm64-v8a/libquickjs_deadline.so',
+        'lib/arm64-v8a/libcatpaw',
+        'lib/arm64-v8a/libffmpegJNI.so',
+    )
+    arm64_aligned = 0
+    arm64_unaligned = []
+    for rel_name, so_bytes in sorted(native_files.items()):
+        if not (rel_name.startswith('lib/arm64-v8a/') and rel_name.endswith('.so')):
+            continue
+        info = inspect_elf(so_bytes)
+        if info.get('compatible_16kb'):
+            arm64_aligned += 1
+        else:
+            arm64_unaligned.append(rel_name)
+            if rel_name.startswith(first_party_arm64_prefixes):
+                raise RuntimeError(f'First-party arm64-v8a library is not 16KB page aligned: {rel_name} ({info})')
+    print(f'16KB ELF alignment audit (arm64-v8a): {arm64_aligned} aligned, {len(arm64_unaligned)} third-party unaligned')
+    for rel_name in arm64_unaligned:
+        print(f'  [WARN 16KB] third-party unaligned .so: {rel_name}')
 
     catpaw_tv_assets = assets_for_package(catpaw_assets, native_files, BUILD / 'catpaw/assets-tv')
 
@@ -282,6 +347,7 @@ def main():
         '-A', catpaw_tv_assets,
         '-A', python_tv_assets,
         *ui_spec_asset_args,
+        *[arg for d in aar_asset_dirs for arg in ('-A', d)],
         '--java', generated,
         '--proguard', BUILD / 'aapt-proguard.pro',
         '--auto-add-overlay',

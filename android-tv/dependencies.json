@@ -1,10 +1,10 @@
 [
   {
     "name": "OkHttp",
-    "version": "4.12.1",
+    "version": "5.5.1",
     "license": "Apache-2.0",
-    "url": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.1/okhttp-4.12.1.jar",
-    "sha256": "86706f20171c58167b4acca46a66a4039d6b7927543b5ed944b7311c3cb52de0"
+    "url": "https://repo1.maven.org/maven2/com/squareup/okhttp3/okhttp-android/5.5.1/okhttp-android-5.5.1.aar",
+    "sha256": "ce00fd7751cf7e4f28ba73a0287b3cc0c62b8b83f038e428592eeef189513ee1"
   },
   {
     "name": "Okio",
@@ -61,5 +61,28 @@
     "license": "Apache-2.0",
     "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.11.0/kotlinx-coroutines-android-1.11.0.jar",
     "sha256": "c2cb206d27017c7d1bf5ff179787397543d13748dbabb0d7237e1585e0b29044"
+  },
+  {
+    "name": "Kotlin Serialization Compiler Plugin",
+    "version": "2.5.0",
+    "license": "Apache-2.0",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin/2.5.0/kotlin-serialization-compiler-plugin-2.5.0.jar",
+    "sha256": "41b6874c7824ab4032895085f73737ba49b604b6a56f126d60212d58a6b7ae2c",
+    "compiler_plugin": true,
+    "java_classes": false
+  },
+  {
+    "name": "Kotlinx Serialization JSON",
+    "version": "1.13.0",
+    "license": "Apache-2.0",
+    "url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.13.0/kotlinx-serialization-json-jvm-1.13.0.jar",
+    "sha256": "389b0dd9b4b952db889c160a2478b1cbe54680804f5315756108389dbe9df251"
+  },
+  {
+    "name": "QuickJS-NG Kotlin",
+    "version": "1.1.4",
+    "license": "Apache-2.0",
+    "url": "https://repo1.maven.org/maven2/io/github/dokar3/quickjs-kt-android/1.1.4/quickjs-kt-android-1.1.4.aar",
+    "sha256": "a7d826814dbffc920c745fb56f079df3221f014a42978fe9a962f89621fdfa10"
   }
 ]

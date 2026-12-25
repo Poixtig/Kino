@@ -14,7 +14,7 @@ internal object KinoImmersiveBlurHelper {
     fun soften(poster: ImmersivePoster, bitmap: Bitmap?) {
         val a = poster.a
         val token = ++poster.revision
-        val generation = a.generation
+        val generation = a.hostGeneration
         if (bitmap == null || bitmap.isRecycled) {
             poster.backdrop.rawBitmap = null
             poster.backdrop.bitmap = null
@@ -28,9 +28,8 @@ internal object KinoImmersiveBlurHelper {
                 var blurred: Bitmap? = null
                 try {
                     if (token != poster.revision ||
-                        generation != a.generation ||
-                        a.isFinishing ||
-                        a.isDestroyed ||
+                        generation != a.hostGeneration ||
+                        !a.isHostAlive() ||
                         bitmap.isRecycled
                     ) {
                         return@execute
@@ -38,7 +37,7 @@ internal object KinoImmersiveBlurHelper {
                     val extractedAmbient =
                         MobileDetailScreen.extractAmbientColor(bitmap, 0xff090c14.toInt())
                     blurred = createSoftenedBitmap(bitmap, 72, 108, 3, 3)
-                    val ui = a.ui
+                    val ui = a.uiHandler
                     if (ui == null) {
                         recycleQuietly(blurred)
                         return@execute
@@ -47,9 +46,8 @@ internal object KinoImmersiveBlurHelper {
                     blurred = null
                     ui.post {
                         if (token != poster.revision ||
-                            generation != a.generation ||
-                            a.isFinishing ||
-                            a.isDestroyed ||
+                            generation != a.hostGeneration ||
+                            !a.isHostAlive() ||
                             bitmap.isRecycled
                         ) {
                             recycleQuietly(readyBlurred)

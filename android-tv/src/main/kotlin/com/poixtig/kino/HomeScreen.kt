@@ -201,11 +201,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         @JvmField var holdPosition: Runnable? = null
         @JvmField var pendingCards: Runnable? = null
 
-        fun completePendingCards() {
-            val fill = pendingCards
-            pendingCards = null
-            fill?.run()
-        }
     }
 
     // Pure horizontal geometry. The destination row can be vertically below the screen;
@@ -272,8 +267,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             }
         }
 
-    fun isNavigating(): Boolean = navigationBusy
-
     fun beginNavigation() {
         if (!active()) return
         navigationUntil = SystemClock.uptimeMillis() + NAVIGATION_QUIET_MS
@@ -281,16 +274,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         navigationBusy = true
         ambient?.setNavigationPaused(true)
         a.ui.postDelayed(settleNavigation, NAVIGATION_QUIET_MS)
-    }
-
-    fun finishFocusedWork(owner: View, work: Runnable) {
-        if (!navigationBusy) {
-            if (active() && owner.hasFocus()) work.run()
-            return
-        }
-        deferredFocusWork = Runnable {
-            if (active() && owner.hasFocus() && owner.isShown) work.run()
-        }
     }
 
     fun active(): Boolean = ticket == a.generation && !a.isFinishing
@@ -1411,8 +1394,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     fun syncBackdropScrollState(scrollY: Int) {}
 
-    fun maybeFollowCardAmbient(art: ImageView) {}
-
     fun cancelHeroPreview() {}
 
     fun scheduleHeroPreview(item: Cms.Video, eyebrowLabel: String) {}
@@ -1951,14 +1932,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         composeBridge.sync()
     }
 
-    fun resolvePendingFocus(finished: Boolean) {
-        if (finished) pendingFocus = null
-    }
-
-    fun updateEarlier() {
-        // Handled natively by Compose LazyColumn virtualization.
-    }
-
     fun updateMore() {
         composeBridge.sync()
     }
@@ -1967,14 +1940,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         composeBridge.sync()
     }
 
-    fun renderedWindowComplete(): Boolean = true
-
     fun maybeAutoLoadMore() {
         // Handled natively by Compose pagination triggers.
-    }
-
-    fun trimAndRestoreGridPosters(centerRow: Int) {
-        lastPosterTrimRow = centerRow
     }
 
     fun appendCards(start: Int, epoch: Int, restore: Boolean) {
@@ -2135,15 +2102,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             return (requestedGeneration != a.generation || portraitFallbackDeferred) &&
                 curatedItem != null &&
                 drawable == null
-        }
-
-        fun requestFocusedCuratedArt() {
-            // Permit a fresh attempt on a later visit to an empty tile. Rebinding an in-flight
-            // poster changes its bind token and discards the bitmap already being decoded.
-            if (drawable == null && SystemClock.uptimeMillis() - requestedAt >= 10_000L) {
-                requestedGeneration = Int.MIN_VALUE
-            }
-            requestCuratedArt()
         }
 
         fun requestCuratedArt() {

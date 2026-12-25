@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
+import com.poixtig.kino.core.KinoAppHost
 
 /**
  * Plain-text typography capsule pills for media specification badges on Android TV, phone, and
@@ -199,15 +200,15 @@ internal object MediaBadgeView {
     }
 
     @JvmStatic
-    fun createRow(a: MainActivity, tag: String?, centered: Boolean): BadgeFlowLayout =
-        BadgeFlowLayout(a, a.dp(6f), centered).apply {
+    fun createRow(a: KinoAppHost, tag: String?, centered: Boolean): BadgeFlowLayout =
+        BadgeFlowLayout(a.asActivity(), a.dpPx(6f), centered).apply {
             this.tag = tag
             visibility = View.GONE
         }
 
     @JvmStatic
     fun populateRow(
-        a: MainActivity,
+        a: KinoAppHost,
         container: ViewGroup?,
         badges: List<MediaBadges.Badge>?,
         maxBadges: Int,
@@ -222,7 +223,7 @@ internal object MediaBadgeView {
         }
         val gapDp = if (compact) 4 else if (tvStyle) 8 else 6
         if (container is BadgeFlowLayout) {
-            container.setGapPx(a.dp(gapDp.toFloat()))
+            container.setGapPx(a.dpPx(gapDp.toFloat()))
         }
         val limit = if (maxBadges > 0) min(maxBadges, badges.size) else badges.size
         for (i in 0 until limit) {
@@ -233,14 +234,14 @@ internal object MediaBadgeView {
 
     @JvmStatic
     fun createPill(
-        a: MainActivity,
+        a: KinoAppHost,
         badge: MediaBadges.Badge,
         compact: Boolean,
         tvStyle: Boolean
     ): TextView {
         val palette = colorsForStyle(badge.style)
         val reduceTransparency =
-            a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+            a.hostPrefs != null && a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         val textColor = palette[0]
         val fillColor = if (reduceTransparency) palette[3] else palette[1]
         val strokeColor = if (reduceTransparency) ensureMinAlpha(palette[2], 0x73) else palette[2]
@@ -252,7 +253,7 @@ internal object MediaBadgeView {
         val strokeDp = 1.0f
         val letterSpacing = if (compact) 0.02f else 0.03f
 
-        val tv = a.text(formatBadgeDisplayLabel(badge), textSp, textColor)
+        val tv = badgeText(a, formatBadgeDisplayLabel(badge), textSp, textColor)
         tv.tag = "media-badge:${badge.id}"
         tv.isSingleLine = true
         tv.ellipsize = TextUtils.TruncateAt.END
@@ -260,13 +261,13 @@ internal object MediaBadgeView {
         tv.setTypeface(null, Typeface.BOLD)
         tv.gravity = Gravity.CENTER
         tv.letterSpacing = letterSpacing
-        val padH = a.dp(padHDp)
-        val padV = a.dp(padVDp)
+        val padH = a.dpPx(padHDp)
+        val padV = a.dpPx(padVDp)
         tv.setPadding(padH, padV, padH, padV)
         val icon = createVectorGlyphForBadge(a, badge, textColor, compact, tvStyle)
         if (icon != null) {
             tv.setCompoundDrawables(icon, null, null, null)
-            tv.compoundDrawablePadding = a.dp(if (compact) 4f else 5f)
+            tv.compoundDrawablePadding = a.dpPx(if (compact) 4f else 5f)
         }
         UiCompat.setBackground(tv, pillDrawable(a, fillColor, strokeColor, radiusDp, strokeDp))
         return tv
@@ -276,7 +277,7 @@ internal object MediaBadgeView {
         KinoMediaBadgeLayoutSupport.formatBadgeDisplayLabel(badge)
 
     private fun createVectorGlyphForBadge(
-        a: MainActivity,
+        a: KinoAppHost,
         badge: MediaBadges.Badge,
         tintColor: Int,
         compact: Boolean,
@@ -285,7 +286,7 @@ internal object MediaBadgeView {
         KinoMediaBadgeLayoutSupport.createVectorGlyphForBadge(a, badge, tintColor, compact, tvStyle)
 
     private fun pillDrawable(
-        a: MainActivity,
+        a: KinoAppHost,
         fillColor: Int,
         strokeColor: Int,
         radiusDp: Float,
@@ -299,4 +300,12 @@ internal object MediaBadgeView {
     @JvmStatic
     fun colorsForStyle(style: String?): IntArray =
         KinoMediaBadgeLayoutSupport.colorsForStyle(style)
+
+    private fun badgeText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            text = s
+            setTextColor(color)
+            textSize = size
+            fontFeatureSettings = "kern"
+        }
 }

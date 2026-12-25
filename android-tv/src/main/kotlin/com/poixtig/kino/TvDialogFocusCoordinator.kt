@@ -3,6 +3,7 @@
 package com.poixtig.kino
 
 import android.app.Dialog
+import com.poixtig.kino.core.KinoAppHost
 import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
@@ -12,7 +13,7 @@ import java.util.WeakHashMap
 /**
  * Centralized TV dialog focus-continuity coordinator.
  *
- * Tracks active nested [Dialog] windows per [MainActivity] so that:
+ * Tracks active nested [Dialog] windows per [KinoAppHost] so that:
  * 1. Opening any dialog captures the exact triggering view — even when launched from inside a
  *    parent dialog window.
  * 2. Every dialog gets deterministic initial focus on its primary actionable control.
@@ -31,14 +32,14 @@ internal object TvDialogFocusCoordinator {
         originView: View?,
         originTag: String?,
         @JvmField val originGeneration: Int,
-        activity: MainActivity? = null,
+        activity: KinoAppHost? = null,
     ) {
         @JvmField val dialogRef: WeakReference<Dialog?> = WeakReference(dialog)
         @JvmField val parentDialogRef: WeakReference<Dialog>? =
             if (parentDialog == null) null else WeakReference(parentDialog)
         @JvmField val originViewRef: WeakReference<View>? =
             if (originView == null) null else WeakReference(originView)
-        @JvmField val activityRef: WeakReference<MainActivity>? =
+        @JvmField val activityRef: WeakReference<KinoAppHost>? =
             if (activity == null) null else WeakReference(activity)
         @JvmField val originTag: String = originTag ?: ""
         @JvmField var dismissed: Boolean = false
@@ -48,7 +49,7 @@ internal object TvDialogFocusCoordinator {
         }
     }
 
-    private val STACKS = WeakHashMap<MainActivity, ArrayDeque<WeakReference<Dialog>>>()
+    private val STACKS = WeakHashMap<KinoAppHost, ArrayDeque<WeakReference<Dialog>>>()
 
     /** Pure JVM-testable decision matrix for post-dismiss focus restoration. */
     @JvmStatic
@@ -75,7 +76,7 @@ internal object TvDialogFocusCoordinator {
         return RESTORE_NONE
     }
 
-    private fun stackFor(a: MainActivity): ArrayDeque<WeakReference<Dialog>> {
+    private fun stackFor(a: KinoAppHost): ArrayDeque<WeakReference<Dialog>> {
         var stack = STACKS[a]
         if (stack == null) {
             stack = ArrayDeque()
@@ -92,7 +93,7 @@ internal object TvDialogFocusCoordinator {
     }
 
     @JvmStatic
-    fun peekTopShowingDialog(a: MainActivity?, exclude: Dialog?): Dialog? {
+    fun peekTopShowingDialog(a: KinoAppHost?, exclude: Dialog?): Dialog? {
         if (a == null) return null
         val stack = STACKS[a]
         if (stack == null || stack.isEmpty()) return null
@@ -124,10 +125,10 @@ internal object TvDialogFocusCoordinator {
         }
     }
 
-    private fun safeActivityFocus(a: MainActivity?): View? {
+    private fun safeActivityFocus(a: KinoAppHost?): View? {
         if (a == null) return null
         return try {
-            a.currentFocus
+            a.asActivity().currentFocus
         } catch (_: Throwable) {
             null
         }
@@ -145,11 +146,11 @@ internal object TvDialogFocusCoordinator {
 
     /**
      * Captures the active origin focus (checking any currently showing parent dialog first, then
-     * [MainActivity.getCurrentFocus]) and pushes [dialog] onto the activity's dialog stack.
+     * [android.app.Activity.getCurrentFocus]) and pushes [dialog] onto the host's dialog stack.
      */
     @JvmStatic
     fun captureAndRegister(
-        a: MainActivity?,
+        a: KinoAppHost?,
         dialog: Dialog?,
         explicitOrigin: View?,
         fallbackTag: String?,
@@ -185,13 +186,13 @@ internal object TvDialogFocusCoordinator {
             if (existing == null || existing === dialog) it.remove()
         }
         stack.push(WeakReference(dialog))
-        return Token(dialog, parent, origin, tag, a.generation, a)
+        return Token(dialog, parent, origin, tag, a.hostGeneration, a)
     }
 
     @JvmStatic
     @JvmOverloads
     fun acquire(
-        a: MainActivity?,
+        a: KinoAppHost?,
         dialog: Dialog?,
         explicitOrigin: View? = null,
         fallbackTag: String? = null,
@@ -230,16 +231,12 @@ internal object TvDialogFocusCoordinator {
         }
     }
 
-    private fun safeIsFinishing(a: MainActivity?): Boolean {
+    private fun safeIsFinishing(a: KinoAppHost?): Boolean {
         if (a == null) return true
-        try {
-            if (a.isFinishing) return true
-        } catch (_: Throwable) {
-        }
         return try {
-            a.isDestroyed
+            !a.isHostAlive()
         } catch (_: Throwable) {
-            false
+            true
         }
     }
 
@@ -305,7 +302,7 @@ internal object TvDialogFocusCoordinator {
      */
     @JvmStatic
     fun onDismiss(
-        a: MainActivity?,
+        a: KinoAppHost?,
         dialog: Dialog?,
         token: Token?,
         suppressRestore: Boolean,
@@ -330,7 +327,7 @@ internal object TvDialogFocusCoordinator {
             val newerDialogOnTop = topShowing != null && topShowing !== parentDialog
             val hasParent = parentDialog != null
             val parentShowing = hasParent && safeIsShowing(parentDialog)
-            val sameGen = a.generation == token.originGeneration
+            val sameGen = a.hostGeneration == token.originGeneration
             val originView = token.originViewRef?.get()
             val action =
                 decideRestoreAction(
@@ -352,11 +349,11 @@ internal object TvDialogFocusCoordinator {
                     if (hasParent && parentDialog?.window != null) {
                         parentDialog.window?.decorView
                     } else {
-                        a.root
+                        a.hostRootView
                     }
                 if (searchRoot != null) {
                     val tagged =
-                        MainActivity.findVisibleFocusableByTag(searchRoot, token.originTag)
+                        a.findVisibleFocusableByTag(searchRoot, token.originTag)
                     if (tagged != null && !tagged.hasFocus()) {
                         tagged.requestFocus()
                     }
@@ -367,9 +364,8 @@ internal object TvDialogFocusCoordinator {
         // Attempt an immediate restore AND a post-frame restore after WindowManager finishes
         // transferring window focus back from the dismissed Dialog window (Android 9 TV guard).
         restorePass.run()
-        if (a.ui != null) {
-            a.ui.post(restorePass)
-            a.ui.postDelayed(
+        a.uiHandler.post(restorePass)
+        a.uiHandler.postDelayed(
                 {
                     if (safeIsFinishing(a)) return@postDelayed
                     val topShowing = peekTopShowingDialog(a, dialog)
@@ -386,6 +382,5 @@ internal object TvDialogFocusCoordinator {
                 },
                 48L,
             )
-        }
     }
 }

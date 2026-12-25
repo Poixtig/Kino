@@ -57,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.KinoCompanionServer
-import com.poixtig.kino.MainActivity
+import com.poixtig.kino.core.KinoAppHost
 import kotlinx.coroutines.delay
 
 private val QrInputShape = RoundedCornerShape(12.dp)
@@ -73,7 +73,7 @@ private val QrBtnShape = RoundedCornerShape(11.dp)
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun KinoComposeQrInputField(
-    activity: MainActivity,
+    activity: KinoAppHost,
     value: String,
     onValueChange: (String) -> Unit,
     promptTitle: String,
@@ -113,15 +113,15 @@ internal fun KinoComposeQrInputField(
         if (!shouldRegisterCompanion) {
             onDispose { }
         } else {
-            if (!activity.privateMode) {
-                KinoCompanionServer.start(activity)
+            if (!activity.isPrivateMode) {
+                KinoCompanionServer.start(activity.asActivity())
             }
             val token = KinoCompanionServer.registerActivePrompt(
                 promptTitle,
                 placeholder,
                 latestValue,
                 KinoCompanionServer.PromptHandler { text, clear ->
-                    activity.ui?.post {
+                    activity.uiHandler.post {
                         if (clear) {
                             latestOnValueChange("")
                         } else {
@@ -150,7 +150,7 @@ internal fun KinoComposeQrInputField(
             runCatching { innerFieldRequester.requestFocus() }
             keyboardController?.show()
             runCatching {
-                val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                val imm = activity.asActivity().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 @Suppress("DEPRECATION")
                 imm?.showSoftInput(localView, InputMethodManager.SHOW_FORCED)
             }
@@ -158,7 +158,7 @@ internal fun KinoComposeQrInputField(
             if (imeUnlocked) {
                 keyboardController?.show()
                 runCatching {
-                    val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    val imm = activity.asActivity().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                     imm?.showSoftInput(localView, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
@@ -183,15 +183,15 @@ internal fun KinoComposeQrInputField(
     }
 
     fun handleQrClick() {
-        if (!activity.privateMode) {
-            KinoCompanionServer.start(activity)
+        if (!activity.isPrivateMode) {
+            KinoCompanionServer.start(activity.asActivity())
         }
         KinoCompanionServer.registerActivePrompt(
             promptTitle,
             placeholder,
             latestValue,
             KinoCompanionServer.PromptHandler { text, clear ->
-                activity.ui?.post {
+                activity.uiHandler.post {
                     if (clear) {
                         latestOnValueChange("")
                     } else {

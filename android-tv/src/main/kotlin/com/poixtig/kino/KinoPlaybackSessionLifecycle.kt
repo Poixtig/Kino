@@ -57,7 +57,7 @@ internal object KinoPlaybackSessionLifecycle {
         if (prev == null || prev.home || prev.retainedSearch != null) return
         val epIdx = episodes.indexOf(episode)
         if (epIdx >= 0) {
-            val desc = a.prefs?.getBoolean(Prefs.EPISODES_DESCENDING, false) ?: false
+            val desc = com.poixtig.kino.core.KinoSettingsRepository.current(a).episodesDescending
             val page = EpisodeSelection.pageFor(epIdx, episodes.size, desc)
             prev.selection.select(line.name, page, episodes.size)
             prev.focus = "episode:${line.name}:$epIdx"

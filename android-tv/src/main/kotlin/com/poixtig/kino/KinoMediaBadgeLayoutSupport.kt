@@ -61,19 +61,19 @@ internal object KinoMediaBadgeLayoutSupport {
 
     @JvmStatic
     fun createVectorGlyphForBadge(
-        a: MainActivity,
+        a: com.poixtig.kino.core.KinoAppHost,
         badge: MediaBadges.Badge?,
         tintColor: Int,
         compact: Boolean,
         tvStyle: Boolean,
     ): Drawable? {
         if (isDolbyBadge(badge)) {
-            val h = a.dp(if (compact) 10f else if (tvStyle) 12.5f else 11f)
+            val h = a.dpPx(if (compact) 10f else if (tvStyle) 12.5f else 11f)
             val w = (h * 1.42f).roundToInt()
             return DoubleDGlyphDrawable(tintColor).apply { setBounds(0, 0, w, h) }
         }
         if (isChannelBadge(badge)) {
-            val h = a.dp(if (compact) 10f else if (tvStyle) 12.5f else 11f)
+            val h = a.dpPx(if (compact) 10f else if (tvStyle) 12.5f else 11f)
             val w = (h * 1.15f).roundToInt()
             return SpeakerGlyphDrawable(tintColor).apply { setBounds(0, 0, w, h) }
         }
@@ -82,7 +82,7 @@ internal object KinoMediaBadgeLayoutSupport {
 
     @JvmStatic
     fun pillDrawable(
-        a: MainActivity,
+        a: com.poixtig.kino.core.KinoAppHost,
         fillColor: Int,
         strokeColor: Int,
         radiusDp: Float,
@@ -90,8 +90,8 @@ internal object KinoMediaBadgeLayoutSupport {
     ): GradientDrawable =
         GradientDrawable().apply {
             setColor(fillColor)
-            cornerRadius = a.dp(radiusDp).toFloat()
-            setStroke(maxOf(1, a.dp(strokeDp)), strokeColor)
+            cornerRadius = a.dpPx(radiusDp).toFloat()
+            setStroke(maxOf(1, a.dpPx(strokeDp)), strokeColor)
         }
 
     @JvmStatic

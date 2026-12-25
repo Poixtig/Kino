@@ -51,6 +51,9 @@
     <meta-data android:name="com.poixtig.kino.EDITION" android:value="tv" />
     <service android:name="com.poixtig.kino.TvNativeCheckService" android:process=":source_check" android:exported="false" />
     <provider android:name="com.poixtig.kino.UpdateApkProvider" android:authorities="com.poixtig.kino.updates" android:exported="false" android:grantUriPermissions="true" />
+    <provider android:name="androidx.startup.InitializationProvider" android:authorities="com.poixtig.kino.androidx-startup" android:exported="false">
+      <meta-data android:name="okhttp3.internal.platform.PlatformInitializer" android:value="androidx.startup" />
+    </provider>
     <activity android:name="com.poixtig.kino.MainActivity" android:theme="@style/TvStartingWindow" android:icon="@mipmap/mm_tv_launcher" android:banner="@drawable/mm_tv_banner" android:logo="@drawable/mm_tv_banner" android:exported="true" android:launchMode="singleTask" android:screenOrientation="unspecified" android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout">
       <intent-filter android:icon="@drawable/mm_tv_banner">
         <action android:name="android.intent.action.MAIN" />

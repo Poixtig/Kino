@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoJsonCodec
 import com.poixtig.kino.core.KinoStorageRuntime
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
@@ -351,24 +352,7 @@ object WatchHistory {
         fun resume(): Int = if (complete()) 0 else max(0, position)
 
         @Throws(JSONException::class)
-        fun json(): JSONObject {
-            val obj = JSONObject()
-                .put("site", site)
-                .put("id", id)
-                .put("title", title)
-                .put("poster", poster)
-                .put("line", line)
-                .put("episode", episode)
-                .put("index", index)
-                .put("position", position)
-                .put("duration", duration)
-                .put("updated", updated)
-            val share = shareUrl
-            if (!share.isNullOrEmpty()) {
-                obj.put("shareUrl", share)
-            }
-            return obj
-        }
+        fun json(): JSONObject = KinoJsonCodec.encodeWatchHistoryEntry(this)
     }
 
     @JvmStatic
@@ -596,21 +580,8 @@ object WatchHistory {
             while (i < a.length() && out.size < LIMIT) {
                 val o = a.optJSONObject(i)
                 i++
-                if (o == null) continue
-                val e = Entry().apply {
-                    site = Cms.optSafeString(o, "site")
-                    id = Cms.optSafeString(o, "id")
-                    title = Cms.optSafeString(o, "title")
-                    poster = Cms.optSafeString(o, "poster")
-                    line = Cms.optSafeString(o, "line")
-                    episode = Cms.optSafeString(o, "episode")
-                    shareUrl = Cms.optSafeString(o, "shareUrl")
-                    index = max(0, o.optInt("index"))
-                    position = max(0, o.optInt("position"))
-                    duration = max(0, o.optInt("duration"))
-                    updated = o.optLong("updated")
-                }
-                if (!e.site.isNullOrEmpty() && !e.id.isNullOrEmpty() && keys.add(e.key())) {
+                val e = KinoJsonCodec.decodeWatchHistoryEntry(o) ?: continue
+                if (keys.add(e.key())) {
                     out.add(e)
                 }
             }
@@ -640,14 +611,7 @@ object WatchHistory {
             if (it.next().key() == targetKey) it.remove()
         }
         entries.add(0, entry)
-        val a = JSONArray()
-        for (i in 0 until min(LIMIT, entries.size)) {
-            try {
-                a.put(entries[i].json())
-            } catch (_: Exception) {
-            }
-        }
-        return a.toString()
+        return KinoJsonCodec.encodeWatchHistoryList(entries, LIMIT)
     }
 
     @JvmStatic
@@ -697,15 +661,7 @@ object WatchHistory {
             historyCorrupted = true
             return text
         }
-        val a = JSONArray()
-        for (e in read(text)) {
-            if (e.key() != key) {
-                try {
-                    a.put(e.json())
-                } catch (_: Exception) {
-                }
-            }
-        }
-        return a.toString()
+        val kept = read(text).filter { it.key() != key }
+        return KinoJsonCodec.encodeWatchHistoryList(kept, LIMIT)
     }
 }

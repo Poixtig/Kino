@@ -33,15 +33,15 @@ internal object MobileDetailScreen {
 
     @JvmStatic
     fun glassBg(
-        a: MainActivity,
+        a: com.poixtig.kino.core.KinoAppHost,
         fillColor: Int,
         strokeColor: Int,
         radiusDp: Float,
     ): GradientDrawable {
         val gd = GradientDrawable()
         gd.setColor(fillColor)
-        gd.cornerRadius = a.dp(radiusDp).toFloat()
-        gd.setStroke(max(1, a.dp(0.8f)), strokeColor)
+        gd.cornerRadius = a.dpPx(radiusDp).toFloat()
+        gd.setStroke(max(1, a.dpPx(0.8f)), strokeColor)
         return gd
     }
 

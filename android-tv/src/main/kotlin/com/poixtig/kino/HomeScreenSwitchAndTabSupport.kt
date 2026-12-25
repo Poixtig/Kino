@@ -516,8 +516,8 @@ internal object HomeScreenSwitchAndTabSupport {
                         0xff24242b.toInt(),
                         0xff36363e.toInt(),
                         (17f * h.navScale).roundToInt(),
-                        MainActivity.WHITE,
-                        MainActivity.WHITE,
+                        0xfff5f5f7.toInt(),
+                        0xfff5f5f7.toInt(),
                         true,
                         1.02f,
                     )

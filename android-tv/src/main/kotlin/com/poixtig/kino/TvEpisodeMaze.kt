@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
+import com.poixtig.kino.core.KinoHttpClient
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -225,17 +225,23 @@ internal object TvEpisodeMaze {
         if (Thread.currentThread().isInterrupted || (pauseUntil != 0L && now - pauseUntil < 0L)) {
             return null
         }
-        val conn = URL(ORIGIN + path).openConnection() as HttpURLConnection
-        conn.connectTimeout = 2200
-        conn.readTimeout = 2800
-        conn.instanceFollowRedirects = false
-        conn.setRequestProperty("User-Agent", "Kino-AndroidTV/1.0 (episode metadata)")
-        conn.setRequestProperty("Accept", "application/json")
+        val headers = LinkedHashMap<String, String>(2)
+        headers["User-Agent"] = "Kino-AndroidTV/1.0 (episode metadata)"
+        headers["Accept"] = "application/json"
         return try {
-            val status = conn.responseCode
+            val resp = KinoHttpClient.get(
+                url = ORIGIN + path,
+                headers = headers,
+                connectMs = 2200,
+                readMs = 2800,
+                maxBytes = 1024 * 1024,
+                followRedirects = false,
+                throwOnOverflow = true,
+            )
+            val status = resp.code
             if (status == 404) return JSONObject()
             if (path.startsWith("/lookup/") && (status == 301 || status == 302)) {
-                var location = conn.getHeaderField("Location")
+                var location = resp.location.ifEmpty { null }
                 if (location != null && location.startsWith("$ORIGIN/")) {
                     location = location.substring(ORIGIN.length)
                 }
@@ -249,29 +255,15 @@ internal object TvEpisodeMaze {
                 pauseUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
                 return null
             }
-            if (status != 200 || conn.contentLength > 1024 * 1024) return null
-            conn.inputStream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val length = input.read(buffer)
-                    if (length < 0) break
-                    if (out.size() + length > 1024 * 1024 || Thread.currentThread().isInterrupted) {
-                        return null
-                    }
-                    out.write(buffer, 0, length)
-                }
-                val body = String(out.toByteArray(), StandardCharsets.UTF_8)
-                if (path.startsWith("/lookup/")) {
-                    JSONObject().put("showId", JSONObject(body).optString("id"))
-                } else {
-                    compact(path, JSONArray(body))
-                }
+            if (status != 200) return null
+            val body = resp.bodyString()
+            if (path.startsWith("/lookup/")) {
+                JSONObject().put("showId", JSONObject(body).optString("id"))
+            } else {
+                compact(path, JSONArray(body))
             }
         } catch (_: IOException) {
             null
-        } finally {
-            conn.disconnect()
         }
     }
 

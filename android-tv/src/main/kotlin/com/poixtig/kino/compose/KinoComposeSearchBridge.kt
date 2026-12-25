@@ -281,7 +281,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         val canLoadMore = ranked.size > visibleLimit
         val moreLabel = if (canLoadMore) "展开更多结果（剩余 ${ranked.size - visibleLimit} 条）" else "展开更多结果"
         val hintText = host.resultHint?.text?.toString().orEmpty()
-        val savedGroup = a.prefs?.getString(Prefs.GLOBAL_SEARCH_GROUP, "")?.trim().orEmpty()
+        val savedGroup = host.activeSearchGroup.trim()
         val groupLabel = savedGroup.ifBlank { "全部分组" }
 
         uiState.value = KinoComposeSearchUiState(

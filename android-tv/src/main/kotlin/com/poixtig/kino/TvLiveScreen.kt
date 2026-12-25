@@ -5,6 +5,7 @@ package com.poixtig.kino
 import android.content.DialogInterface
 import android.text.InputType
 import android.widget.EditText
+import android.widget.LinearLayout
 import java.util.ArrayList
 import java.util.Locale
 
@@ -17,7 +18,9 @@ internal class TvLiveScreen(private val a: MainActivity) {
     private var context: TvSearchContext? = null
     private var sources: List<LiveCatalog.Source> = ArrayList()
     private var activeSourceIdx = 0
-    private var rawCatalog: LiveCatalog? = null
+    private var rawCatalog: LiveCatalog.Catalog? = null
+    private var inspectedChannel: LiveCatalog.Channel? = null
+    private var inspectedChannelOrderKey = ""
     private var displayGroups: List<LiveCatalog.Group> = ArrayList()
     private var activeGroupIdx = 0
     private var activeGroupName = ""
@@ -111,28 +114,6 @@ internal class TvLiveScreen(private val a: MainActivity) {
         composeBridge.mountIfTv()
         syncCompose(true)
         loadActiveSource(false)
-    }
-
-    private fun onSearchActionClicked() {
-        if (searchQuery.isNotEmpty()) {
-            searchQuery = ""
-            rebuildDisplay()
-            return
-        }
-        val input = EditText(a).apply {
-            hint = "输入频道名，如 CCTV / 卫视 / 电影"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setSingleLine(true)
-        }
-        AppDialog.Builder(a)
-            .setTitle("搜索直播频道")
-            .setView(input)
-            .setPositiveButton("搜索") { _, _ ->
-                searchQuery = input.text?.toString()?.trim() ?: ""
-                rebuildDisplay()
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun loadActiveSource(forceRefresh: Boolean) {

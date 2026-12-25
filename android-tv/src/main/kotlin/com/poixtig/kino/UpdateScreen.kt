@@ -413,10 +413,7 @@ internal class UpdateScreen(
                 UpdateManager.verifyApk(a, updates.apk(), release)
                 a.ui.post {
                     updates.busy = false
-                    val st = status
-                    val hostAttached =
-                        (composeHostView?.isAttachedToWindow == true) ||
-                            (st != null && st.isAttachedToWindow)
+                    val hostAttached = composeHostView?.isAttachedToWindow == true
                     if (!a.foreground ||
                         a.isFinishing ||
                         a.isDestroyed ||

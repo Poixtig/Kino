@@ -883,13 +883,11 @@ internal class TvDetailScreen(
         warehousePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         warehousePill.minHeight = a.dp(40f)
         warehousePill.minimumHeight = a.dp(40f)
-        styleWarehousePill(false)
         warehousePill.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             if (focused) {
                 lastFocusedTier1Id = warehousePill.id
                 ensureHorizontalReveal(tier1Scroll, warehousePill)
             }
-            styleWarehousePill(focused)
         }
 
         // Tier 2: Play Line Capsule Rail

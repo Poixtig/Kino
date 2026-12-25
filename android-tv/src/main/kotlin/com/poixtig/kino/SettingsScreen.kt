@@ -27,6 +27,7 @@ import org.json.JSONObject
 
 /** Remote-friendly settings. Each row changes a setting consumed by the app. */
 internal class SettingsScreen(@JvmField val a: MainActivity) {
+    fun page(title: String, subtitle: String) { a.renderPage(title, subtitle) }
     private var composeRowSink: MutableList<com.poixtig.kino.compose.ComposeSettingRow>? = null
 
     fun interface AccountChoice {
@@ -331,34 +332,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             toggle("直播 1080i 隔行抗撕裂优化", Prefs.LIVE_DEINTERLACE_1080I, true, null)
             toggle("直播右上角常显时间", Prefs.TV_LIVE_TOP_RIGHT_CLOCK, true, null)
         }
-        val targetPane = tvCategoryPanes[TV_CAT_SOURCES]
-        val deferOffscreen =
-            a.ui != null &&
-                !tvDirectEntryMode &&
-                (a.current == null || a.current!!.focus.isNullOrEmpty()) &&
-                targetPane != null &&
-                a.body === targetPane
-        if (deferOffscreen && targetPane != null) {
-            val ticket = a.generation
-            targetPane.postOnAnimation {
-                if (a.isFinishing || a.generation != ticket || tvCategoryPanes[TV_CAT_SOURCES] !== targetPane) {
-                    return@postOnAnimation
-                }
-                val prevBody = a.body
-                val prevBuilding = tvBuildingCategory
-                tvBuildingCategory = TV_CAT_SOURCES
-                a.body = targetPane
-                try {
-                    buildAdvancedRows.run()
-                } finally {
-                    tvBuildingCategory = prevBuilding
-                    a.body = prevBody
-                }
-                syncTvCategoryRightFocusLink(TV_CAT_SOURCES)
-            }
-        } else {
-            buildAdvancedRows.run()
-        }
+        buildAdvancedRows.run()
     }
 
     private fun tvPlaybackRows() {

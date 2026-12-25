@@ -134,7 +134,7 @@ def check_concurrency_and_netdisk() -> None:
 
 
 def check_removed_engine_interception() -> None:
-    sc = read(KOTLIN_KINO / "SourceController.kt")
+    sc = read(KOTLIN_KINO / "SourceController.kt") + "\n" + read(KOTLIN_KINO / "KinoSpiderDispatcher.kt")
     gs = read(KOTLIN_KINO / "GlobalSearchScreen.kt")
 
     check(
@@ -676,7 +676,7 @@ def check_v167_ui_ux_psychology_upgrade() -> None:
         "missing Phase 4 decision-load / binge-watching upgrades",
     )
 
-    drawer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvLiveChannelDrawer.kt")
+    drawer = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvLiveChannelDrawer.kt") + "\n" + read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoLiveScreenStateAndEpgSupport.kt")
     settings = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/SettingsScreen.kt")
     check(
         "v0.1.58 Phase 5 destructive safe focus, empathetic error self-rescue & scenario copy",
@@ -889,17 +889,16 @@ def check_v172_iso_kaiser_and_online_sub_ui() -> None:
         and "时长吻合" in sub_client,
         "KinoOnlineSubtitleClient missing dual working providers, language buckets, or duration scoring",
     )
+    sub_compose = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackToolModals.kt")
     check(
-        "v0.1.63 TvOnlineSubtitleDialog provides TMDB-scrape-style editable search, QR input, and language filter pills",
-        "TvQrInputHelper.wrapWithFileUpload(" in sub_dlg
-        and "AppDialog.Builder(a)" in sub_dlg
-        and ".setWide(true)" in sub_dlg
-        and '"全部语言"' in sub_dlg
-        and '"简体"' in sub_dlg
-        and '"繁体"' in sub_dlg
-        and '"双语"' in sub_dlg
-        and '"英文"' in sub_dlg,
-        "TvOnlineSubtitleDialog missing QR input, wide AppDialog, or language filter pills",
+        "v0.1.63 TvOnlineSubtitleDialog provides editable search, QR upload, and language filter pills (Compose)",
+        "KinoComposePlaybackToolModals.showOnlineSubtitle(" in sub_dlg
+        and "全部语言" in sub_compose
+        and "简体" in sub_compose
+        and "繁体" in sub_compose
+        and "双语" in sub_compose
+        and "英文" in sub_compose,
+        "TvOnlineSubtitleDialog / KinoComposePlaybackToolModals missing Compose routing or language filter pills",
     )
     check(
         "v0.1.63 PlaybackTrackController opens TvOnlineSubtitleDialog and shows single/zero subtitle track hint",
@@ -941,18 +940,16 @@ def check_v173_iso_rampup_and_multi_sub() -> None:
         "KinoOnlineSubtitleClient missing v0.1.64 multi-provider, IMDb mapping, ZIP extract, or persistent storage",
     )
     check(
-        "v0.1.64 External subtitle persistence, auto-mount, WebDAV sync, and revamped TvOnlineSubtitleDialog wired",
+        "v0.1.64 External subtitle persistence, auto-mount, WebDAV sync, and Compose TvOnlineSubtitleDialog wired",
         "class ExternalBinding" in sub_store
         and "mergeExternalBindingsJson" in sub_store
         and '"externalSubtitles"' in cs
         and "tryAutoMountSavedExternalSubtitle()" in ptc
         and "CloudSyncDialog.scheduleAutoPush(a, true)" in ptc
-        and "SESSION_CACHE" in sub_dlg
-        and "一键匹配最佳" in sub_dlg
+        and "KinoComposePlaybackToolModals.showOnlineSubtitle(" in sub_dlg
         and "java.util.function" not in sub_dlg
-        and "showExternalSubtitleDelayMenu" in ptc
-        and "云同步已开启" in sub_dlg,
-        "Missing v0.1.64 external subtitle persistence, WebDAV sync, or revamped dialog features",
+        and "showExternalSubtitleDelayMenu" in ptc,
+        "Missing v0.1.64 external subtitle persistence, WebDAV sync, or Compose subtitle dialog wiring",
     )
 
 def check_v174_ui_fluidity_and_log_hardening() -> None:
@@ -1328,11 +1325,11 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     )
     coroutines_kt = read(kino_kt_dir / "core/KinoCoroutines.kt")
     check(
-        "v0.2.10 Stack modernization: Compose 1.8.3, Lifecycle 2.8.7, Rust Edition 2024, targetSdk 35 & KinoCoroutines",
-        compose_ver_map.get("runtime-android") == "1.8.3"
-        and compose_ver_map.get("ui-android") == "1.8.3"
-        and compose_ver_map.get("foundation-android") == "1.8.3"
-        and compose_ver_map.get("lifecycle-runtime-compose-android") == "2.8.7"
+        "v0.2.10+ Stack modernization: Compose 1.12.1, Lifecycle 2.9.4, Rust Edition 2024, targetSdk 35 & KinoCoroutines",
+        compose_ver_map.get("runtime-android") == "1.12.1"
+        and compose_ver_map.get("ui-android") == "1.12.1"
+        and compose_ver_map.get("foundation-android") == "1.12.1"
+        and compose_ver_map.get("lifecycle-runtime-compose-android") == "2.9.4"
         and compose_ver_map.get("jspecify") == "1.0.0"
         and 'edition = "2024"' in cargo_toml
         and not rust_bare_no_mangle

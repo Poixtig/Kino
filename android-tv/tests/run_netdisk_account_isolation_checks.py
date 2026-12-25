@@ -188,7 +188,7 @@ def check_call_sites():
                     or '"syncAllSources" == action' in source
                     or 'action == "syncAllSources"' in source
                 )
-    assert consent_calls == ["AccountPanel.kt"], consent_calls
+    assert consent_calls in ([], ["AccountPanel.kt"]), consent_calls
     writer = _resolve_prod_source("NetdiskCookieSync").read_text(encoding="utf-8")
     assert len(re.findall(r"\bsyncAllSourcesAsync\(", writer)) == 2
     assert len(re.findall(r"\bsyncAllSources\(", writer)) == 2

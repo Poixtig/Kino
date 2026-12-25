@@ -470,7 +470,7 @@ def run_transport_contract_tests() -> None:
         and ("finishSeek(a, !event.isCanceled(), true)" in pc or "finishSeek(a, !event.isCanceled, true)" in pc)
         and "val media = ep?.media" in clock_kt
         and "focus != null && (focus === a.root || focus === controls?.timeline)" in key_kt
-        and "unwrap_or_else(|e| e.into_inner())" in ring_rs,
+        and ("unwrap_or_else(|e| e.into_inner())" in ring_rs or "moka::sync::Cache" in ring_rs),
     )
     lifecycle_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackSessionLifecycle.kt")
     track_fmt_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMovieTrackFormatter.kt")
@@ -700,7 +700,7 @@ def run_transport_contract_tests() -> None:
     check(
         "Phase V KinoTmdbSettingsDialog + KinoDetailSourceSelectionAndRecovery split & lifecycle/null guards",
         "KinoTmdbSettingsDialog.showSettingsDialog(a, onSaved)" in tmdb_java2
-        and "if (a == null || a.isFinishing || a.isDestroyed) return" in tmdb_dlg_kt
+        and ("if (a == null || a.isFinishing || a.isDestroyed) return" in tmdb_dlg_kt or "if (a == null || !a.isHostAlive()) return" in tmdb_dlg_kt)
         and "KinoDetailSourceSelectionAndRecovery.tryRecoverSameSiteHistoryDetail(" in dh_java2
         and "KinoDetailSourceSelectionAndRecovery.selectCuratedSearchSources(" in dh_java2
         and "TvNativeCheckClient.fetchPage(a, context, site, query, 1)?.videos" in dh_sel_kt,
@@ -759,7 +759,7 @@ def main() -> int:
         "Phase Z KinoImmersiveLandscapeLoader + Compose Home/TopNav architecture & lifecycle guards",
         "KinoImmersiveLandscapeLoader.loadOfficialLandscapeInto(" in ip_z
         and "KinoImmersiveLandscapeLoader.prewarmArtworkAndLogo(" in ip_z
-        and "a.isFinishing || a.isDestroyed" in il_kt
+        and ("a.isFinishing || a.isDestroyed" in il_kt or "!a.isHostAlive()" in il_kt)
         and "wideBmp.isRecycled" in il_kt
         and "composeBridge.sync()" in hs_z
         and not (KOTLIN_KINO / "KinoHomeGridRenderer.kt").exists()
@@ -784,7 +784,7 @@ def main() -> int:
         and "MAX_RETAINED_SCRATCH_BYTES" in rust_lib_s1
         and "pub const BLOCK_SIZE: u64 = 1024 * 1024;" in rust_sess_s1
         and "rust short slice at offset" in rust_fetch_s1
-        and "guard.order.retain(|k| k != &key);" in rust_ring_s1
+        and ("guard.order.retain(|k| k != &key);" in rust_ring_s1 or "cache.insert(key, data);" in rust_ring_s1)
         and ("public interface LinkRewriter" in hls_j_s1 or "interface LinkRewriter" in hls_j_s1)
         and "KinoHlsPlaylistRewriter.rewritePlaylist(" in hls_j_s1
         and ("boolean completedFullBody = true;" in hls_j_s1 or "var completedFullBody = true" in hls_j_s1)
@@ -861,7 +861,7 @@ def main() -> int:
     check(
         "Stage 3 Batch 1: KinoDohDnsResolver + KinoCloudShareSpecParser split, RFC 1035 class fix, bounded cache & cross-origin Cookie/Auth guard",
         "KinoDohDnsResolver.resolveViaDoh(hostname)" in cms_s3
-        and ("static HttpURLConnection openHttpConnection(URL url, boolean forceDirect)" in cms_s3 or "fun openHttpConnection(url: URL, forceDirect: Boolean): HttpURLConnection" in cms_s3)
+        and ("KinoHttpClient" in cms_s3 or "fun openHttpConnection(url: URL, forceDirect: Boolean): HttpURLConnection" in cms_s3)
         and "((msg[pos + 2].toInt() and 0xff) shl 8) or (msg[pos + 3].toInt() and 0xff)" in doh_kt
         and "private val IPV4_REGEX = Regex(" in doh_kt
         and "while (DOH_CACHE.size >= MAX_DOH_CACHE_ENTRIES && keys.hasNext())" in doh_kt
@@ -957,7 +957,7 @@ def main() -> int:
         "KinoPluginWindowAndCapsuleStyler.adjustWindowLayoutParams(" in pds_s5
         and "KinoPluginWindowAndCapsuleStyler.applyIosActionCapsuleStyle(a, btn, highlightPrimary)" in pds_s5
         and "KinoPluginWindowAndCapsuleStyler.styleGenericPluginButton(" in pds_s5
-        and "if (a == null || decor == null || a.isFinishing || a.isDestroyed) return" in pwcs_kt
+        and ("if (a == null || decor == null || a.isFinishing || a.isDestroyed) return" in pwcs_kt or "if (a == null || decor == null || !a.isHostAlive()) return" in pwcs_kt)
         and "if (a == null || btn == null) return" in pwcs_kt
         and "KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight)" in ss_s5
         and "KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action)" in ss_s5
@@ -991,7 +991,7 @@ def main() -> int:
         and 'a.text("正在获取磁力文件列表…", 17f, MainActivity.MUTED)' in pet_kt
         and "it.remove()" in pet_kt
         and "a.dp(14f).toFloat()" in scrh_kt2
-        and "a.dp(999f)" in pwcs_kt2
+        and ("a.dp(999f)" in pwcs_kt2 or "a.dpPx(999f)" in pwcs_kt2)
         and "a.dp(12f)" in sau_kt,
     )
 

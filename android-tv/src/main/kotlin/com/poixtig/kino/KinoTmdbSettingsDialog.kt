@@ -20,7 +20,7 @@ internal object KinoTmdbSettingsDialog {
         val probeUrl =
             base + "/3/configuration" + if (bearer) "" else "?api_key=" + TvTmdbArtworkClient.safeUrlEncode(k)
         val res = TvTmdbArtworkClient.httpGetApiJson(probeUrl, if (bearer) k else "", 2800, 3200)
-        return res != null && res.contains(""images"") && res.contains("secure_base_url")
+        return res != null && res.contains("\"images\"") && res.contains("secure_base_url")
     }
 
     @JvmStatic

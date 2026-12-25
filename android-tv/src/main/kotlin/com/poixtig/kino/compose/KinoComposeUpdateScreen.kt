@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,12 +76,14 @@ internal fun KinoComposeUpdateScreen(
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
     val anyFocused = remember { mutableStateOf(false) }
+    val inputModeManager = LocalInputModeManager.current
     LaunchedEffect(Unit) {
-        val retryDelays = longArrayOf(36L, 110L, 220L, 360L)
+        val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
         for (waitMs in retryDelays) {
             delay(waitMs)
             if (anyFocused.value) break
             try {
+                inputModeManager.requestInputMode(InputMode.Keyboard)
                 primaryFocusRequester.requestFocus()
             } catch (_: Throwable) {
                 // Ignore if detached before first frame

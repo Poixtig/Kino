@@ -55,7 +55,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,7 +132,7 @@ internal object KinoComposeEpisodePickerModal {
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        var hostViewRef: android.view.View? = null
+        var hostViewRef: ViewGroup? = null
         val isPlaybackActive = a.playbackControls != null && a.playbackLayer != null
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
@@ -146,7 +148,7 @@ internal object KinoComposeEpisodePickerModal {
                 fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
                 isPlaybackActive = isPlaybackActive,
-                requestHostFocus = { hostViewRef?.requestFocus() },
+                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocusFromTouch() },
                 onSelectEpisode = { idx ->
                     val target = episodes.getOrNull(idx) ?: return@EpisodePickerModalContent
                     dlg.dismiss()
@@ -170,8 +172,9 @@ internal object KinoComposeEpisodePickerModal {
         }
 
         hostViewRef = cv
-        cv.isFocusable = true
-        cv.isFocusableInTouchMode = true
+        cv.isFocusable = false
+        cv.isFocusableInTouchMode = false
+        cv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         dlg.setContentView(
             cv,
             ViewGroup.LayoutParams(
@@ -181,7 +184,7 @@ internal object KinoComposeEpisodePickerModal {
         )
         dlg.setOnShowListener {
             cv.post {
-                cv.requestFocus()
+                cv.getChildAt(0)?.requestFocusFromTouch()
             }
         }
         dlg.window?.let { w ->
@@ -231,18 +234,20 @@ private fun EpisodePickerModalContent(
     val gridState = rememberLazyGridState()
     val targetRequester = remember(safeTarget, total) { FocusRequester() }
     val anyCardFocused = remember { mutableStateOf(false) }
+    val inputModeManager = LocalInputModeManager.current
 
     LaunchedEffect(safeTarget, total) {
         if (safeTarget in 0 until total) {
             val targetRowStart = (safeTarget / columns) * columns
             val scrollIdx = (targetRowStart - columns).coerceAtLeast(0)
             runCatching { gridState.scrollToItem(scrollIdx) }
-            val retryDelays = longArrayOf(36L, 100L, 200L, 340L)
+            val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
             for (waitMs in retryDelays) {
                 delay(waitMs)
                 if (anyCardFocused.value) break
                 runCatching {
                     requestHostFocus()
+                    inputModeManager.requestInputMode(InputMode.Keyboard)
                     targetRequester.requestFocus()
                 }
             }

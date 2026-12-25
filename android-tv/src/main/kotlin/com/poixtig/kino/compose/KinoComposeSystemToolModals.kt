@@ -60,8 +60,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,11 +112,19 @@ internal object KinoComposeSystemToolModals {
                 if (dlg.isShowing) dlg.dismiss()
             }
         }
+        composeView.isFocusable = false
+        composeView.isFocusableInTouchMode = false
+        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dlg.setContentView(composeView)
+        dlg.setOnShowListener {
+            composeView.post {
+                composeView.getChildAt(0)?.requestFocusFromTouch()
+            }
+        }
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "system-tool-compose")
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
@@ -148,22 +159,23 @@ internal object KinoComposeSystemToolModals {
             orderedCodes.lastOrNull() ?: Int.MIN_VALUE
         }
 
-        var hostViewRef: android.view.View? = null
+        var hostViewRef: ViewGroup? = null
         val composeView = KinoComposeHostBridge.createComposeView(a) {
             val firstFocus = remember { FocusRequester() }
             val anyFocused = remember { mutableStateOf(false) }
+            val inputModeManager = LocalInputModeManager.current
             val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIdx)
             LaunchedEffect(Unit) {
                 if (itemsList.isNotEmpty()) {
                     runCatching { listState.scrollToItem(initialItemIdx) }
                 }
-                val retryDelays = longArrayOf(36L, 100L, 200L, 340L)
+                val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
                 for (waitMs in retryDelays) {
                     delay(waitMs)
                     if (anyFocused.value) break
                     runCatching {
-                        hostViewRef?.requestFocus()
-                        dialog.window?.decorView?.requestFocus()
+                        hostViewRef?.getChildAt(0)?.requestFocusFromTouch()
+                        inputModeManager.requestInputMode(InputMode.Keyboard)
                         firstFocus.requestFocus()
                     }
                 }
@@ -294,8 +306,9 @@ internal object KinoComposeSystemToolModals {
             }
         }
         hostViewRef = composeView
-        composeView.isFocusable = true
-        composeView.isFocusableInTouchMode = true
+        composeView.isFocusable = false
+        composeView.isFocusableInTouchMode = false
+        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -303,7 +316,7 @@ internal object KinoComposeSystemToolModals {
         dialog.setContentView(composeView)
         dialog.setOnShowListener {
             composeView.post {
-                composeView.requestFocus()
+                composeView.getChildAt(0)?.requestFocusFromTouch()
             }
         }
     }
@@ -711,4 +724,160 @@ internal object KinoComposeSystemToolModals {
             }
         }
     }
+
+    fun showRuntimeLogDialog(
+        a: MainActivity,
+        displayText: String,
+        lineCount: Int,
+        onExportQr: () -> Unit,
+        onClear: () -> Unit,
+    ) {
+        if (a.isFinishing || a.isDestroyed) return
+        createOverlayDialog(a) { dismiss ->
+            val exportFocus = remember { FocusRequester() }
+            val anyFocused = remember { mutableStateOf(false) }
+            val inputModeManager = LocalInputModeManager.current
+            val scrollState = rememberScrollState()
+            val scope = rememberCoroutineScope()
+
+            LaunchedEffect(Unit) {
+                val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
+                for (waitMs in retryDelays) {
+                    delay(waitMs)
+                    if (anyFocused.value) break
+                    runCatching {
+                        inputModeManager.requestInputMode(InputMode.Keyboard)
+                        exportFocus.requestFocus()
+                    }
+                }
+            }
+
+            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+                val cardShape = RoundedCornerShape(22.dp)
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 680.dp, max = 900.dp)
+                        .fillMaxHeight(0.80f)
+                        .clip(cardShape)
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, cardShape)
+                        .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
+                        .padding(horizontal = 26.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(
+                            text = "运行日志",
+                            style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x22FFFFFF))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            BasicText(
+                                text = if (lineCount > 0) "共 $lineCount 行 · 上下键滚动" else "暂无异常记录",
+                                style = TextStyle(color = Color(0xFFB6C0D2), fontSize = 12.sp),
+                            )
+                        }
+                    }
+
+                    var logFocused by remember { mutableStateOf(false) }
+                    val logShape = RoundedCornerShape(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(logShape)
+                            .background(Color(0xFF080A0E))
+                            .border(
+                                width = if (logFocused) 2.dp else 1.dp,
+                                color = if (logFocused) Color.White else Color(0x28FFFFFF),
+                                shape = logShape,
+                            )
+                            .onFocusChanged { logFocused = it.isFocused || it.hasFocus }
+                            .focusable()
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.DirectionDown -> {
+                                        if (scrollState.value < scrollState.maxValue) {
+                                            scope.launch { scrollState.animateScrollTo((scrollState.value + 240).coerceAtMost(scrollState.maxValue)) }
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    Key.DirectionUp -> {
+                                        if (scrollState.value > 0) {
+                                            scope.launch { scrollState.animateScrollTo((scrollState.value - 240).coerceAtLeast(0)) }
+                                            true
+                                        } else {
+                                            true
+                                        }
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .verticalScroll(scrollState),
+                    ) {
+                        BasicText(
+                            text = displayText,
+                            style = TextStyle(
+                                color = Color(0xFFE2E8F0),
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KinoComposePlaybackToolModals.ModalPillButton(
+                            text = "扫码导出",
+                            primary = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .focusRequester(exportFocus),
+                            onClick = {
+                                dismiss()
+                                onExportQr()
+                            },
+                        )
+                        KinoComposePlaybackToolModals.ModalPillButton(
+                            text = "清空记录",
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            onClick = {
+                                onClear()
+                                dismiss()
+                            },
+                        )
+                        KinoComposePlaybackToolModals.ModalPillButton(
+                            text = "关闭",
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            onClick = dismiss,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
 }

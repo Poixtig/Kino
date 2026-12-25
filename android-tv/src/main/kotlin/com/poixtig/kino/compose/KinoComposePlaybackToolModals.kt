@@ -13,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1015,8 +1016,13 @@ internal object KinoComposePlaybackToolModals {
                     color = if (focused) Color.White else if (selected) Color(0x88FFFFFF) else Color(0x38FFFFFF),
                     shape = shape,
                 )
-                .onFocusChanged { focused = it.isFocused }
-                .clickable(onClick = onClick)
+                .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                .tvConfirmKey(onClick = onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 18.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -1066,10 +1072,16 @@ internal object KinoComposePlaybackToolModals {
                     shape = shape,
                 )
                 .onFocusChanged {
-                    focused = it.isFocused
-                    if (it.isFocused) onFocused?.invoke()
+                    val now = it.isFocused || it.hasFocus
+                    focused = now
+                    if (now) onFocused?.invoke()
                 }
-                .clickable(onClick = onClick)
+                .tvConfirmKey(onClick = onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                )
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,

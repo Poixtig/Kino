@@ -1,3 +1,8 @@
+## v0.2.24 (Build 235)
+- **Root-Cause TV Dialog Focus Fix (`InputMode.Keyboard` + `FOCUS_AFTER_DESCENDANTS`)**: Switched newly opened Compose TV dialogs (`同源系列影片`, `选择季数`, `退出应用`, `软件更新方式`, `选集`, `运行日志`) out of Android's initial Touch Mode via `LocalInputModeManager.requestInputMode(InputMode.Keyboard)` + `getChildAt(0).requestFocusFromTouch()` (removing wrapper `ComposeView` focus stealing), and aligned `ModalListRow` / `ModalPillButton` with `hasFocus` + `tvConfirmKey` so initial focus highlights immediately on open.
+- **Compose Runtime Log Modal**: Migrated Settings `运行日志` on TV to the unified opaque dark obsidian Compose modal with scrollable monospace log viewer and symmetrical 3-button footer (`扫码导出` / `清空记录` / `关闭`) auto-focused on open.
+- **Neutral Dark Obsidian Glass**: Removed the blue tint from `LiquidGlassPanelBrush` (`#16181D -> #0D0F13`, 98% opaque) for crisp contrast and zero background bleed-through.
+
 ## v0.2.23 (Build 234)
 - **Global TV Modal Focus, Zero Clipping & Opaque Liquid Glass**: Fixed initial focus loss across `选择季数`, `退出`, `软件更新`, and all standard TV dialogs via window-show focus handoff + guarded focus retry loop; removed horizontal focus scale overflow on `ModalListRow` and added `LazyColumn` / button row padding to eliminate focus pill cropping; darkened `LiquidGlassPanelBrush` and `LiquidGlassScrim` to stop background text bleed-through.
 - **Same-Source Movie Series Picker ("系列合集")**: Extended same-source discovery on the detail screen to movies—when sibling installments exist on the same source, displays a **`系列合集`** action pill and **`同源系列影片`** switcher popup ordered by installment number and year.

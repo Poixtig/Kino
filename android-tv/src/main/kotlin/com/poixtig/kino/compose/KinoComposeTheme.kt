@@ -74,11 +74,11 @@ internal object KinoComposeTokens {
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))
 
     // Apple TV Liquid Glass translucent surfaces & specular rim
-    val LiquidGlassScrim = Color(0xA605080F)
+    val LiquidGlassScrim = Color(0xB805070A)
     val LiquidGlassPanelBrush: Brush = Brush.verticalGradient(
         listOf(
-            Color(0xF5161D2A),
-            Color(0xF20D121C),
+            Color(0xFA16181D),
+            Color(0xFA0D0F13),
         ),
     )
     val LiquidGlassNavBrush: Brush = Brush.verticalGradient(

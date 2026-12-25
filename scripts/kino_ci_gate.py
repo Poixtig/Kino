@@ -61,7 +61,6 @@ def check_monochrome_palette() -> None:
         "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackToolbarController.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/TvNavCustomizeDialog.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/TvCacheManager.kt",
-        "android-tv/src/main/kotlin/com/poixtig/kino/TvSearchPosterAdapter.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/CrashReportDialog.kt",
     ]
     hex_re = re.compile(r"0[xX]([0-9a-fA-F]{8})")
@@ -595,6 +594,18 @@ def check_sqlite_data_layer() -> None:
         fail("SQLITE_DATA_LAYER", "KinoDatabase.kt must enable WAL mode and PRAGMA synchronous = NORMAL")
 
 
+def check_zero_recyclerview_legacy() -> None:
+    """Ensure zero legacy androidx.recyclerview.widget imports remain after single-track Compose cutover."""
+    for dirpath, _, filenames in os.walk(os.path.join(ROOT, "android-tv/src/main/kotlin")):
+        for fn in sorted(filenames):
+            if not fn.endswith(".kt"):
+                continue
+            path = os.path.join(dirpath, fn)
+            text = open(path, "r", encoding="utf-8", errors="ignore").read()
+            if "import androidx.recyclerview.widget." in text:
+                fail("ZERO_RECYCLERVIEW", f"{os.path.relpath(path, ROOT)} still imports androidx.recyclerview.widget.*")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -610,6 +621,7 @@ def main() -> int:
     check_native_16kb_page_alignment_contract()
     check_single_track_compose_ui()
     check_sqlite_data_layer()
+    check_zero_recyclerview_legacy()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

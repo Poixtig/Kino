@@ -93,17 +93,9 @@ object KinoSearchPaneController {
         val cappedPosterW = max(a.dp(72f), (maxPosterH / 1.5f).roundToInt())
         val nextPosterW = min(rawPosterW, cappedPosterW)
         val nextPosterH = (nextPosterW * 1.5f).roundToInt()
-        val spanChanged = nextColumns != s.columns
-        val sizeChanged = nextPosterW != s.tvCardPosterWidthPx || nextPosterH != s.tvCardPosterHeightPx
         s.columns = nextColumns
         s.tvCardPosterWidthPx = nextPosterW
         s.tvCardPosterHeightPx = nextPosterH
-        s.tvResultLayout?.let { layout ->
-            if (spanChanged) layout.spanCount = s.columns
-        }
-        s.tvResultAdapter?.let { adapter ->
-            if (spanChanged || sizeChanged) adapter.refreshThemeAndSizes(s.tvResultRecycler)
-        }
     }
 
     @JvmStatic

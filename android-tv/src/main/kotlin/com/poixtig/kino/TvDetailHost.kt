@@ -766,7 +766,7 @@ object TvDetailHost {
                 s,
                 v,
                 activeBookmark[0],
-                Favorites.contains(a.prefs.getString(Prefs.FAVORITES, "[]"), s.key, v.id),
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(a, s.key, v.id),
                 primaryPlayLabel(activeBookmark[0]),
                 buildEpisodesButtonLabel(v, sel[0]),
                 fc,
@@ -1391,8 +1391,8 @@ object TvDetailHost {
                 initialVideo,
                 resolvedBackdrop,
                 resolvedLogo,
-                Favorites.contains(
-                    a.prefs.getString(Prefs.FAVORITES, "[]"),
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(
+                    a,
                     site.key,
                     initialVideo.id,
                 ),
@@ -1646,7 +1646,7 @@ object TvDetailHost {
                 site,
                 resolved,
                 bm,
-                Favorites.contains(a.prefs.getString(Prefs.FAVORITES, "[]"), site.key, resolved.id),
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(a, site.key, resolved.id),
                 primaryPlayLabel(bm),
                 buildEpisodesButtonLabel(resolved, sel[0]),
                 fileCap,

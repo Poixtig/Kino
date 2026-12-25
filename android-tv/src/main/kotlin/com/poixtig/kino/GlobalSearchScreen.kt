@@ -25,8 +25,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.poixtig.kino.ui.KinoSearchBeamView
 import com.poixtig.kino.ui.KinoTvLeftKeyboardMetrics
 import com.poixtig.kino.ui.KinoTvSearchGlyphView
@@ -175,9 +173,6 @@ class GlobalSearchScreen(
     @JvmField var tvFooterRow: LinearLayout? = null
     @JvmField var tvSearchBeam: KinoSearchBeamView? = null
     @JvmField internal var tvRecentScroll: TvScrollView? = null
-    @JvmField var tvResultRecycler: RecyclerView? = null
-    @JvmField var tvResultLayout: GridLayoutManager? = null
-    @JvmField internal var tvResultAdapter: TvSearchPosterAdapter? = null
     @JvmField var shownLimit: Int = TV_INITIAL_SHOWN_LIMIT
     @JvmField var renderPasses: Int = 0
     @JvmField var searchArtworkScope: Int = 0
@@ -366,45 +361,19 @@ class GlobalSearchScreen(
                 }
             }
             val targetTag = resolveResumeFocusTag()
-            val rv = tvResultRecycler
-            val lm = tvResultLayout
-            if (rv != null && lm != null) {
-                val pos = savedRecyclerPos
-                val off = savedRecyclerOffset
-                val adapter = tvResultAdapter
-                if (pos >= 0 && adapter != null && pos < adapter.itemCount) {
-                    lm.scrollToPositionWithOffset(pos, off)
+            if (!targetTag.isNullOrEmpty()) {
+                val v = rRoot.findViewWithTag<View>(targetTag)
+                if (v != null && v.isShown && v.isFocusable) {
+                    a.tvInitialFocus = v
                 }
-                if (!targetTag.isNullOrEmpty()) {
-                    val immediate = rRoot.findViewWithTag<View>(targetTag)
-                    if (immediate != null && immediate.isShown && immediate.isFocusable) {
-                        a.tvInitialFocus = immediate
-                    } else {
-                        val serial = searchSerial
-                        rv.post {
-                            if (!current() || serial != searchSerial) return@post
-                            val delayed = rRoot.findViewWithTag<View>(targetTag)
-                            if (delayed != null && delayed.isShown && delayed.isFocusable) {
-                                delayed.requestFocus()
-                            }
-                        }
-                    }
-                }
-            } else {
-                if (!targetTag.isNullOrEmpty()) {
-                    val v = rRoot.findViewWithTag<View>(targetTag)
-                    if (v != null && v.isShown && v.isFocusable) {
-                        a.tvInitialFocus = v
-                    }
-                }
-                val rScroll = resultScroll
-                if (rScroll != null && savedResultScroll > 0) {
-                    val restoreScrollY = savedResultScroll
-                    val serial = searchSerial
-                    rScroll.post {
-                        if (current() && serial == searchSerial && resultScroll != null) {
-                            resultScroll?.scrollTo(0, restoreScrollY)
-                        }
+            }
+            val rScroll = resultScroll
+            if (rScroll != null && savedResultScroll > 0) {
+                val restoreScrollY = savedResultScroll
+                val serial = searchSerial
+                rScroll.post {
+                    if (current() && serial == searchSerial && resultScroll != null) {
+                        resultScroll?.scrollTo(0, restoreScrollY)
                     }
                 }
             }
@@ -520,9 +489,6 @@ class GlobalSearchScreen(
         matchModeToggleBg = null
         matchModeToggleSpring = null
         groupScopeSpring = null
-        tvResultRecycler = null
-        tvResultLayout = null
-        tvResultAdapter = null
         tvStateContainer = null
         tvSearchBeam?.setSearching(false)
         tvSearchBeam = null
@@ -730,7 +696,6 @@ class GlobalSearchScreen(
         cacheDirty = false
         sourceFilters?.removeAllViews()
         filterScrollView?.visibility = View.GONE
-        tvResultAdapter?.clearAll()
         resultGrid = null
     }
 

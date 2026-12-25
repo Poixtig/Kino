@@ -148,8 +148,6 @@ internal object KinoSearchSubmitAndCoordinator {
 
         screen.tvRecentScroll?.visibility = View.GONE
         screen.tvRecentContainer?.visibility = View.GONE
-        screen.tvResultAdapter?.clearAll()
-        screen.tvResultRecycler?.visibility = View.GONE
         screen.filterScrollView?.visibility = if (total > 0) View.VISIBLE else View.GONE
 
         screen.updateResultHeader()

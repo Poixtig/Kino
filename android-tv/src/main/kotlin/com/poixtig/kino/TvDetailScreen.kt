@@ -18,8 +18,6 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import com.poixtig.kino.ui.KinoDetailUiPolicy
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -160,8 +158,6 @@ internal class TvDetailScreen(
     private val tier3Cells: LinearLayout
 
     private val castSection: LinearLayout
-    private val castList: RecyclerView
-    private val castAdapter: KinoCastStripAdapter
 
     private var topBarSafeInsetPx: Int
     private var artisticTitleView: View? = null
@@ -1018,23 +1014,6 @@ internal class TvDetailScreen(
         castLabel.setTypeface(null, Typeface.BOLD)
         castSection.addView(castLabel, LinearLayout.LayoutParams(-2, -2))
 
-        castList = RecyclerView(a)
-        castList.tag = "detail-cast-strip"
-        castList.isHorizontalScrollBarEnabled = false
-        castList.overScrollMode = View.OVER_SCROLL_NEVER
-        castList.isFocusable = false
-        castList.isFocusableInTouchMode = false
-        castList.isClickable = false
-        castList.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        castList.clipChildren = false
-        castList.clipToPadding = false
-        castList.itemAnimator = null
-        castList.setItemViewCacheSize(2)
-        castList.setPadding(0, a.dp(12f), 0, a.dp(6f))
-        castList.layoutManager = LinearLayoutManager(a, LinearLayoutManager.HORIZONTAL, false)
-        castAdapter = KinoCastStripAdapter(a)
-        castList.adapter = castAdapter
-        castSection.addView(castList, LinearLayout.LayoutParams(-1, a.dp(128f)))
 
         // 8. Related Multi-Season Shelf
         seasonHost = a.vertical()
@@ -1595,7 +1574,7 @@ internal class TvDetailScreen(
             updateSynopsisText(resolvedDesc)
         }
         if ((officialDetails == null || officialDetails!!.cast.isEmpty()) &&
-            castAdapter.itemCount == 0
+            true
         ) {
             populateCast(
                 ImmersivePoster.parseCastNamesFallback(this.video.director, this.video.actor),

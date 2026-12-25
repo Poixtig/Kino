@@ -185,8 +185,8 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 cand.site,
                 loaded,
                 bm,
-                Favorites.contains(
-                    a.prefs.getString(Prefs.FAVORITES, "[]"),
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(
+                    a,
                     cand.site.key,
                     loaded.id
                 ),

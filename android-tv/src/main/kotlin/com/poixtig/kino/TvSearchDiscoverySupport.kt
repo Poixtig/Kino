@@ -273,7 +273,6 @@ internal object TvSearchDiscoverySupport {
     fun showTvHistory(host: GlobalSearchScreen) {
         val a = host.a
         val recentContainer = host.tvRecentContainer ?: return
-        host.tvResultRecycler?.visibility = View.GONE
         host.tvStateContainer?.visibility = View.GONE
         host.tvFooterRow?.visibility = View.GONE
         host.filterScrollView?.visibility = View.GONE

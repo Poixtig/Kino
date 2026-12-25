@@ -102,15 +102,6 @@ internal object KinoSearchControlsAndImeHelper {
                 }
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN) {
-                if (b === s.moreResults &&
-                    s.tvResultRecycler != null &&
-                    s.tvResultRecycler!!.visibility == View.VISIBLE &&
-                    s.tvResultAdapter != null &&
-                    s.tvResultAdapter!!.itemCount > 0
-                ) {
-                    s.focusCardAt(s.tvResultAdapter!!.itemCount - 1)
-                    return@setOnKeyListener true
-                }
                 if (b === s.retryAllBtn || b === s.retrySource) {
                     return@setOnKeyListener s.focusActiveFilterPill()
                 }

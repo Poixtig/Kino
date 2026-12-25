@@ -24,7 +24,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.recyclerview.widget.RecyclerView
 import com.poixtig.kino.core.KinoAppHost
 
 /**
@@ -328,122 +327,6 @@ class KinoScrollCueArrowView(a: KinoAppHost) : View(a.asActivity()) {
         path.lineTo(right, h * 0.52f)
         canvas.drawPath(path, bottomPaint)
     }
-}
-
-class KinoCastViewHolder(host: KinoAppHost, card: LinearLayout) : RecyclerView.ViewHolder(card) {
-    val monogramBg: GradientDrawable = GradientDrawable()
-    val monogram: TextView
-    val photo: ImageView
-    val nameTv: TextView
-    val roleTv: TextView
-
-    init {
-        card.gravity = Gravity.CENTER_HORIZONTAL
-        card.isFocusable = false
-        card.isFocusableInTouchMode = false
-        card.isClickable = false
-        card.clipChildren = false
-        card.clipToPadding = false
-        card.setPadding(host.dpPx(4f), host.dpPx(4f), host.dpPx(4f), host.dpPx(4f))
-
-        val avatarPx = host.dpPx(58f)
-        val avatarFrame = FrameLayout(host.asActivity())
-        monogramBg.shape = GradientDrawable.OVAL
-        avatarFrame.background = monogramBg
-        avatarFrame.outlineProvider = KinoDetailCustomViews.ovalOutline()
-        avatarFrame.clipToOutline = true
-
-        monogram = detailCustomText(host, "?", 19f, 0xf0ffffff.toInt())
-        monogram.setTypeface(null, Typeface.BOLD)
-        monogram.gravity = Gravity.CENTER
-        avatarFrame.addView(monogram, FrameLayout.LayoutParams(-1, -1))
-
-        photo = ImageView(host.asActivity())
-        photo.scaleType = ImageView.ScaleType.CENTER_CROP
-        avatarFrame.addView(photo, FrameLayout.LayoutParams(-1, -1))
-
-        val ringWrap = FrameLayout(host.asActivity())
-        val ringPad = host.dpPx(2f)
-        ringWrap.setPadding(ringPad, ringPad, ringPad, ringPad)
-        val ring = GradientDrawable()
-        ring.shape = GradientDrawable.OVAL
-        ring.setColor(0x00000000)
-        ring.setStroke(maxOf(1, host.dpPx(1f)), 0x36ffffff)
-        ringWrap.background = ring
-        ringWrap.addView(avatarFrame, FrameLayout.LayoutParams(avatarPx, avatarPx))
-        card.addView(
-            ringWrap,
-            LinearLayout.LayoutParams(avatarPx + ringPad * 2, avatarPx + ringPad * 2),
-        )
-
-        nameTv = detailCustomText(host, "", 12.5f, 0xeeffffff.toInt())
-        nameTv.isSingleLine = true
-        nameTv.ellipsize = TextUtils.TruncateAt.END
-        nameTv.gravity = Gravity.CENTER
-        nameTv.setTypeface(null, Typeface.BOLD)
-        val nameLp = LinearLayout.LayoutParams(-1, -2)
-        nameLp.topMargin = host.dpPx(8f)
-        card.addView(nameTv, nameLp)
-
-        roleTv = detailCustomText(host, "", 11f, 0x9cd4d4dc.toInt())
-        roleTv.isSingleLine = true
-        roleTv.ellipsize = TextUtils.TruncateAt.END
-        roleTv.gravity = Gravity.CENTER
-        val roleLp = LinearLayout.LayoutParams(-1, -2)
-        roleLp.topMargin = host.dpPx(2f)
-        card.addView(roleTv, roleLp)
-    }
-}
-
-class KinoCastStripAdapter(private val host: KinoAppHost) : RecyclerView.Adapter<KinoCastViewHolder>() {
-    private val items = ArrayList<ImmersivePoster.CastMember>()
-
-    fun submit(next: List<ImmersivePoster.CastMember?>?) {
-        items.clear()
-        if (next != null) {
-            for (member in next) {
-                if (member != null) items.add(member)
-            }
-        }
-        notifyDataSetChanged()
-    }
-
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): KinoCastViewHolder {
-        val card = LinearLayout(host.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        card.layoutParams = RecyclerView.LayoutParams(host.dpPx(88f), -2)
-        return KinoCastViewHolder(host, card)
-    }
-
-    override fun onBindViewHolder(holder: KinoCastViewHolder, position: Int) {
-        val member = items[position]
-        val safeName = member.name ?: ""
-        val safeAvatar = member.avatarUrl ?: ""
-        holder.itemView.tag = "detail-cast:$position"
-        val lp = holder.itemView.layoutParams as RecyclerView.LayoutParams
-        lp.leftMargin = if (position > 0) host.dpPx(18f) else 0
-        holder.itemView.layoutParams = lp
-
-        holder.monogramBg.setColor(KinoDetailCustomViews.castAvatarAccent(safeName))
-        holder.monogram.text = if (safeName.isEmpty()) "?" else safeName.substring(0, 1)
-        holder.photo.setImageDrawable(null)
-        if (safeAvatar.isNotEmpty()) {
-            holder.photo.visibility = View.VISIBLE
-            ImageLoader.poster(host, safeAvatar, holder.photo, false)
-        } else {
-            holder.photo.visibility = View.GONE
-        }
-        holder.nameTv.text = safeName
-        val role = member.role ?: ""
-        if (role.isNotEmpty()) {
-            holder.roleTv.text = role
-            holder.roleTv.visibility = View.VISIBLE
-        } else {
-            holder.roleTv.text = ""
-            holder.roleTv.visibility = View.GONE
-        }
-    }
-
-    override fun getItemCount(): Int = items.size
 }
 
 private fun detailCustomText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =

@@ -2,7 +2,6 @@
 package com.poixtig.kino
 
 import android.view.ViewGroup
-import com.poixtig.kino.ui.KinoTvSearchPosterArtView
 import java.util.Collections
 
 /**
@@ -50,10 +49,8 @@ object KinoSearchLifecycleAndBudget {
     fun protectedBudgetItems(screen: GlobalSearchScreen): List<TvSearchBudget.ProtectedItem> {
         val items = ArrayList<TvSearchBudget.ProtectedItem>(screen.displayedItems.size + 2)
         items.addAll(screen.displayedItems)
-        val wallFocused = screen.focusedTag(screen.tvResultRecycler)
-        addFocusedProtectedItem(screen, items, wallFocused)
         val savedFocused = screen.sourceFocus[screen.activeFilter]
-        if (savedFocused != null && savedFocused != wallFocused) {
+        if (savedFocused != null) {
             addFocusedProtectedItem(screen, items, savedFocused)
         }
         return items
@@ -68,17 +65,6 @@ object KinoSearchLifecycleAndBudget {
         if (cardTag == null || !cardTag.startsWith("global-result:")) return
         val rawKey = cardTag.substring("global-result:".length)
         if (rawKey.isEmpty()) return
-        val adapter = screen.tvResultAdapter
-        if (adapter != null) {
-            val idx = adapter.indexOfTag(cardTag)
-            if (idx >= 0 && idx < adapter.items.size) {
-                val hit = adapter.items[idx]
-                if (hit != null && hit.site != null && hit.video != null) {
-                    out.add(TvSearchBudget.ProtectedItem(hit.site.key, hit.video.id))
-                    return
-                }
-            }
-        }
         val parsed = TvSearchMatcher.HitId.parseKey(rawKey)
         if (parsed != null) {
             val sr = screen.results[parsed.siteKey]
@@ -117,10 +103,6 @@ object KinoSearchLifecycleAndBudget {
 
     @JvmStatic
     fun currentPaginationAnchorKey(screen: GlobalSearchScreen): String {
-        val focused = screen.focusedTag(screen.tvResultRecycler)
-        if (focused != null && focused.startsWith("global-result:")) {
-            return focused.substring("global-result:".length)
-        }
         val saved = screen.sourceFocus[screen.activeFilter]
         if (saved != null && saved.startsWith("global-result:")) {
             return saved.substring("global-result:".length)
@@ -267,19 +249,6 @@ object KinoSearchLifecycleAndBudget {
             }
         }
         screen.posterCards.clear()
-        val recycler = screen.tvResultRecycler
-        if (recycler != null) {
-            for (i in 0 until recycler.childCount) {
-                val child = recycler.getChildAt(i)
-                if (child is ViewGroup && child.childCount > 0) {
-                    val art = child.getChildAt(0)
-                    if (art is KinoTvSearchPosterArtView) {
-                        art.clearPoster()
-                    }
-                }
-                TvPosterCard.unbindCard(child)
-            }
-        }
         if (screen.searchArtworkScope != 0) {
             ImageLoader.cancelScope(screen.a, screen.searchArtworkScope)
         }

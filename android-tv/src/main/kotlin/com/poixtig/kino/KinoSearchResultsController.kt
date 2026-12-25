@@ -18,7 +18,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.recyclerview.widget.RecyclerView
 import java.util.Collections
 import java.util.Locale
 
@@ -223,22 +222,6 @@ object KinoSearchResultsController {
     @JvmStatic
     fun rememberSourcePosition(s: GlobalSearchScreen) {
         s.sourceLimits[s.activeFilter] = s.shownLimit
-        val recycler = s.tvResultRecycler
-        val layout = s.tvResultLayout
-        if (recycler != null && layout != null) {
-            val firstPos = layout.findFirstVisibleItemPosition()
-            if (firstPos >= 0) {
-                val child = layout.findViewByPosition(firstPos)
-                val topOff = if (child == null) 0 else child.top - recycler.paddingTop
-                s.sourceScrollPos[s.activeFilter] = firstPos
-                s.sourceScrollOffset[s.activeFilter] = topOff
-                s.savedRecyclerPos = firstPos
-                s.savedRecyclerOffset = topOff
-            }
-            val tag = focusedTag(s, recycler)
-            if (tag != null) s.sourceFocus[s.activeFilter] = tag
-            return
-        }
         val scroll = s.resultScroll ?: return
         s.sourceScroll[s.activeFilter] = scroll.scrollY
         val tag = focusedTag(s, s.resultGrid)
@@ -270,24 +253,7 @@ object KinoSearchResultsController {
                 s.loadNextPage()
             }
         }
-        val recycler = s.tvResultRecycler
-        val layout = s.tvResultLayout
-        if (recycler != null && layout != null) {
-            val pos = s.sourceScrollPos[key] ?: 0
-            val off = s.sourceScrollOffset[key] ?: 0
-            val serial = s.searchSerial
-            recycler.post {
-                val adapter = s.tvResultAdapter
-                if (s.current() &&
-                    serial == s.searchSerial &&
-                    key == s.activeFilter &&
-                    adapter != null &&
-                    pos < adapter.itemCount
-                ) {
-                    layout.scrollToPositionWithOffset(pos, off)
-                }
-            }
-        } else if (s.resultScroll != null) {
+        if (s.resultScroll != null) {
             val scrollY = s.sourceScroll[key] ?: 0
             val serial = s.searchSerial
             s.resultScroll!!.post {
@@ -302,28 +268,11 @@ object KinoSearchResultsController {
     fun focusSelectedResultsInternal(s: GlobalSearchScreen): Boolean {
         if (!s.current()) return false
         val tag = s.sourceFocus[s.activeFilter]
-        val recycler = s.tvResultRecycler
-        if (recycler != null && recycler.visibility == View.VISIBLE) {
-            if (!tag.isNullOrEmpty()) {
-                val target = recycler.findViewWithTag<View>(tag)
-                if (target != null && target.isShown && target.requestFocus()) return true
-                val idx = s.tvResultAdapter?.indexOfTag(tag) ?: -1
-                if (idx >= 0) {
-                    focusCardAt(s, idx)
-                    return true
-                }
-            }
-            if ((s.tvResultAdapter?.itemCount ?: 0) > 0) {
-                focusCardAt(s, 0)
-                return true
-            }
-        } else {
-            var target: View? = if (tag == null) null else s.a.root!!.findViewWithTag(tag)
-            if (target == null && s.displayed.isNotEmpty()) {
-                target = s.posterCards[s.displayed.iterator().next()]
-            }
-            if (target != null && target.isShown && target.requestFocus()) return true
+        var target: View? = if (tag == null) null else s.a.root!!.findViewWithTag(tag)
+        if (target == null && s.displayed.isNotEmpty()) {
+            target = s.posterCards[s.displayed.iterator().next()]
         }
+        if (target != null && target.isShown && target.requestFocus()) return true
         if (s.retryAllBtn != null && s.retryAllBtn!!.isShown && s.retryAllBtn!!.requestFocus()) return true
         if (s.retrySource != null && s.retrySource!!.isShown && s.retrySource!!.requestFocus()) return true
         return s.moreResults != null && s.moreResults!!.isShown && s.moreResults!!.requestFocus()
@@ -331,30 +280,7 @@ object KinoSearchResultsController {
 
     @JvmStatic
     fun focusCardAt(s: GlobalSearchScreen, position: Int) {
-        val recycler = s.tvResultRecycler ?: return
-        val layout = s.tvResultLayout ?: return
-        val adapter = s.tvResultAdapter ?: return
-        if (position < 0 || position >= adapter.itemCount) return
-        val vh = recycler.findViewHolderForAdapterPosition(position)
-        if (vh != null && vh.itemView.isShown) {
-            vh.itemView.requestFocus()
-            return
-        }
-        layout.scrollToPositionWithOffset(position, dp(s.a, 8))
-        val serial = s.searchSerial
-        recycler.post {
-            if (!s.current() || serial != s.searchSerial) return@post
-            val bound = recycler.findViewHolderForAdapterPosition(position)
-            if (bound != null) {
-                bound.itemView.requestFocus()
-            } else {
-                recycler.post {
-                    if (!s.current() || serial != s.searchSerial) return@post
-                    val retryBound = recycler.findViewHolderForAdapterPosition(position)
-                    retryBound?.itemView?.requestFocus()
-                }
-            }
-        }
+        // TV search results are rendered by Compose (KinoComposeSearchScreen).
     }
 
     @JvmStatic
@@ -489,149 +415,7 @@ object KinoSearchResultsController {
 
     @JvmStatic
     fun renderTvResults(s: GlobalSearchScreen) {
-        val recycler = s.tvResultRecycler ?: return
-        val adapter = s.tvResultAdapter ?: return
-        val a = s.a
-        val renderStart = SystemClock.elapsedRealtime()
-        val isActivelySearching = s.retryCoordinator != null || (s.submitted.isNotEmpty() && s.sourceCount > 0 && s.finished < s.sourceCount)
-        s.tvSearchBeam?.setSearching(isActivelySearching)
-        if (s.submitted.isEmpty()) {
-            s.deferredRerankPending = false
-            recycler.visibility = View.GONE
-            s.tvStateContainer?.visibility = View.GONE
-            s.tvFooterRow?.visibility = View.GONE
-            s.filterScrollView?.visibility = View.GONE
-            s.updateResultHeader()
-            return
-        }
-        s.tvRecentScroll?.visibility = View.GONE
-        s.tvRecentContainer?.visibility = View.GONE
-        if (s.filterButtons.isEmpty() && s.sourceCount > 0) renderFilters(s)
-        s.renderPasses++
-
-        val currentWallFocusTag = focusedTag(s, recycler)
-        val hadWallFocus = currentWallFocusTag != null
-        val currentWallFocusKey = if (hadWallFocus && currentWallFocusTag!!.startsWith("global-result:")) {
-            currentWallFocusTag.substring("global-result:".length)
-        } else {
-            ""
-        }
-        val preserveFocusedPosition =
-            hadWallFocus && !s.restoringResults && !s.pendingPaginationFocus && !s.focusNewResults
-
-        val ranked = collectRankedHitsForFilter(s, s.activeFilter)
-        val available = ranked.size
-        val showCount = kotlin.math.min(available, s.shownLimit)
-        val visible = projectVisibleHits(
-            ranked,
-            s.shownLimit,
-            ArrayList(s.displayed),
-            currentWallFocusKey,
-            preserveFocusedPosition,
-        )
-        s.deferredRerankPending =
-            preserveFocusedPosition && showCount > 0 && !sameHitOrder(visible, ranked, showCount)
-
-        s.displayed.clear()
-        s.displayedItems.clear()
-        for (hit in visible) {
-            s.displayed.add(hit.stableKey())
-            if (hit.site != null && hit.video != null) {
-                s.displayedItems.add(TvSearchBudget.ProtectedItem(hit.site.key, hit.video.id))
-            }
-        }
-
-        adapter.submitList(visible)
-
-        if (visible.isEmpty()) {
-            recycler.visibility = View.GONE
-            s.tvStateContainer?.visibility = View.VISIBLE
-            bindEmptyOrErrorState(s)
-        } else {
-            s.tvStateContainer?.visibility = View.GONE
-            recycler.visibility = View.VISIBLE
-            if (s.restoringResults) {
-                s.restoringResults = false
-                val targetTag = s.resolveResumeFocusTag()
-                if (s.savedRecyclerPos >= 0 && s.savedRecyclerPos < visible.size) {
-                    s.tvResultLayout?.scrollToPositionWithOffset(s.savedRecyclerPos, s.savedRecyclerOffset)
-                }
-                if (!targetTag.isNullOrEmpty()) {
-                    val idx = adapter.indexOfTag(targetTag)
-                    if (idx >= 0) focusCardAt(s, idx)
-                }
-            } else if (s.pendingPaginationFocus) {
-                s.pendingPaginationFocus = false
-                val targetIdx = GlobalSearchScreen.resolvePaginationFocusIndex(
-                    visible,
-                    s.pendingPaginationPrevKeys,
-                    s.pendingPaginationTargetIndex,
-                    s.pendingPaginationAnchorKey,
-                )
-                s.pendingPaginationPrevKeys = Collections.emptySet()
-                s.pendingPaginationTargetIndex = -1
-                s.pendingPaginationAnchorKey = ""
-                if (targetIdx >= 0 && targetIdx < visible.size) {
-                    s.sourceFocus[s.activeFilter] = "global-result:${visible[targetIdx].stableKey()}"
-                    focusCardAt(s, targetIdx)
-                }
-            } else if (s.focusNewResults) {
-                s.focusNewResults = false
-                val filterFocusedByUser = s.userMovedRightPaneFocus ||
-                    (s.sourceFilters != null &&
-                        s.sourceFilters!!.findFocus() != null &&
-                        s.sourceFilters!!.findFocus() !== s.filterButtons[""]) ||
-                    (s.groupScopeBtn != null && s.groupScopeBtn!!.hasFocus())
-                if (!filterFocusedByUser) {
-                    focusCardAt(s, 0)
-                }
-            } else if (hadWallFocus) {
-                val idx = adapter.indexOfTag(currentWallFocusTag)
-                if (idx >= 0 && recycler.findFocus() == null) {
-                    focusCardAt(s, idx)
-                }
-            }
-        }
-
-        val localMore = available > s.shownLimit
-        val allTabBudgetExhausted = s.isCurrentAllTabBudgetExhausted(available)
-        val next = s.nextPageSource(available)
-        val showMoreBtn = localMore || next != null
-        s.moreResults!!.visibility = if (showMoreBtn) View.VISIBLE else View.GONE
-        s.moreResults!!.isEnabled = s.pageRequests.get() == null || localMore
-        s.moreResults!!.text = when {
-            s.pageRequests.get() != null -> "正在读取更多结果…"
-            localMore -> "展开更多结果（还有 ${available - s.shownLimit} 项）"
-            next != null && next.site.key == s.pageFailureSource -> "${s.pageFailureReason} · 重试"
-            else -> "读取来源更多结果"
-        }
-
-        var limited = false
-        var anySourceHasMore = false
-        for (r in s.results.values) {
-            if ((s.activeFilter.isEmpty() || s.activeFilter == r.site.key) && r.pages != null) {
-                if (r.pages.limited) limited = true
-                if (r.pages.hasMore()) anySourceHasMore = true
-            }
-        }
-        val showHint =
-            !localMore && next == null && (allTabBudgetExhausted || s.finished >= s.sourceCount) && visible.isNotEmpty()
-        val currentGlobalCap = TvSearchBudget.globalCap(a.isTvDevice(), s.isLowRamTv())
-        s.resultHint!!.text = when {
-            allTabBudgetExhausted && anySourceHasMore ->
-                "已达全部结果内存上限（$currentGlobalCap 条），请切换到顶部具体来源继续加载更多"
-            s.globalBudgetCapped && s.activeFilter.isEmpty() ->
-                "已按电视内存上限保留精选结果，可切换来源继续查找"
-            limited -> "当前来源已达内存保留上限，请缩小关键词"
-            else -> "已显示全部匹配结果"
-        }
-        s.resultHint!!.visibility = if (showHint) View.VISIBLE else View.GONE
-        s.tvFooterRow!!.visibility = if (showMoreBtn || showHint) View.VISIBLE else View.GONE
-
-        s.updateResultHeader()
-        val renderElapsed = SystemClock.elapsedRealtime() - renderStart
-        s.totalRenderUiMs += renderElapsed
-        if (renderElapsed > s.maxRenderUiMs) s.maxRenderUiMs = renderElapsed
+        // TV search results are rendered by Compose (KinoComposeSearchScreen).
     }
 
     private fun projectVisibleHits(

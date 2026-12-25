@@ -790,11 +790,13 @@ internal fun KinoComposeHomeScreen(
                                     ) { idx, video ->
                                         val fKey = "drama-${video.id}-$idx"
                                         val ratingBadge = formatMergedSourceBadge(video)
+                                        val updateBadge = formatOngoingEpisodeBadge(video, isMovie = false)
                                         TvComposePosterCard(
                                             activity = activity,
                                             title = video.title,
                                             posterUrl = video.poster,
-                                            topBadge = ratingBadge.ifBlank { video.remarks },
+                                            topBadge = ratingBadge,
+                                            topLeftBadge = updateBadge,
                                             bottomBadge = video.year,
                                             cardWidth = 138.dp,
                                             focusRequester = requesterFor(fKey),
@@ -834,11 +836,14 @@ internal fun KinoComposeHomeScreen(
                                 ) { idx, video ->
                                     val fKey = "${shelf.key}-${video.id}-$idx"
                                     val ratingBadge = formatMergedSourceBadge(video)
+                                    val isMovieShelf = shelf.key == "movies" || video.tag == "电影"
+                                    val updateBadge = formatOngoingEpisodeBadge(video, isMovie = isMovieShelf)
                                     TvComposePosterCard(
                                         activity = activity,
                                         title = video.title,
                                         posterUrl = video.poster,
-                                        topBadge = ratingBadge.ifBlank { video.remarks },
+                                        topBadge = ratingBadge,
+                                        topLeftBadge = updateBadge,
                                         bottomBadge = video.year,
                                         cardWidth = 140.dp,
                                         focusRequester = requesterFor(fKey),
@@ -1241,6 +1246,19 @@ private fun formatMergedSourceBadge(video: Cms.Video): String {
     val score = video.doubanScore.trim()
     if (score.isBlank() || score == "0" || score == "0.0") return ""
     return "★ $score"
+}
+
+/**
+ * Shows an ongoing update pill (e.g. "更新至5集") in the top-left corner ONLY for currently
+ * airing series/anime. Movies and completed shows ("全12话", "全24集") return empty so cards
+ * stay clean with just the top-right rating pill.
+ */
+private fun formatOngoingEpisodeBadge(video: Cms.Video, isMovie: Boolean): String {
+    if (isMovie) return ""
+    val r = video.remarks.trim()
+    if (r.isEmpty()) return ""
+    if (!r.contains("更新至")) return ""
+    return r.replace("更新至第", "更新至")
 }
 
 private fun buildHeroModel(video: Cms.Video, eyebrow: String): ComposeHeroItem {

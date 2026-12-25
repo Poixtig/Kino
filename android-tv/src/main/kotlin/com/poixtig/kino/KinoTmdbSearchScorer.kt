@@ -252,11 +252,16 @@ internal object KinoTmdbSearchScorer {
                                 (explicitKind == TvTmdbArtworkClient.KIND_UNKNOWN &&
                                     ((likelyTvSeries && isTv) || (!likelyTvSeries && !isTv)))
                         val areaOk = scoreAreaAndLanguageMatch(areaCode, item) >= 0
+                        val targetAllowsTv =
+                            explicitKind != TvTmdbArtworkClient.KIND_MOVIE &&
+                                (explicitKind == TvTmdbArtworkClient.KIND_TV || likelyTvSeries)
                         val longRunYearOk = isTv &&
+                            targetAllowsTv &&
                             (longRunningHint || targetIsSequel) &&
                             wantYear > 0 &&
                             candYear > 0 &&
-                            wantYear >= candYear
+                            wantYear >= candYear &&
+                            (longRunningHint || (wantYear - candYear) <= 10)
                         val yearVerified =
                             (wantYear > 0 && candYear > 0 && abs(wantYear - candYear) <= 1) ||
                                 longRunYearOk ||
@@ -281,16 +286,28 @@ internal object KinoTmdbSearchScorer {
                     if (date.length >= 4) TvTmdbArtworkClient.parseYearInt(date.substring(0, 4)) else 0
                 if (wantYear > 0 && itemYear > 0) {
                     val diff = abs(wantYear - itemYear)
+                    val targetIsMovie =
+                        explicitKind == TvTmdbArtworkClient.KIND_MOVIE ||
+                            (explicitKind == TvTmdbArtworkClient.KIND_UNKNOWN && !likelyTvSeries)
+                    // Hard guard: a movie (or movie-vs-TV mismatch) cannot match a work 4+ years away
+                    // (prevents 2026 "复仇者联盟5" matching 1999 cartoon "The Avengers: United They Stand").
+                    if (targetIsMovie && diff >= 4) {
+                        continue
+                    }
+                    if (!isTv && diff >= 5) {
+                        continue
+                    }
                     when {
                         isTv && targetIsSequel && itemYear > wantYear ->
                             score -= if (itemYear - wantYear >= 2) 95 else 55
                         diff == 0 -> score += 45
                         diff == 1 -> score += 20
-                        isTv && longRunningHint && wantYear > itemYear -> score += 20
-                        isTv && (targetIsSequel || matchedViaBaseTitle) &&
-                            wantYear > itemYear && (wantYear - itemYear) <= 12 -> score += 25
-                        itemYear > wantYear + 2 -> score -= 110
-                        diff >= 3 -> score -= 60
+                        isTv && !targetIsMovie && longRunningHint && wantYear > itemYear -> score += 20
+                        isTv && !targetIsMovie && (targetIsSequel || matchedViaBaseTitle) &&
+                            wantYear > itemYear && (wantYear - itemYear) <= 10 -> score += 25
+                        itemYear > wantYear + 2 -> score -= 120
+                        diff >= 5 -> score -= 120
+                        diff >= 3 -> score -= 70
                     }
                 }
                 when (explicitKind) {
@@ -314,7 +331,7 @@ internal object KinoTmdbSearchScorer {
                         if (animationPreference == TvTmdbArtworkClient.ANIM_PREFER) {
                             score += if (hasAnimationGenre) 60 else -70
                         } else if (animationPreference == TvTmdbArtworkClient.ANIM_AVOID) {
-                            score += if (hasAnimationGenre) -40 else 15
+                            score += if (hasAnimationGenre) -90 else 15
                         }
                     }
                 }

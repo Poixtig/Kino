@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_recent_v4.json"
+    private const val CACHE_FILE = "tv_curated_home_recent_v5.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -382,8 +382,15 @@ internal object TvCuratedHome {
                         parseTmdbListJson(bodies[tmdbDramasIdx], tmdbImgBase, TAG_DRAMA),
                         minRecentYear
                     )
+                // Exclude micro/short dramas (短剧/微短剧) from 热门剧集
+                val isShortDrama: (Cms.Video) -> Boolean = { v ->
+                    val g = (v.genre ?: "") + " " + (v.remarks ?: "")
+                    g.contains("短剧") || g.contains("微短剧")
+                }
+                val cleanDoubanDramas = doubanDramas.filterNot(isShortDrama)
+                val cleanTmdbDramas = tmdbDramasParsed.filterNot(isShortDrama)
                 // Douban primary, TMDB supplementary appended after Douban with title deduplication
-                val dramas = appendUniqueVideos(doubanDramas, tmdbDramasParsed, 24)
+                val dramas = appendUniqueVideos(cleanDoubanDramas, cleanTmdbDramas, 24)
                 val doubanMovies =
                     filterRecentVideos(
                         interleaveVideoLists(
@@ -656,7 +663,16 @@ internal object TvCuratedHome {
                         v.poster = cover
                         val newEp = item.optJSONObject("new_ep")
                         val indexShow = newEp?.optString("index_show", "")?.trim() ?: ""
-                        v.remarks = if (indexShow.isNotEmpty()) indexShow else "热门动漫"
+                        // Exclude multi-decade legacy franchises (e.g. 1284话 Conan / 1100话 One Piece) from recent-hot anime
+                        val epNumMatch = java.util.regex.Pattern.compile("(\d{2,5})\s*[话集]").matcher(indexShow)
+                        if (epNumMatch.find()) {
+                            val epCnt = epNumMatch.group(1)?.toIntOrNull() ?: 0
+                            if (epCnt > 60) {
+                                i++
+                                continue
+                            }
+                        }
+                        v.remarks = if (indexShow.isNotEmpty()) indexShow else ""
                         v.genre = "动画"
                         v.tag = TAG_ANIME
                         out.add(v)

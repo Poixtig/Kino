@@ -99,6 +99,7 @@ internal class KinoDetailStateController(
         val tmdbBackdrop = host.resolvedTmdbArtwork?.backdropUrl?.trim().orEmpty()
         val backdrop = if (hasManualOverride) {
             storedOverride!!.backdropUrl.trim()
+                .ifEmpty { tmdbBackdrop }
                 .ifEmpty { storedOverride.posterUrl.trim() }
                 .ifEmpty { v.backdrop.trim() }
                 .ifEmpty { v.poster.trim() }
@@ -250,8 +251,11 @@ internal class KinoDetailStateController(
                     isCurrent -> "上次观看"
                     else -> ""
                 }
-                val epNum = scrapedEp?.episodeNumber ?: (pos + 1)
+                val isSingleMovieFile = activeLine.episodes.size == 1 &&
+                    (v.tag == "电影" || host.resolvedTmdbArtwork?.mediaType == "movie")
+                val epNum = if (isSingleMovieFile) 1 else (scrapedEp?.episodeNumber ?: (pos + 1))
                 val episodeBadge = when {
+                    isSingleMovieFile -> "正片"
                     scrapedEp?.isSpecial == true -> scrapedEp.specialLabel.ifBlank { "SP" }
                     scrapedEp?.isVarietyPeriod == true && scrapedEp.dateLabel.isNotBlank() -> scrapedEp.dateLabel
                     epNum > 0 -> String.format(Locale.US, "第 %02d 集", epNum)

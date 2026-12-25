@@ -483,6 +483,7 @@ internal fun TvComposePosterCard(
     cardWidth: Dp = 148.dp,
     subtitle: String = "",
     topBadge: String = "",
+    topLeftBadge: String = "",
     bottomBadge: String = "",
     progressFraction: Float = -1f,
     focusRequester: FocusRequester? = null,
@@ -560,6 +561,30 @@ internal fun TvComposePosterCard(
                         ),
                     ),
             )
+
+            if (topLeftBadge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xC808090D))
+                        .border(0.75.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.5.dp),
+                ) {
+                    BasicText(
+                        text = topLeftBadge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFE6ECF7),
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
 
             if (topBadge.isNotBlank()) {
                 Box(

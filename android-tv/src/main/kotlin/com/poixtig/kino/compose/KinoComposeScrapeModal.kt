@@ -104,15 +104,19 @@ internal object KinoComposeScrapeModal {
         val rawTitle = video.title?.trim().orEmpty()
         val existing = SeriesScrapeStore.load(a, siteKey, videoId, rawTitle)
         val record = existing ?: SeriesScrapeStore.OverrideRecord()
-        val initialParsed = TvSeriesScraper.parseScrapeQuery(
-            if (record.matchedTitle.isNotEmpty()) record.matchedTitle else rawTitle,
-        )
-        val inferredSeason = if (initialParsed.seasonNumber > 0) {
+        val isMovie = TvSeriesScrapeDialog.isLikelyMovieVideo(site, video, activeLine)
+        val initialTitle = if (record.matchedTitle.isNotEmpty()) record.matchedTitle else rawTitle
+        val initialParsed = TvSeriesScraper.parseScrapeQuery(initialTitle)
+        val inferredSeason = if (isMovie) {
+            0
+        } else if (initialParsed.seasonNumber > 0) {
             initialParsed.seasonNumber
         } else {
             TvSeriesScraper.inferVideoSeasonNumber(video)
         }
-        val defaultQuery = if (initialParsed.baseTitle.isNotEmpty()) {
+        val defaultQuery = if (isMovie) {
+            TvSeriesScraper.cleanWorkTitle(initialTitle).ifBlank { initialParsed.baseTitle }
+        } else if (initialParsed.baseTitle.isNotEmpty()) {
             initialParsed.baseTitle
         } else {
             TvSeriesScraper.cleanWorkTitle(rawTitle)
@@ -140,8 +144,9 @@ internal object KinoComposeScrapeModal {
             val q = rawInput.trim().ifBlank { defaultQuery }
             if (q.isBlank()) return
             val parsed = TvSeriesScraper.parseScrapeQuery(q)
-            val resolvedSeason = if (parsed.seasonNumber > 0) parsed.seasonNumber else seasonOverride
-            val baseQuery = parsed.baseTitle.ifBlank { q }
+            val movieMode = isMovie || uiState.value.filterKind == "movie"
+            val resolvedSeason = if (movieMode) 0 else if (parsed.seasonNumber > 0) parsed.seasonNumber else seasonOverride
+            val baseQuery = if (movieMode) q else parsed.baseTitle.ifBlank { q }
             val mySeq = ++searchSeq
             val seasonHint = if (resolvedSeason > 0) "（自动匹配第${resolvedSeason}季）" else ""
             uiState.value = uiState.value.copy(
@@ -200,7 +205,12 @@ internal object KinoComposeScrapeModal {
                 state = uiState.value,
                 onQueryChange = { uiState.value = uiState.value.copy(query = it) },
                 onSearch = { executeSearch(uiState.value.query) },
-                onSelectFilter = { kind -> uiState.value = uiState.value.copy(filterKind = kind) },
+                onSelectFilter = { kind ->
+                    uiState.value = uiState.value.copy(
+                        filterKind = kind,
+                        seasonFilter = if (kind == "movie") 0 else uiState.value.seasonFilter,
+                    )
+                },
                 onClearSeasonFilter = { executeSearch(uiState.value.query, 0) },
                 onSelectCandidate = { cand ->
                     dlg.dismiss()

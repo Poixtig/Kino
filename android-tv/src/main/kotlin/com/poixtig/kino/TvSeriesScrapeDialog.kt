@@ -70,6 +70,24 @@ internal object TvSeriesScrapeDialog {
     }
 
     @JvmStatic
+    fun isLikelyMovieVideo(site: Cms.Site?, video: Cms.Video?, activeLine: Cms.Line?): Boolean {
+        if (video == null) return false
+        val tag = video.tag?.trim().orEmpty()
+        if ("电影" == tag) return true
+        val title = video.title?.trim().orEmpty()
+        if (TvSeriesScraper.extractSeasonNumber(title) > 0) return false
+        val epCount = activeLine?.episodes?.size
+            ?: video.lines?.firstOrNull()?.episodes?.size
+            ?: 0
+        if (epCount == 1) {
+            val remarks = video.remarks?.trim().orEmpty()
+            val ongoingTv = remarks.contains("更新至") || remarks.contains("全") && (remarks.contains("集") || remarks.contains("话"))
+            if (!ongoingTv) return true
+        }
+        return false
+    }
+
+    @JvmStatic
     fun show(
         a: MainActivity?,
         site: Cms.Site?,
@@ -1315,8 +1333,16 @@ internal object TvSeriesScrapeDialog {
                 if (tmdb != null) {
                     if (tmdb.hasBackdrop()) {
                         backdropUrl = tmdb.backdropUrl
+                    } else if (tmdb.backdropOriginalUrl.isNotEmpty()) {
+                        backdropUrl = tmdb.backdropOriginalUrl
                     } else if (tmdb.seasonPosterUrl.isNotEmpty()) {
                         backdropUrl = tmdb.seasonPosterUrl
+                    }
+                    if (tmdb.seasonPosterUrl.isNotEmpty()) {
+                        record.posterUrl = tmdb.seasonPosterUrl
+                    }
+                    if (tmdb.overview.isNotEmpty() && record.synopsis.isEmpty()) {
+                        record.synopsis = tmdb.overview
                     }
                     if (tmdb.hasLogo()) logoUrl = tmdb.logoUrl
                 }
@@ -1337,6 +1363,8 @@ internal object TvSeriesScrapeDialog {
             record.backdropUrl = backdropUrl ?: ""
             record.logoUrl = logoUrl
             TvMdbListClient.invalidateCache()
+            TvEpisodeMetadata.clearCache()
+            com.poixtig.kino.compose.clearComposeEpisodeMetaCache()
             ImmersivePoster.invalidateCachedBackdrop(a, rawTitle, video?.year ?: "")
             ImmersivePoster.invalidateCachedBackdrop(a, cand.title, year)
             SeriesScrapeStore.save(a, siteKey, videoId, rawTitle, record)
@@ -1617,21 +1645,21 @@ internal object TvSeriesScrapeDialog {
             c,
         )
 
-    private fun searchTmdb(a: MainActivity, query: String): List<MediaCandidate> {
+    private fun searchTmdbEndpoint(
+        apiBase: String,
+        pathPrefix: String,
+        imgPrefix: String,
+        key: String,
+        bearer: Boolean,
+        endpoint: String,
+        forcedType: String,
+        query: String,
+        maxItems: Int,
+    ): List<MediaCandidate> {
         val out = ArrayList<MediaCandidate>()
         try {
-            val key = TvTmdbArtworkClient.getApiKey(a)
-            if (key.isNullOrEmpty()) return out
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a)
-            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a)
-            if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
-            if (imgBase.isNullOrEmpty()) imgBase = "https://image.tmdb.org"
-            apiBase = apiBase.trimEnd('/')
-            imgBase = imgBase.trimEnd('/')
-            val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
-            val bearer = TvTmdbArtworkClient.isBearerToken(key)
             val url =
-                "$apiBase$pathPrefix/search/multi?language=zh-CN&include_adult=false&query=${URLEncoder.encode(query, "UTF-8")}" +
+                "$apiBase$pathPrefix/$endpoint?language=zh-CN&include_adult=false&query=${URLEncoder.encode(query, "UTF-8")}" +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
             val rb =
                 Request.Builder()
@@ -1648,11 +1676,10 @@ internal object TvSeriesScrapeDialog {
             if (body.isNullOrEmpty()) return out
             val root = JSONObject(body!!)
             val results = root.optJSONArray("results") ?: return out
-            val limit = minOf(results.length(), 8)
-            val imgPrefix = if (imgBase.endsWith("/t/p")) imgBase else "$imgBase/t/p"
-            for (i in 0 until limit) {
+            for (i in 0 until results.length()) {
+                if (out.size >= maxItems) break
                 val obj = results.optJSONObject(i) ?: continue
-                val mediaType = obj.optString("media_type", "")
+                val mediaType = forcedType.ifEmpty { obj.optString("media_type", "") }
                 if ("tv" != mediaType && "movie" != mediaType) continue
                 val title =
                     if ("movie" == mediaType) {
@@ -1685,6 +1712,42 @@ internal object TvSeriesScrapeDialog {
                 val overview = obj.optString("overview", "").trim()
                 val id = obj.optInt("id").toString()
                 out.add(MediaCandidate("tmdb", id, kind, title, year, score, 0, poster, overview))
+            }
+        } catch (_: Throwable) {
+        }
+        return out
+    }
+
+    private fun searchTmdb(a: MainActivity, query: String): List<MediaCandidate> {
+        val out = ArrayList<MediaCandidate>()
+        try {
+            val key = TvTmdbArtworkClient.getApiKey(a)
+            if (key.isNullOrEmpty()) return out
+            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a)
+            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a)
+            if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
+            if (imgBase.isNullOrEmpty()) imgBase = "https://image.tmdb.org"
+            apiBase = apiBase.trimEnd('/')
+            imgBase = imgBase.trimEnd('/')
+            val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
+            val imgPrefix = if (imgBase.endsWith("/t/p")) imgBase else "$imgBase/t/p"
+            val bearer = TvTmdbArtworkClient.isBearerToken(key)
+            val seen = HashSet<String>()
+            // For short titles like 《一一》, /search/multi top slots are often crowded by "person" hits;
+            // query /search/movie + /search/tv directly alongside /search/multi so famous short titles always appear.
+            val multi = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/multi", "", query, 12)
+            for (c in multi) {
+                if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
+            }
+            if (query.trim().length <= 4 || out.size < 4) {
+                val movies = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/movie", "movie", query, 8)
+                for (c in movies) {
+                    if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
+                }
+                val tvs = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/tv", "tv", query, 8)
+                for (c in tvs) {
+                    if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
+                }
             }
         } catch (_: Throwable) {
         }

@@ -352,7 +352,51 @@ internal object KinoComposeHistoryScreen {
                             HistoryPosterCard(
                                 a = a,
                                 entry = entry,
-                                modifier = Modifier.focusRequester(cardRequester(index)),
+                                modifier = Modifier
+                                    .focusRequester(cardRequester(index))
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        val cols = 5
+                                        val total = liveEntries.size
+                                        when (ev.key) {
+                                            Key.DirectionDown -> {
+                                                val nextIdx = index + cols
+                                                val curRow = index / cols
+                                                val lastRow = (total - 1) / cols
+                                                if (curRow >= lastRow) {
+                                                    true
+                                                } else {
+                                                    val target = nextIdx.coerceAtMost(total - 1)
+                                                    coroutineScope.launch {
+                                                        val ok = runCatching { cardRequester(target).requestFocus(); true }.getOrDefault(false)
+                                                        if (!ok) {
+                                                            gridState.animateScrollToItem(target)
+                                                            delay(32L)
+                                                            runCatching { cardRequester(target).requestFocus() }
+                                                        }
+                                                    }
+                                                    true
+                                                }
+                                            }
+                                            Key.DirectionUp -> {
+                                                if (index >= cols) {
+                                                    val target = index - cols
+                                                    coroutineScope.launch {
+                                                        val ok = runCatching { cardRequester(target).requestFocus(); true }.getOrDefault(false)
+                                                        if (!ok) {
+                                                            gridState.animateScrollToItem(target)
+                                                            delay(32L)
+                                                            runCatching { cardRequester(target).requestFocus() }
+                                                        }
+                                                    }
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                            else -> false
+                                        }
+                                    },
                                 onClick = { onOpenEntry(entry) },
                                 onManage = {
                                     managingIndex = index

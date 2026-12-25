@@ -591,9 +591,10 @@ object KinoMainNavigationController {
     @JvmStatic
     fun historyPersistence(host: MainActivity): WatchHistory.Persistence {
         val targetPrefs = host.prefs
+        val appCtx = host.applicationContext
         return object : WatchHistory.Persistence {
             override fun readRaw(): String {
-                return targetPrefs?.getString(Prefs.WATCH_HISTORY, "[]") ?: "[]"
+                return com.poixtig.kino.data.KinoWatchHistoryRepository.exportJson(appCtx)
             }
 
             override fun readCorruptedPref(): Boolean {
@@ -602,18 +603,18 @@ object KinoMainNavigationController {
             }
 
             override fun writeState(historyJson: String, corrupted: Boolean) {
-                if (targetPrefs == null) return
+                com.poixtig.kino.data.KinoWatchHistoryRepository.importFromJson(appCtx, historyJson)
                 targetPrefs
-                    .edit()
-                    .putString(Prefs.WATCH_HISTORY, historyJson)
-                    .putBoolean(WatchHistory.CORRUPTED_PREF, corrupted)
-                    .apply()
+                    ?.edit()
+                    ?.putBoolean(WatchHistory.CORRUPTED_PREF, corrupted)
+                    ?.apply()
             }
         }
     }
 
     @JvmStatic
     fun invalidateWatchHistoryCache(host: MainActivity) {
+        com.poixtig.kino.data.KinoWatchHistoryRepository.invalidateCache()
         synchronized(MainActivity.WATCH_HISTORY_CACHE_LOCK) {
             host.cachedWatchHistoryRaw = null
             host.cachedWatchHistoryEntries = null
@@ -622,22 +623,11 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun prewarmWatchHistoryCacheAsync(host: MainActivity) {
-        if (host.privateMode || host.prefs == null) return
+        if (host.privateMode) return
         try {
-            if (host.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) return
-            val raw = host.prefs.getString(Prefs.WATCH_HISTORY, "[]") ?: "[]"
+            val parsed = com.poixtig.kino.data.KinoWatchHistoryRepository.getAll(host.applicationContext)
             synchronized(MainActivity.WATCH_HISTORY_CACHE_LOCK) {
-                if (host.cachedWatchHistoryEntries != null && raw == host.cachedWatchHistoryRaw) {
-                    return
-                }
-            }
-            if (WatchHistory.isMalformed(raw)) return
-            val parsed = WatchHistory.read(raw, null)
-            synchronized(MainActivity.WATCH_HISTORY_CACHE_LOCK) {
-                if (!WatchHistory.isCorrupted()) {
-                    host.cachedWatchHistoryRaw = raw
-                    host.cachedWatchHistoryEntries = parsed
-                }
+                host.cachedWatchHistoryEntries = parsed
             }
             if (parsed.isNotEmpty()) {
                 host.ui.post {
@@ -653,26 +643,11 @@ object KinoMainNavigationController {
     @JvmStatic
     fun watchHistory(host: MainActivity): List<WatchHistory.Entry> {
         if (host.privateMode) return emptyList()
-        if (host.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) {
-            WatchHistory.setCorrupted(true)
-        }
-        val raw = host.prefs.getString(Prefs.WATCH_HISTORY, "[]") ?: "[]"
+        val parsed = com.poixtig.kino.data.KinoWatchHistoryRepository.getAll(host.applicationContext)
+        val raw = ""
         synchronized(MainActivity.WATCH_HISTORY_CACHE_LOCK) {
-            val cached = host.cachedWatchHistoryEntries
-            if (cached != null && !WatchHistory.isCorrupted() && raw == host.cachedWatchHistoryRaw) {
-                return cached
-            }
+            host.cachedWatchHistoryEntries = parsed
         }
-        val parsed =
-            WatchHistory.read(raw) { key, corruptedRaw ->
-                if (!host.prefs.getBoolean(WatchHistory.CORRUPTED_PREF, false)) {
-                    host.prefs
-                        .edit()
-                        .putString(key, corruptedRaw)
-                        .putBoolean(WatchHistory.CORRUPTED_PREF, true)
-                        .apply()
-                }
-            }
         if (WatchHistory.isCorrupted()) {
             invalidateWatchHistoryCache(host)
         } else {

@@ -62,7 +62,7 @@ internal object TvHistoryPage {
     fun historyPage(a: MainActivity) {
         val profile = HistoryOpenProfile(SystemClock.elapsedRealtimeNanos())
         lastHistoryOpenProfile = profile
-        val entries = WatchHistory.read(a.prefs.getString(Prefs.WATCH_HISTORY, "[]"))
+        val entries = com.poixtig.kino.data.KinoWatchHistoryRepository.getAll(a)
         profile.entriesReadNs = SystemClock.elapsedRealtimeNanos()
         profile.entryCount = entries.size
         com.poixtig.kino.compose.KinoComposeHistoryScreen.show(

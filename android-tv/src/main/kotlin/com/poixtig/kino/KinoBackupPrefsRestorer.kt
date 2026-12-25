@@ -207,5 +207,29 @@ internal object KinoBackupPrefsRestorer {
         val prefs = a?.hostPrefs ?: return
         if (settings == null) return
         applyRestorablePrefsSnapshot(prefs, settings, a.uiHandler != null, tx)
+        val ctx = a as? android.content.Context
+        if (ctx != null) {
+            try {
+                if (settings.has(Prefs.WATCH_HISTORY) && !settings.isNull(Prefs.WATCH_HISTORY)) {
+                    val vh = WatchHistory.validateBackupJson(settings.opt(Prefs.WATCH_HISTORY))
+                    if (vh != null) {
+                        com.poixtig.kino.data.KinoWatchHistoryRepository.importFromJson(ctx, vh)
+                    }
+                }
+                if (settings.has(Prefs.FAVORITES) && !settings.isNull(Prefs.FAVORITES)) {
+                    val cleanFav = Prefs.sanitizeSetting(Prefs.FAVORITES, settings.opt(Prefs.FAVORITES)) as? String
+                    if (cleanFav != null) {
+                        com.poixtig.kino.data.KinoFavoritesRepository.importFromJson(ctx, cleanFav)
+                    }
+                }
+                if (settings.has(Prefs.GLOBAL_SEARCH_HISTORY) && !settings.isNull(Prefs.GLOBAL_SEARCH_HISTORY)) {
+                    val cleanSearch = Prefs.sanitizeSetting(Prefs.GLOBAL_SEARCH_HISTORY, settings.opt(Prefs.GLOBAL_SEARCH_HISTORY)) as? String
+                    if (cleanSearch != null) {
+                        com.poixtig.kino.data.KinoSearchHistoryRepository.importFromJson(ctx, cleanSearch)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 }

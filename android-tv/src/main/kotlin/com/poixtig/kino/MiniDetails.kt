@@ -138,7 +138,7 @@ internal class MiniDetails(host: MainActivity) {
 
         val initialFav =
             if (site != null && video != null && a.prefs != null) {
-                Favorites.contains(a.prefs.getString(Prefs.FAVORITES, "[]"), site.key, video.id)
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(a, site.key, video.id)
             } else {
                 false
             }

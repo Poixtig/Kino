@@ -770,6 +770,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     override fun onCreate(b: Bundle?) {
         setTheme(R.style.AppTheme)
         super.onCreate(b)
+        com.poixtig.kino.data.KinoLibraryModule.initAsync(this)
         startupCreatedAt = SystemClock.elapsedRealtime()
         window?.setFormat(PixelFormat.RGBA_8888)
         privateMode = PrivacySpace.active

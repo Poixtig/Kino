@@ -124,32 +124,15 @@ internal object KinoSearchGroupAndHistory {
 
     @JvmStatic
     fun loadHistory(a: MainActivity?, isCurrent: Boolean): MutableList<String> {
-        val out = ArrayList<String>()
-        if (a == null || !isCurrent || a.privateMode || a.prefs == null) return out
-        try {
-            val list = JSONArray(a.prefs.getString(Prefs.GLOBAL_SEARCH_HISTORY, "[]"))
-            val limit = min(8, list.length())
-            for (i in 0 until limit) {
-                val text = list.optString(i)
-                if (text.isNotEmpty()) out.add(text)
-            }
-        } catch (_: Exception) {
-        }
-        return out
+        if (a == null || !isCurrent || a.privateMode) return ArrayList()
+        return com.poixtig.kino.data.KinoSearchHistoryRepository.load(a)
     }
 
     @JvmStatic
     fun saveHistory(a: MainActivity?, isCurrent: Boolean, rawQuery: String?) {
-        if (a == null || !isCurrent || a.privateMode || a.prefs == null) return
+        if (a == null || !isCurrent || a.privateMode) return
         if (TvSearchMatcher.isBlankQuery(rawQuery)) return
-        val query = rawQuery!!.trim()
-        val previous = loadHistory(a, true)
-        previous.remove(query)
-        previous.add(0, query)
-        val list = JSONArray()
-        val limit = min(8, previous.size)
-        for (i in 0 until limit) list.put(previous[i])
-        a.prefs.edit().putString(Prefs.GLOBAL_SEARCH_HISTORY, list.toString()).apply()
+        com.poixtig.kino.data.KinoSearchHistoryRepository.record(a, rawQuery!!.trim())
     }
 
     @JvmStatic

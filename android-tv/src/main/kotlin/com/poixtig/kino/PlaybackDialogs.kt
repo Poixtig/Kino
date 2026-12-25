@@ -534,12 +534,7 @@ internal object PlaybackDialogs {
         if (a.privateMode) {
             return VideoSkipStore.getPrivateSkip(siteKey, videoId, true)
         }
-        val prefs = a.prefs ?: return 0
-        return VideoSkipStore.readIntro(
-            prefs.getString(Prefs.VIDEO_SKIP_RECORDS, "[]"),
-            siteKey,
-            videoId
-        )
+        return com.poixtig.kino.data.KinoVideoSkipRepository.getIntro(a, siteKey, videoId)
     }
 
     @JvmStatic
@@ -550,12 +545,7 @@ internal object PlaybackDialogs {
         if (a.privateMode) {
             return VideoSkipStore.getPrivateSkip(siteKey, videoId, false)
         }
-        val prefs = a.prefs ?: return 0
-        return VideoSkipStore.readOutro(
-            prefs.getString(Prefs.VIDEO_SKIP_RECORDS, "[]"),
-            siteKey,
-            videoId
-        )
+        return com.poixtig.kino.data.KinoVideoSkipRepository.getOutro(a, siteKey, videoId)
     }
 
     @JvmStatic
@@ -577,25 +567,14 @@ internal object PlaybackDialogs {
             VideoSkipStore.setPrivateSkip(siteKey, videoId, intro, seconds)
             return
         }
-        val prefs = a.prefs ?: return
-        val updated =
-            VideoSkipStore.writeSkip(
-                prefs.getString(Prefs.VIDEO_SKIP_RECORDS, "[]"),
-                siteKey,
-                videoId,
-                intro,
-                seconds,
-                System.currentTimeMillis()
-            )
-        prefs.edit().putString(Prefs.VIDEO_SKIP_RECORDS, updated).apply()
+        com.poixtig.kino.data.KinoVideoSkipRepository.setSkip(a, siteKey, videoId, intro, seconds)
     }
 
     @JvmStatic
     fun countVideoSkipRecords(a: MainActivity?): Int {
         if (a == null) return 0
         if (a.privateMode) return VideoSkipStore.countPrivateRecords()
-        val prefs = a.prefs ?: return 0
-        return VideoSkipStore.countRecords(prefs.getString(Prefs.VIDEO_SKIP_RECORDS, "[]"))
+        return com.poixtig.kino.data.KinoVideoSkipRepository.count(a)
     }
 
     @JvmStatic
@@ -618,6 +597,7 @@ internal object PlaybackDialogs {
         val capturedPrefs = a.prefs ?: return
         val generation = a.generation
         val context = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
+        com.poixtig.kino.data.KinoVideoSkipRepository.clearAll(a)
         val clear = VideoMarkerRepository.preparePublicClear(a.filesDir) ?: return
         a.toast("正在清除当前空间的记录")
         try {

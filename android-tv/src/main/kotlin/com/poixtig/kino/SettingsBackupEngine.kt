@@ -160,11 +160,19 @@ object SettingsBackupEngine {
                             }
                         }
                         for (dataKey in EXPORT_DATA_KEYS) {
-                            if (prefs.contains(dataKey)) {
-                                val clean = Prefs.sanitizeUserData(
-                                    dataKey,
-                                    prefs.getString(dataKey, "") ?: ""
-                                )
+                            val sqliteJson: String? = try {
+                                when (dataKey) {
+                                    Prefs.WATCH_HISTORY -> com.poixtig.kino.data.KinoWatchHistoryRepository.exportJson(a)
+                                    Prefs.FAVORITES -> com.poixtig.kino.data.KinoFavoritesRepository.exportJson(a)
+                                    Prefs.GLOBAL_SEARCH_HISTORY -> com.poixtig.kino.data.KinoSearchHistoryRepository.exportJson(a)
+                                    else -> null
+                                }
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            val rawVal = sqliteJson ?: if (prefs.contains(dataKey)) (prefs.getString(dataKey, "") ?: "") else null
+                            if (rawVal != null) {
+                                val clean = Prefs.sanitizeUserData(dataKey, rawVal)
                                 if (clean != null) {
                                     if (!firstSetting) w.writeByte(','.code)
                                     firstSetting = false

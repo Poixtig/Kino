@@ -573,6 +573,26 @@ def check_single_track_compose_ui() -> None:
             fail("SINGLE_TRACK_UI", f"{rel} still contains legacy View fallback")
 
 
+
+def check_sqlite_data_layer() -> None:
+    """Verify modular SQLite WAL data layer and repository presence."""
+    required = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoDatabase.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoWatchHistoryRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoFavoritesRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoVideoSkipRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoSearchHistoryRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoLibraryModule.kt",
+    )
+    for rel in required:
+        full = os.path.join(ROOT, rel)
+        if not os.path.isfile(full):
+            fail("SQLITE_DATA_LAYER", f"Missing required SQLite data-layer module: {rel}")
+    db_src = open(os.path.join(ROOT, required[0]), "r", encoding="utf-8", errors="ignore").read()
+    if "enableWriteAheadLogging()" not in db_src or "PRAGMA synchronous = NORMAL" not in db_src:
+        fail("SQLITE_DATA_LAYER", "KinoDatabase.kt must enable WAL mode and PRAGMA synchronous = NORMAL")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -587,6 +607,7 @@ def main() -> int:
     check_architecture_layer_boundaries()
     check_native_16kb_page_alignment_contract()
     check_single_track_compose_ui()
+    check_sqlite_data_layer()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

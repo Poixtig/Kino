@@ -526,7 +526,7 @@ def run_transport_contract_tests() -> None:
         and "Pattern.compile(" not in title_kt.split("@JvmStatic", 1)[1]
         and "KinoSearchGroupAndHistory.chooseSearchGroup(" in gs_java
         and "KinoSearchGroupAndHistory.buildTvQrIconButton(" in gs_java
-        and "if (a == null || !isCurrent || a.privateMode || a.prefs == null)" in search_kt,
+        and ("if (a == null || !isCurrent || a.privateMode)" in search_kt and "KinoSearchHistoryRepository" in search_kt),
     )
     perm_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMainStoragePermissions.kt")
     menu_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEngineMenus.kt")

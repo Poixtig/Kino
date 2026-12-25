@@ -20,22 +20,14 @@ internal object KinoDetailGlassButtonSupport {
 
     @JvmStatic
     fun toggleFavorite(a: KinoAppHost, site: Cms.Site, video: Cms.Video): Boolean {
-        a.hostPrefs
-            .edit()
-            .putString(
-                Prefs.FAVORITES,
-                Favorites.toggle(a.hostPrefs.getString(Prefs.FAVORITES, "[]"), site.key, video),
-            )
-            .apply()
-        val selected =
-            Favorites.contains(a.hostPrefs.getString(Prefs.FAVORITES, "[]"), site.key, video.id)
+        val selected = com.poixtig.kino.data.KinoFavoritesRepository.toggle(a.asActivity(), site.key, video)
         CloudSyncDialog.onFavoriteToggled(a, site.key, video.id, selected)
         return selected
     }
 
     @JvmStatic
     fun bindFavoriteAction(a: KinoAppHost, s: Cms.Site, v: Cms.Video, favorite: Button) {
-        val isFav = Favorites.contains(a.hostPrefs.getString(Prefs.FAVORITES, "[]"), s.key, v.id)
+        val isFav = com.poixtig.kino.data.KinoFavoritesRepository.contains(a.asActivity(), s.key, v.id)
         favorite.text = if (isFav) "♥ 已收藏" else "♡ 加入收藏"
         styleGlassButton(a, favorite, favorite.hasFocus(), isFav)
         favorite.setOnClickListener {
@@ -45,7 +37,7 @@ internal object KinoDetailGlassButtonSupport {
         }
         favorite.setOnFocusChangeListener { _, focus ->
             val nowFav =
-                Favorites.contains(a.hostPrefs.getString(Prefs.FAVORITES, "[]"), s.key, v.id)
+                com.poixtig.kino.data.KinoFavoritesRepository.contains(a.asActivity(), s.key, v.id)
             styleGlassButton(a, favorite, focus, nowFav)
         }
     }

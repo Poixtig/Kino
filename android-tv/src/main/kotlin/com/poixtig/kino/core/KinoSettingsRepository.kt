@@ -217,4 +217,15 @@ object KinoSettingsRepository {
     fun setNativePythonEnabled(context: Context, enabled: Boolean) {
         bind(context).edit().putBoolean(Prefs.NATIVE_PYTHON_ENABLED, enabled).apply()
     }
+
+    /**
+     * Authorized single-point legacy SharedPreferences reader for one-time SQLite migration.
+     */
+    @JvmStatic
+    fun readLegacyString(context: Context, key: String): String? =
+        try {
+            bind(context).getString(key, null)
+        } catch (_: Throwable) {
+            null
+        }
 }

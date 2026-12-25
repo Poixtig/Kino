@@ -40,7 +40,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
 
     fun show() {
         a.renderPage("", "")
-        val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
+        val entries = com.poixtig.kino.data.KinoFavoritesRepository.getAll(a)
         com.poixtig.kino.compose.KinoComposeAppRoot.mountFullScreen(
             activity = a,
             tag = "favorites-compose",
@@ -230,17 +230,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
                 if (n == 0) {
                     open(e)
                 } else {
-                    a.prefs
-                        .edit()
-                        .putString(
-                            Prefs.FAVORITES,
-                            Favorites.toggle(
-                                a.prefs.getString(Prefs.FAVORITES, "[]"),
-                                e.site,
-                                e.video()
-                            )
-                        )
-                        .apply()
+                    com.poixtig.kino.data.KinoFavoritesRepository.remove(a, e.site, e.id)
                     CloudSyncDialog.onFavoriteToggled(a, e.site, e.id, false)
                     a.refresh()
                 }

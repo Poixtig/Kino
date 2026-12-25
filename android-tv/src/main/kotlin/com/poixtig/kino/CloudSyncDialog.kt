@@ -301,7 +301,7 @@ object CloudSyncDialog {
                 val merged = CloudSync.syncWebdav(url, user, pass) { remoteJson ->
                     val res = CloudSync.mergeSerial(
                         WatchHistory.STORAGE_EXECUTOR,
-                        buildPrefsStore(appPrefs),
+                        buildPrefsStore(appCtx, appPrefs),
                         localSubs,
                         syncSubs,
                         syncHist,
@@ -555,14 +555,15 @@ object CloudSyncDialog {
         return true
     }
 
-    private fun buildPrefsStore(prefs: SharedPreferences): CloudSync.LocalStore {
+    private fun buildPrefsStore(ctx: Context, prefs: SharedPreferences): CloudSync.LocalStore {
+        val appCtx = ctx.applicationContext
         return object : CloudSync.LocalStore {
             override fun readHistoryJson(): String {
-                return prefs.getString(Prefs.WATCH_HISTORY, "[]") ?: "[]"
+                return com.poixtig.kino.data.KinoWatchHistoryRepository.exportJson(appCtx)
             }
 
             override fun readFavoritesJson(): String {
-                return prefs.getString(Prefs.FAVORITES, "[]") ?: "[]"
+                return com.poixtig.kino.data.KinoFavoritesRepository.exportJson(appCtx)
             }
 
             override fun readTombstonesJson(): String {
@@ -581,12 +582,12 @@ object CloudSyncDialog {
                     val ed = prefs.edit()
                     if (!isHistCorrupt) {
                         WatchHistory.overwrite(historyJson) { json, corrupted ->
-                            ed.putString(Prefs.WATCH_HISTORY, json)
-                                .putBoolean(WatchHistory.CORRUPTED_PREF, corrupted)
+                            com.poixtig.kino.data.KinoWatchHistoryRepository.importFromJson(appCtx, json)
+                            ed.putBoolean(WatchHistory.CORRUPTED_PREF, corrupted)
                         }
                     }
-                    ed.putString(Prefs.FAVORITES, favoritesJson)
-                        .putString(Prefs.SYNC_TOMBSTONES, tombstonesJson)
+                    com.poixtig.kino.data.KinoFavoritesRepository.importFromJson(appCtx, favoritesJson)
+                    ed.putString(Prefs.SYNC_TOMBSTONES, tombstonesJson)
                         .apply()
                 }
             }
@@ -645,7 +646,7 @@ object CloudSyncDialog {
             val localSubs = if (syncSubs) collectPublicSubscriptions(a) else null
             val candidate = CloudSync.mergeSerial(
                 WatchHistory.STORAGE_EXECUTOR,
-                buildPrefsStore(prefs),
+                buildPrefsStore(a, prefs),
                 localSubs,
                 syncSubs,
                 syncHist,
@@ -713,8 +714,8 @@ object CloudSyncDialog {
         val prefs = a.prefs
         val snap = WatchHistory.callOnStorageExecutor {
             arrayOf(
-                if (syncHist) prefs.getString(Prefs.WATCH_HISTORY, "[]") ?: "[]" else "[]",
-                if (syncHist) prefs.getString(Prefs.FAVORITES, "[]") ?: "[]" else "[]",
+                if (syncHist) com.poixtig.kino.data.KinoWatchHistoryRepository.exportJson(a) else "[]",
+                if (syncHist) com.poixtig.kino.data.KinoFavoritesRepository.exportJson(a) else "[]",
                 prefs.getString(Prefs.SYNC_TOMBSTONES, "") ?: "",
             )
         }

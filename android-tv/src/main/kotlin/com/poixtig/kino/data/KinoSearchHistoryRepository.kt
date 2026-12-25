@@ -96,7 +96,7 @@ internal object KinoSearchHistoryRepository {
                     LIMIT ?
                 )
                 """.trimIndent(),
-                arrayOf(scope, scope, limit.coerceAtLeast(1)),
+                arrayOf<Any>(scope, scope, limit.coerceAtLeast(1)),
             )
         }
     }

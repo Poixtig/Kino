@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import com.poixtig.kino.*
+import com.poixtig.kino.core.KinoImageBudget
 import java.util.concurrent.ThreadPoolExecutor
 
 /**
@@ -93,7 +94,7 @@ internal object KinoMainStartupCoordinator {
             }
         }
         val buildStart = SystemClock.elapsedRealtime()
-        a.open(Screen { a.home() }, false)
+        a.open(MainActivity.Screen { a.home() }, false)
         a.startupBuildMs = SystemClock.elapsedRealtime() - buildStart
         a.startupHomeCache = null
         a.layoutReady = true

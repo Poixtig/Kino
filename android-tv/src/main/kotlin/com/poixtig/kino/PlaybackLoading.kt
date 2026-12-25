@@ -131,7 +131,7 @@ internal class PlaybackLoading(
     ): String {
         val vTitle = (targetVideo?.title ?: a.playbackControls?.video?.title)?.trim().orEmpty()
         val rawEp = (targetEpisode?.name ?: a.activeEpisode?.name)?.trim().orEmpty()
-        val epName = rawEp.replace(Regex("^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*", RegexOption.IGNORE_CASE), "").trim()
+        val epName = rawEp.replace(Regex("^\\[\\s*[0-9.]+\\s*(?:GB|MB|KB|TB|G|M)\\s*]\\s*", RegexOption.IGNORE_CASE), "").trim()
         if (vTitle.isEmpty()) return epName
         if (epName.isEmpty() || vTitle.equals(epName, ignoreCase = true) || epName.equals("正片", ignoreCase = true)) {
             return vTitle

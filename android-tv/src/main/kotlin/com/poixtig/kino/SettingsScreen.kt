@@ -1821,20 +1821,181 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
 
     fun diagnostics() {
         AppLog.setAppVersion(UpdateManager.installedVersion(a))
-        val text = AppLog.dump()
-        val dlg =
-            AppDialog.Builder(a)
-                .setTitle("运行日志")
-                .setMessage(if (text.isEmpty()) "当前运行正常，暂无异常或告警记录。" else text)
-                .setPositiveButton("扫码导出") { _, _ -> CrashReportDialog.showRuntimeLogQrDialog(a) }
-                .setNeutralButton("清空记录") { _, _ ->
-                    AppLog.clear()
-                    a.toast("已清空运行日志")
+        val rawText = AppLog.dump()
+        val displayText = if (rawText.isEmpty()) "当前运行正常，暂无异常或告警记录。" else rawText
+        val lineCount = if (rawText.isEmpty()) 0 else rawText.count { it == '\n' } + 1
+        val anchor = a.currentFocus
+
+        val dlg = TvRemoteDialog(a)
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+
+        val card = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xF70D121B.toInt())
+                cornerRadius = a.dp(20f).toFloat()
+                setStroke(kotlin.math.max(1, a.dp(1.2f)), 0x38FFFFFF)
+            }
+            setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(22f))
+        }
+
+        val headerRow = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val titleView = android.widget.TextView(a).apply {
+            text = "运行日志"
+            setTextColor(0xFFF8FAFC.toInt())
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+        }
+        val metaBadge = android.widget.TextView(a).apply {
+            text = if (lineCount > 0) "共 $lineCount 行 · 上下键滚动" else "暂无异常记录"
+            setTextColor(0xFF94A3B8.toInt())
+            textSize = 12f
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x22FFFFFF)
+                cornerRadius = a.dp(99f).toFloat()
+            }
+            setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
+        }
+        headerRow.addView(titleView)
+        headerRow.addView(metaBadge)
+        card.addView(headerRow)
+
+        val logScroll = android.widget.ScrollView(a).apply {
+            isFocusable = true
+            isFocusableInTouchMode = false
+            isVerticalScrollBarEnabled = true
+            isSmoothScrollingEnabled = true
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF070A10.toInt())
+                cornerRadius = a.dp(14f).toFloat()
+                setStroke(kotlin.math.max(1, a.dp(1f)), 0x26FFFFFF)
+            }
+            setPadding(a.dp(18f), a.dp(14f), a.dp(18f), a.dp(14f))
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ).apply {
+                topMargin = a.dp(16f)
+                bottomMargin = a.dp(18f)
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                (v.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
+                    kotlin.math.max(1, a.dp(if (hasFocus) 2f else 1f)),
+                    if (hasFocus) 0xCCFFFFFF.toInt() else 0x26FFFFFF,
+                )
+            }
+        }
+        val logTextView = android.widget.TextView(a).apply {
+            text = displayText
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xFFE2E8F0.toInt())
+            textSize = 11.5f
+            setLineSpacing(a.dp(4f).toFloat(), 1.15f)
+            setTextIsSelectable(false)
+        }
+        logScroll.addView(logTextView)
+        card.addView(logScroll)
+
+        val btnRow = android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        fun makeActionBtn(label: String, isPrimary: Boolean, onClick: () -> Unit): android.widget.Button {
+            return android.widget.Button(a).apply {
+                text = label
+                isAllCaps = false
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                gravity = android.view.Gravity.CENTER
+                minHeight = a.dp(44f)
+                minimumHeight = a.dp(44f)
+                setPadding(a.dp(16f), a.dp(10f), a.dp(16f), a.dp(10f))
+                UiCompat.setDefaultFocusHighlightEnabled(this, false)
+                fun updateStyle(focused: Boolean) {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = a.dp(99f).toFloat()
+                        when {
+                            focused -> {
+                                setColor(0xFFF8FAFC.toInt())
+                                setStroke(kotlin.math.max(2, a.dp(2f)), 0xFFFFFFFF.toInt())
+                            }
+                            isPrimary -> {
+                                setColor(0x38FFFFFF)
+                                setStroke(kotlin.math.max(1, a.dp(1f)), 0x66FFFFFF)
+                            }
+                            else -> {
+                                setColor(0x1EFFFFFF)
+                                setStroke(kotlin.math.max(1, a.dp(1f)), 0x33FFFFFF)
+                            }
+                        }
+                    }
+                    setTextColor(if (focused) 0xFF0A0D14.toInt() else 0xFFF1F5F9.toInt())
                 }
-                .setNegativeButton("关闭", null)
-                .create()
+                updateStyle(false)
+                setOnFocusChangeListener { _, focused -> updateStyle(focused) }
+                setOnClickListener { onClick() }
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    0,
+                    a.dp(44f),
+                    1f,
+                )
+            }
+        }
+
+        val exportBtn = makeActionBtn("扫码导出", true) {
+            dlg.dismiss()
+            CrashReportDialog.showRuntimeLogQrDialog(a)
+        }
+        val clearBtn = makeActionBtn("清空记录", false) {
+            AppLog.clear()
+            a.toast("已清空运行日志")
+            dlg.dismiss()
+        }
+        val closeBtn = makeActionBtn("关闭", false) {
+            dlg.dismiss()
+        }
+        (clearBtn.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+            marginStart = a.dp(14f)
+            marginEnd = a.dp(14f)
+        }
+        btnRow.addView(exportBtn)
+        btnRow.addView(clearBtn)
+        btnRow.addView(closeBtn)
+        card.addView(btnRow)
+
+        dlg.setContentView(card)
+        dlg.setOnDismissListener {
+            anchor?.post {
+                if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) {
+                    anchor.requestFocus()
+                }
+            }
+        }
         dlg.show()
-        dlg.getButton(-1)?.requestFocus()
+        dlg.window?.let { w ->
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val lp = w.attributes
+            lp.dimAmount = 0.78f
+            lp.width = (a.windowWidth() * 0.80f).toInt().coerceIn(a.dp(560f), a.dp(920f))
+            lp.height = (a.windowHeight() * 0.78f).toInt().coerceIn(a.dp(380f), a.dp(620f))
+            lp.gravity = android.view.Gravity.CENTER
+            w.attributes = lp
+        }
+        exportBtn.post { exportBtn.requestFocus() }
     }
 
     fun toggle(title: String, key: String, defaultValue: Boolean, after: Runnable?) {

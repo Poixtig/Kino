@@ -91,5 +91,14 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
                 stateController.commitFocusRestore(targetKey)
             }
         }
+        cv.postDelayed(
+            {
+                if (cv.isAttachedToWindow && cv.visibility == View.VISIBLE && !cv.hasFocus()) {
+                    cv.requestFocus()
+                    stateController.commitFocusRestore(targetKey)
+                }
+            },
+            140L,
+        )
     }
 }

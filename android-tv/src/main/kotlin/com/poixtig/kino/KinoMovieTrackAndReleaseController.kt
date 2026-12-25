@@ -5,6 +5,7 @@ import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.ParserException
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.text.CueGroup
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.poixtig.kino.core.KinoExecutors
@@ -63,6 +64,12 @@ internal object KinoMovieTrackAndReleaseController {
                     "type=$typeName idx=$index pos=${curPosMs}ms bufMs=$curBufMs" +
                         " alloc=${allocMiB}MiB iso=${p.activeIsoMountedUrl != null}",
                 )
+                if (type == C.TRACK_TYPE_TEXT) {
+                    // Immediately flush any active PGS bitmap / text cue from the previous track
+                    // so switching Blu-ray PGS subtitles never leaves the old language stuck on screen.
+                    p.cueListener?.cues(CueGroup.EMPTY_TIME_ZERO)
+                    p.subtitleListener?.text("")
+                }
                 curExo.trackSelectionParameters = builder.build()
                 if (p.activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 1500L) {
                     curExo.seekTo(curPosMs)

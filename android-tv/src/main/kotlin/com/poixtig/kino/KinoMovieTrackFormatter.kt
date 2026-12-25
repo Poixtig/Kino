@@ -40,8 +40,13 @@ internal object KinoMovieTrackFormatter {
                 if (isoMeta.isNotEmpty() && fid != null) {
                     try {
                         val idPart =
-                            if (fid.contains("/")) fid.substring(fid.lastIndexOf('/') + 1) else fid
-                        val parsedPid = idPart.trim().toInt()
+                            (if (fid.contains("/")) fid.substring(fid.lastIndexOf('/') + 1) else fid).trim()
+                        val parsedPid =
+                            if (idPart.startsWith("0x", ignoreCase = true)) {
+                                idPart.substring(2).toInt(16)
+                            } else {
+                                idPart.toInt()
+                            }
                         for (m in isoMeta) {
                             if (m.pid == parsedPid) {
                                 meta = m
@@ -198,9 +203,13 @@ internal object KinoMovieTrackFormatter {
                         }
                     } else if (type == C.TRACK_TYPE_TEXT) {
                         tCount++
-                        if (tCount <= 4) {
+                        if (tCount <= 8) {
                             if (tInfo.isNotEmpty()) tInfo.append(',')
-                            tInfo.append(if (!f.language.isNullOrEmpty()) f.language else "und")
+                            val pidSuffix = f.id?.let { id ->
+                                val tail = if (id.contains("/")) id.substring(id.lastIndexOf('/') + 1) else id
+                                if (tail.isNotEmpty()) "#$tail:" else ""
+                            }.orEmpty()
+                            tInfo.append(pidSuffix).append(if (!f.language.isNullOrEmpty()) f.language else "und")
                         }
                     }
                 }

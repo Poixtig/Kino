@@ -213,7 +213,7 @@ internal class TvExoLoadControl private constructor(
         // cushion (3s for ISO, up to 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless
         // >=85% of the allocator budget is already full.
         if (p.rebuffering) {
-            var minRebufUs = if (isoSource) 3_000_000L else 0L
+            var minRebufUs = if (isoSource) 4_500_000L else 0L
             val adaptiveMs = adaptiveRebufferMs
             if (adaptiveMs > 0) {
                 minRebufUs = maxOf(minRebufUs, adaptiveMs * 1000L)

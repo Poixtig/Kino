@@ -326,10 +326,15 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
             bitrate_bps.max(0) as u64,
             is_32bit == JNI_TRUE,
         );
-        if raw_iso_length > 0 {
+        let effective_iso_len = if raw_iso_length > 0 {
+            raw_iso_length
+        } else {
+            total_length
+        };
+        if effective_iso_len > 0 {
             stream
                 .content_length
-                .store(raw_iso_length, Ordering::Relaxed);
+                .store(effective_iso_len, Ordering::Relaxed);
         }
         let meta = Arc::new(IsoSessionMeta {
             stream,

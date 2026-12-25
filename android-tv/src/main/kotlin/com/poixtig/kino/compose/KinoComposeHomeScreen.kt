@@ -234,7 +234,7 @@ internal fun KinoComposeHomeScreen(
     // Initial cold-start focus: always land on full-screen Hero CTA first so Page 1 opens as pure full-screen poster
     var heroInitialSnapped by remember { mutableStateOf(false) }
     LaunchedEffect(state.heroItems.isNotEmpty(), state.categories.isNotEmpty(), state.privateMode, state.restoreFocusSerial) {
-        if (state.restoreFocusSerial > 0 || state.lastFocusedKey.isNotBlank()) {
+        if (state.restoreFocusSerial > 0) {
             heroInitialSnapped = true
             initialFocusGranted = true
         } else if (!state.privateMode && state.heroItems.isNotEmpty() && !heroInitialSnapped) {
@@ -306,10 +306,30 @@ internal fun KinoComposeHomeScreen(
                         runCatching { req.requestFocus(); true }.getOrDefault(false)
                     } ?: false
                 }
-                if (!restored && savedKey.startsWith("lib-")) {
-                    runCatching { sourceBtnRequester.requestFocus() }
-                } else if (!restored && savedKey == "hero-cta") {
-                    runCatching { heroCtaRequester.requestFocus() }
+                if (!restored) {
+                    if (savedKey.startsWith("lib-")) {
+                        restored = runCatching { sourceBtnRequester.requestFocus(); true }.getOrDefault(false)
+                    } else if (savedKey.startsWith("cw-")) {
+                        val firstCw = focusRegistry.entries.firstOrNull { it.key.startsWith("cw-") }?.value
+                        if (firstCw != null) {
+                            restored = runCatching { firstCw.requestFocus(); true }.getOrDefault(false)
+                        }
+                    }
+                    if (!restored) {
+                        val fallbackReq = if (state.privateMode) sourceBtnRequester else heroCtaRequester
+                        if (!state.privateMode) {
+                            runCatching { listState.scrollToItem(0, 0) }
+                            delay(24L)
+                        }
+                        restored = runCatching { fallbackReq.requestFocus(); true }.getOrDefault(false)
+                    }
+                    if (!restored) {
+                        for (req in focusRegistry.values) {
+                            if (runCatching { req.requestFocus(); true }.getOrDefault(false)) {
+                                break
+                            }
+                        }
+                    }
                 }
             } finally {
                 isRestoringFocus = false

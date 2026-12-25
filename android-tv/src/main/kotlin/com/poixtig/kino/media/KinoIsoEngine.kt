@@ -498,7 +498,7 @@ object KinoIsoEngine {
                     url = uri.toString(),
                     headers = requestHeaders,
                     extentsJson = extentsJson,
-                    rawIsoLength = 0L,
+                    rawIsoLength = plan.totalLength,
                     totalLength = plan.totalLength,
                     bdav192 = plan.bdav192,
                     injectPat = plan.videoCodecSummary.contains("/NOPAT"),

@@ -31,7 +31,7 @@ async fn wait_cancelled(rx: &mut tokio::sync::watch::Receiver<bool>) {
 
 pub fn build_http_client() -> Client {
     Client::builder()
-        .pool_max_idle_per_host(16)
+        .pool_max_idle_per_host(24)
         .pool_idle_timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))

@@ -149,13 +149,19 @@ object KinoMovieBufferingAndDecoderMonitor {
                 player.lastRebufferStartMs = now
                 val isIsoStream = player.activeIsoMountedUrl != null
                 val isLive = player.options?.optBoolean("live", false) == true
-                if (player.rebufferCount == 3 && lc != null && !isLive) {
-                    val targetCushion = if (isIsoStream) 4500 else 6000
-                    if (lc.adaptiveRebufferMs < targetCushion) {
+                if (lc != null && !isLive) {
+                    val targetCushion =
+                        when {
+                            isIsoStream && player.rebufferCount >= 5 -> 9500
+                            isIsoStream && player.rebufferCount >= 2 -> 6500
+                            !isIsoStream && player.rebufferCount >= 3 -> 6000
+                            else -> 0
+                        }
+                    if (targetCushion > 0 && lc.adaptiveRebufferMs < targetCushion) {
                         lc.adaptiveRebufferMs = targetCushion
                         AppLog.i(
                             "PlaybackMetrics",
-                            "AdaptiveRebuffer bumped cushion to ${targetCushion}ms after 3 stalls"
+                            "AdaptiveRebuffer bumped cushion to ${targetCushion}ms after ${player.rebufferCount} stalls"
                         )
                     }
                 }

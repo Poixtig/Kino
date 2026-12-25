@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.danmu
+
+import com.poixtig.kino.*
 
 import com.poixtig.kino.DanmuProvider.BlockFilter
 import com.poixtig.kino.DanmuSettingsPanel.DanmuConfig

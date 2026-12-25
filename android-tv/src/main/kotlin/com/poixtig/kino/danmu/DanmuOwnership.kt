@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.danmu
+
+import com.poixtig.kino.*
 
 /**
  * Pure-JVM playback-scoped danmu ownership coordinator and per-episode runtime status model.

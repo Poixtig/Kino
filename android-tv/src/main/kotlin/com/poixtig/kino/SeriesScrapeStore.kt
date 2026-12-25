@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Pilipala
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.scrape.KinoSeriesScrapeStoreCodecSupport
 
 import android.content.Context
 import java.util.LinkedHashMap

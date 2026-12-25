@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.danmu.DanmuOwnership
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -414,7 +415,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     @JvmField var startupBuildMs = 0L
     @JvmField internal var startupHomeCache: HomeScreen.StartupCache? = null
     @JvmField var pendingStartupHome: Runnable? = null
-    private var startupSourceThread: Thread? = null
+    internal var startupSourceThread: Thread? = null
     @JvmField var startupResumed = false
     @JvmField @Volatile var codecWarmupAllowed = false
     @JvmField var attachedScalePercent = 0
@@ -2358,49 +2359,20 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             }
         }
 
+    internal fun scheduleDeferredTvBackgroundServices() {
+        tvBackgroundServiceDeferCount = 0
+        ui.removeCallbacks(deferredTvBackgroundServices)
+        ui.postDelayed(deferredTvBackgroundServices, 1500L)
+    }
+
     override fun onStart() {
         super.onStart()
-        activeActivity = this
-        foreground = true
-        playbackOutputState?.onForegroundChanged(true, SystemClock.elapsedRealtime())
-        CspEngine.syncAllPluginActivities(this)
-        if (!layoutReady) {
-            tvBackgroundServiceDeferCount = 0
-            ui.removeCallbacks(deferredTvBackgroundServices)
-            ui.postDelayed(deferredTvBackgroundServices, 1500L)
-        }
-        UpdateManager.get(this).listen {
-            updateScreen?.refresh()
-            if (foreground &&
-                current != null &&
-                current!!.home &&
-                appDialog == null &&
-                UpdateManager.get(this).consumeNotice()
-            ) {
-                toast("发现新版，可在设置 → 软件更新查看")
-            }
-        }
-        ui.removeCallbacks(automaticUpdate)
-        ui.postDelayed(automaticUpdate, 4000)
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onStart(this)
     }
 
     override fun onResume() {
         super.onResume()
-        activeActivity = this
-        foreground = true
-        startupResumed = true
-        openStartupHomeIfResumed()
-        PlaybackController.restoreStoppedPlayback(this)
-        playbackOutputState?.onForegroundChanged(true, SystemClock.elapsedRealtime())
-        CspEngine.syncAllPluginActivities(this)
-        if (!layoutReady) {
-            tvBackgroundServiceDeferCount = 0
-            ui.removeCallbacks(deferredTvBackgroundServices)
-            ui.postDelayed(deferredTvBackgroundServices, 1500L)
-        }
-        if (layoutReady && !privateMode) {
-            SourceController.runDailyAutoUpdateIfNeeded(this, false)
-        }
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onResume(this)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
@@ -2411,114 +2383,18 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     override fun onPause() {
-        codecWarmupAllowed = false
-        playbackControls?.cancelCommittedSeekPreview()
-        startupResumed = false
-        clearStartupBootGuard(cacheDir)
-        cancelActiveTransition()
-        markerHost?.abort()
-        playerChrome?.cancelEpisodeHoldSwitch()
-        savePlaybackHistory(true)
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onPause(this)
         super.onPause()
     }
 
     override fun onStop() {
-        clearStartupBootGuard(cacheDir)
-        cancelActiveTransition()
-        PrivacySpace.cancelPrompt(this)
-        playerChrome?.cancelEpisodeHoldSwitch()
-        finishSeek(false)
-        if (playbackLoading != null) {
-            pendingHistoryMigration = null
-            clearPlaybackLoading()
-            cancelPageRequests()
-            stopWeb()
-        }
-        UpdateManager.get(this).listen(null)
-        ui.removeCallbacks(automaticUpdate)
-        phoneConfig?.let { session ->
-            session.close()
-            session.dialog?.dismiss()
-        }
-        CrashReportDialog.closeActiveShareSession()
-        if (isFinishing || privateMode) {
-            KinoCompanionServer.stopIfOwner(this)
-        }
-        TvQrInputHelper.dismissActive()
-        searchScreen?.let { ss ->
-            ss.closeQrServer()
-            if (ss.qrDialog != null && ss.qrDialog!!.isShowing) {
-                ss.qrDialog!!.dismiss()
-            }
-        }
-        LiveController.cancelLiveStep(this)
-        clearLiveNumber()
-        savePlaybackHistory(true)
-        if (layoutReady && isFinishing && !privateMode && !switchingPrivacy) {
-            CloudSyncDialog.pushOnExit(this)
-        }
-        foreground = false
-        playbackOutputState?.let { st ->
-            val nowMs = SystemClock.elapsedRealtime()
-            st.onForegroundChanged(false, nowMs)
-            st.onPlayStateChanged(false, false, nowMs)
-        }
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onStopBeforeSuper(this)
         super.onStop()
-        PlaybackController.suspendStoppedPlayback(this)
-        val p = player
-        if (p != null) {
-            try {
-                p.pause()
-                playing = false
-                embyReporter?.update(p.getCurrentPosition().toLong(), true)
-                playStatus?.text = "已暂停 · 按确认继续"
-            } catch (e: Exception) {
-                AppLog.w("MainActivity", "pause player onStop failed", e)
-            }
-        }
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onStopAfterSuper(this)
     }
 
     override fun onDestroy() {
-        KinoCompanionServer.stopIfOwner(this)
-        CloudSyncDialog.cancel(this)
-        if (privateMode && !switchingPrivacy) {
-            VideoMarkerRepository.clearPrivate()
-            if (isFinishing) {
-                VideoSkipStore.clearPrivateRecords()
-                SubtitlePreferenceStore.clearPrivateRecords()
-                PrivacySpace.active = false
-            }
-        }
-        if (activeActivity === this) activeActivity = null
-        cancelActiveTransition()
-        clearPlaybackLoading()
-        TvQrInputHelper.dismissActive()
-        SourcePicker.clearCachedShell(this)
-        detachRetainedHistoryRoot()
-        phoneConfig?.close()
-        TvLanConfigBridge.disarm()
-        pendingStartupHome = null
-        searchScreen?.close()
-        stopWeb()
-        stopMagnet()
-        generation++
-        releasePlayer()
-        pendingHistoryMigration = null
-        if (layoutReady && !privateMode && !switchingPrivacy && (isFinishing || activeActivity == null)) {
-            CloudSyncDialog.pushOnExit(this)
-        }
-        closeEngines()
-        cancelArtwork()
-        cancelPageRequests()
-        details.shutdownNow()
-        startupSourceThread?.interrupt()
-        worker.shutdownNow()
-        artwork.shutdownNow()
-        phoneticWork.shutdownNow()
-        ui.removeCallbacksAndMessages(null)
-        images.evictAll()
-        ImmersivePoster.trimMemory(TRIM_MEMORY_COMPLETE)
-        clearStartupBootGuard(cacheDir)
+        com.poixtig.kino.app.KinoMainLifecycleCoordinator.onDestroyBeforeSuper(this)
         super.onDestroy()
     }
 

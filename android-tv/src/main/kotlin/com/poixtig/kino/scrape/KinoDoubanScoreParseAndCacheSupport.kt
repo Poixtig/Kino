@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.scrape
+
+import com.poixtig.kino.*
 
 import com.poixtig.kino.DoubanScoreRepository.CacheEntry
 import org.json.JSONObject

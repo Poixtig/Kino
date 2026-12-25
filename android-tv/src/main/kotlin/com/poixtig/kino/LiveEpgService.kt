@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.live.KinoLiveEpgKeyAndCatchupSupport
 
 import com.poixtig.kino.media.KinoEpgRuntime
 import com.poixtig.kino.media.KinoXmltvNativeBridge

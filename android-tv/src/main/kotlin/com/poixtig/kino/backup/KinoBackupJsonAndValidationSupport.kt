@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.backup
+
+import com.poixtig.kino.*
 
 import org.json.JSONObject
 import java.io.File

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.backup
+
+import com.poixtig.kino.*
 
 import org.json.JSONObject
 import java.io.File

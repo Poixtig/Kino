@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.scrape
+
+import com.poixtig.kino.*
 
 import java.util.Locale
 import java.util.regex.Pattern

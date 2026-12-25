@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 package com.poixtig.kino
+import com.poixtig.kino.live.KinoLivePreferencesCodecSupport
 
 import android.content.Context
 import com.poixtig.kino.core.KinoAppHost

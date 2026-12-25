@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Pilipala
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.backup
+
+import com.poixtig.kino.*
 
 import java.io.Closeable
 import java.io.File

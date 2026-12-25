@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.scrape
+
+import com.poixtig.kino.*
 
 import com.poixtig.kino.SeriesScrapeStore.OverrideRecord
 import org.json.JSONException

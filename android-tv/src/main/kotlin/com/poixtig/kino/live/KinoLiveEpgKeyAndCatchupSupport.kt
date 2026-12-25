@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.live
+
+import com.poixtig.kino.*
 
 import java.io.IOException
 import java.net.URI

@@ -606,6 +606,20 @@ def check_zero_recyclerview_legacy() -> None:
                 fail("ZERO_RECYCLERVIEW", f"{os.path.relpath(path, ROOT)} still imports androidx.recyclerview.widget.*")
 
 
+def check_domain_subpackages() -> None:
+    """Verify Phase 4 modular domain subpackages exist and stay populated."""
+    required_pkgs = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/app/KinoMainLifecycleCoordinator.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/live/KinoLiveControllerPolicySupport.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/danmu/DanmuOwnership.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/backup/SettingsBackupJsonCodec.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/scrape/KinoSeriesScrapeStoreCodecSupport.kt",
+    )
+    for rel in required_pkgs:
+        if not os.path.isfile(os.path.join(ROOT, rel)):
+            fail("DOMAIN_SUBPACKAGES", f"Missing required Phase 4 domain module: {rel}")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -622,6 +636,7 @@ def main() -> int:
     check_single_track_compose_ui()
     check_sqlite_data_layer()
     check_zero_recyclerview_legacy()
+    check_domain_subpackages()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

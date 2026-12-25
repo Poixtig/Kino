@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.live.KinoLiveControllerPolicySupport
 
 import android.view.Gravity
 import android.view.KeyEvent

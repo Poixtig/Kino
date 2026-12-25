@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -343,7 +344,7 @@ internal fun KinoComposeHomeScreen(
         val heroViewportHeight = maxHeight.coerceAtLeast(480.dp)
         // Keep the Hero text/CTA stage sized so Row 1 ("继续观看 / 热门剧集") sits right below
         // without scrolling the Hero ClearLogo/title off the top edge when pressing Down.
-        val heroStageHeight = (maxHeight * 0.52f).coerceIn(272.dp, 332.dp)
+        val heroStageHeight = (maxHeight * 0.56f).coerceIn(300.dp, 356.dp)
         // Full-bleed root-level Official 16:9 Cinema Hero Backdrop filling the entire TV viewport
         if (!state.privateMode && activeHeroVideo != null) {
             Box(
@@ -524,76 +525,89 @@ internal fun KinoComposeHomeScreen(
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
+                                .fillMaxHeight()
                                 .fillMaxWidth(0.62f)
                                 .padding(
                                     start = leftPad,
                                     end = rightPad,
-                                    top = 40.dp,
-                                    bottom = 14.dp,
+                                    top = 16.dp,
+                                    bottom = 12.dp,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.Bottom,
                         ) {
-                            BasicText(
-                                text = activeHeroModel.eyebrow,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.8.sp,
-                                    color = KinoComposeTokens.TextSecondary,
-                                ),
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+                            ) {
+                                BasicText(
+                                    text = activeHeroModel.eyebrow,
+                                    maxLines = 1,
+                                    style = TextStyle(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.8.sp,
+                                        color = KinoComposeTokens.TextSecondary,
+                                    ),
+                                )
 
-                            KinoClearLogoTitle(
-                                activity = activity,
-                                logoUrl = activeHeroLogoUrl,
-                                fallbackTitle = activeHeroModel.title,
-                            )
+                                KinoClearLogoTitle(
+                                    activity = activity,
+                                    logoUrl = activeHeroLogoUrl,
+                                    fallbackTitle = activeHeroModel.title,
+                                    maxLogoHeight = 68.dp,
+                                    maxLogoWidth = 380.dp,
+                                )
 
-                            if (activeHeroModel.scoreValue.isNotBlank() || activeHeroModel.metaLine.isNotBlank()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    if (activeHeroModel.scoreValue.isNotBlank()) {
-                                        KinoComposeRatingBadge(
-                                            activity = activity,
-                                            item = ComposeRatingItem(
-                                                brand = ComposeRatingBrand.DOUBAN,
-                                                scoreText = activeHeroModel.scoreValue,
-                                            ),
-                                        )
+                                if (activeHeroModel.scoreValue.isNotBlank() || activeHeroModel.metaLine.isNotBlank()) {
+                                    val heroBrand = if (activeHeroVideo.id.startsWith("curated:tmdb:")) {
+                                        ComposeRatingBrand.TMDB
+                                    } else {
+                                        ComposeRatingBrand.DOUBAN
                                     }
-                                    if (activeHeroModel.metaLine.isNotBlank()) {
-                                        BasicText(
-                                            text = activeHeroModel.metaLine,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = TextStyle(
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = KinoComposeTokens.TextSecondary,
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                        )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        if (activeHeroModel.scoreValue.isNotBlank()) {
+                                            KinoComposeRatingBadge(
+                                                activity = activity,
+                                                item = ComposeRatingItem(
+                                                    brand = heroBrand,
+                                                    scoreText = activeHeroModel.scoreValue,
+                                                ),
+                                            )
+                                        }
+                                        if (activeHeroModel.metaLine.isNotBlank()) {
+                                            BasicText(
+                                                text = activeHeroModel.metaLine,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = TextStyle(
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = KinoComposeTokens.TextSecondary,
+                                                    fontFeatureSettings = "tnum",
+                                                ),
+                                            )
+                                        }
                                     }
+                                }
+
+                                if (activeHeroModel.description.isNotBlank()) {
+                                    BasicText(
+                                        text = activeHeroModel.description,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = Color(0xDCEEEFF4),
+                                        ),
+                                    )
                                 }
                             }
 
-                            if (activeHeroModel.description.isNotBlank()) {
-                                BasicText(
-                                    text = activeHeroModel.description,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontSize = 13.sp,
-                                        lineHeight = 19.sp,
-                                        color = Color(0xDCEEEFF4),
-                                    ),
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1226,15 +1240,7 @@ private fun CompactPanelHeader(
 private fun formatMergedSourceBadge(video: Cms.Video): String {
     val score = video.doubanScore.trim()
     if (score.isBlank() || score == "0" || score == "0.0") return ""
-    val id = video.id.orEmpty()
-    val prefix = when {
-        id.startsWith("curated:imdb:") -> "IMDb"
-        id.startsWith("curated:tmdb:") -> "TMDB"
-        id.startsWith("curated:anilist:") -> "AniList"
-        id.startsWith("curated:bgm:") -> "BGM"
-        else -> "豆瓣"
-    }
-    return "$prefix $score"
+    return "★ $score"
 }
 
 private fun buildHeroModel(video: Cms.Video, eyebrow: String): ComposeHeroItem {
@@ -1243,7 +1249,15 @@ private fun buildHeroModel(video: Cms.Video, eyebrow: String): ComposeHeroItem {
     if (video.year.isNotBlank()) parts.add(video.year.trim())
     if (video.area.isNotBlank()) parts.add(video.area.trim())
     if (video.genre.isNotBlank()) parts.add(video.genre.trim())
-    if (video.remarks.isNotBlank() && parts.size < 3) parts.add(video.remarks.trim())
+    val remarkTrim = video.remarks.trim()
+    val isDuplicateRatingRemark =
+        remarkTrim.startsWith("TMDB ") ||
+            remarkTrim.startsWith("豆瓣 ") ||
+            remarkTrim.startsWith("IMDb ") ||
+            remarkTrim.startsWith("BGM ")
+    if (remarkTrim.isNotBlank() && !isDuplicateRatingRemark && parts.size < 3) {
+        parts.add(remarkTrim)
+    }
     val scoreVal = video.doubanScore
         .takeIf { it.isNotBlank() && it != "0" && it != "0.0" }
         ?.trim()

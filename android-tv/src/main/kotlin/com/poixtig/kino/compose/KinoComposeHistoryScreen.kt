@@ -4,6 +4,8 @@ package com.poixtig.kino.compose
 
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,9 +22,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -31,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +54,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +65,7 @@ import com.poixtig.kino.Favorites
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Pure Jetpack Compose TV Watch History full-screen page replacing legacy RecyclerView
@@ -120,23 +127,54 @@ internal object KinoComposeHistoryScreen {
         onCloudSync: () -> Unit,
         initialTab: Int = 0,
     ) {
-        val firstCardFocus = remember { FocusRequester() }
-        val backFocus = remember { FocusRequester() }
+        val historyTabFocus = remember { FocusRequester() }
+        val gridState = rememberLazyGridState()
+        val coroutineScope = rememberCoroutineScope()
         var activeTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+        var liveEntries by remember(entries) { mutableStateOf(entries) }
         var favRefreshTick by remember { mutableIntStateOf(0) }
         val favEntries = remember(favRefreshTick, activeTab) {
             runCatching { Favorites.read(a.prefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
         }
+        val cardRequesters = remember { HashMap<Int, FocusRequester>() }
+        fun cardRequester(idx: Int): FocusRequester = cardRequesters.getOrPut(idx) { FocusRequester() }
 
-        LaunchedEffect(entries.size) {
-            delay(48L)
-            try {
-                if (entries.isNotEmpty()) firstCardFocus.requestFocus() else backFocus.requestFocus()
-            } catch (_: Throwable) {
+        var managingEntry by remember { mutableStateOf<WatchHistory.Entry?>(null) }
+        var managingIndex by remember { mutableIntStateOf(-1) }
+        var initialFocused by remember { mutableStateOf(false) }
+
+        LaunchedEffect(Unit) {
+            if (!initialFocused) {
+                delay(42L)
+                val ok = if (activeTab == 0 && liveEntries.isNotEmpty()) {
+                    runCatching { cardRequester(0).requestFocus(); true }.getOrDefault(false)
+                } else {
+                    false
+                }
+                if (!ok) {
+                    runCatching { historyTabFocus.requestFocus() }
+                }
+                initialFocused = true
             }
         }
 
-        Column(
+        fun focusCardAt(targetIdx: Int, listSize: Int) {
+            coroutineScope.launch {
+                delay(32L)
+                if (listSize > 0) {
+                    val safe = targetIdx.coerceIn(0, listSize - 1)
+                    val ok = runCatching { cardRequester(safe).requestFocus(); true }.getOrDefault(false)
+                    if (!ok) {
+                        delay(48L)
+                        runCatching { cardRequester(safe).requestFocus() }
+                    }
+                } else {
+                    runCatching { historyTabFocus.requestFocus() }
+                }
+            }
+        }
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
@@ -144,14 +182,18 @@ internal object KinoComposeHistoryScreen {
                         listOf(Color(0xFF0E121B), Color(0xFF080B12)),
                     ),
                 )
-                .padding(horizontal = 40.dp, vertical = 26.dp)
                 .onPreviewKeyEvent { ev ->
                     if (ev.key == Key.Back || ev.key == Key.Escape) {
                         if (ev.type == KeyEventType.KeyDown) {
                             true
                         } else if (ev.type == KeyEventType.KeyUp) {
-                            if (activeTab == 1) {
+                            if (managingEntry != null) {
+                                val restoreIdx = managingIndex
+                                managingEntry = null
+                                focusCardAt(restoreIdx, liveEntries.size)
+                            } else if (activeTab == 1) {
                                 activeTab = 0
+                                focusCardAt(0, liveEntries.size)
                             } else {
                                 onBack()
                             }
@@ -164,82 +206,139 @@ internal object KinoComposeHistoryScreen {
                     }
                 },
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 40.dp, vertical = 26.dp),
             ) {
-                HistoryPillButton(
-                    text = "‹ 返回",
-                    modifier = Modifier.focusRequester(backFocus),
-                    onClick = {
-                        if (activeTab == 1) {
-                            activeTab = 0
-                        } else {
-                            onBack()
-                        }
-                    },
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    BasicText(
-                        text = "观看历史",
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    BasicText(
-                        text = if (activeTab == 1) {
-                            "${favEntries.size} 部收藏 · 确认打开详情，按菜单键取消收藏"
-                        } else if (entries.isEmpty()) {
-                            "暂无记录"
-                        } else {
-                            "${entries.size} 部观看记录 · 确认继续观看，按菜单键管理单条"
-                        },
-                        style = TextStyle(
-                            color = Color(0xFFA9B4C7),
-                            fontSize = 13.sp,
-                        ),
-                    )
-                }
-                HistoryPillButton(
-                    text = if (activeTab == 0) "观看历史 (${entries.size})" else "观看历史",
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                )
-                HistoryPillButton(
-                    text = if (activeTab == 1) "我的收藏 (${favEntries.size})" else "我的收藏",
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                )
-                if (!privateMode) {
-                    HistoryPillButton(text = "云同步", onClick = onCloudSync)
-                }
-                if (activeTab == 0 && (entries.isNotEmpty() || corrupted)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        BasicText(
+                            text = if (activeTab == 1) "我的收藏" else "观看历史",
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                        BasicText(
+                            text = if (activeTab == 1) {
+                                "${favEntries.size} 部收藏 · 确认打开详情，按菜单键取消收藏"
+                            } else if (liveEntries.isEmpty()) {
+                                "暂无记录"
+                            } else {
+                                "${liveEntries.size} 部观看记录 · 确认继续观看，按菜单键管理单条"
+                            },
+                            style = TextStyle(
+                                color = Color(0xFFA9B4C7),
+                                fontSize = 13.sp,
+                            ),
+                        )
+                    }
                     HistoryPillButton(
-                        text = if (corrupted) "重置历史" else "清空历史",
-                        danger = true,
-                        onClick = onClearAll,
+                        text = if (activeTab == 0) "观看历史 (${liveEntries.size})" else "观看历史",
+                        selected = activeTab == 0,
+                        modifier = Modifier.focusRequester(historyTabFocus),
+                        onClick = { activeTab = 0 },
                     )
+                    HistoryPillButton(
+                        text = if (activeTab == 1) "我的收藏 (${favEntries.size})" else "我的收藏",
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                    )
+                    if (!privateMode) {
+                        HistoryPillButton(text = "云同步", onClick = onCloudSync)
+                    }
+                    if (activeTab == 0 && (liveEntries.isNotEmpty() || corrupted)) {
+                        HistoryPillButton(
+                            text = if (corrupted) "重置历史" else "清空历史",
+                            danger = true,
+                            onClick = onClearAll,
+                        )
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            if (activeTab == 1) {
-                if (favEntries.isEmpty()) {
+                if (activeTab == 1) {
+                    if (favEntries.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                text = "暂无收藏内容，在详情页点击收藏后会显示在这里",
+                                style = TextStyle(color = Color(0xFFB7C2D4), fontSize = 15.sp),
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(5),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            itemsIndexed(
+                                items = favEntries,
+                                key = { idx, item -> "fav_${item.key()}_$idx" },
+                            ) { _, fav ->
+                                val pseudo = remember(fav) {
+                                    WatchHistory.Entry().apply {
+                                        title = fav.title
+                                        poster = fav.poster
+                                        episode = "收藏"
+                                    }
+                                }
+                                HistoryPosterCard(
+                                    a = a,
+                                    entry = pseudo,
+                                    onClick = {
+                                        val site = a.config?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
+                                        a.openListing(site, fav.video())
+                                    },
+                                    onManage = {
+                                        val updated = Favorites.toggle(
+                                            a.prefs.getString(Prefs.FAVORITES, ""),
+                                            fav.site,
+                                            fav.video(),
+                                        )
+                                        a.prefs.edit().putString(Prefs.FAVORITES, updated).apply()
+                                        favRefreshTick++
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else if (liveEntries.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText(
-                            text = "暂无收藏内容，在详情页点击收藏后会显示在这里",
-                            style = TextStyle(color = Color(0xFFB7C2D4), fontSize = 15.sp),
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            BasicText(
+                                text = if (corrupted) {
+                                    "观看历史数据异常，已暂停更新并保留本地损坏备份。可重置历史后恢复记录。"
+                                } else {
+                                    "播放影片后会自动在这里记录集数和进度"
+                                },
+                                style = TextStyle(
+                                    color = Color(0xFFB7C2D4),
+                                    fontSize = 15.sp,
+                                ),
+                            )
+                        }
                     }
                 } else {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Fixed(5),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -247,76 +346,126 @@ internal object KinoComposeHistoryScreen {
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         itemsIndexed(
-                            items = favEntries,
-                            key = { idx, item -> "fav_${item.key()}_$idx" },
-                        ) { _, fav ->
-                            val pseudo = remember(fav) {
-                                WatchHistory.Entry().apply {
-                                    title = fav.title
-                                    poster = fav.poster
-                                    episode = "收藏"
-                                }
-                            }
+                            items = liveEntries,
+                            key = { _, item -> item.key() },
+                        ) { index, entry ->
                             HistoryPosterCard(
                                 a = a,
-                                entry = pseudo,
-                                onClick = {
-                                    val site = a.config?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
-                                    a.openListing(site, fav.video())
-                                },
+                                entry = entry,
+                                modifier = Modifier.focusRequester(cardRequester(index)),
+                                onClick = { onOpenEntry(entry) },
                                 onManage = {
-                                    val updated = Favorites.toggle(
-                                        a.prefs.getString(Prefs.FAVORITES, ""),
-                                        fav.site,
-                                        fav.video(),
-                                    )
-                                    a.prefs.edit().putString(Prefs.FAVORITES, updated).apply()
-                                    favRefreshTick++
+                                    managingIndex = index
+                                    managingEntry = entry
                                 },
                             )
                         }
                     }
                 }
-            } else if (entries.isEmpty()) {
+            }
+
+            // Compact Apple TV Liquid Glass inline action sheet (zero focus loss, no 返回 button, keeps grid position on delete)
+            val targetEntry = managingEntry
+            if (targetEntry != null) {
+                val continueFocus = remember { FocusRequester() }
+                val deleteFocus = remember { FocusRequester() }
+                LaunchedEffect(targetEntry) {
+                    delay(24L)
+                    runCatching { continueFocus.requestFocus() }
+                    delay(64L)
+                    runCatching { continueFocus.requestFocus() }
+                }
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(KinoComposeTokens.LiquidGlassScrim),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val sheetShape = RoundedCornerShape(22.dp)
                     Column(
+                        modifier = Modifier
+                            .widthIn(min = 280.dp, max = 324.dp)
+                            .clip(sheetShape)
+                            .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                            .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, sheetShape)
+                            .padding(horizontal = 22.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         BasicText(
-                            text = if (corrupted) {
-                                "观看历史数据异常，已暂停更新并保留本地损坏备份。可重置历史后恢复记录。"
-                            } else {
-                                "播放影片后会自动在这里记录集数和进度"
-                            },
+                            text = targetEntry.title.orEmpty().ifBlank { "观看记录" },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = Color(0xFFB7C2D4),
-                                fontSize = 15.sp,
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
                             ),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                    }
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(5),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    itemsIndexed(
-                        items = entries,
-                        key = { idx, item -> "${item.key()}_$idx" },
-                    ) { index, entry ->
-                        HistoryPosterCard(
-                            a = a,
-                            entry = entry,
-                            modifier = if (index == 0) Modifier.focusRequester(firstCardFocus) else Modifier,
-                            onClick = { onOpenEntry(entry) },
-                            onManage = { onManageEntry(entry) },
+                        val epText = targetEntry.episode.orEmpty().trim()
+                        if (epText.isNotEmpty()) {
+                            BasicText(
+                                text = epText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    color = Color(0xB8DCE3F0),
+                                    fontSize = 12.5.sp,
+                                    textAlign = TextAlign.Center,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        KinoComposePlaybackToolModals.ModalPillButton(
+                            text = "继续观看",
+                            primary = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .focusRequester(continueFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            onClick = {
+                                managingEntry = null
+                                onOpenEntry(targetEntry)
+                            },
+                        )
+                        KinoComposePlaybackToolModals.ModalPillButton(
+                            text = "移除此记录",
+                            danger = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .focusRequester(deleteFocus)
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown) {
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                            onClick = {
+                                val delIdx = managingIndex
+                                val delKey = targetEntry.key()
+                                val delTitle = targetEntry.title?.trim().orEmpty()
+                                val updated = liveEntries.filter { it.key() != delKey }
+                                liveEntries = updated
+                                managingEntry = null
+                                focusCardAt(delIdx, updated.size)
+                                a.removeWatchHistory(delKey) {
+                                    CloudSyncDialog.onHistoryDeleted(a, delKey)
+                                    val label = if (delTitle.isEmpty()) "该条" else "《$delTitle》"
+                                    a.toast("已移除${label}观看记录")
+                                }
+                            },
                         )
                     }
                 }
@@ -350,27 +499,31 @@ internal object KinoComposeHistoryScreen {
         }
         val shape = RoundedCornerShape(14.dp)
 
+        val cardScale by animateFloatAsState(
+            targetValue = if (focused) 1.045f else 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            label = "historyCardScale",
+        )
         Column(
             modifier = modifier
                 .zIndex(if (focused) 1f else 0f)
                 .graphicsLayer {
-                    val s = if (focused) 1.045f else 1f
-                    scaleX = s
-                    scaleY = s
+                    scaleX = cardScale
+                    scaleY = cardScale
                 }
                 .clip(shape)
-                .background(if (focused) Color(0xFF1F2736) else Color(0xFF131823))
+                .background(if (focused) Color(0xFF232B3A) else Color(0xFF131823))
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color(0xFFEFF4FF) else Color(0x22FFFFFF),
+                    color = if (focused) Color(0xFFF4F6FA) else Color(0x28FFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown &&
-                        (ev.key == Key.Menu || ev.key == Key.Info)
-                    ) {
-                        onManage()
+                    if (ev.key == Key.Menu || ev.key == Key.Info) {
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                            onManage()
+                        }
                         true
                     } else {
                         false

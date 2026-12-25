@@ -36,7 +36,7 @@ internal object TvCuratedHome {
     const val TAG_DRAMA = "剧集"
     const val TAG_ANIME = "动漫"
     const val TAG_VARIETY = "综艺"
-    private const val CACHE_FILE = "tv_curated_home_recent_v3.json"
+    private const val CACHE_FILE = "tv_curated_home_recent_v4.json"
     private const val LEGACY_CACHE_FILE = "tv_curated_home_v1.json"
     private const val CACHE_TTL_MS = 2L * 60L * 60L * 1000L
     const val STALE_CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
@@ -310,11 +310,12 @@ internal object TvCuratedHome {
                 val tmdbKey = TvTmdbArtworkClient.getApiKey(a)
                 val tmdbApiBase = TvTmdbArtworkClient.getApiBaseUrl(a).trimEnd('/')
                 val tmdbImgBase = TvTmdbArtworkClient.getImageBaseUrl(a).trimEnd('/')
+                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                val minRecentYear = currentYear - 1
                 if (tmdbKey.length >= 16) {
-                    // Use rolling 90-day air-date window + weekly trending endpoints (never static all-time charts)
-                    val recentCutoff = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(
-                        java.util.Date(System.currentTimeMillis() - 90L * 24L * 60L * 60L * 1000L)
-                    )
+                    // Use first_air_date.gte (recent 2 years) + weekly trending so decades-old ongoing
+                    // anime (e.g. 1999) or old variety shows (e.g. 2016) never dominate recent shelves.
+                    val recentDebutCutoff = "$minRecentYear-01-01"
                     tasks.add(
                         CURATED_POOL.submit {
                             bodies[tmdbMoviesIdx] =
@@ -328,7 +329,7 @@ internal object TvCuratedHome {
                         CURATED_POOL.submit {
                             bodies[tmdbVarietyIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&air_date.gte=$recentCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=10764|10767&first_air_date.gte=$recentDebutCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -337,7 +338,7 @@ internal object TvCuratedHome {
                         CURATED_POOL.submit {
                             bodies[tmdbAnimeIdx] =
                                 httpGet(
-                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=16&air_date.gte=$recentCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
+                                    "$tmdbApiBase/3/discover/tv?api_key=$tmdbKey&with_genres=16&first_air_date.gte=$recentDebutCutoff&sort_by=popularity.desc&language=zh-CN&page=1",
                                     "https://www.themoviedb.org/"
                                 )
                         }
@@ -363,43 +364,53 @@ internal object TvCuratedHome {
                     }
                 }
                 val doubanDramas =
-                    interleaveVideoLists(
-                        listOf(
-                            parseCollectionVideos(bodies[0], TAG_DRAMA),
-                            parseCollectionVideos(bodies[1], TAG_DRAMA),
-                            parseCollectionVideos(bodies[2], TAG_DRAMA),
-                            parseCollectionVideos(bodies[3], TAG_DRAMA),
-                            parseCollectionVideos(bodies[4], TAG_DRAMA)
+                    filterRecentVideos(
+                        interleaveVideoLists(
+                            listOf(
+                                parseCollectionVideos(bodies[0], TAG_DRAMA),
+                                parseCollectionVideos(bodies[1], TAG_DRAMA),
+                                parseCollectionVideos(bodies[2], TAG_DRAMA),
+                                parseCollectionVideos(bodies[3], TAG_DRAMA),
+                                parseCollectionVideos(bodies[4], TAG_DRAMA)
+                            ),
+                            24
                         ),
-                        18
+                        minRecentYear
                     )
-                val tmdbDramasParsed = parseTmdbListJson(bodies[tmdbDramasIdx], tmdbImgBase, TAG_DRAMA)
+                val tmdbDramasParsed =
+                    filterRecentVideos(
+                        parseTmdbListJson(bodies[tmdbDramasIdx], tmdbImgBase, TAG_DRAMA),
+                        minRecentYear
+                    )
                 // Douban primary, TMDB supplementary appended after Douban with title deduplication
                 val dramas = appendUniqueVideos(doubanDramas, tmdbDramasParsed, 24)
                 val doubanMovies =
-                    interleaveVideoLists(
-                        listOf(
-                            parseCollectionVideos(bodies[5], TAG_MOVIE),
-                            parseCollectionVideos(bodies[6], TAG_MOVIE)
+                    filterRecentVideos(
+                        interleaveVideoLists(
+                            listOf(
+                                parseCollectionVideos(bodies[5], TAG_MOVIE),
+                                parseCollectionVideos(bodies[6], TAG_MOVIE),
+                                parseCollectionVideos(bodies[7], TAG_MOVIE)
+                            ),
+                            24
                         ),
-                        18
+                        minRecentYear
                     )
-                val doubanWeeklyBestMovies = parseCollectionVideos(bodies[7], TAG_MOVIE)
                 val imdbParsed = parseImdbChartHtml(bodies[imdbMoviesIdx])
-                val tmdbMoviesParsed = parseTmdbListJson(bodies[tmdbMoviesIdx], tmdbImgBase, TAG_MOVIE)
+                val tmdbMoviesParsed =
+                    filterRecentVideos(
+                        parseTmdbListJson(bodies[tmdbMoviesIdx], tmdbImgBase, TAG_MOVIE),
+                        minRecentYear
+                    )
                 val intlMoviesSource: String
                 val intlMovies: List<Cms.Video> = when {
-                    imdbParsed.isNotEmpty() -> {
-                        intlMoviesSource = "IMDb"
-                        imdbParsed
-                    }
                     tmdbMoviesParsed.isNotEmpty() -> {
                         intlMoviesSource = "TMDB"
                         tmdbMoviesParsed
                     }
-                    doubanWeeklyBestMovies.isNotEmpty() -> {
-                        intlMoviesSource = "TMDB"
-                        doubanWeeklyBestMovies
+                    imdbParsed.isNotEmpty() -> {
+                        intlMoviesSource = "IMDb"
+                        imdbParsed
                     }
                     else -> {
                         intlMoviesSource = "TMDB"
@@ -408,29 +419,56 @@ internal object TvCuratedHome {
                 }
                 val movies =
                     interleaveVideoLists(
-                        listOf(doubanMovies, intlMovies, tmdbMoviesParsed, doubanWeeklyBestMovies),
+                        listOf(doubanMovies, tmdbMoviesParsed.ifEmpty { intlMovies }),
                         24
                     )
 
-                val doubanAnime = parseCollectionVideos(bodies[8], TAG_ANIME)
-                val tmdbAnimeParsed = parseTmdbListJson(bodies[tmdbAnimeIdx], tmdbImgBase, TAG_ANIME)
+                val doubanAnime =
+                    filterRecentVideos(parseCollectionVideos(bodies[8], TAG_ANIME), minRecentYear)
+                val tmdbAnimeParsed =
+                    filterRecentVideos(
+                        parseTmdbListJson(bodies[tmdbAnimeIdx], tmdbImgBase, TAG_ANIME),
+                        minRecentYear
+                    )
+                val biliAnimeParsed =
+                    interleaveVideoLists(
+                        listOf(
+                            parseBilibiliPgcRankJson(bodies[biliBangumiIdx]),
+                            parseBilibiliPgcRankJson(bodies[biliGuochuangIdx])
+                        ),
+                        16
+                    )
                 val animeIntlSource: String
                 val bangumiAnime: List<Cms.Video> = when {
                     tmdbAnimeParsed.isNotEmpty() -> {
                         animeIntlSource = "TMDB"
                         tmdbAnimeParsed
                     }
+                    biliAnimeParsed.isNotEmpty() -> {
+                        animeIntlSource = "B站"
+                        biliAnimeParsed
+                    }
                     else -> {
                         animeIntlSource = "豆瓣"
                         doubanAnime
                     }
                 }
-                // TMDB (zh-CN) primary for anime, supplemented by Douban Chinese anime (deduplicated)
-                val anime = appendUniqueVideos(tmdbAnimeParsed, doubanAnime, 24)
+                // Recent hot anime: interleave Douban recent + TMDB recent + Bilibili 3-day rank
+                val anime =
+                    interleaveVideoLists(
+                        listOf(doubanAnime, tmdbAnimeParsed, biliAnimeParsed),
+                        24
+                    )
 
-                val doubanVariety = parseCollectionVideos(bodies[9], TAG_VARIETY)
-                val doubanForeignVariety = parseCollectionVideos(bodies[10], TAG_VARIETY)
-                val tmdbVarietyParsed = parseTmdbListJson(bodies[tmdbVarietyIdx], tmdbImgBase, TAG_VARIETY)
+                val doubanVariety =
+                    filterRecentVideos(parseCollectionVideos(bodies[9], TAG_VARIETY), minRecentYear)
+                val doubanForeignVariety =
+                    filterRecentVideos(parseCollectionVideos(bodies[10], TAG_VARIETY), minRecentYear)
+                val tmdbVarietyParsed =
+                    filterRecentVideos(
+                        parseTmdbListJson(bodies[tmdbVarietyIdx], tmdbImgBase, TAG_VARIETY),
+                        minRecentYear
+                    )
                 val tmdbVariety =
                     when {
                         tmdbVarietyParsed.isNotEmpty() -> tmdbVarietyParsed
@@ -439,8 +477,13 @@ internal object TvCuratedHome {
                     }
                 val variety =
                     interleaveVideoLists(
-                        listOf(doubanVariety, tmdbVariety, doubanForeignVariety),
+                        listOf(doubanVariety, tmdbVarietyParsed, doubanForeignVariety),
                         24
+                    )
+                val tmdbHeroPool =
+                    interleaveVideoLists(
+                        listOf(tmdbMoviesParsed, tmdbDramasParsed),
+                        12
                     )
 
                 if (dramas.isNotEmpty() ||
@@ -471,7 +514,8 @@ internal object TvCuratedHome {
                             finalBangumiAnime,
                             finalDoubanVariety,
                             tmdbVariety,
-                            animeIntlSource
+                            animeIntlSource,
+                            tmdbHeroPool
                         )
                     memoryCatalog = fresh
                     memoryLoadedAtMs = System.currentTimeMillis()
@@ -489,7 +533,8 @@ internal object TvCuratedHome {
                         finalBangumiAnime,
                         finalDoubanVariety,
                         tmdbVariety,
-                        animeIntlSource
+                        animeIntlSource,
+                        tmdbHeroPool
                     )
                     learnCuratedTitles(a, finalDramas, finalMovies, finalAnime, finalVariety)
                     if (listener != null && !a.isFinishing && !a.privateMode) {
@@ -501,6 +546,41 @@ internal object TvCuratedHome {
                 fetchInFlight.set(false)
             }
         }
+    }
+
+    /**
+     * Keeps strictly recent titles (release year >= [minRecentYear], e.g. currentYear - 1).
+     * Items without a year tag (e.g. live 3-day rank entries) are retained after strictly recent
+     * items; items one year older are only used to backfill if strictly recent items are scarce.
+     */
+    @JvmStatic
+    internal fun filterRecentVideos(
+        source: List<Cms.Video>,
+        minRecentYear: Int,
+        minKeep: Int = 8
+    ): MutableList<Cms.Video> {
+        if (source.isEmpty()) return ArrayList()
+        val strictRecent = ArrayList<Cms.Video>(source.size)
+        val unknownYear = ArrayList<Cms.Video>()
+        val nearRecent = ArrayList<Cms.Video>()
+        for (v in source) {
+            val y = extractYearInt(v.year)
+            when {
+                y >= minRecentYear -> strictRecent.add(v)
+                y <= 0 -> unknownYear.add(v)
+                y == minRecentYear - 1 -> nearRecent.add(v)
+            }
+        }
+        val out = ArrayList<Cms.Video>(source.size)
+        out.addAll(strictRecent)
+        out.addAll(unknownYear)
+        if (out.size < minKeep) {
+            for (v in nearRecent) {
+                out.add(v)
+                if (out.size >= minKeep) break
+            }
+        }
+        return if (out.isNotEmpty()) out else ArrayList(source)
     }
 
     @JvmStatic
@@ -821,47 +901,64 @@ internal object TvCuratedHome {
         bangumiHotAnime: List<Cms.Video>? = null,
         doubanHotVariety: List<Cms.Video>? = null,
         tmdbHotVariety: List<Cms.Video>? = null,
-        animeIntlSource: String = "AniList"
+        animeIntlSource: String = "AniList",
+        tmdbHeroItems: List<Cms.Video>? = null
     ): Catalog {
         val safeDramas = dramas ?: emptyList()
         val safeMovies = movies ?: emptyList()
         val safeAnime = anime ?: emptyList()
         val safeVariety = variety ?: emptyList()
-        // Hero carousel: Top 4 Douban Hot + Top 4 IMDb Hot, merged & deduplicated
+        // Hero carousel: exact 50% Douban recent-hot (4) + 50% TMDB recent-hot (4), interleaved 1:1
+        val doubanOnlyDramas = safeDramas.filter { !(it.id ?: "").startsWith("curated:tmdb:") }
+        val doubanOnlyMovies = (doubanHotMovies ?: safeMovies).filter { !(it.id ?: "").startsWith("curated:tmdb:") }
         val doubanHotPool = interleaveVideoLists(
-            listOf(safeDramas, doubanHotMovies ?: safeMovies),
+            listOf(doubanOnlyDramas, doubanOnlyMovies),
             12
         )
-        val imdbHotPool = intlHotMovies ?: emptyList()
-        val hero = ArrayList<Cms.Video>(8)
+        val tmdbDerivedPool =
+            if (!tmdbHeroItems.isNullOrEmpty()) {
+                tmdbHeroItems
+            } else {
+                interleaveVideoLists(
+                    listOf(
+                        (intlHotMovies ?: emptyList()).filter { (it.id ?: "").startsWith("curated:tmdb:") },
+                        safeDramas.filter { (it.id ?: "").startsWith("curated:tmdb:") },
+                        safeMovies.filter { (it.id ?: "").startsWith("curated:tmdb:") }
+                    ),
+                    12
+                )
+            }
+        val dList = ArrayList<Cms.Video>(4)
+        val tList = ArrayList<Cms.Video>(4)
         val seenHero = LinkedHashSet<String>()
-        var doubanAdded = 0
         for (cand in doubanHotPool) {
-            if (doubanAdded >= 4) break
+            if (dList.size >= 4) break
             val key = normalizeTitleForMatch(cand.title)
             if (key.isNotEmpty() && seenHero.add(key)) {
-                hero.add(cand)
-                doubanAdded++
+                dList.add(cand)
             }
         }
-        var imdbAdded = 0
-        for (cand in imdbHotPool) {
-            if (imdbAdded >= 4) break
+        for (cand in tmdbDerivedPool) {
+            if (tList.size >= 4) break
             val key = normalizeTitleForMatch(cand.title)
             if (key.isNotEmpty() && seenHero.add(key)) {
-                hero.add(cand)
-                imdbAdded++
+                tList.add(cand)
             }
         }
-        // Interleave Douban and IMDb items for balanced carousel rhythm
-        if (hero.size >= 4 && imdbAdded > 0) {
-            val dList = hero.subList(0, doubanAdded).toList()
-            val iList = hero.subList(doubanAdded, hero.size).toList()
-            hero.clear()
-            val maxPair = max(dList.size, iList.size)
-            for (idx in 0 until maxPair) {
-                if (idx < dList.size) hero.add(dList[idx])
-                if (idx < iList.size) hero.add(iList[idx])
+        // Backfill from Douban only if TMDB key is absent/unreachable so Hero stays full
+        val hero = ArrayList<Cms.Video>(8)
+        val maxPair = max(dList.size, tList.size)
+        for (idx in 0 until maxPair) {
+            if (idx < dList.size) hero.add(dList[idx])
+            if (idx < tList.size) hero.add(tList[idx])
+        }
+        if (hero.size < 8) {
+            for (cand in doubanHotPool) {
+                if (hero.size >= 8) break
+                val key = normalizeTitleForMatch(cand.title)
+                if (key.isNotEmpty() && seenHero.add(key)) {
+                    hero.add(cand)
+                }
             }
         }
         return Catalog(
@@ -1205,6 +1302,7 @@ internal object TvCuratedHome {
             val bangumiAnime = readVideosArray(obj.optJSONArray("bangumiAnime"))
             val doubanVariety = readVideosArray(obj.optJSONArray("doubanVariety"))
             val tmdbVariety = readVideosArray(obj.optJSONArray("tmdbVariety"))
+            val tmdbHeroItems = readVideosArray(obj.optJSONArray("tmdbHeroItems"))
             val animeIntlSource = obj.optString("animeIntlSource", "AniList").ifBlank { "AniList" }
             val missingNewCategories = anime.isEmpty() || variety.isEmpty() || intlMovies.isEmpty() || bangumiAnime.isEmpty()
             buildCatalog(
@@ -1221,7 +1319,8 @@ internal object TvCuratedHome {
                 bangumiAnime.ifEmpty { null },
                 doubanVariety.ifEmpty { null },
                 tmdbVariety.ifEmpty { null },
-                animeIntlSource
+                animeIntlSource,
+                tmdbHeroItems.ifEmpty { null }
             )
         } catch (_: Throwable) {
             null
@@ -1266,7 +1365,8 @@ internal object TvCuratedHome {
         bangumiAnime: List<Cms.Video>? = null,
         doubanVariety: List<Cms.Video>? = null,
         tmdbVariety: List<Cms.Video>? = null,
-        animeIntlSource: String = "AniList"
+        animeIntlSource: String = "AniList",
+        tmdbHeroItems: List<Cms.Video>? = null
     ) {
         if (file == null) return
         try {
@@ -1285,6 +1385,7 @@ internal object TvCuratedHome {
                     .put("animeIntlSource", animeIntlSource)
                     .put("doubanVariety", toJsonArray(doubanVariety))
                     .put("tmdbVariety", toJsonArray(tmdbVariety))
+                    .put("tmdbHeroItems", toJsonArray(tmdbHeroItems))
                     .toString()
                     .toByteArray(StandardCharsets.UTF_8)
             val tmp = File(file.parentFile, "${file.name}.tmp")

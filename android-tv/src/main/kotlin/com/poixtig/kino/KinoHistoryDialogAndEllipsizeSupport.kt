@@ -59,7 +59,6 @@ internal object KinoHistoryDialogAndEllipsizeSupport {
                     }
                 }
             }
-            .setNegativeButton("返回", null)
             .show()
     }
 

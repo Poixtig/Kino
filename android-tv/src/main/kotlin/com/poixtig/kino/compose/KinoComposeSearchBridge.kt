@@ -5,9 +5,12 @@ package com.poixtig.kino.compose
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.poixtig.kino.GlobalSearchScreen
 import com.poixtig.kino.KinoSearchGroupAndHistory
 import com.poixtig.kino.KinoSearchResultsController
@@ -24,7 +27,8 @@ import com.poixtig.kino.TvEpisodeFirstPaint
  * 50+ concurrent spider searches never stall the TV UI thread.
  */
 internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
-    private val uiState: MutableState<KinoComposeSearchUiState> = mutableStateOf(KinoComposeSearchUiState())
+    private val _uiState = MutableStateFlow(KinoComposeSearchUiState())
+    val uiState: StateFlow<KinoComposeSearchUiState> = _uiState.asStateFlow()
     private var composeView: ComposeView? = null
     private var cachedRecent: List<String> = emptyList()
     private var cachedTrending: List<String> = emptyList()
@@ -85,8 +89,9 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 KinoSearchGroupAndHistory.chooseSearchGroup(host)
             },
             onClearHistory = {
-                if (!a.privateMode && a.prefs != null) {
-                    a.prefs.edit().putString(Prefs.GLOBAL_SEARCH_HISTORY, "[]").apply()
+                if (!a.privateMode) {
+                    com.poixtig.kino.data.KinoSearchHistoryRepository.clear(a)
+                    a.prefs?.edit()?.putString(Prefs.GLOBAL_SEARCH_HISTORY, "[]")?.apply()
                     cachedRecent = emptyList()
                     historyDirty = false
                     sync()
@@ -134,9 +139,10 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
+            val state by uiState.collectAsState()
             KinoComposeSearchScreen(
                 activity = a,
-                state = uiState.value,
+                state = state,
                 actions = actions,
             )
         }
@@ -284,7 +290,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         val savedGroup = host.activeSearchGroup.trim()
         val groupLabel = savedGroup.ifBlank { "全部分组" }
 
-        uiState.value = KinoComposeSearchUiState(
+        _uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),
             committed = kb?.committed().orEmpty(),
             composition = kb?.composition().orEmpty(),

@@ -4,8 +4,11 @@ package com.poixtig.kino.compose
 
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDetailHost
 import com.poixtig.kino.TvDetailScreen
@@ -64,7 +67,7 @@ internal class KinoComposeDetailBridge(
         isPlayEnabled = isPlayEnabled,
     )
     private var composeView: ComposeView? = null
-    private val windowFocusTick = mutableIntStateOf(0)
+    private val windowFocusTick = MutableStateFlow(0)
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -75,7 +78,7 @@ internal class KinoComposeDetailBridge(
         val cv = composeView ?: return
         cv.post {
             cv.getChildAt(0)?.requestFocus()
-            windowFocusTick.intValue++
+            windowFocusTick.update { it + 1 }
         }
     }
 
@@ -88,11 +91,13 @@ internal class KinoComposeDetailBridge(
         }
         val composeActions = stateController.createActions()
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
+            val uiState by stateController.uiState.collectAsState()
+            val focusTick by windowFocusTick.collectAsState()
             KinoComposeDetailScreen(
                 activity = a,
-                state = stateController.uiState.value,
+                state = uiState,
                 actions = composeActions,
-                windowFocusTick = windowFocusTick.intValue,
+                windowFocusTick = focusTick,
             )
         }
         cv.tag = "tv-v17-detail-compose"

@@ -128,7 +128,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeStr
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFindBdav192SyncOffset(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     buf: JByteArray,
     len: jint,
@@ -168,7 +168,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeFin
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_poixtig_kino_media_KinoIsoNativeBridge_nativeScanTsPatPmtAndCodec(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     buf: JByteArray,
     len: jint,

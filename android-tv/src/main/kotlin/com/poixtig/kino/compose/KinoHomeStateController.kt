@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import com.poixtig.kino.HomeScreen
 import com.poixtig.kino.ImmersivePoster
 import com.poixtig.kino.KinoHomeCuratedLayoutAndMetaSupport
@@ -21,8 +22,8 @@ import kotlin.math.roundToInt
  * legacy Android View widgets.
  */
 internal class KinoHomeStateController(private val host: HomeScreen) {
-    private val _uiState: MutableState<KinoComposeHomeUiState> = mutableStateOf(KinoComposeHomeUiState())
-    val uiState: State<KinoComposeHomeUiState> get() = _uiState
+    private val _uiState = MutableStateFlow(KinoComposeHomeUiState())
+    val uiState: StateFlow<KinoComposeHomeUiState> = _uiState.asStateFlow()
 
     private var serial: Int = 0
     private var restoreSerial: Int = 0
@@ -52,10 +53,12 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
     }
 
     fun commitFocusRestore(targetKey: String) {
-        _uiState.value = _uiState.value.copy(
-            lastFocusedKey = targetKey,
-            restoreFocusSerial = ++restoreSerial,
-        )
+        _uiState.update {
+            it.copy(
+                lastFocusedKey = targetKey,
+                restoreFocusSerial = ++restoreSerial,
+            )
+        }
     }
 
     fun createActions(onKeepFocus: (String) -> Unit): KinoComposeHomeActions {

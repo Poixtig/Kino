@@ -42,9 +42,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1238,10 +1242,10 @@ private fun HudStepperRow(
  * Single-track Jetpack Compose PlayerChrome & Telemetry HUD bridge mounted on top of playbackLayer.
  */
 internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
-    private val state: MutableState<KinoComposePlayerTelemetryState> =
-        mutableStateOf(KinoComposePlayerTelemetryState())
-    private val chromeState: MutableState<KinoComposePlayerChromeState> =
-        mutableStateOf(KinoComposePlayerChromeState())
+    private val _telemetryState = MutableStateFlow(KinoComposePlayerTelemetryState())
+    val telemetryState: StateFlow<KinoComposePlayerTelemetryState> = _telemetryState.asStateFlow()
+    private val _chromeState = MutableStateFlow(KinoComposePlayerChromeState())
+    val chromeState: StateFlow<KinoComposePlayerChromeState> = _chromeState.asStateFlow()
     private var callbacks: KinoComposePlayerChromeCallbacks = KinoComposePlayerChromeCallbacks()
     private val history = ArrayDeque<Float>(24)
     private var composeView: ComposeView? = null
@@ -1258,27 +1262,29 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             onAdjustSubtitleSize = { delta ->
                 val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleSizeSp
                 val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleSizeSp(activity.asActivity(), cur + delta)
-                state.value = state.value.copy(subtitleSizeSp = next)
+                _telemetryState.update { it.copy(subtitleSizeSp = next) }
             },
             onAdjustSubtitleBottom = { delta ->
                 val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleBottomPct
                 val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleBottomPct(activity.asActivity(), cur + delta)
-                state.value = state.value.copy(subtitleBottomPct = next)
+                _telemetryState.update { it.copy(subtitleBottomPct = next) }
             },
             onCycleSubtitleStyle = {
                 val cur = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity()).subtitleStyle
                 val next = com.poixtig.kino.core.KinoSettingsRepository.setSubtitleStyle(activity.asActivity(), cur + 1)
-                state.value = state.value.copy(subtitleStyleLabel = styleLabel(next))
+                _telemetryState.update { it.copy(subtitleStyleLabel = styleLabel(next)) }
             },
             onCloseDrawer = {
-                state.value = state.value.copy(drawerVisible = false)
+                _telemetryState.update { it.copy(drawerVisible = false) }
                 syncFocusability()
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
+            val hudState by telemetryState.collectAsState()
+            val chrome by chromeState.collectAsState()
             KinoComposePlayerHudOverlay(
-                state = state.value,
-                chrome = chromeState.value,
+                state = hudState,
+                chrome = chrome,
                 actions = actions,
                 chromeCallbacks = callbacks,
             )
@@ -1292,19 +1298,22 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     }
 
     fun updateChromeState(transform: (KinoComposePlayerChromeState) -> KinoComposePlayerChromeState) {
-        val next = transform(chromeState.value)
-        if (next != chromeState.value) {
-            chromeState.value = next
+        val prev = _chromeState.value
+        val next = transform(prev)
+        if (next != prev) {
+            _chromeState.value = next
             syncFocusability()
         }
     }
 
     fun requestFocusTarget(target: String) {
         focusTokenCounter++
-        chromeState.value = chromeState.value.copy(
-            focusRequestToken = focusTokenCounter,
-            focusTarget = target,
-        )
+        _chromeState.update {
+            it.copy(
+                focusRequestToken = focusTokenCounter,
+                focusTarget = target,
+            )
+        }
         syncFocusability()
     }
 
@@ -1316,7 +1325,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
         val cv = composeView ?: return
         val c = chromeState.value
         val interactive = !c.miniMode &&
-            (state.value.drawerVisible || c.showError || (c.controlsVisible && !c.progressOnlyMode))
+            (_telemetryState.value.drawerVisible || c.showError || (c.controlsVisible && !c.progressOnlyMode))
         val desiredDesc = if (interactive) {
             ViewGroup.FOCUS_AFTER_DESCENDANTS
         } else {
@@ -1347,29 +1356,33 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             fpsLabel = fpsLabel,
             bufferLabel = bufferLabel,
         )
-        state.value = state.value.copy(
-            visible = visible,
-            bitrateMbps = bitrateMbps,
-            bitrateHistory = history.toList(),
-            resolutionLabel = resolutionLabel,
-            fpsLabel = fpsLabel,
-            bufferLabel = bufferLabel,
-        )
+        _telemetryState.update {
+            it.copy(
+                visible = visible,
+                bitrateMbps = bitrateMbps,
+                bitrateHistory = history.toList(),
+                resolutionLabel = resolutionLabel,
+                fpsLabel = fpsLabel,
+                bufferLabel = bufferLabel,
+            )
+        }
     }
 
     fun toggleSubtitleDrawer(show: Boolean) {
         syncPrefs()
-        state.value = state.value.copy(drawerVisible = show)
+        _telemetryState.update { it.copy(drawerVisible = show) }
         syncFocusability()
     }
 
     private fun syncPrefs() {
         val cfg = com.poixtig.kino.core.KinoSettingsRepository.current(activity.asActivity())
-        state.value = state.value.copy(
-            subtitleSizeSp = cfg.subtitleSizeSp,
-            subtitleBottomPct = cfg.subtitleBottomPct,
-            subtitleStyleLabel = styleLabel(cfg.subtitleStyle),
-        )
+        _telemetryState.update {
+            it.copy(
+                subtitleSizeSp = cfg.subtitleSizeSp,
+                subtitleBottomPct = cfg.subtitleBottomPct,
+                subtitleStyleLabel = styleLabel(cfg.subtitleStyle),
+            )
+        }
     }
 
     private fun styleLabel(style: Int): String = when (style) {

@@ -627,6 +627,30 @@ def check_domain_subpackages() -> None:
             fail("DOMAIN_SUBPACKAGES", f"Missing required Phase 4 domain module: {rel}")
 
 
+def check_compose_stateflow_bridges() -> None:
+    """Verify Phase 5 core Compose UI state holders/bridges expose immutable StateFlow and collectAsState."""
+    stateflow_holders = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoHomeStateController.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoDetailStateController.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlayerHud.kt",
+    )
+    for rel in stateflow_holders:
+        txt = open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace").read()
+        if "StateFlow<" not in txt or "MutableStateFlow(" not in txt:
+            fail("COMPOSE_STATEFLOW", f"{rel} must expose immutable StateFlow backed by MutableStateFlow")
+    collectors = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHomeBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlayerHud.kt",
+    )
+    for rel in collectors:
+        txt = open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace").read()
+        if ".collectAsState()" not in txt:
+            fail("COMPOSE_STATEFLOW", f"{rel} must observe StateFlow via collectAsState()")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -644,6 +668,7 @@ def main() -> int:
     check_sqlite_data_layer()
     check_zero_recyclerview_legacy()
     check_domain_subpackages()
+    check_compose_stateflow_bridges()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

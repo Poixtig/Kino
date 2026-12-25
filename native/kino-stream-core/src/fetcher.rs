@@ -32,7 +32,10 @@ async fn wait_cancelled(rx: &mut tokio::sync::watch::Receiver<bool>) {
 fn build_rustls_config() -> Option<rustls::ClientConfig> {
     let mut root_store = rustls::RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    // ring is intentionally used for Android NDK cross-compile portability (no aws-lc-rs CMake/NASM dep).
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .ok()
         .map(|builder| {

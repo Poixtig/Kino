@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.poixtig.kino.MediaBadgeView
 import com.poixtig.kino.SeriesScrapeStore
 import com.poixtig.kino.SourceDisplayName
@@ -41,8 +41,8 @@ internal class KinoDetailStateController(
     private val getPlayLabel: () -> String,
     private val isPlayEnabled: () -> Boolean,
 ) {
-    private val _uiState: MutableState<KinoComposeDetailUiState> = mutableStateOf(KinoComposeDetailUiState())
-    val uiState: State<KinoComposeDetailUiState> get() = _uiState
+    private val _uiState = MutableStateFlow(KinoComposeDetailUiState())
+    val uiState: StateFlow<KinoComposeDetailUiState> = _uiState.asStateFlow()
 
     private var serial: Int = 0
 

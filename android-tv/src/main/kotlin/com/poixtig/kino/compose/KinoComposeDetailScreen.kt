@@ -132,6 +132,7 @@ internal data class KinoComposeDetailUiState(
     val playEnabled: Boolean = true,
     val isFavorite: Boolean = false,
     val showSeasonsBtn: Boolean = false,
+    val seasonsBtnLabel: String = "切换季数",
     val showScrapeBtn: Boolean = true,
     val showAllSourceBtn: Boolean = true,
     val sources: List<ComposeDetailSourceItem> = emptyList(),
@@ -579,7 +580,7 @@ internal fun KinoComposeDetailScreen(
 
                         if (state.showSeasonsBtn) {
                             DetailSecondaryActionPill(
-                                label = "切换季数",
+                                label = state.seasonsBtnLabel,
                                 onClick = actions.onSeasons,
                                     onFocused = onActionRailFocused,
                                 modifier = lockUpModifier,

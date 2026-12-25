@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +72,17 @@ internal fun KinoComposeUpdateScreen(
     onChannelClick: () -> Unit,
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
+    val anyFocused = remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        try {
-            primaryFocusRequester.requestFocus()
-        } catch (_: Throwable) {
-            // Ignore if detached before first frame
+        val retryDelays = longArrayOf(36L, 110L, 220L, 360L)
+        for (waitMs in retryDelays) {
+            delay(waitMs)
+            if (anyFocused.value) break
+            try {
+                primaryFocusRequester.requestFocus()
+            } catch (_: Throwable) {
+                // Ignore if detached before first frame
+            }
         }
     }
 
@@ -84,6 +92,7 @@ internal fun KinoComposeUpdateScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
             .padding(horizontal = 56.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
     ) {

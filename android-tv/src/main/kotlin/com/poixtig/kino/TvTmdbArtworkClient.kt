@@ -404,18 +404,36 @@ object TvTmdbArtworkClient {
     fun normalizeAreaToIso(area: String?, genre: String?): String =
         KinoSeriesMetadataExtractor.normalizeAreaToIso(area, genre)
 
+    private val RX_EPISODE_FILENAME_TV = Regex("(?:^|[^a-z0-9])s\d{1,2}[._\- ]?e\d{1,3}(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])ep?\d{1,3}(?:[^a-z0-9]|$)|第\s*\d+\s*[集话話]|全\s*\d+\s*集")
+    private val RX_EMBEDDED_YEAR = Regex("(?:^|\D)((?:19[3-9]|20[0-3])\d)(?:\D|$)")
+
     @JvmStatic
     fun extractSourceHints(item: Cms.Video?, likelyTvSeries: Boolean): SourceHints {
         if (item == null) return SourceHints("", KIND_UNKNOWN)
         val areaCode = normalizeAreaToIso(item.area, item.genre)
         var epCount = 0
+        var episodeSignalsTv = false
+        val epSampleText = StringBuilder()
         for (line in item.lines) {
             if (line.episodes.size > epCount) {
                 epCount = line.episodes.size
             }
+            var inspected = 0
+            for (ep in line.episodes) {
+                if (inspected >= 3) break
+                val epName = ep.name?.trim().orEmpty()
+                if (epName.isNotEmpty()) {
+                    epSampleText.append(' ').append(epName)
+                    val epLow = epName.lowercase(Locale.ROOT)
+                    if (RX_EPISODE_FILENAME_TV.containsMatchIn(epLow)) {
+                        episodeSignalsTv = true
+                    }
+                    inspected++
+                }
+            }
         }
         val metaText =
-            ("${item.genre ?: ""} ${item.tag ?: ""} ${item.remarks ?: ""} ${item.title ?: ""}")
+            ("${item.genre ?: ""} ${item.tag ?: ""} ${item.remarks ?: ""} ${item.title ?: ""} $epSampleText")
                 .lowercase(Locale.ROOT)
         val inferredSeason = TvSeriesScraper.inferVideoSeasonNumber(item)
         val mentionsMovie =
@@ -445,7 +463,7 @@ object TvTmdbArtworkClient {
                 RX_EPISODE_COUNT_META.matcher(metaText).matches()
         val kind =
             when {
-                epCount > 1 || inferredSeason > 0 -> KIND_TV
+                epCount > 1 || inferredSeason > 0 || episodeSignalsTv -> KIND_TV
                 mentionsMovie && !mentionsTv -> KIND_MOVIE
                 mentionsTv && !mentionsMovie -> KIND_TV
                 epCount == 1 && !likelyTvSeries -> KIND_MOVIE
@@ -604,6 +622,28 @@ object TvTmdbArtworkClient {
             combined.add(bilingualAlt)
             mergedAlts = combined
         }
+        var effectiveYear = cleanYear
+        if (parseYearInt(effectiveYear) == 0 && item != null) {
+            val yearSources = ArrayList<String>(4)
+            item.year?.let { yearSources.add(it) }
+            item.title?.let { yearSources.add(it) }
+            item.remarks?.let { yearSources.add(it) }
+            item.lines.firstOrNull()?.episodes?.firstOrNull()?.name?.let { yearSources.add(it) }
+            for (src in yearSources) {
+                val m = RX_EMBEDDED_YEAR.find(src)
+                if (m != null) {
+                    effectiveYear = m.groupValues[1]
+                    break
+                }
+            }
+        }
+        val strippedSeasonTitle = stripSeasonQualifier(cleanTitle).trim()
+        if (inferredSeason > 0 && strippedSeasonTitle.length >= 2 && strippedSeasonTitle != cleanTitle?.trim()) {
+            val combined = ArrayList<String>()
+            if (mergedAlts != null) combined.addAll(mergedAlts)
+            if (!combined.contains(strippedSeasonTitle)) combined.add(strippedSeasonTitle)
+            mergedAlts = combined
+        }
         val longRunning = hints.episodeCount >= 45 || isLongRunningTitle(cleanTitle)
         val metadata =
             resolveMetadataWithConfig(
@@ -611,7 +651,7 @@ object TvTmdbArtworkClient {
                 getApiBaseUrl(ctx),
                 getImageBaseUrl(ctx),
                 cleanTitle,
-                cleanYear,
+                effectiveYear,
                 likelyTvSeries,
                 mergedAlts,
                 hints.areaCode,

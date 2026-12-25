@@ -14,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -147,18 +148,25 @@ internal object KinoComposeSystemToolModals {
             orderedCodes.lastOrNull() ?: Int.MIN_VALUE
         }
 
+        var hostViewRef: android.view.View? = null
         val composeView = KinoComposeHostBridge.createComposeView(a) {
             val firstFocus = remember { FocusRequester() }
+            val anyFocused = remember { mutableStateOf(false) }
             val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIdx)
             LaunchedEffect(Unit) {
-                dialog.window?.decorView?.requestFocus()
                 if (itemsList.isNotEmpty()) {
                     runCatching { listState.scrollToItem(initialItemIdx) }
                 }
-                delay(28L)
-                runCatching { firstFocus.requestFocus() }
-                delay(80L)
-                runCatching { firstFocus.requestFocus() }
+                val retryDelays = longArrayOf(36L, 100L, 200L, 340L)
+                for (waitMs in retryDelays) {
+                    delay(waitMs)
+                    if (anyFocused.value) break
+                    runCatching {
+                        hostViewRef?.requestFocus()
+                        dialog.window?.decorView?.requestFocus()
+                        firstFocus.requestFocus()
+                    }
+                }
             }
             KinoComposePlaybackToolModals.ModalBackdrop(
                 onDismiss = {
@@ -178,6 +186,7 @@ internal object KinoComposeSystemToolModals {
                         .clip(cardShape)
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, cardShape)
+                        .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
                         .padding(
                             horizontal = if (isCompactConfirm) 28.dp else 24.dp,
                             vertical = if (isCompactConfirm) 24.dp else 22.dp,
@@ -227,6 +236,7 @@ internal object KinoComposeSystemToolModals {
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
                                 .clipToBounds(),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(itemsList) { idx, label ->
@@ -257,7 +267,9 @@ internal object KinoComposeSystemToolModals {
                     if (orderedCodes.isNotEmpty()) {
                         if (isCompactConfirm) Spacer(modifier = Modifier.height(4.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = if (isCompactConfirm) Arrangement.spacedBy(12.dp) else Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -281,11 +293,19 @@ internal object KinoComposeSystemToolModals {
                 }
             }
         }
+        hostViewRef = composeView
+        composeView.isFocusable = true
+        composeView.isFocusableInTouchMode = true
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dialog.setContentView(composeView)
+        dialog.setOnShowListener {
+            composeView.post {
+                composeView.requestFocus()
+            }
+        }
     }
 
     fun showNavCustomize(

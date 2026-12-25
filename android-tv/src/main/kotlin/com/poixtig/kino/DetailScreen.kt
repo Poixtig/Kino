@@ -833,6 +833,7 @@ internal object DetailScreen {
         @JvmField val seasonNumbers: List<Int>?,
         @JvmField val videosBySeason: Map<Int, Cms.Video>,
         @JvmField val labelsBySeason: Map<Int, String>,
+        @JvmField val isMovieSeries: Boolean = false,
     ) {
         fun count(): Int = seasonNumbers?.size ?: 0
     }
@@ -935,7 +936,100 @@ internal object DetailScreen {
             }
         }
         if (bySeason.size < 2) return null
-        return RelatedSeasons(curSeason, ArrayList(bySeason.keys), bySeason, labels)
+        return RelatedSeasons(curSeason, ArrayList(bySeason.keys), bySeason, labels, false)
+    }
+
+    private val RX_MOVIE_SEQUEL_SUFFIX = Pattern.compile(
+        "(?:[\s:：·\-—–]+)?(?:第\s*([0-9一二三四五六七八九十]+)\s*[部集]|[Pp]art\s*([0-9]+|[IVX]+)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(II|III|IV|VI|VII|VIII|IX))\s*$",
+    )
+    private val RX_MOVIE_SUBTITLE_SPLIT = Pattern.compile("[:：·—–]|\s+-\s+")
+
+    private fun parseMovieInstallment(title: String?): Pair<String, Int> {
+        if (title.isNullOrBlank()) return "" to 0
+        val clean = ImmersivePoster.stripBracketNoise(title).trim()
+        val m = RX_MOVIE_SEQUEL_SUFFIX.matcher(clean)
+        if (m.find()) {
+            val base = clean.substring(0, m.start()).trim().trimEnd(':', '：', '·', '-', '—', '–')
+            val numTok = (1..m.groupCount()).firstNotNullOfOrNull { g -> m.group(g)?.takeIf { it.isNotBlank() } } ?: ""
+            val num = when (numTok.uppercase(Locale.ROOT)) {
+                "1", "一", "I" -> 1
+                "2", "二", "Ⅱ", "II" -> 2
+                "3", "三", "Ⅲ", "III" -> 3
+                "4", "四", "Ⅳ", "IV" -> 4
+                "5", "五", "Ⅴ", "V" -> 5
+                "6", "六", "Ⅵ", "VI" -> 6
+                "7", "七", "Ⅶ", "VII" -> 7
+                "8", "八", "Ⅷ", "VIII" -> 8
+                "9", "九", "Ⅸ", "IX" -> 9
+                "10", "十", "X" -> 10
+                else -> numTok.toIntOrNull() ?: 0
+            }
+            if (base.length >= 2 && num > 0) return base to num
+        }
+        val subParts = RX_MOVIE_SUBTITLE_SPLIT.split(clean, 2)
+        if (subParts.size >= 2 && subParts[0].trim().length >= 2) {
+            return subParts[0].trim() to 0
+        }
+        return clean to 1
+    }
+
+    @JvmStatic
+    fun aggregateRelatedMovieSeries(
+        currentVideo: Cms.Video?,
+        candidates: List<Cms.Video>?,
+    ): RelatedSeasons? {
+        if (currentVideo?.title == null || candidates.isNullOrEmpty()) return null
+        val (rawBase, curNum) = parseMovieInstallment(currentVideo.title)
+        val baseKey = normalizeSeasonKey(rawBase)
+        if (baseKey.length < 2) return null
+
+        val matched = ArrayList<Pair<Cms.Video, Int>>()
+        val seenIds = HashSet<String>()
+        val curId = currentVideo.id ?: currentVideo.title
+        seenIds.add(curId)
+        matched.add(currentVideo to curNum)
+
+        for (cand in candidates) {
+            val cTitle = cand?.title?.trim() ?: continue
+            val cId = cand.id ?: cTitle
+            if (!seenIds.add(cId)) continue
+            val cMeta = MobileDetailScreen.parseSeasonMeta(cTitle)
+            if (cMeta.explicit) continue
+            val (cBase, cNum) = parseMovieInstallment(cTitle)
+            val cBaseKey = normalizeSeasonKey(cBase)
+            val cFullKey = normalizeSeasonKey(ImmersivePoster.stripBracketNoise(cTitle))
+            val sameFranchise =
+                cBaseKey == baseKey ||
+                    (baseKey.length >= 3 && (cFullKey == baseKey || cFullKey.startsWith(baseKey)))
+            if (!sameFranchise) continue
+            matched.add(cand to cNum)
+        }
+        if (matched.size < 2) return null
+
+        matched.sortWith(
+            compareBy<Pair<Cms.Video, Int>>(
+                { if (it.second > 0) it.second else 99 },
+                { TvTmdbArtworkClient.parseYearInt(it.first.year).let { y -> if (y > 0) y else 9999 } },
+                { it.first.title ?: "" },
+            )
+        )
+
+        val bySlot = TreeMap<Int, Cms.Video>()
+        val labels = TreeMap<Int, String>()
+        var curSlot = 1
+        matched.forEachIndexed { idx, (vid, partNum) ->
+            val slot = idx + 1
+            if (Objects.equals(vid.id, currentVideo.id)) curSlot = slot
+            val cleanTitle = ImmersivePoster.stripBracketNoise(vid.title).trim().ifEmpty { vid.title ?: "" }
+            val yr = TvTmdbArtworkClient.parseYearInt(vid.year)
+            val yrSuffix = if (yr in 1900..2100) "（${yr}）" else ""
+            val label =
+                if (partNum > 0) "第${partNum}部 · $cleanTitle$yrSuffix"
+                else "$cleanTitle$yrSuffix"
+            bySlot[slot] = vid
+            labels[slot] = label
+        }
+        return RelatedSeasons(curSlot, ArrayList(bySlot.keys), bySlot, labels, true)
     }
 
     @JvmStatic
@@ -949,10 +1043,11 @@ internal object DetailScreen {
         if (a == null || site == null || currentVideo == null || anchor == null || onFound == null) return
         if (TvCuratedHome.isCuratedSite(site) || "cast" == site.key) return
         val curMeta = MobileDetailScreen.parseSeasonMeta(currentVideo.title)
-        if (!curMeta.explicit && !ImmersivePoster.likelySeries(currentVideo)) return
-        val baseTitle = curMeta.baseTitle?.trim() ?: ""
+        val isTvSeries = curMeta.explicit || ImmersivePoster.likelySeries(currentVideo)
+        val (movieBase, _) = parseMovieInstallment(currentVideo.title)
+        val baseTitle = if (isTvSeries) (curMeta.baseTitle?.trim() ?: "") else movieBase.trim()
         val baseKey = normalizeSeasonKey(baseTitle)
-        if (baseKey.isEmpty()) return
+        if (baseKey.length < 2) return
         val mainPrefix = extractMainSeriesPrefix(baseTitle)
         val ticket = a.generation
         val searchScope = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
@@ -972,12 +1067,16 @@ internal object DetailScreen {
                         }
                         if (combined.isEmpty()) return@submitPage
 
-                        var tmdbSpans: List<TvTmdbArtworkClient.SeasonSpan> = Collections.emptyList()
-                        if (TvTmdbArtworkClient.hasValidApiKey(a)) {
-                            val art = TvTmdbArtworkClient.resolveArtwork(a, currentVideo, primaryQuery, currentVideo.year, true, null)
-                            if (art?.seasonSpans != null) tmdbSpans = art.seasonSpans
-                        }
-                        val result = aggregateRelatedSeasons(currentVideo, combined, tmdbSpans) ?: return@submitPage
+                        val result = if (isTvSeries) {
+                            var tmdbSpans: List<TvTmdbArtworkClient.SeasonSpan> = Collections.emptyList()
+                            if (TvTmdbArtworkClient.hasValidApiKey(a)) {
+                                val art = TvTmdbArtworkClient.resolveArtwork(a, currentVideo, primaryQuery, currentVideo.year, true, null)
+                                if (art?.seasonSpans != null) tmdbSpans = art.seasonSpans
+                            }
+                            aggregateRelatedSeasons(currentVideo, combined, tmdbSpans)
+                        } else {
+                            aggregateRelatedMovieSeries(currentVideo, combined)
+                        } ?: return@submitPage
                         a.ui.post {
                             if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@post
                             try {
@@ -1014,7 +1113,7 @@ internal object DetailScreen {
         }
         AppDialog.Builder(a)
             .wrapChoices()
-            .setTitle("选择季数")
+            .setTitle(if (seasons.isMovieSeries) "同源系列影片" else "选择季数")
             .setSingleChoiceItems(items, activeIdx) { _, which ->
                 if (which < 0 || which >= nums.size) return@setSingleChoiceItems
                 val sNum = nums[which]

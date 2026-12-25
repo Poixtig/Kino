@@ -185,7 +185,7 @@ internal class KinoDetailStateController(
         }
         val cleanGenre = formatCleanGenres(v.genre)
         if (cleanGenre.isNotBlank()) factParts.add(cleanGenre)
-        if (host.detectedSeasonCount > 1) factParts.add("共 ${host.detectedSeasonCount} 季")
+        if (host.detectedSeasonCount > 1) factParts.add(if (host.detectedIsMovieSeries) "同源 ${host.detectedSeasonCount} 部" else "共 ${host.detectedSeasonCount} 季")
         val factLine = factParts.joinToString(" · ")
 
         val activeLineIdx = host.activeInlineLineIdx.coerceIn(0, max(0, v.lines.size - 1))
@@ -331,6 +331,7 @@ internal class KinoDetailStateController(
             playEnabled = isPlayEnabled(),
             isFavorite = isFavoriteState(),
             showSeasonsBtn = host.detectedSeasonCount > 1,
+            seasonsBtnLabel = if (host.detectedIsMovieSeries) "系列合集" else "切换季数",
             showScrapeBtn = true,
             showAllSourceBtn = true,
             sources = srcItems,

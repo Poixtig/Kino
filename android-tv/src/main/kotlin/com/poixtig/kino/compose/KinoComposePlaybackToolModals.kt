@@ -984,8 +984,8 @@ internal object KinoComposePlaybackToolModals {
         var focused by remember { mutableStateOf(false) }
         val shape = RoundedCornerShape(999.dp)
         val scale by animateFloatAsState(
-            targetValue = if (focused) 1.04f else 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            targetValue = if (focused) 1.02f else 1f,
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
             label = "modalPillScale",
         )
         val bg = when {
@@ -1041,7 +1041,7 @@ internal object KinoComposePlaybackToolModals {
         var focused by remember { mutableStateOf(false) }
         val shape = RoundedCornerShape(14.dp)
         val scale by animateFloatAsState(
-            targetValue = if (focused) 1.018f else 1f,
+            targetValue = if (focused) 1.0f else 1f,
             animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
             label = "modalRowScale",
         )

@@ -13,6 +13,47 @@ import org.json.JSONObject
 internal object KinoTmdbSearchScorer {
 
     private val ISO_LANG_REGEX = Regex("[a-z]{2,3}")
+    private val SEQUEL_NUM_REGEX = Regex("(?:第\s*([2-9一二三四五六七八九])\s*[部集]|part\s*([2-9]|ii|iii|iv|v|vi|vii|viii|ix)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(?:\s|[:：·\-])(ii|iii|iv|vi|vii|viii|ix))\s*$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_VIII = Regex("(?:part)?viii$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_VII = Regex("(?:part)?vii$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_III = Regex("(?:part)?iii$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_II = Regex("(?:part)?ii$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_IV = Regex("(?:part)?iv$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_VI = Regex("(?:part)?vi$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_IX = Regex("(?:part)?ix$", RegexOption.IGNORE_CASE)
+
+    private fun extractSequelNumber(raw: String?): Int {
+        if (raw.isNullOrBlank()) return 0
+        val clean = raw.trim()
+        val m = SEQUEL_NUM_REGEX.find(clean) ?: return 0
+        val tok = (1..m.groupValues.lastIndex).firstNotNullOfOrNull { g -> m.groupValues[g].takeIf { it.isNotBlank() } } ?: return 0
+        return when (tok.uppercase(Locale.ROOT)) {
+            "2", "二", "Ⅱ", "II" -> 2
+            "3", "三", "Ⅲ", "III" -> 3
+            "4", "四", "Ⅳ", "IV" -> 4
+            "5", "五", "Ⅴ", "V" -> 5
+            "6", "六", "Ⅵ", "VI" -> 6
+            "7", "七", "Ⅶ", "VII" -> 7
+            "8", "八", "Ⅷ", "VIII" -> 8
+            "9", "九", "Ⅸ", "IX" -> 9
+            else -> tok.toIntOrNull() ?: 0
+        }
+    }
+
+    private fun normalizeSequelDigits(raw: String): String {
+        if (raw.isEmpty()) return raw
+        return raw
+            .replace("Ⅱ", "2").replace("Ⅲ", "3").replace("Ⅳ", "4")
+            .replace("Ⅴ", "5").replace("Ⅵ", "6").replace("Ⅶ", "7")
+            .replace("Ⅷ", "8").replace("Ⅸ", "9")
+            .replace(RX_SEQ_VIII, "8")
+            .replace(RX_SEQ_VII, "7")
+            .replace(RX_SEQ_III, "3")
+            .replace(RX_SEQ_II, "2")
+            .replace(RX_SEQ_IV, "4")
+            .replace(RX_SEQ_VI, "6")
+            .replace(RX_SEQ_IX, "9")
+    }
 
     /**
      * CJK / alphanumeric 2-character shingle Dice similarity (0..100).
@@ -134,6 +175,8 @@ internal object KinoTmdbSearchScorer {
             val targetHasCjk = TvTmdbArtworkClient.containsCjk(targetTitle)
             val targetIsSequel =
                 TvTmdbArtworkClient.hasSequelOrSeasonQualifier(targetTitle) || targetSeason >= 2
+            val targetSequelNum = extractSequelNumber(targetTitle)
+            val normTargetSeq = normalizeSequelDigits(normTarget)
             val wantYear = TvTmdbArtworkClient.parseYearInt(targetYear)
 
             var bestType = ""
@@ -170,9 +213,20 @@ internal object KinoTmdbSearchScorer {
                 val normOrigBase = ImmersivePoster.normalizeForStrictCompare(
                     TvTmdbArtworkClient.stripSeasonQualifier(origName)
                 )
+                val candSequelNum = maxOf(extractSequelNumber(name), extractSequelNumber(origName))
+                if (targetSequelNum >= 2 && candSequelNum >= 2 && targetSequelNum != candSequelNum) {
+                    continue
+                }
+                val normNameSeq = normalizeSequelDigits(normName)
+                val normOrigSeq = normalizeSequelDigits(normOrig)
+                val crossScriptCandidate =
+                    targetHasCjk &&
+                        !TvTmdbArtworkClient.containsCjk(name) &&
+                        !TvTmdbArtworkClient.containsCjk(origName)
                 val nameHead = TvTmdbArtworkClient.extractMainTitleHead(name)
                 val distinctMainHeads =
-                    targetHead.length >= 2 &&
+                    !crossScriptCandidate &&
+                        targetHead.length >= 2 &&
                         nameHead.length >= 2 &&
                         targetHead != nameHead &&
                         !targetHead.contains(nameHead) &&
@@ -181,7 +235,7 @@ internal object KinoTmdbSearchScorer {
 
                 var score = 0
                 var matchedViaBaseTitle = false
-                if (normTarget.isNotEmpty() && (normTarget == normName || normTarget == normOrig)) {
+                if (normTarget.isNotEmpty() && (normTarget == normName || normTarget == normOrig || (normTargetSeq.isNotEmpty() && (normTargetSeq == normNameSeq || normTargetSeq == normOrigSeq)))) {
                     score += 120
                 } else if (normAlt.isNotEmpty() && (normAlt == normName || normAlt == normOrig)) {
                     score += 95
@@ -237,9 +291,9 @@ internal object KinoTmdbSearchScorer {
                     if (sim >= 62) {
                         score += if (sim >= 75) 85 else 70
                         matchedViaBaseTitle = normBase != normTarget
-                    } else if (i == 0 &&
-                        !distinctMainHeads &&
-                        item.optString("backdrop_path", "").trim().isNotEmpty()
+                    } else if (i < 5 &&
+                        (item.optString("backdrop_path", "").trim().isNotEmpty() ||
+                            item.optString("poster_path", "").trim().isNotEmpty())
                     ) {
                         val candDate =
                             if (isTv) item.optString("first_air_date", "") else item.optString("release_date", "")
@@ -257,24 +311,32 @@ internal object KinoTmdbSearchScorer {
                                 (explicitKind == TvTmdbArtworkClient.KIND_TV || likelyTvSeries)
                         val longRunYearOk = isTv &&
                             targetAllowsTv &&
-                            (longRunningHint || targetIsSequel) &&
                             wantYear > 0 &&
                             candYear > 0 &&
                             wantYear >= candYear &&
-                            (longRunningHint || (wantYear - candYear) <= 10)
+                            (longRunningHint || (wantYear - candYear) <= 12)
                         val yearVerified =
                             (wantYear > 0 && candYear > 0 && abs(wantYear - candYear) <= 1) ||
                                 longRunYearOk ||
                                 (wantYear == 0 && (results.length() == 1 || voteCount >= 40))
-                        val nonCjkHit = results.length() <= 3 &&
-                            targetHasCjk &&
-                            !TvTmdbArtworkClient.containsCjk(name) &&
-                            !TvTmdbArtworkClient.containsCjk(origName)
-                        val wellKnownCjkAlias = typeAligned && areaOk && voteCount >= 40
-                        if (!yearVerified || (!nonCjkHit && !wellKnownCjkAlias)) {
+                        val nonCjkHit = crossScriptCandidate &&
+                            ((typeAligned && voteCount >= 50) || (i == 0 && results.length() <= 3))
+                        val sequelAliasAligned =
+                            i == 0 &&
+                                targetSequelNum >= 2 &&
+                                candSequelNum == targetSequelNum &&
+                                typeAligned &&
+                                voteCount >= 20
+                        val wellKnownCjkAlias =
+                            i == 0 &&
+                                typeAligned &&
+                                areaOk &&
+                                voteCount >= 40 &&
+                                (!distinctMainHeads || sequelAliasAligned || (wantYear > 0 && candYear > 0 && abs(wantYear - candYear) <= 1))
+                        if (!yearVerified || (!nonCjkHit && !wellKnownCjkAlias && !sequelAliasAligned)) {
                             continue
                         }
-                        score += 65
+                        score += if (i == 0) 72 else 64
                     } else {
                         continue
                     }
@@ -314,9 +376,23 @@ internal object KinoTmdbSearchScorer {
                     TvTmdbArtworkClient.KIND_MOVIE -> score += if (!isTv) 45 else -55
                     TvTmdbArtworkClient.KIND_TV -> score += if (isTv) 45 else -55
                     else -> {
-                        if (likelyTvSeries && isTv) score += 18
-                        else if (!likelyTvSeries && !isTv) score += 18
+                        if (likelyTvSeries) {
+                            score += if (isTv) 32 else -22
+                        } else {
+                            score += if (!isTv) 20 else -10
+                        }
                     }
+                }
+                val itemVotes = item.optInt("vote_count", 0)
+                score += when {
+                    itemVotes >= 1000 -> 18
+                    itemVotes >= 200 -> 12
+                    itemVotes >= 50 -> 6
+                    else -> 0
+                }
+                if (wantYear == 0 && itemYear > 0) {
+                    if (itemYear >= 2018) score += 10
+                    else if (itemYear <= 1995 && itemVotes < 500) score -= 6
                 }
                 if (animationPreference != TvTmdbArtworkClient.ANIM_UNKNOWN) {
                     val genreIds = item.optJSONArray("genre_ids")

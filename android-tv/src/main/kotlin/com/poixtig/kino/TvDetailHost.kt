@@ -717,8 +717,9 @@ object TvDetailHost {
         if (a == null || site == null || video == null || ui == null) return
         ui.setSeasonsAction(null, null)
         DetailScreen.discoverTvRelatedSeasons(a, site, video, ui.view) { seasons ->
-            ui.setDetectedSeasonCount(seasons.count())
-            ui.setSeasonsAction("☰ 选季 · 共 ${seasons.count()} 季") {
+            ui.setDetectedSeasonCount(seasons.count(), seasons.isMovieSeries)
+            val btnText = if (seasons.isMovieSeries) "☰ 系列 · 共 ${seasons.count()} 部" else "☰ 选季 · 共 ${seasons.count()} 季"
+            ui.setSeasonsAction(btnText) {
                 DetailScreen.showTvSeasonsPopup(a, site, video, seasons, false)
             }
         }

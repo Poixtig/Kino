@@ -193,6 +193,7 @@ internal class TvDetailScreen(
     @JvmField var onLineStateChanged: Runnable? = null
     @JvmField var officialDetails: ImmersivePoster.SubjectDetails? = null
     @JvmField var detectedSeasonCount: Int = 0
+    @JvmField var detectedIsMovieSeries: Boolean = false
     @JvmField var resolvedDouban: Double = 0.0
     @JvmField var resolvedRt: Int = -1
     @JvmField var resolvedImdb: Double = 0.0
@@ -1924,10 +1925,15 @@ internal class TvDetailScreen(
         wireWorkbenchFocusLinks()
     }
 
-    fun setDetectedSeasonCount(seasons: Int) {
+    fun setDetectedSeasonCount(seasons: Int, isMovieSeries: Boolean = false) {
+        val changed = detectedIsMovieSeries != isMovieSeries || seasons > detectedSeasonCount
+        detectedIsMovieSeries = isMovieSeries
         if (seasons > detectedSeasonCount) {
             detectedSeasonCount = seasons
             rebuildNameplateBadges()
+        }
+        if (changed && composeBridge.isMounted()) {
+            composeBridge.sync()
         }
     }
 

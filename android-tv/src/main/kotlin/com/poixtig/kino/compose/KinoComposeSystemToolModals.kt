@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -139,14 +140,25 @@ internal object KinoComposeSystemToolModals {
         val itemsList = spec.labels?.map { it.orEmpty() } ?: emptyList()
         val orderedCodes = listOf(-2, -3, -1).filter { spec.buttons.containsKey(it) && !spec.buttons[it].isNullOrBlank() }
 
+        val initialItemIdx = if (spec.selected in itemsList.indices) spec.selected else 0
+        val focusBtnCode = if (spec.defaultFocusButton in orderedCodes) {
+            spec.defaultFocusButton
+        } else {
+            orderedCodes.lastOrNull() ?: Int.MIN_VALUE
+        }
+
         val composeView = KinoComposeHostBridge.createComposeView(a) {
             val firstFocus = remember { FocusRequester() }
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIdx)
             LaunchedEffect(Unit) {
-                delay(36L)
-                try {
-                    firstFocus.requestFocus()
-                } catch (_: Throwable) {
+                dialog.window?.decorView?.requestFocus()
+                if (itemsList.isNotEmpty()) {
+                    runCatching { listState.scrollToItem(initialItemIdx) }
                 }
+                delay(28L)
+                runCatching { firstFocus.requestFocus() }
+                delay(80L)
+                runCatching { firstFocus.requestFocus() }
             }
             KinoComposePlaybackToolModals.ModalBackdrop(
                 onDismiss = {
@@ -154,27 +166,31 @@ internal object KinoComposeSystemToolModals {
                     if (dialog.isShowing) dialog.dismiss()
                 },
             ) {
-                val isCompactConfirm = itemsList.isEmpty() && !spec.wide && (spec.message?.length ?: 0) <= 90
+                val isCompactConfirm = itemsList.isEmpty() && !spec.wide && (spec.message?.length ?: 0) <= 100
+                val cardShape = RoundedCornerShape(if (isCompactConfirm) 24.dp else 22.dp)
                 Column(
                     modifier = Modifier
                         .widthIn(
-                            min = if (isCompactConfirm) 336.dp else 440.dp,
-                            max = if (isCompactConfirm) 412.dp else if (spec.wide) 740.dp else 560.dp,
+                            min = if (isCompactConfirm) 340.dp else 440.dp,
+                            max = if (isCompactConfirm) 384.dp else if (spec.wide) 740.dp else 540.dp,
                         )
                         .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xF4121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
-                        .padding(horizontal = if (isCompactConfirm) 28.dp else 24.dp, vertical = 22.dp),
+                        .clip(cardShape)
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, cardShape)
+                        .padding(
+                            horizontal = if (isCompactConfirm) 28.dp else 24.dp,
+                            vertical = if (isCompactConfirm) 24.dp else 22.dp,
+                        ),
                     horizontalAlignment = if (isCompactConfirm) Alignment.CenterHorizontally else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactConfirm) 14.dp else 12.dp),
                 ) {
                     if (!spec.title.isNullOrBlank()) {
                         BasicText(
                             text = spec.title.orEmpty(),
                             style = TextStyle(
                                 color = Color.White,
-                                fontSize = if (isCompactConfirm) 19.sp else 20.sp,
+                                fontSize = if (isCompactConfirm) 20.sp else 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = if (isCompactConfirm) TextAlign.Center else TextAlign.Start,
                             ),
@@ -194,7 +210,7 @@ internal object KinoComposeSystemToolModals {
                             BasicText(
                                 text = spec.message.orEmpty(),
                                 style = TextStyle(
-                                    color = Color(0xFFCED7E6),
+                                    color = Color(0xFFDDE3EE),
                                     fontSize = 14.5.sp,
                                     lineHeight = 22.sp,
                                     textAlign = if (isCompactConfirm) TextAlign.Center else TextAlign.Start,
@@ -206,6 +222,7 @@ internal object KinoComposeSystemToolModals {
                     if (itemsList.isNotEmpty()) {
                         val hasButtons = orderedCodes.isNotEmpty()
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
@@ -213,7 +230,7 @@ internal object KinoComposeSystemToolModals {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(itemsList) { idx, label ->
-                                val isInitial = if (spec.selected in itemsList.indices) idx == spec.selected else idx == 0
+                                val isInitial = idx == initialItemIdx
                                 val isFirst = idx == 0
                                 val isLast = idx == itemsList.lastIndex
                                 KinoComposePlaybackToolModals.ModalListRow(
@@ -241,20 +258,18 @@ internal object KinoComposeSystemToolModals {
                         if (isCompactConfirm) Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (isCompactConfirm) Arrangement.Center else Arrangement.End,
+                            horizontalArrangement = if (isCompactConfirm) Arrangement.spacedBy(12.dp) else Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             orderedCodes.forEachIndexed { idx, code ->
-                                if (idx > 0) Spacer(modifier = Modifier.width(10.dp))
+                                if (!isCompactConfirm && idx > 0) Spacer(modifier = Modifier.width(10.dp))
                                 val label = spec.buttons[code].orEmpty()
-                                val shouldFocus = itemsList.isEmpty() && (
-                                    (spec.defaultFocusButton == code) ||
-                                        (spec.defaultFocusButton == 0 && idx == orderedCodes.lastIndex)
-                                    )
+                                val shouldFocus = itemsList.isEmpty() && code == focusBtnCode
+                                val baseBtnMod = if (isCompactConfirm) Modifier.weight(1f).height(42.dp) else Modifier
                                 KinoComposePlaybackToolModals.ModalPillButton(
                                     text = label,
                                     primary = code == -1,
-                                    modifier = if (shouldFocus) Modifier.focusRequester(firstFocus) else Modifier,
+                                    modifier = if (shouldFocus) baseBtnMod.focusRequester(firstFocus) else baseBtnMod,
                                     onClick = {
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.callbacks[code]?.onClick(dialog, code)
@@ -309,7 +324,7 @@ internal object KinoComposeSystemToolModals {
                         .fillMaxHeight(0.82f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF2121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -429,7 +444,7 @@ internal object KinoComposeSystemToolModals {
                         .widthIn(min = 660.dp, max = 820.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF2121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -617,7 +632,7 @@ internal object KinoComposeSystemToolModals {
                     modifier = Modifier
                         .width(420.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF4121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

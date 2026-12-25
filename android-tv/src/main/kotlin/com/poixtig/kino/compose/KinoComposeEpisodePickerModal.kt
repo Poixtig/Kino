@@ -219,8 +219,8 @@ private fun EpisodePickerModalContent(
                 .widthIn(min = 480.dp, max = 760.dp)
                 .heightIn(max = maxPanelH)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF5111520))
-                .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

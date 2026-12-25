@@ -663,9 +663,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             }
         link(
             if (rel != null) {
-                if (updates.ready()) "立即安装新版 ${rel.version}" else "下载并更新至 ${rel.version}"
+                if (updates.ready()) "软件更新 · 立即安装 ${rel.version}" else "软件更新 · 新版 ${rel.version}"
             } else {
-                "检查软件更新"
+                "软件更新"
             },
             statusDetail,
             "settings-update-action",
@@ -677,7 +677,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 open { UpdateScreen(a).show() }
             } else {
                 updates.check(true)
-                a.toast("正在检查软件新版…")
                 open { UpdateScreen(a).show() }
             }
         }
@@ -708,9 +707,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             link("崩溃日志与问题反馈", crashSub, "settings-crash-feedback") {
                 CrashReportDialog.show(a, true)
             }
-        }
-        link("打开完整软件更新中心", "查看更新通道、版本信息、下载进度与安装包校验", "settings-update-full") {
-            open { UpdateScreen(a).show() }
         }
         a.paragraph(
             "版本 $installed。本产品仅为播放与内容管理工具，不含任何影视资源；内容与配置请自行合法获取。",

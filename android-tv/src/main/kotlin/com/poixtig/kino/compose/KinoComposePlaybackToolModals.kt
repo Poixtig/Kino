@@ -8,6 +8,8 @@ import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -227,7 +230,7 @@ internal object KinoComposePlaybackToolModals {
                     .fillMaxHeight(0.84f)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xF2121722))
-                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                    .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -462,7 +465,7 @@ internal object KinoComposePlaybackToolModals {
                         .fillMaxHeight(0.78f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF2121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -621,7 +624,7 @@ internal object KinoComposePlaybackToolModals {
                         .fillMaxHeight(0.84f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF2121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -752,7 +755,7 @@ internal object KinoComposePlaybackToolModals {
                         .fillMaxHeight(0.82f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(Color(0xF2121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -954,7 +957,7 @@ internal object KinoComposePlaybackToolModals {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x9906080E))
+                .background(KinoComposeTokens.LiquidGlassScrim)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onDismiss()
@@ -980,32 +983,41 @@ internal object KinoComposePlaybackToolModals {
     ) {
         var focused by remember { mutableStateOf(false) }
         val shape = RoundedCornerShape(999.dp)
+        val scale by animateFloatAsState(
+            targetValue = if (focused) 1.04f else 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            label = "modalPillScale",
+        )
         val bg = when {
             focused && danger -> Color(0xFFD84A4A)
-            focused -> Color(0xFFF2F5FA)
-            primary -> Color(0x38EFF4FF)
+            focused -> Color(0xFFF4F6FA)
+            primary -> KinoComposeTokens.LiquidGlassButtonPrimary
             selected -> Color(0x33FFFFFF)
             danger -> Color(0x2AD84A4A)
-            else -> Color(0x1AFFFFFF)
+            else -> KinoComposeTokens.LiquidGlassButtonRest
         }
         val fg = when {
             focused && danger -> Color.White
             focused -> Color(0xFF0C1018)
             danger -> Color(0xFFFFB2B2)
-            else -> Color(0xFFEDF2FA)
+            else -> Color(0xFFF2F5FA)
         }
         Box(
             modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(shape)
                 .background(bg)
                 .border(
                     width = if (focused || selected) 1.5.dp else 1.dp,
-                    color = if (focused) Color.White else if (selected) Color(0x88FFFFFF) else Color(0x28FFFFFF),
+                    color = if (focused) Color.White else if (selected) Color(0x88FFFFFF) else Color(0x38FFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(onClick = onClick)
-                .padding(horizontal = 15.dp, vertical = 8.dp),
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
@@ -1027,21 +1039,30 @@ internal object KinoComposePlaybackToolModals {
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
-        val shape = RoundedCornerShape(12.dp)
+        val shape = RoundedCornerShape(14.dp)
+        val scale by animateFloatAsState(
+            targetValue = if (focused) 1.018f else 1f,
+            animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
+            label = "modalRowScale",
+        )
         Row(
             modifier = modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(shape)
                 .background(
                     when {
-                        focused -> Color(0xFFF2F5FA)
-                        selected -> Color(0x2AFFFFFF)
-                        else -> Color(0x16FFFFFF)
+                        focused -> Color(0xFFF4F6FA)
+                        selected -> Color(0x32FFFFFF)
+                        else -> Color(0x1EFFFFFF)
                     },
                 )
                 .border(
                     width = if (focused) 1.5.dp else 1.dp,
-                    color = if (focused) Color.White else Color(0x22FFFFFF),
+                    color = if (focused) Color.White else if (selected) Color(0x55FFFFFF) else Color(0x2EFFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged {

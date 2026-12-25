@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -71,6 +72,30 @@ internal object KinoComposeTokens {
     val CinemaGold = Color(0xFFFFD84A)
 
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))
+
+    // Apple TV Liquid Glass translucent surfaces & specular rim
+    val LiquidGlassScrim = Color(0x52090D16)
+    val LiquidGlassPanelBrush: Brush = Brush.verticalGradient(
+        listOf(
+            Color(0xD4272F3E),
+            Color(0xC419202D),
+        ),
+    )
+    val LiquidGlassNavBrush: Brush = Brush.verticalGradient(
+        listOf(
+            Color(0xC22C3545),
+            Color(0xAD1B2230),
+        ),
+    )
+    val LiquidGlassBorderBrush: Brush = Brush.verticalGradient(
+        listOf(
+            Color(0x6EFFFFFF),
+            Color(0x28FFFFFF),
+            Color(0x16FFFFFF),
+        ),
+    )
+    val LiquidGlassButtonRest = Color(0x26FFFFFF)
+    val LiquidGlassButtonPrimary = Color(0x3DFFFFFF)
 
     val TabularTitle = TextStyle(
         fontSize = 20.sp,
@@ -144,17 +169,17 @@ internal fun TvObsidianFocusSurface(
     val targetBorder = if (activeFocus) KinoComposeTokens.FocusRimWhite else restStroke
     val scale by animateFloatAsState(
         targetValue = if (activeFocus) focusScale else 1f,
-        animationSpec = tween(durationMillis = 130, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "surfaceScale",
     )
     val bgColor by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "surfaceBg",
     )
     val borderColor by animateColorAsState(
         targetValue = targetBorder,
-        animationSpec = tween(durationMillis = 130),
+        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "surfaceBorder",
     )
     val borderWidth = if (activeFocus) 2.dp else 1.dp

@@ -262,6 +262,8 @@ object PlaybackController {
         quiet: Boolean = false,
     ) {
         if (s == null || v == null || ep == null) return
+        // Clear any stale ISO/stage banner immediately so non-ISO streams never flash ISO loading text.
+        KinoPlaybackStageTracker.reset()
         PlaybackResolver.resolvePlayer(a, s, v, line, ep, quiet)
     }
 
@@ -2297,6 +2299,7 @@ object PlaybackController {
     @JvmStatic
     @JvmOverloads
     fun releasePlayer(a: MainActivity, preserveDanmuScope: Boolean = false) {
+        KinoPlaybackStageTracker.reset()
         KinoPlaybackEntryAndTeardown.releasePlayer(a, preserveDanmuScope)
     }
 

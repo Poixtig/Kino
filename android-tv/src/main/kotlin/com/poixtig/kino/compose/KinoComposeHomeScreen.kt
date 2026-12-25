@@ -263,37 +263,55 @@ internal fun KinoComposeHomeScreen(
         (if (state.errorDetail.isNotBlank()) 1 else 0) +
         (if (state.statusText.isNotBlank() && state.libraryVideos.isEmpty() && !state.loading) 1 else 0)
 
-    // Exact scroll + focus restoration when returning from Detail/Playback or clicking Library categories/filters
+    // Guard flag so Hero CTA onFocused never hijacks scroll while restoring focus to a lower card
+    var isRestoringFocus by remember { mutableStateOf(false) }
+
+    // Exact, zero-bounce scroll + focus restoration when returning from Detail/Playback
     LaunchedEffect(state.restoreFocusSerial) {
         if (state.restoreFocusSerial > 0) {
-            val savedKey = state.lastFocusedKey
-            if (savedKey.startsWith("lib-")) {
-                val parts = savedKey.split("-")
-                val rowIdx = if (parts.size >= 4) parts[parts.size - 2].toIntOrNull() else null
-                val targetIndex = if (rowIdx != null && rowIdx >= 0) {
-                    (libraryRowsStartIndex + rowIdx).coerceAtLeast(libraryWorkbenchIndex)
-                } else {
-                    libraryWorkbenchIndex
-                }
-                runCatching { listState.scrollToItem(targetIndex) }
-                delay(45L)
-            } else if (savedKey.startsWith("cat-") || savedKey.startsWith("flt-")) {
-                runCatching { listState.scrollToItem(libraryWorkbenchIndex) }
-                delay(45L)
-            }
-            var restored = focusRegistry[savedKey]?.let { req ->
-                runCatching { req.requestFocus(); true }.getOrDefault(false)
-            } ?: false
-            if (!restored) {
-                delay(55L)
-                restored = focusRegistry[savedKey]?.let { req ->
+            isRestoringFocus = true
+            try {
+                val savedKey = state.lastFocusedKey
+                // Fast path: if the exact target card is already composed in the retained LazyColumn,
+                // focus it immediately on frame 0 without scrolling or bouncing!
+                var restored = focusRegistry[savedKey]?.let { req ->
                     runCatching { req.requestFocus(); true }.getOrDefault(false)
                 } ?: false
-            }
-            if (!restored && savedKey.startsWith("lib-")) {
-                runCatching { sourceBtnRequester.requestFocus() }
-            } else if (!restored && savedKey == "hero-cta") {
-                runCatching { heroCtaRequester.requestFocus() }
+                if (!restored) {
+                    if (savedKey.startsWith("lib-")) {
+                        val parts = savedKey.split("-")
+                        val rowIdx = if (parts.size >= 4) parts[parts.size - 2].toIntOrNull() else null
+                        val targetIndex = if (rowIdx != null && rowIdx >= 0) {
+                            (libraryRowsStartIndex + rowIdx).coerceAtLeast(libraryWorkbenchIndex)
+                        } else {
+                            libraryWorkbenchIndex
+                        }
+                        runCatching { listState.scrollToItem(targetIndex) }
+                        delay(28L)
+                    } else if (savedKey.startsWith("cat-") || savedKey.startsWith("flt-")) {
+                        runCatching { listState.scrollToItem(libraryWorkbenchIndex) }
+                        delay(28L)
+                    } else if (savedKey == "hero-cta") {
+                        runCatching { listState.scrollToItem(0, 0) }
+                        delay(24L)
+                    }
+                    restored = focusRegistry[savedKey]?.let { req ->
+                        runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    } ?: false
+                }
+                if (!restored) {
+                    delay(48L)
+                    restored = focusRegistry[savedKey]?.let { req ->
+                        runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    } ?: false
+                }
+                if (!restored && savedKey.startsWith("lib-")) {
+                    runCatching { sourceBtnRequester.requestFocus() }
+                } else if (!restored && savedKey == "hero-cta") {
+                    runCatching { heroCtaRequester.requestFocus() }
+                }
+            } finally {
+                isRestoringFocus = false
             }
         }
     }
@@ -325,7 +343,7 @@ internal fun KinoComposeHomeScreen(
         val heroViewportHeight = maxHeight.coerceAtLeast(480.dp)
         // Keep the Hero text/CTA stage sized so Row 1 ("继续观看 / 热门剧集") sits right below
         // without scrolling the Hero ClearLogo/title off the top edge when pressing Down.
-        val heroStageHeight = (maxHeight * 0.56f).coerceIn(288.dp, 360.dp)
+        val heroStageHeight = (maxHeight * 0.52f).coerceIn(272.dp, 332.dp)
         // Full-bleed root-level Official 16:9 Cinema Hero Backdrop filling the entire TV viewport
         if (!state.privateMode && activeHeroVideo != null) {
             Box(
@@ -591,9 +609,11 @@ internal fun KinoComposeHomeScreen(
                                     focusScale = 1.035f,
                                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 11.dp),
                                     onFocused = {
-                                        notifyFocus("hero-cta")
-                                        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                                            coroutineScope.launch { listState.animateScrollToItem(0, 0) }
+                                        if (!isRestoringFocus) {
+                                            notifyFocus("hero-cta")
+                                            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                                                coroutineScope.launch { listState.animateScrollToItem(0, 0) }
+                                            }
                                         }
                                     },
                                     modifier = Modifier.onPreviewKeyEvent { ev ->
@@ -677,7 +697,22 @@ internal fun KinoComposeHomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = leftPad, end = rightPad),
+                            .padding(start = leftPad, end = rightPad)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown &&
+                                    ev.key == Key.DirectionUp &&
+                                    hasHeroItem
+                                ) {
+                                    coroutineScope.launch {
+                                        listState.animateScrollToItem(0, 0)
+                                        delay(24L)
+                                        runCatching { heroCtaRequester.requestFocus() }
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalAlignment = Alignment.Top,
                     ) {

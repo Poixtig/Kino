@@ -1312,6 +1312,16 @@ object TvDetailHost {
         val initialVideo = ready ?: listing
         mergeListingFallback(initialVideo, listing)
         PlaybackController.clearMismatchedHistoryMigration(a, site, initialVideo)
+        a.historyFallbackBookmark?.let { fb ->
+            val fbTitle = fb.title?.trim().orEmpty()
+            val curTitle = initialVideo.title.trim()
+            if (fbTitle.isNotEmpty() && curTitle.isNotEmpty() &&
+                !fbTitle.equals(curTitle, ignoreCase = true) &&
+                fb.id != initialVideo.id
+            ) {
+                a.historyFallbackBookmark = null
+            }
+        }
         val savedOv = SeriesScrapeStore.load(a, site.key, initialVideo.id, initialVideo.title)
         if (savedOv != null) {
             TvSeriesScrapeDialog.applyOverrideToVideo(initialVideo, savedOv)
@@ -1981,6 +1991,8 @@ object TvDetailHost {
                 contextRef[0].matches(a.config, a.privateMode, a.engineEpoch)
         }
 
+        // Always clear stale fallback bookmark from any previous video when opening a new curated detail
+        a.historyFallbackBookmark = null
         val activeSite = arrayOf(TvCuratedHome.curatedSite())
         val activeVideo = arrayOf(curated)
         val activeBookmark = arrayOfNulls<WatchHistory.Entry>(1)

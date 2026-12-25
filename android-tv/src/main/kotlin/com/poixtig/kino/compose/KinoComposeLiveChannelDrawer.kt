@@ -507,7 +507,7 @@ private fun LiveChannelRow(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (focused) Color(0xFF0284C7) else Color(0xFF38BDF8)),
+                    .background(if (focused) Color(0xFF0C1018) else Color(0xFFEAEFF7)),
             )
         }
         BasicText(
@@ -625,7 +625,7 @@ private fun LiveEpgDetailPane(
                     modifier = Modifier
                         .fillMaxWidth(progress)
                         .fillMaxHeight()
-                        .background(Color(0xFF38BDF8)),
+                        .background(Color(0xFFEAEFF7)),
                 )
             }
         }

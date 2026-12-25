@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import com.poixtig.kino.core.KinoEpisodePrefetcher
 import com.poixtig.kino.core.KinoMemoryGuardian
 import com.poixtig.kino.media.KinoPlaybackSession
+import com.poixtig.kino.media.KinoPlaybackStageTracker
 import org.json.JSONObject
 import kotlin.math.max
 
@@ -76,6 +77,12 @@ internal object KinoPlaybackEntryAndTeardown {
                     ) { a.engine(s).player(lineFlag, nextId) }
                 }
             }
+        }
+        KinoPlaybackStageTracker.reset()
+        val cur = a.current
+        if (a.isTvDevice() && cur != null && !cur.player && !cur.home && cur.retainedSearch == null && a.root != null) {
+            cur.retainedDetailRoot = a.root
+            cur.retainedDetailFocus = a.currentFocus
         }
         val quiet = a.quietResolveGeneration == a.generation
         a.quietResolveGeneration = -1

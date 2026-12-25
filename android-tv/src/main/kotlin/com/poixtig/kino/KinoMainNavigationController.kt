@@ -360,6 +360,22 @@ object KinoMainNavigationController {
         if (host.isTvDevice() && screen.retainedHome != null && screen.retainedHome!!.resume()) {
             return
         }
+        val retainedDetail = if (host.isTvDevice()) screen.retainedDetailRoot else null
+        if (retainedDetail != null) {
+            val prevFocus = screen.retainedDetailFocus
+            screen.retainedDetailRoot = null
+            screen.retainedDetailFocus = null
+            host.root = retainedDetail
+            host.presentRoot(retainedDetail, true)
+            host.ui.post {
+                if (prevFocus != null && UiCompat.isAttached(prevFocus)) {
+                    prevFocus.requestFocus()
+                } else {
+                    retainedDetail.requestFocus()
+                }
+            }
+            return
+        }
         screen.render!!.run()
     }
 

@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -127,6 +128,24 @@ internal class KinoComposeSearchActions(
     val onRetryFailed: () -> Unit,
 )
 
+private data class T9KeySpec(
+    val digit: String,
+    val letters: String,
+    val payload: String,
+)
+
+private val TV_T9_KEYS: List<T9KeySpec> = listOf(
+    T9KeySpec("1", "数字", "1"),
+    T9KeySpec("2", "ABC", "t9:2"),
+    T9KeySpec("3", "DEF", "t9:3"),
+    T9KeySpec("4", "GHI", "t9:4"),
+    T9KeySpec("5", "JKL", "t9:5"),
+    T9KeySpec("6", "MNO", "t9:6"),
+    T9KeySpec("7", "PQRS", "t9:7"),
+    T9KeySpec("8", "TUV", "t9:8"),
+    T9KeySpec("9", "WXYZ", "t9:9"),
+)
+
 private val TV_SEARCH_KEYS: List<String> = listOf(
     "A", "B", "C", "D", "E", "F",
     "G", "H", "I", "J", "K", "L",
@@ -157,6 +176,7 @@ internal fun KinoComposeSearchScreen(
     val gridState = rememberLazyGridState()
     var initialFocused by remember { mutableStateOf(false) }
     var liveSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var useT9Keypad by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         if (!initialFocused) {
@@ -224,8 +244,8 @@ internal fun KinoComposeSearchScreen(
                 .width(332.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(20.dp))
-                .background(KinoComposeTokens.PanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -317,27 +337,87 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            // 4. Compact 6x6 A-Z / 0-9 Keypad (34dp key height -> zero vertical clipping on 540dp TV)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                val rows = remember { TV_SEARCH_KEYS.chunked(6) }
-                rows.forEachIndexed { rowIdx, rowKeys ->
+            // 4. Default Sleek T9 九键 Keypad (3x4) with one-tap toggle to 6x6 全键
+            if (useT9Keypad) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val t9Rows = remember { TV_T9_KEYS.chunked(3) }
+                    t9Rows.forEachIndexed { rowIdx, rowSpecs ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowSpecs.forEachIndexed { colIdx, spec ->
+                                val isDefaultFocus = rowIdx == 0 && colIdx == 1 // Start on '2 ABC'
+                                SearchT9KeypadCell(
+                                    digit = spec.digit,
+                                    letters = spec.letters,
+                                    focusRequester = if (isDefaultFocus) firstKeyRequester else null,
+                                    onClick = { actions.onInputKey(spec.payload) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(52.dp),
+                                )
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        rowKeys.forEachIndexed { colIdx, keyLabel ->
-                            val isFirst = rowIdx == 0 && colIdx == 0
-                            SearchKeypadCell(
-                                label = keyLabel,
-                                focusRequester = if (isFirst) firstKeyRequester else null,
-                                onClick = { actions.onInputKey(keyLabel) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(35.dp),
-                            )
+                        SearchT9KeypadCell(
+                            digit = "全键",
+                            letters = "A-Z",
+                            focusRequester = null,
+                            onClick = { useT9Keypad = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        )
+                        SearchT9KeypadCell(
+                            digit = "0",
+                            letters = "空格",
+                            focusRequester = null,
+                            onClick = { actions.onInputKey("0") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        )
+                        SearchT9KeypadCell(
+                            digit = "退格",
+                            letters = "删除",
+                            focusRequester = null,
+                            onClick = actions.onBackspace,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp),
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    val rows = remember { TV_SEARCH_KEYS.chunked(6) }
+                    rows.forEachIndexed { rowIdx, rowKeys ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            rowKeys.forEachIndexed { colIdx, keyLabel ->
+                                val isFirst = rowIdx == 0 && colIdx == 0
+                                SearchKeypadCell(
+                                    label = keyLabel,
+                                    focusRequester = if (isFirst) firstKeyRequester else null,
+                                    onClick = { actions.onInputKey(keyLabel) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(35.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -345,17 +425,25 @@ internal fun KinoComposeSearchScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // 5. Compact Bottom Utility Row: Backspace + Clear
+            // 5. Compact Bottom Utility Row: Mode Switch + Backspace + Clear
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SearchActionKey(
-                    label = "退格",
-                    primary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onBackspace,
-                )
+                if (!useT9Keypad) {
+                    SearchActionKey(
+                        label = "九键",
+                        primary = false,
+                        modifier = Modifier.weight(0.95f),
+                        onClick = { useT9Keypad = true },
+                    )
+                    SearchActionKey(
+                        label = "退格",
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = actions.onBackspace,
+                    )
+                }
                 SearchActionKey(
                     label = "清空",
                     primary = false,
@@ -750,6 +838,73 @@ private fun HotSearchRankCard(
                     color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                 ),
                 modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private val T9CellShape = RoundedCornerShape(13.dp)
+
+@Composable
+private fun SearchT9KeypadCell(
+    digit: String,
+    letters: String,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.045f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        label = "t9KeyScale",
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(T9CellShape)
+            .background(
+                if (focused) KinoComposeTokens.FocusFillPearl else Color(0x22FFFFFF),
+                T9CellShape,
+            )
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x30FFFFFF),
+                shape = T9CellShape,
+            )
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BasicText(
+            text = digit,
+            style = TextStyle(
+                fontSize = if (digit.length == 1) 17.sp else 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                fontFeatureSettings = "tnum",
+            ),
+        )
+        if (letters.isNotBlank()) {
+            BasicText(
+                text = letters,
+                style = TextStyle(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.6.sp,
+                    color = if (focused) Color(0xCC0C1018) else KinoComposeTokens.TextSecondary,
+                ),
             )
         }
     }

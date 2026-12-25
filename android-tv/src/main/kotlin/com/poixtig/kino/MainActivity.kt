@@ -376,6 +376,8 @@ public class MainActivity : Activity() {
         @JvmField internal var homeState: HomeScreen.State? = null
         @JvmField internal var retainedHome: HomeScreen? = null
         @JvmField var retainedSearch: GlobalSearchScreen? = null
+        @JvmField var retainedDetailRoot: FrameLayout? = null
+        @JvmField var retainedDetailFocus: View? = null
 
         /** True while a listing redirect (folder / action / cross-search) has not drawn a page. */
         @JvmField var redirect = false
@@ -1168,6 +1170,14 @@ public class MainActivity : Activity() {
         return null
     }
 
+    private fun retainedDetailRootInBackStack(): FrameLayout? {
+        for (s in back) {
+            val retainedRoot = s?.retainedDetailRoot
+            if (retainedRoot != null) return retainedRoot
+        }
+        return null
+    }
+
     private fun isSearchRetainedInBackStack(screen: GlobalSearchScreen?): Boolean {
         if (screen == null) return false
         for (s in back) {
@@ -1183,14 +1193,16 @@ public class MainActivity : Activity() {
         skipRoot: FrameLayout?,
         keepHome: FrameLayout?,
         keepSearch: FrameLayout?,
-        keepHistory: FrameLayout?
+        keepHistory: FrameLayout?,
+        keepDetail: FrameLayout? = null
     ) {
         for (i in stage.childCount - 1 downTo 0) {
             val child = stage.getChildAt(i)
             if (skipRoot != null && child === skipRoot) continue
             if ((keepHome != null && child === keepHome) ||
                 (keepSearch != null && child === keepSearch) ||
-                (keepHistory != null && child === keepHistory)
+                (keepHistory != null && child === keepHistory) ||
+                (keepDetail != null && child === keepDetail)
             ) {
                 if (child is ViewGroup && child.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
                     child.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -1235,16 +1247,17 @@ public class MainActivity : Activity() {
                 }
         val keepHome = if (preserveRetainedHome) retainedHomeRootInBackStack() else null
         val keepSearch = if (preserveRetainedHome) retainedSearchRootInBackStack() else null
+        val keepDetail = retainedDetailRootInBackStack()
         val keepHistoryAllowed =
             !privateMode && retainedHistoryRoot != null && (current == null || !current!!.player)
         val keepHistory = if (keepHistoryAllowed) retainedHistoryRoot else null
         if (nextRoot.parent === stage) {
-            occludeOrRemoveStageSiblings(stage, nextRoot, keepHome, keepSearch, keepHistory)
+            occludeOrRemoveStageSiblings(stage, nextRoot, keepHome, keepSearch, keepHistory, keepDetail)
             activateStageRoot(nextRoot)
             stage.setActiveRoot(nextRoot)
             return
         }
-        occludeOrRemoveStageSiblings(stage, null, keepHome, keepSearch, keepHistory)
+        occludeOrRemoveStageSiblings(stage, null, keepHome, keepSearch, keepHistory, keepDetail)
         (nextRoot.parent as? ViewGroup)?.removeView(nextRoot)
         activateStageRoot(nextRoot)
         stage.setActiveRoot(nextRoot)

@@ -251,13 +251,16 @@ internal fun KinoComposeDetailScreen(
         if (filteredEpisodes.size <= EPISODE_GROUP_SIZE) 1
         else (filteredEpisodes.size + EPISODE_GROUP_SIZE - 1) / EPISODE_GROUP_SIZE
     }
-    var selectedGroup by remember(state.activeLineIndex, state.descending) {
+    var showAllEpisodes by remember(state.video.id, state.activeLineIndex, state.descending) {
+        mutableStateOf(false)
+    }
+    var selectedGroup by remember(state.video.id, state.activeLineIndex, state.descending) {
         val currentIdx = filteredEpisodes.indexOfFirst { it.isCurrent }
         mutableIntStateOf(if (currentIdx >= 0) currentIdx / EPISODE_GROUP_SIZE else 0)
     }
     val safeGroup = selectedGroup.coerceIn(0, (groupCount - 1).coerceAtLeast(0))
-    val visibleEpisodes = remember(filteredEpisodes, safeGroup, groupCount) {
-        if (groupCount <= 1) {
+    val visibleEpisodes = remember(filteredEpisodes, safeGroup, groupCount, showAllEpisodes) {
+        if (groupCount <= 1 || showAllEpisodes) {
             filteredEpisodes
         } else {
             val start = safeGroup * EPISODE_GROUP_SIZE
@@ -689,9 +692,9 @@ internal fun KinoComposeDetailScreen(
                             TvComposeFilterChip(
                                 label = "全部",
                                 countText = "${state.episodes.size}",
-                                selected = true,
+                                selected = groupCount <= 1 || showAllEpisodes,
                                 onFocused = { inBelowHeroZone = true },
-                                onClick = { },
+                                onClick = { showAllEpisodes = true },
                             )
                             TvComposeFilterChip(
                                 label = if (state.descending) "倒序" else "正序",
@@ -720,8 +723,12 @@ internal fun KinoComposeDetailScreen(
                                     }
                                     TvComposeFilterChip(
                                         label = rangeLabel,
-                                        selected = g == safeGroup,
-                                        onClick = { selectedGroup = g },
+                                        selected = !showAllEpisodes && g == safeGroup,
+                                        onFocused = { inBelowHeroZone = true },
+                                        onClick = {
+                                            showAllEpisodes = false
+                                            selectedGroup = g
+                                        },
                                     )
                                 }
                             }

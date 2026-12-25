@@ -108,7 +108,19 @@ class PinyinKeyboardModel {
     fun input(value: String?) {
         if (value.isNullOrEmpty()) return
         if (query().length + value.length > 80) return
+        if (mode == Mode.PINYIN && value.startsWith("t9:") && value.length == 4 && value[3] in '2'..'9') {
+            if (composition.isNotEmpty() && !RX_T9_DIGITS.matcher(composition).matches()) {
+                committed += composition
+                composition = ""
+            }
+            composition += value[3]
+            return
+        }
         if (mode == Mode.PINYIN && RX_LOWER_ALPHA.matcher(value).matches()) {
+            if (composition.isNotEmpty() && RX_T9_DIGITS.matcher(composition).matches()) {
+                committed += composition
+                composition = ""
+            }
             composition += value
         } else {
             if (composition.isNotEmpty()) {
@@ -130,6 +142,9 @@ class PinyinKeyboardModel {
     fun candidates(): List<Candidate> {
         val out = ArrayList<Candidate>(24)
         if (composition.isEmpty() || mode != Mode.PINYIN) return out
+        if (RX_T9_DIGITS.matcher(composition).matches()) {
+            return t9Candidates(composition)
+        }
         val seen = HashSet<String>(32)
 
         // 1. Exact full-pinyin multi-syllable phrase matches (e.g. "santi" -> "三体")
@@ -199,6 +214,77 @@ class PinyinKeyboardModel {
         return out
     }
 
+    private fun t9Candidates(digits: String): List<Candidate> {
+        val idx = getOrBuildT9Index(dictionary, fullPhrases, abbrPhrases)
+        val out = ArrayList<Candidate>(24)
+        val seen = HashSet<String>(32)
+
+        // 1. Exact full-pinyin T9 phrase matches (e.g. 72684 -> 三体)
+        idx.fullPhrases[digits]?.forEach { phrase ->
+            if (seen.add(phrase)) {
+                out.add(Candidate(phrase, digits))
+                if (out.size >= 10) return@forEach
+            }
+        }
+
+        // 2. Initial-letter (简拼) T9 matches for 2..6 digits (e.g. 796 -> 庆余年)
+        if (digits.length in 2..6) {
+            var added = 0
+            idx.abbrPhrases[digits]?.forEach { phrase ->
+                if (added < 6 && out.size < 16 && seen.add(phrase)) {
+                    out.add(Candidate(phrase, digits))
+                    added++
+                }
+            }
+        }
+
+        // 3. Longest T9 prefix phrase match
+        if (digits.length >= 4 && out.size < 10) {
+            var prefixLen = digits.length - 1
+            while (prefixLen >= 3 && out.size < 12) {
+                val prefix = digits.substring(0, prefixLen)
+                val pList = idx.fullPhrases[prefix]
+                if (pList != null) {
+                    for (phrase in pList) {
+                        if (seen.add(phrase)) {
+                            out.add(Candidate(phrase, prefix))
+                            if (out.size >= 12) break
+                        }
+                    }
+                    break
+                }
+                prefixLen--
+            }
+        }
+
+        // 4. Longest matching T9 single-character syllables (Unihan)
+        var key = digits
+        while (key.isNotEmpty() && !idx.syllables.containsKey(key)) {
+            key = key.substring(0, key.length - 1)
+        }
+        if (key.isNotEmpty()) {
+            val syllables = idx.syllables[key]
+            if (syllables != null) {
+                for (syl in syllables) {
+                    val chars = dictionary[syl] ?: continue
+                    var at = 0
+                    var taken = 0
+                    while (at < chars.length && taken < 8 && out.size < 36) {
+                        val cp = chars.codePointAt(at)
+                        val ch = String(Character.toChars(cp))
+                        if (seen.add(ch)) {
+                            out.add(Candidate(ch, key))
+                            taken++
+                        }
+                        at += Character.charCount(cp)
+                    }
+                    if (out.size >= 36) break
+                }
+            }
+        }
+        return out
+    }
+
     fun select(candidate: Candidate?) {
         if (candidate != null && composition.startsWith(candidate.syllable)) {
             committed += candidate.text
@@ -212,8 +298,100 @@ class PinyinKeyboardModel {
         else input(" ")
     }
 
+    private class T9Index(
+        val fullPhrases: Map<String, List<String>>,
+        val abbrPhrases: Map<String, List<String>>,
+        val syllables: Map<String, List<String>>,
+    )
+
     companion object {
         private val RX_LOWER_ALPHA: Pattern = Pattern.compile("[a-z]+")
+        private val RX_T9_DIGITS: Pattern = Pattern.compile("[2-9]+")
+
+        @Volatile
+        private var cachedT9Index: T9Index? = null
+
+        @Volatile
+        private var cachedT9SourceSize: Int = -1
+
+        private fun letterToT9(ch: Char): Char = when (ch) {
+            'a', 'b', 'c' -> '2'
+            'd', 'e', 'f' -> '3'
+            'g', 'h', 'i' -> '4'
+            'j', 'k', 'l' -> '5'
+            'm', 'n', 'o' -> '6'
+            'p', 'q', 'r', 's' -> '7'
+            't', 'u', 'v' -> '8'
+            'w', 'x', 'y', 'z' -> '9'
+            else -> '0'
+        }
+
+        private fun wordToT9(word: String): String {
+            val sb = StringBuilder(word.length)
+            for (i in 0 until word.length) {
+                val d = letterToT9(word[i])
+                if (d == '0') return ""
+                sb.append(d)
+            }
+            return sb.toString()
+        }
+
+        private fun getOrBuildT9Index(
+            dict: Map<String, String>,
+            full: Map<String, List<String>>,
+            abbr: Map<String, List<String>>,
+        ): T9Index {
+            val sig = dict.size * 31 + full.size * 7 + abbr.size
+            val existing = cachedT9Index
+            if (existing != null && cachedT9SourceSize == sig) return existing
+
+            val t9Full = HashMap<String, ArrayList<String>>(full.size)
+            for ((py, list) in full) {
+                val code = wordToT9(py)
+                if (code.isEmpty()) continue
+                var bucket = t9Full[code]
+                if (bucket == null) {
+                    bucket = ArrayList(8)
+                    t9Full[code] = bucket
+                }
+                for (item in list) {
+                    if (bucket.size >= 14) break
+                    if (!bucket.contains(item)) bucket.add(item)
+                }
+            }
+
+            val t9Abbr = HashMap<String, ArrayList<String>>(abbr.size)
+            for ((py, list) in abbr) {
+                val code = wordToT9(py)
+                if (code.isEmpty()) continue
+                var bucket = t9Abbr[code]
+                if (bucket == null) {
+                    bucket = ArrayList(8)
+                    t9Abbr[code] = bucket
+                }
+                for (item in list) {
+                    if (bucket.size >= 10) break
+                    if (!bucket.contains(item)) bucket.add(item)
+                }
+            }
+
+            val t9Syl = HashMap<String, ArrayList<String>>(256)
+            for (syl in dict.keys) {
+                val code = wordToT9(syl)
+                if (code.isEmpty()) continue
+                var bucket = t9Syl[code]
+                if (bucket == null) {
+                    bucket = ArrayList(4)
+                    t9Syl[code] = bucket
+                }
+                bucket.add(syl)
+            }
+
+            val built = T9Index(t9Full, t9Abbr, t9Syl)
+            cachedT9Index = built
+            cachedT9SourceSize = sig
+            return built
+        }
         private const val MAX_PHRASES_PER_KEY = 10
         private const val MAX_ABBR_PER_KEY = 8
 

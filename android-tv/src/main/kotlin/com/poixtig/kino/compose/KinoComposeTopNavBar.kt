@@ -6,8 +6,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -260,21 +262,21 @@ private fun KinoComposeTopNavBar(
     val isVisible = state.barFocused || !state.idleHidden
     val barAlpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "topNavAlpha",
     )
     val barTranslateY by animateFloatAsState(
-        targetValue = if (isVisible) 0f else -22f,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        targetValue = if (isVisible) 0f else -24f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
         label = "topNavTranslateY",
     )
     val scrimAlpha by animateFloatAsState(
         targetValue = when {
-            state.barFocused -> 0.88f
-            isVisible -> 0.56f
+            state.barFocused -> 0.64f
+            isVisible -> 0.42f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "topNavScrimAlpha",
     )
 
@@ -327,9 +329,9 @@ private fun KinoComposeTopNavBar(
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(KinoComposeTokens.SurfaceGlassLow)
-                    .border(1.dp, KinoComposeTokens.StrokeHairline, CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .background(KinoComposeTokens.LiquidGlassNavBrush)
+                    .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
                     .onFocusChanged { rowFocus ->
                         if (rowFocus.hasFocus) {
                             onFocusStateChanged(true)
@@ -419,20 +421,37 @@ private fun ComposeTopNavPill(
     onClick: () -> Unit,
 ) {
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.045f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = 400f),
         label = "topNavPillScale",
     )
-    val bgColor = when {
-        focused -> Color(0x42F5F5F7)
-        selected -> Color(0x1EFFFFFF)
-        else -> Color.Transparent
-    }
-    val borderColor = if (focused) Color(0xB8F5F5F7) else Color.Transparent
-    val fgColor = when {
-        focused || selected -> Color.White
-        else -> Color(0xBCECECEF)
-    }
+    val bgColor by animateColorAsState(
+        targetValue = when {
+            focused -> Color(0xF0F4F6FA)
+            selected -> Color(0x2AFFFFFF)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "topNavPillBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> Color.White
+            selected -> Color(0x48FFFFFF)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "topNavPillBorder",
+    )
+    val fgColor by animateColorAsState(
+        targetValue = when {
+            focused -> Color(0xFF0C1018)
+            selected -> Color.White
+            else -> Color(0xD6EFF2F8)
+        },
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "topNavPillFg",
+    )
     val iconSizeDp = (15f * fitScale).coerceIn(13f, 18f).dp
     val fontSizeSp = (12.8f * fitScale).coerceIn(11.5f, 15f).sp
     val padH = (11f * fitScale).coerceIn(9f, 14f).dp

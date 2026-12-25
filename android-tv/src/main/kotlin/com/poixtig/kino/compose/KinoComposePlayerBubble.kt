@@ -196,8 +196,8 @@ private fun PlayerBubbleOverlayContent(
                 .width(440.dp)
                 .fillMaxHeight(0.86f)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xEB101218))
-                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(24.dp))
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(24.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

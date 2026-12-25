@@ -84,7 +84,8 @@ internal fun KinoComposeUpdateScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 48.dp, vertical = 24.dp),
+            .padding(horizontal = 56.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
         // Top Header Bar (zero logo, zero brand text)
         Row(
@@ -124,8 +125,8 @@ internal fun KinoComposeUpdateScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .height(276.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Left Column: Version Status, Spring Progress & Actions
             Column(
@@ -133,8 +134,8 @@ internal fun KinoComposeUpdateScreen(
                     .weight(1.05f)
                     .fillMaxHeight()
                     .clip(panelShape)
-                    .background(KinoComposeTokens.PanelBrush, panelShape)
-                    .border(1.dp, KinoComposeTokens.StrokeHairline, panelShape)
+                    .background(KinoComposeTokens.LiquidGlassPanelBrush, panelShape)
+                    .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, panelShape)
                     .padding(20.dp),
             ) {
                 BasicText(
@@ -277,8 +278,8 @@ internal fun KinoComposeUpdateScreen(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(panelShape)
-                    .background(KinoComposeTokens.PanelBrush, panelShape)
-                    .border(1.dp, KinoComposeTokens.StrokeHairline, panelShape)
+                    .background(KinoComposeTokens.LiquidGlassPanelBrush, panelShape)
+                    .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, panelShape)
                     .padding(20.dp),
             ) {
                 Row(

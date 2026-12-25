@@ -1849,6 +1849,16 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                             likelyTvSeries,
                             mergedAlts,
                         )
+                    if (tmdb != null) {
+                        if (tmdb.overview.isNotBlank() &&
+                            (item.description.isBlank() || item.description.length < 18)
+                        ) {
+                            item.description = tmdb.overview
+                        }
+                        if (tmdb.seasonPosterUrl.isNotBlank() && item.poster.isBlank()) {
+                            item.poster = tmdb.seasonPosterUrl
+                        }
+                    }
                     if (tmdb != null && tmdb.hasLogo()) {
                         resolvedLogo = tmdb.logoUrl
                         TvClearLogoResolver.rememberExternalLogoUrl(

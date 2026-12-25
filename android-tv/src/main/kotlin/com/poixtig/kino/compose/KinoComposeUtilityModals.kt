@@ -137,8 +137,8 @@ internal object KinoComposeUtilityModals {
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xF4121722))
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(20.dp))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -228,7 +228,7 @@ internal object KinoComposeUtilityModals {
                     modifier = Modifier
                         .widthIn(min = if (wide) 720.dp else 540.dp, max = if (wide) 860.dp else 680.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF4121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -426,7 +426,7 @@ internal object KinoComposeUtilityModals {
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF4121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -545,7 +545,7 @@ internal object KinoComposeUtilityModals {
                         .widthIn(min = 660.dp, max = 840.dp)
                         .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xF4121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

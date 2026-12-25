@@ -934,13 +934,13 @@ private fun SourceWorkbenchCard(
                         .background(
                             when {
                                 checked && focused -> KinoComposeTokens.TextOnFocus
-                                checked -> Color(0xFF38BDF8)
+                                checked -> Color(0xFFEAEFF7)
                                 else -> Color.Transparent
                             },
                         )
                         .border(
                             1.2.dp,
-                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) Color(0xFF38BDF8) else KinoComposeTokens.StrokeSpecular,
+                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) Color(0xFFEAEFF7) else KinoComposeTokens.StrokeSpecular,
                             RoundedCornerShape(4.dp),
                         ),
                     contentAlignment = Alignment.Center,

@@ -25,25 +25,8 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
                 code == KeyEvent.KEYCODE_BACK ->
                     TvFocusSound.onBackKey(host)
                 FocusMotion.isDpadDirectionKey(code) -> {
-                    val beforeFocus = currentFocus
-                    val scrollAncestor =
-                        if (beforeFocus != null && FocusMotion.isBoundaryFeedbackEligible(host, beforeFocus)) {
-                            FocusMotion.findScrollableAncestor(beforeFocus)
-                        } else {
-                            null
-                        }
-                    val prevX = scrollAncestor?.scrollX ?: 0
-                    val prevY = scrollAncestor?.scrollY ?: 0
-                    val handled = super.dispatchKeyEvent(event)
-                    if (beforeFocus != null && currentFocus === beforeFocus) {
-                        val scrolled =
-                            scrollAncestor != null &&
-                                (scrollAncestor.scrollX != prevX || scrollAncestor.scrollY != prevY)
-                        if (!scrolled) {
-                            FocusMotion.nudgeBoundary(host, beforeFocus, code)
-                        }
-                    }
-                    return handled
+                    // Never nudge/shake the dialog root window at list boundaries (prevents fullscreen scrim jitter).
+                    return super.dispatchKeyEvent(event)
                 }
             }
         }

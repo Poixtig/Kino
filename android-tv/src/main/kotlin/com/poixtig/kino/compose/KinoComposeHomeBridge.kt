@@ -83,9 +83,13 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     fun requestFocusOnResume() {
         val cv = composeView ?: return
         val targetKey = stateController.snapshotFocusKeyForResume()
+        // Commit target focus restore directly without calling cv.requestFocus() first;
+        // premature root focus jumps to Hero CTA, scrolls Home to top, then bounces back.
+        stateController.commitFocusRestore(targetKey)
         cv.post {
-            cv.requestFocus()
-            stateController.commitFocusRestore(targetKey)
+            if (!cv.hasFocus()) {
+                stateController.commitFocusRestore(targetKey)
+            }
         }
     }
 }

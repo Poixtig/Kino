@@ -598,7 +598,8 @@ private fun SettingsToggleRowCard(
                 .width(46.dp)
                 .height(26.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color(0xFF38BDF8) else Color(0x44FFFFFF)),
+                .background(if (checked) Color(0xFFEAEFF7) else Color(0x36FFFFFF))
+                .border(1.dp, if (checked) Color(0xCCFFFFFF) else Color(0x38FFFFFF), CircleShape),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
@@ -606,7 +607,7 @@ private fun SettingsToggleRowCard(
                     .offset(x = thumbOffset)
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(if (checked) Color(0xFF0E131D) else Color(0xF0FFFFFF)),
             )
         }
     }

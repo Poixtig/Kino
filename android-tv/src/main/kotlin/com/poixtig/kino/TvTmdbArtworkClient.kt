@@ -109,7 +109,8 @@ object TvTmdbArtworkClient {
         seasonVoteAverage: Double = 0.0,
         seasonEpisodeCount: Int = 0,
         seasonPosterUrl: String? = "",
-        seasonSpans: List<SeasonSpan>? = Collections.emptyList()
+        seasonSpans: List<SeasonSpan>? = Collections.emptyList(),
+        overview: String? = ""
     ) {
         @JvmField val tmdbId: String = tmdbId ?: ""
         @JvmField val mediaType: String = mediaType ?: ""
@@ -126,6 +127,7 @@ object TvTmdbArtworkClient {
         @JvmField val seasonSpans: List<SeasonSpan> =
             if (seasonSpans == null) Collections.emptyList()
             else Collections.unmodifiableList(ArrayList(seasonSpans))
+        @JvmField val overview: String = overview?.trim() ?: 
 
         fun hasBackdrop(): Boolean = backdropUrl.isNotEmpty()
 
@@ -150,7 +152,8 @@ object TvTmdbArtworkClient {
                 seasonVoteAverage,
                 seasonEpisodeCount,
                 seasonPosterUrl,
-                seasonSpans
+                seasonSpans,
+                root.optString("overview", "").trim()
             )
     }
 

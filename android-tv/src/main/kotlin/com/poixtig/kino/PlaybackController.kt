@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.playback.KinoPlaybackEngineRouter
+import com.poixtig.kino.playback.KinoPlaybackWebAndDecoderSupport
 import com.poixtig.kino.danmu.DanmuOwnership
 
 import android.app.ActivityManager
@@ -1121,128 +1123,23 @@ object PlaybackController {
                             val vodTrackGraceUsed = AtomicBoolean(false)
                             val vodStartupTimeoutTask = arrayOfNulls<Runnable>(1)
                             ready.setOnVideoOutputListener(
-                                object : MoviePlayer.OnVideoOutputListener {
-                                    override fun onFileOpened(mp: MoviePlayer) {
-                                        if (!isActiveSession()) return
-                                        outputState.onFileOpened()
-                                    }
-
-                                    override fun onVideoTrackPresence(
-                                        mp: MoviePlayer,
-                                        hasVideoTrack: Boolean,
-                                    ) {
-                                        if (!isActiveSession()) return
-                                        outputState.onVideoTrackPresence(
-                                            hasVideoTrack,
-                                            SystemClock.elapsedRealtime(),
-                                        )
-                                        syncChromeLoadingForOutputState(
-                                            a,
-                                            ready,
-                                            outputState,
-                                            activeSurface[0],
-                                        )
-                                        maybeRecordLiveSuccess(
-                                            a,
-                                            s,
-                                            ep,
-                                            ready,
-                                            outputState,
-                                            latestVideoWidth[0],
-                                            latestVideoHeight[0],
-                                            liveSuccessRecorded,
-                                        )
-                                    }
-
-                                    override fun onFirstFrameRendered(
-                                        mp: MoviePlayer,
-                                        renderedSurface: Surface?,
-                                        firstFrameMs: Long,
-                                    ) {
-                                        if (!isActiveSession()) return
-                                        vodStartupSettled.set(true)
-                                        vodStartupTimeoutTask[0]?.let { a.ui.removeCallbacks(it) }
-                                        a.playerChrome?.quietStartup = false
-                                        TvWatchedEpisodeStill.afterFirstFrame(
-                                            a,
-                                            s,
-                                            v,
-                                            ep,
-                                            surface,
-                                            mp,
-                                            sessionId,
-                                        )
-                                        val surfId =
-                                            if (renderedSurface == null) 0
-                                            else System.identityHashCode(renderedSurface)
-                                        outputState.onFirstFrameRendered(surfId, firstFrameMs)
-                                        syncChromeLoadingForOutputState(
-                                            a,
-                                            ready,
-                                            outputState,
-                                            activeSurface[0],
-                                        )
-                                        maybeRecordLiveSuccess(
-                                            a,
-                                            s,
-                                            ep,
-                                            ready,
-                                            outputState,
-                                            latestVideoWidth[0],
-                                            latestVideoHeight[0],
-                                            liveSuccessRecorded,
-                                        )
-                                    }
-
-                                    override fun onVideoDecoderStartupStalled(mp: MoviePlayer) {
-                                        if (!isActiveSession() ||
-                                            a.prepared ||
-                                            "live" == s.key ||
-                                            a.playerChrome == null
-                                        ) {
-                                            return
-                                        }
-                                        a.playerChrome?.setTerminalError(
-                                            "硬件解码启动失败，切换软解后仍未出画。请切换解码或换线。",
-                                        )
-                                        showControls(a, true)
-                                    }
-
-                                    override fun onVideoOutputUnconfirmed(
-                                        mp: MoviePlayer,
-                                        reason: String,
-                                    ) {
-                                        if (!isActiveSession()) return
-                                        outputState.onVideoOutputUnconfirmed()
-                                        syncChromeLoadingForOutputState(
-                                            a,
-                                            ready,
-                                            outputState,
-                                            activeSurface[0],
-                                        )
-                                    }
-
-                                    override fun onVideoOutputConfigured(
-                                        mp: MoviePlayer,
-                                        surf: Surface?,
-                                        configured: Boolean,
-                                    ) {
-                                        if (!isActiveSession()) return
-                                        val surfId =
-                                            if (surf == null) 0 else System.identityHashCode(surf)
-                                        outputState.onMpvVoConfigured(
-                                            surfId,
-                                            configured,
-                                            SystemClock.elapsedRealtime(),
-                                        )
-                                        syncChromeLoadingForOutputState(
-                                            a,
-                                            ready,
-                                            outputState,
-                                            activeSurface[0],
-                                        )
-                                    }
-                                },
+                                com.poixtig.kino.playback.KinoPlaybackVideoOutputListener(
+                                    a = a,
+                                    s = s,
+                                    v = v,
+                                    ep = ep,
+                                    surface = surface,
+                                    ready = ready,
+                                    sessionId = sessionId,
+                                    outputState = outputState,
+                                    activeSurface = activeSurface,
+                                    latestVideoWidth = latestVideoWidth,
+                                    latestVideoHeight = latestVideoHeight,
+                                    liveSuccessRecorded = liveSuccessRecorded,
+                                    vodStartupSettled = vodStartupSettled,
+                                    vodStartupTimeoutTask = vodStartupTimeoutTask,
+                                    isActiveSession = { isActiveSession() },
+                                ),
                             )
                             ready.setOnPreparedListener { mp ->
                                 if (!isActiveSession()) return@setOnPreparedListener
@@ -1989,88 +1886,17 @@ object PlaybackController {
             }
         }
         surface.listen(
-            object : VideoOutput.Listener {
-                override fun available(value: Surface) {
-                    activeSurface[0] = value
-                    if (ticket != a.generation || sessionId != a.playbackSessionId) return
-                    val outState = a.playbackOutputState
-                    if (outState != null && outState.sessionId == sessionId) {
-                        outState.onSurfaceAttached(
-                            if (value == null) 0 else System.identityHashCode(value),
-                            value != null && value.isValid,
-                            SystemClock.elapsedRealtime(),
-                        )
-                    }
-                    val currentPlayer = a.player
-                    if (currentPlayer != null) {
-                        try {
-                            currentPlayer.setSurface(value)
-                            if (surface.width > 0 && surface.height > 0) {
-                                currentPlayer.setSurfaceSize(surface.width, surface.height)
-                            }
-                        } catch (surfaceErr: Exception) {
-                            handleRecoverablePlaybackException(
-                                a,
-                                ticket,
-                                sessionId,
-                                currentPlayer,
-                                s,
-                                v,
-                                ep,
-                                "surface.available",
-                                surfaceErr,
-                            )
-                        }
-                        return
-                    }
-                    launchPlayerInit.run()
-                }
-
-                override fun resized(width: Int, height: Int) {
-                    val currentPlayer = a.player
-                    if (ticket == a.generation &&
-                        sessionId == a.playbackSessionId &&
-                        currentPlayer != null
-                    ) {
-                        try {
-                            currentPlayer.setSurfaceSize(width, height)
-                        } catch (resizeErr: Exception) {
-                            handleRecoverablePlaybackException(
-                                a,
-                                ticket,
-                                sessionId,
-                                currentPlayer,
-                                s,
-                                v,
-                                ep,
-                                "surface.resized",
-                                resizeErr,
-                            )
-                        }
-                    }
-                }
-
-                override fun destroyed() {
-                    activeSurface[0] = null
-                    if (ticket != a.generation || sessionId != a.playbackSessionId) return
-                    val outState = a.playbackOutputState
-                    if (outState != null && outState.sessionId == sessionId) {
-                        outState.onSurfaceDestroyed(SystemClock.elapsedRealtime())
-                    }
-                    val currentPlayer = a.player
-                    if (currentPlayer != null) {
-                        try {
-                            currentPlayer.setSurface(null)
-                        } catch (detachErr: Exception) {
-                            AppLog.w(
-                                "PlaybackController",
-                                "surface.destroyed setSurface(null) failed",
-                                detachErr,
-                            )
-                        }
-                    }
-                }
-            },
+            com.poixtig.kino.playback.KinoPlaybackSurfaceListener(
+                a = a,
+                ticket = ticket,
+                sessionId = sessionId,
+                surface = surface,
+                activeSurface = activeSurface,
+                s = s,
+                v = v,
+                ep = ep,
+                launchPlayerInit = launchPlayerInit,
+            ),
         )
         if (!useSystemBackend) {
             launchPlayerInit.run()

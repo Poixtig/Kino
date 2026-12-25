@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Pilipala
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.search.KinoSearchPagesHelperSupport
 
 import java.io.IOException
 import java.util.ArrayList

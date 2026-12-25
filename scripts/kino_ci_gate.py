@@ -610,10 +610,17 @@ def check_domain_subpackages() -> None:
     """Verify Phase 4 modular domain subpackages exist and stay populated."""
     required_pkgs = (
         "android-tv/src/main/kotlin/com/poixtig/kino/app/KinoMainLifecycleCoordinator.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/app/KinoMainStartupCoordinator.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/app/KinoMainStageCoordinator.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/live/KinoLiveControllerPolicySupport.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/danmu/DanmuOwnership.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/backup/SettingsBackupJsonCodec.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/scrape/KinoSeriesScrapeStoreCodecSupport.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/playback/KinoPlaybackVideoOutputListener.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/playback/KinoPlaybackSurfaceListener.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/playback/KinoPlaybackEngineRouter.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/search/TvSearchBudget.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/source/KinoSourceKeyCodec.kt",
     )
     for rel in required_pkgs:
         if not os.path.isfile(os.path.join(ROOT, rel)):

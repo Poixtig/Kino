@@ -1,7 +1,9 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-only
  */
-package com.poixtig.kino
+package com.poixtig.kino.search
+
+import com.poixtig.kino.*
 
 import kotlin.math.max
 import kotlin.math.min

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.search.TvSearchBudget
+import com.poixtig.kino.search.TvSearchImeState
 
 import android.animation.ValueAnimator
 import android.app.ActivityManager

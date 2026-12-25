@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.source.KinoSourceKeyCodec
 
 import org.json.JSONArray
 import org.json.JSONObject

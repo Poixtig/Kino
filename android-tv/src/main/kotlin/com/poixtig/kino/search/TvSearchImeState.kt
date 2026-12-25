@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.search
+
+import com.poixtig.kino.*
 
 /** Plain-memory IME draft, independent of Android View/Editable and never persisted. */
 internal class TvSearchImeState {

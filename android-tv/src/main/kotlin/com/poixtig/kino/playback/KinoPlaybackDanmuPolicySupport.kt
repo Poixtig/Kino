@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package com.poixtig.kino
+package com.poixtig.kino.playback
+
+import com.poixtig.kino.*
 import com.poixtig.kino.danmu.DanmuOwnership
 
 import org.json.JSONObject

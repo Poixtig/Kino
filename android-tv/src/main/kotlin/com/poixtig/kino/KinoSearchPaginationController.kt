@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.search.TvSearchBudget
 
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference

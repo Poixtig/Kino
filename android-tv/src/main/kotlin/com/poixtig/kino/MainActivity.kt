@@ -903,118 +903,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     fun finishStartup(priorBootCrashes: Int) {
-        val sp = prefs ?: return
-        if (!sp.getBoolean("tv_top_nav_default_v1", false)) {
-            val migration = sp.edit()
-            if (!sp.contains(Prefs.TV_NAVIGATION_MODE)) {
-                migration.putInt(Prefs.TV_NAVIGATION_MODE, 0).putInt(Prefs.TV_DOCK_POSITION, 1)
-            }
-            migration.putBoolean("tv_top_nav_default_v1", true).apply()
-        }
-        WatchHistory.historyCorrupted = sp.getBoolean(WatchHistory.CORRUPTED_PREF, false)
-        if (WatchHistory.historyCorrupted) {
-            ui.post { toast("检测到观看历史数据损坏，已自动备份至本地。为保护数据，已暂停历史更新与云端覆盖。") }
-        }
-        reduced = sp.getBoolean(Prefs.REDUCED, false)
-        try {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            if (am != null) {
-                val memClass = am.memoryClass
-                images.resize(ImageDecodePolicy.cacheBytes(memClass))
-                KinoImageBudget.registerTrimHandler { level -> ImageLoader.trimMemory(this, level) }
-                ImmersivePoster.applyMemoryBudget(memClass)
-                val artPool = artwork as? ThreadPoolExecutor
-                if (artPool != null) {
-                    val lowRam =
-                        GlobalSearchScreen.isLowRamMemoryClass(
-                            am.isLowRamDevice,
-                            memClass,
-                            Runtime.getRuntime().maxMemory()
-                        )
-                    resizeStartupArtworkPool(artPool, if (lowRam) 8 else 12)
-                }
-            }
-            if (isTvDevice()) {
-                ImageLoader.prewarmDiskIndexAsync(this)
-                ImmersivePoster.prewarmDiskIndexAsync(this)
-            }
-        } catch (_: Exception) {
-        }
-        val crashedSite = sp.getString(Prefs.LOADING_SITE, "")
-        val recoveredFromCrash = !crashedSite.isNullOrEmpty()
-        if (recoveredFromCrash || priorBootCrashes >= 2) {
-            val selected = sp.getString(Prefs.SELECTED_SITE, "")
-            if (HomeScreen.canRestoreDeferredLibrary(
-                    isTvDevice() && !privateMode,
-                    config,
-                    selected,
-                    crashedSite
-                )
-            ) {
-                // The public home can show this source without executing the failed operation.
-                sp.edit().putString(Prefs.LOADING_SITE, "").apply()
-            } else {
-                clearRecoveredCrashSite(sp)
-            }
-        }
-        if (!reduced && !recoveredFromCrash && priorBootCrashes == 0 && config != null) {
-            val savedKey = sp.getString(Prefs.SELECTED_SITE, "")
-            if (!savedKey.isNullOrEmpty()) {
-                for (s in config!!.sites) {
-                    if (s != null &&
-                        savedKey == s.key &&
-                        available(s) &&
-                        shouldPrewarmSiteOnStartup(s)
-                    ) {
-                        worker.execute {
-                            try {
-                                engine(s)
-                            } catch (_: Throwable) {
-                            }
-                        }
-                        break
-                    }
-                }
-            }
-        }
-        val buildStart = SystemClock.elapsedRealtime()
-        open(Screen { home() }, false)
-        startupBuildMs = SystemClock.elapsedRealtime() - buildStart
-        startupHomeCache = null
-        layoutReady = true
-        ui.postDelayed({ clearStartupBootGuard(cacheDir) }, 3500)
-        ui.postDelayed(
-            {
-                if (isFinishing || isDestroyed) return@postDelayed
-                if (!reduced && !recoveredFromCrash && priorBootCrashes < 2) {
-                    prewarmSearchSourcesOnStartup()
-                }
-            },
-            1400L
-        )
-        ui.postDelayed(
-            {
-                if (isFinishing || isDestroyed) return@postDelayed
-                worker.execute { MagnetStream.cleanStaleSessions(this@MainActivity) }
-                TvCacheManager.runStartupAutoCleanAsync(this@MainActivity)
-                if (!privateMode) {
-                    CatalogScreen.prewarmTvHistoryThemeAsync(this@MainActivity)
-                    CloudSyncDialog.pullOnStartup(this@MainActivity)
-                    CrashReportDialog.maybePromptOnStartup(this@MainActivity)
-                    if (priorBootCrashes < 2) {
-                        SourceController.runDailyAutoUpdateIfNeeded(this@MainActivity, false)
-                    }
-                }
-            },
-            4200L
-        )
-        if (recoveredFromCrash) {
-            toast("上次加载该片源时异常退出，已自动重置片源选择")
-        } else if (priorBootCrashes >= 2) {
-            toast("检测到连续异常退出，已清理临时缓存并重置片源")
-        } else if (priorBootCrashes == 1) {
-            toast("检测到上次异常退出，已自动清理临时缓存")
-        }
+        com.poixtig.kino.app.KinoMainStartupCoordinator.finishStartup(this, priorBootCrashes)
     }
 
     private fun prewarmSearchSourcesOnStartup() {
@@ -1022,72 +911,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     private fun observeStartupDraw() {
-        val decor = window.decorView
-        val visible = Rect()
-        decor.viewTreeObserver.addOnPreDrawListener(
-            object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (startupFirstFrameAt == 0L) {
-                        startupFirstFrameAt = SystemClock.elapsedRealtime()
-                    }
-                    val modal = appDialog != null && appDialog!!.isShowing
-                    val focus = if (modal) appDialog!!.currentFocus else currentFocus
-                    if (!layoutReady ||
-                        !foreground ||
-                        current == null ||
-                        focus == null ||
-                        !focus.isShown ||
-                        !focus.isFocusable
-                    ) {
-                        return true
-                    }
-                    if (startupNavigationAt == 0L) {
-                        startupNavigationAt = SystemClock.elapsedRealtime()
-                    }
-                    val cur = current!!
-                    if (!cur.home && !modal) return true
-                    if (cur.homeState != null && !modal) {
-                        val home = cur.retainedHome
-                        val libraryOnDemand =
-                            home != null &&
-                                home.libraryAction != null &&
-                                home.libraryAction!!.isShown &&
-                                home.libraryAction!!.isEnabled
-                        if (!startupHomeReady(
-                                cur.homeState!!.ready,
-                                libraryOnDemand,
-                                !cur.homeState!!.ready &&
-                                    libraryOnDemand &&
-                                    visibleStartupRecommendation(home!!, visible)
-                            )
-                        ) {
-                            return true
-                        }
-                    }
-                    startupContentAt = SystemClock.elapsedRealtime()
-                    decor.viewTreeObserver.removeOnPreDrawListener(this)
-                    if (Log.isLoggable("KinoStartupPerf", Log.DEBUG)) {
-                        Log.i(
-                            "KinoStartupPerf",
-                            "first_frame_ms=${startupFirstFrameAt - startupCreatedAt}" +
-                                " nav_ms=${startupNavigationAt - startupCreatedAt}" +
-                                " home_ms=${startupContentAt - startupCreatedAt}" +
-                                " source_read_ms=$startupReadMs" +
-                                " cache_wait_ms=$startupCacheWaitMs" +
-                                " home_build_ms=$startupBuildMs" +
-                                " source_start_ms=$startupSourceStartMs" +
-                                " curated_build_ms=$startupCuratedBuildMs" +
-                                " first_shelf_cards=$startupDramaCards"
-                        )
-                    }
-                    reportFullyDrawn()
-                    if (cur.home && !modal) {
-                        schedulePlaybackCodecWarmup(decor)
-                    }
-                    return true
-                }
-            }
-        )
+        com.poixtig.kino.app.KinoMainStartupCoordinator.observeStartupDraw(this)
     }
 
     private fun schedulePlaybackCodecWarmup(decor: View) {
@@ -1341,209 +1165,58 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     @JvmField var tvHistoryHostCache: Any? = null
     @JvmField var retainedHistoryRoot: FrameLayout? = null
 
-    fun attachPrewarmedHistoryRoot(historyRoot: FrameLayout?) {
-        val stage = tvStage
-        if (privateMode || historyRoot == null || stage == null) return
-        val old = retainedHistoryRoot
-        if (old != null && old !== historyRoot) {
-            if (old.parent === stage && old !== root) {
-                stage.removeView(old)
+    internal fun ensureTvStage(): MainActivitySurfaceSupport.TvStageLayout =
+        tvStage
+            ?: MainActivitySurfaceSupport.TvStageLayout(this).also {
+                it.setBackgroundColor(TvTheme.BACKGROUND)
+                it.clipChildren = false
+                it.clipToPadding = false
+                setContentView(it)
+                tvStage = it
+                com.poixtig.kino.compose.KinoComposeAppRoot.ensureInstalled(this)
             }
-        }
-        retainedHistoryRoot = historyRoot
-        if (historyRoot.parent == null) {
-            historyRoot.visibility = View.VISIBLE
-            historyRoot.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            historyRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            stage.addView(historyRoot, 0, FrameLayout.LayoutParams(-1, -1))
-        }
+
+    fun attachPrewarmedHistoryRoot(historyRoot: FrameLayout?) {
+        com.poixtig.kino.app.KinoMainStageCoordinator.attachPrewarmedHistoryRoot(this, historyRoot)
     }
 
-    /**
-     * Measures and lays out an occluded pre-warmed TV history root in place without disturbing
-     * TvStageLayout.activeRoot or invalidating Home's hardware RenderNodes.
-     */
     fun layoutPrewarmedHistoryRoot(historyRoot: FrameLayout?) {
-        val stage = tvStage
-        if (privateMode || historyRoot == null || stage == null) return
-        if (historyRoot.parent !== stage || stage.activeRoot === historyRoot) return
-        val w = stage.width
-        val h = stage.height
-        if (w <= 0 || h <= 0) return
-        val wSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
-        historyRoot.measure(wSpec, hSpec)
-        historyRoot.layout(0, 0, w, h)
+        com.poixtig.kino.app.KinoMainStageCoordinator.layoutPrewarmedHistoryRoot(this, historyRoot)
     }
 
     fun detachRetainedHistoryRoot() {
-        val old = retainedHistoryRoot
-        retainedHistoryRoot = null
-        tvHistoryHostCache = null
-        if (old != null && old !== root) {
-            (old.parent as? ViewGroup)?.removeView(old)
-        }
+        com.poixtig.kino.app.KinoMainStageCoordinator.detachRetainedHistoryRoot(this)
     }
 
-    private fun hasRetainedHomeInBackStack(): Boolean = retainedHomeRootInBackStack() != null
+    private fun hasRetainedHomeInBackStack(): Boolean =
+        com.poixtig.kino.app.KinoMainStageCoordinator.hasRetainedHomeInBackStack(this)
 
-    private fun retainedHomeRootInBackStack(): FrameLayout? {
-        for (s in back) {
-            val retainedRoot = if (s != null && s.home) s.retainedHome?.retainedRoot else null
-            if (retainedRoot != null) return retainedRoot
-        }
-        return null
-    }
+    private fun isSearchRetainedInBackStack(screen: GlobalSearchScreen?): Boolean =
+        com.poixtig.kino.app.KinoMainStageCoordinator.isSearchRetainedInBackStack(this, screen)
 
-    private fun retainedSearchRootInBackStack(): FrameLayout? {
-        for (s in back) {
-            val retainedRoot = s?.retainedSearch?.retainedRoot
-            if (retainedRoot != null) return retainedRoot
-        }
-        return null
-    }
-
-    private fun retainedDetailRootInBackStack(): FrameLayout? {
-        for (s in back) {
-            val retainedRoot = s?.retainedDetailRoot
-            if (retainedRoot != null) return retainedRoot
-        }
-        return null
-    }
-
-    private fun isSearchRetainedInBackStack(screen: GlobalSearchScreen?): Boolean {
-        if (screen == null) return false
-        for (s in back) {
-            if (s != null && s.retainedSearch === screen && screen.retainedRoot != null) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun occludeOrRemoveStageSiblings(
-        stage: MainActivitySurfaceSupport.TvStageLayout,
-        skipRoot: FrameLayout?,
-        keepHome: FrameLayout?,
-        keepSearch: FrameLayout?,
-        keepHistory: FrameLayout?,
-        keepDetail: FrameLayout? = null
-    ) {
-        for (i in stage.childCount - 1 downTo 0) {
-            val child = stage.getChildAt(i)
-            if (skipRoot != null && child === skipRoot) continue
-            if ((keepHome != null && child === keepHome) ||
-                (keepSearch != null && child === keepSearch) ||
-                (keepHistory != null && child === keepHistory) ||
-                (keepDetail != null && child === keepDetail)
-            ) {
-                if (child is ViewGroup && child.descendantFocusability != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
-                    child.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                }
-                if (child.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
-                    child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                }
-            } else {
-                stage.removeViewAt(i)
-            }
-        }
-    }
-
-    private fun activateStageRoot(nextRoot: FrameLayout) {
-        if (nextRoot.visibility != View.VISIBLE) {
-            nextRoot.visibility = View.VISIBLE
-        }
-        if (nextRoot.descendantFocusability != ViewGroup.FOCUS_AFTER_DESCENDANTS) {
-            nextRoot.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-        if (nextRoot.importantForAccessibility != View.IMPORTANT_FOR_ACCESSIBILITY_AUTO) {
-            nextRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        }
-    }
-
-    /**
-     * Presents nextRoot inside a persistent TV stage container so navigating from Home to
-     * secondary pages keeps HomeScreen.retainedRoot (and GlobalSearchScreen.retainedRoot)
-     * attached underneath, eliminating full-tree rebuilds on BACK.
-     */
     fun presentRoot(nextRoot: FrameLayout?, preserveRetainedHome: Boolean) {
-        if (nextRoot == null) return
-        val stage =
-            tvStage
-                ?: MainActivitySurfaceSupport.TvStageLayout(this).also {
-                    it.setBackgroundColor(TvTheme.BACKGROUND)
-                    it.clipChildren = false
-                    it.clipToPadding = false
-                    setContentView(it)
-                    tvStage = it
-                    com.poixtig.kino.compose.KinoComposeAppRoot.ensureInstalled(this)
-                }
-        val keepHome = if (preserveRetainedHome) retainedHomeRootInBackStack() else null
-        val keepSearch = if (preserveRetainedHome) retainedSearchRootInBackStack() else null
-        val keepDetail = retainedDetailRootInBackStack()
-        val keepHistoryAllowed =
-            !privateMode && retainedHistoryRoot != null && (current == null || !current!!.player)
-        val keepHistory = if (keepHistoryAllowed) retainedHistoryRoot else null
-        if (nextRoot.parent === stage) {
-            occludeOrRemoveStageSiblings(stage, nextRoot, keepHome, keepSearch, keepHistory, keepDetail)
-            activateStageRoot(nextRoot)
-            stage.setActiveRoot(nextRoot)
-            return
-        }
-        occludeOrRemoveStageSiblings(stage, null, keepHome, keepSearch, keepHistory, keepDetail)
-        (nextRoot.parent as? ViewGroup)?.removeView(nextRoot)
-        activateStageRoot(nextRoot)
-        stage.setActiveRoot(nextRoot)
-        stage.addView(nextRoot, FrameLayout.LayoutParams(-1, -1))
+        com.poixtig.kino.app.KinoMainStageCoordinator.presentRoot(this, nextRoot, preserveRetainedHome)
     }
 
-    /**
-     * Fast TV page host for split-pane screens (e.g. GlobalSearchScreen) that manage their own
-     * internal scrolling: skips creating a redundant outer TvScrollView and full-screen HomeAmbient.
-     */
     fun renderDirectTvPage() {
-        preparePage(false)
-        val nextRoot = newGlassBackdropRoot()
-        root = nextRoot
-        nextRoot.clipChildren = false
-        nextRoot.clipToPadding = false
-        nextRoot.setBackgroundColor(TvTheme.BACKGROUND)
-        homeAmbient = null
-        scroll = null
-        homeDock = null
-        val nextBody = vertical()
-        body = nextBody
-        nextBody.clipChildren = false
-        nextBody.clipToPadding = false
-        nextRoot.addView(nextBody, FrameLayout.LayoutParams(-1, -1))
-        presentRoot(nextRoot, isTvDevice() && hasRetainedHomeInBackStack())
-        watchRootLayout(nextRoot)
+        com.poixtig.kino.app.KinoMainStageCoordinator.renderDirectTvPage(this)
     }
 
-    /**
-     * Reuses a pre-built or retained direct TV page root without allocating a fresh backdrop root
-     * or duplicate layout-change listeners.
-     */
     fun presentDirectTvRoot(
         existingRoot: FrameLayout,
         existingBody: LinearLayout,
         attachLayoutWatcher: Boolean
     ) {
-        preparePage(false)
-        root = existingRoot
-        homeAmbient = null
-        scroll = null
-        homeDock = null
-        body = existingBody
-        presentRoot(existingRoot, isTvDevice() && hasRetainedHomeInBackStack())
-        if (attachLayoutWatcher) {
-            watchRootLayout(existingRoot)
-        }
+        com.poixtig.kino.app.KinoMainStageCoordinator.presentDirectTvRoot(
+            this,
+            existingRoot,
+            existingBody,
+            attachLayoutWatcher
+        )
     }
 
     private fun pauseOccludedHomeAnimations() {
-        homeAmbient?.setStagePaused(true)
-        (scroll as? TvScrollView)?.cancelMotion()
+        com.poixtig.kino.app.KinoMainStageCoordinator.pauseOccludedHomeAnimations(this)
     }
 
     fun preparePage(navigation: Boolean) {
@@ -2478,25 +2151,6 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             libraryOnDemand: Boolean,
             visibleRecommendation: Boolean
         ): Boolean = libraryReady || (libraryOnDemand && visibleRecommendation)
-
-        private fun visibleStartupAction(action: View?, visible: Rect): Boolean =
-            action != null &&
-                action.isClickable &&
-                action.isFocusable &&
-                action.isEnabled &&
-                action.isShown &&
-                action.getGlobalVisibleRect(visible)
-
-        private fun visibleStartupRecommendation(home: HomeScreen, visible: Rect): Boolean {
-            if (visibleStartupAction(home.curatedHeroBtn, visible)) return true
-            for (poster in home.curatedDramaCards) {
-                if (visibleStartupAction(poster, visible)) return true
-            }
-            for (poster in home.curatedMovieCards) {
-                if (visibleStartupAction(poster, visible)) return true
-            }
-            return false
-        }
 
         @JvmStatic
         fun resolveDetailPortalSelection(detailLayer: View?): DetailPortalSelection? =

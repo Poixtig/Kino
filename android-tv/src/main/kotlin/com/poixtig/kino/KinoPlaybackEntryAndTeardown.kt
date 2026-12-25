@@ -330,6 +330,7 @@ internal object KinoPlaybackEntryAndTeardown {
         }
         a.playbackControls?.close()
         a.playbackControls = null
+        a.playingBookmark = null
         a.prepared = false
         a.playing = false
         val toRelease = a.player

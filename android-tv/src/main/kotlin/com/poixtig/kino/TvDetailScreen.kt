@@ -1480,6 +1480,7 @@ internal class TvDetailScreen(
 
     fun renderTier3Episodes(focusTag: String?) {
         if (composeBridge.isMounted()) {
+            prefetchVisibleTmdbEpisodeTitles()
             composeBridge.sync()
             return
         }

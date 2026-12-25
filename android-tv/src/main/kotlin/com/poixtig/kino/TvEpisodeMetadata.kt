@@ -217,7 +217,13 @@ internal class TvEpisodeMetadata private constructor(
                 }
                 number = scraped.episodeNumber
             }
-            return intArrayOf(if (season >= 0) season else scraped.season, number)
+            val resolvedSeason =
+                when {
+                    season >= 0 -> season
+                    scraped.season > 0 -> scraped.season
+                    else -> -1
+                }
+            return intArrayOf(resolvedSeason, number)
         }
 
         /** Call on a bounded worker for a visible episode. */

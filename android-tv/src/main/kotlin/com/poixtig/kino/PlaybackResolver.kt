@@ -1141,7 +1141,7 @@ internal object PlaybackResolver {
             return
         }
         if (a.playbackLoading != null) return
-        PlaybackController.showPlaybackLoading(a)
+        PlaybackController.showPlaybackLoading(a, v, ep)
         PluginDialogStyler.watch(a)
         val serial = a.playbackResolveSerial
         val ticket = a.generation
@@ -1754,7 +1754,7 @@ internal object PlaybackResolver {
         preferredPrefix: String?,
     ) {
         if (a.playbackLoading != null) return
-        PlaybackController.showPlaybackLoading(a)
+        PlaybackController.showPlaybackLoading(a, v, ep)
         PluginDialogStyler.watch(a)
         val serial = a.playbackResolveSerial
         val ticket = a.generation

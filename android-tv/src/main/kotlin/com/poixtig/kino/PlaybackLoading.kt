@@ -17,7 +17,11 @@ import android.widget.TextView
  * zero English brand wordmark: title + 4dp luminous sweep bar + live stage & speed,
  * elevation = 0f for smooth 32-bit TV GPU performance).
  */
-internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
+internal class PlaybackLoading(
+    a: MainActivity,
+    targetVideo: Cms.Video? = null,
+    targetEpisode: Cms.Episode? = null,
+) : FrameLayout(a) {
     private val titleView: TextView
     private val loader: BrandLogoLoaderView
     private val speedView: TextView
@@ -45,7 +49,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
             UiCompat.setElevation(this, 0f)
         }
 
-        val rawTitle = buildLaunchTitle(a)
+        val rawTitle = buildLaunchTitle(a, targetVideo, targetEpisode)
         titleView = a.text(
             rawTitle,
             if (a.isTvDevice()) 15f else 13.5f,
@@ -76,7 +80,7 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
         pill.addView(loader, loaderLp)
 
         speedView = a.text(
-            NetworkSpeedMonitor.formatSpeedLabel(0L),
+            "正在解析片源…",
             if (a.isTvDevice()) 12.5f else 11.5f,
             0xFFE5E5EA.toInt(),
         ).apply {
@@ -109,8 +113,9 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
                 val speedStr = formatted?.trim() ?: ""
                 speedView.text =
                     when {
-                        stage.isNotEmpty() && speedStr.isNotEmpty() -> "$stage · $speedStr"
+                        stage.isNotEmpty() && a.player != null && speedStr.isNotEmpty() -> "$stage · $speedStr"
                         stage.isNotEmpty() -> stage
+                        a.player == null -> "正在解析片源…"
                         else -> speedStr
                     }
             },
@@ -119,9 +124,14 @@ internal class PlaybackLoading(a: MainActivity) : FrameLayout(a) {
         addView(pill, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
     }
 
-    private fun buildLaunchTitle(a: MainActivity): String {
-        val vTitle = (a.playbackControls?.video?.title ?: a.playingBookmark?.title)?.trim().orEmpty()
-        val epName = a.activeEpisode?.name?.trim().orEmpty()
+    private fun buildLaunchTitle(
+        a: MainActivity,
+        targetVideo: Cms.Video?,
+        targetEpisode: Cms.Episode?,
+    ): String {
+        val vTitle = (targetVideo?.title ?: a.playbackControls?.video?.title)?.trim().orEmpty()
+        val rawEp = (targetEpisode?.name ?: a.activeEpisode?.name)?.trim().orEmpty()
+        val epName = rawEp.replace(Regex("^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*", RegexOption.IGNORE_CASE), "").trim()
         if (vTitle.isEmpty()) return epName
         if (epName.isEmpty() || vTitle.equals(epName, ignoreCase = true) || epName.equals("正片", ignoreCase = true)) {
             return vTitle

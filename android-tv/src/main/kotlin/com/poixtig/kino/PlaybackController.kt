@@ -278,10 +278,16 @@ object PlaybackController {
     }
 
     @JvmStatic
-    fun showPlaybackLoading(a: MainActivity) {
+    @JvmOverloads
+    fun showPlaybackLoading(
+        a: MainActivity,
+        targetVideo: Cms.Video? = null,
+        targetEpisode: Cms.Episode? = null,
+    ) {
+        com.poixtig.kino.media.KinoPlaybackStageTracker.reset()
         a.playbackLoadingFocus = a.currentFocus
         a.markerHost?.abort()
-        val loading = PlaybackLoading(a)
+        val loading = PlaybackLoading(a, targetVideo, targetEpisode)
         a.playbackLoading = loading
         if (a.quietResolveGeneration == a.generation) {
             loading.visibility = View.INVISIBLE

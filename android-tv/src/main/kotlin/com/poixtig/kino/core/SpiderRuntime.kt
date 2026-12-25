@@ -205,7 +205,10 @@ object SpiderRuntime {
             if (siteCounters.size >= MAX_TRACKED_SITES && !siteCounters.containsKey(key)) {
                 trimLowestTrafficCounter()
             }
-            val counter = siteCounters.computeIfAbsent(key) { MutableSiteCounter(kind) }
+            val counter = siteCounters[key] ?: run {
+                val created = MutableSiteCounter(kind)
+                siteCounters.putIfAbsent(key, created) ?: created
+            }
             counter.record(kind, clamped, success, errSummary)
         }
     }

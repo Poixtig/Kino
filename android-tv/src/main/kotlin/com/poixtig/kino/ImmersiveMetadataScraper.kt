@@ -907,7 +907,7 @@ internal object ImmersiveMetadataScraper {
         }
 
         val generation = a.hostGeneration
-        val uiCallback =
+        val uiCallback: (Ratings?) -> Unit =
             { resolved: Ratings? ->
                 a.uiHandler.post {
                     if (generation == a.hostGeneration && a.isHostAlive()) {
@@ -1221,7 +1221,7 @@ internal object ImmersiveMetadataScraper {
         }
 
         val generation = a.hostGeneration
-        val uiCallback =
+        val uiCallback: (SubjectDetails?) -> Unit =
             { details: SubjectDetails? ->
                 a.uiHandler.post {
                     if (generation == a.hostGeneration && a.isHostAlive()) {

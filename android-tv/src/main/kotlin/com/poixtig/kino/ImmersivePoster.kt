@@ -292,7 +292,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
 
     private fun purgeLegacyMismatchedCacheAsync() {
         if (!legacyCachePurged.compareAndSet(false, true)) return
-        prewarmDiskIndexAsync(a)
+        prewarmDiskIndexAsync(a.asActivity())
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -460,7 +460,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         director: String?,
         likelyTvSeries: Boolean,
     ) {
-        invalidateCachedBackdrop(a, title, year)
+        invalidateCachedBackdrop(a.asActivity(), title, year)
         backdrop.wideBitmap = null
         backdrop.wideBlurredBitmap = null
         currentBackdropSourceTag = ""
@@ -544,7 +544,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
             applyWideBitmap(memCached)
             val logoToken = ++hdRevision
             val generation = a.hostGeneration
-            val cachedBundle = peekResolvedArtwork(a, siteKeySnap, stub)
+            val cachedBundle = peekResolvedArtwork(a.asActivity(), siteKeySnap, stub)
             val resolvedLogo = cachedBundle?.logoUrl ?: ""
             if (resolvedLogo.isNotEmpty() && onLogoResolved != null) {
                 a.uiHandler.post {
@@ -580,7 +580,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
             (rawTitle?.trim() ?: "") == currentTitle
         ) {
             if (onLogoResolved != null) {
-                val cachedBundle = peekResolvedArtwork(a, siteKeySnap, stub)
+                val cachedBundle = peekResolvedArtwork(a.asActivity(), siteKeySnap, stub)
                 if (cachedBundle == null || cachedBundle.logoUrl.isEmpty()) {
                     launchAsyncClearLogoBackfill(
                         a,
@@ -604,7 +604,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         val token = ++hdRevision
         val generation = a.hostGeneration
         // Fast-path: deliver disk/RAM cached ClearLogo immediately before waiting on backdrop I/O!
-        val quickDetailLogo = TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear)
+        val quickDetailLogo = TvClearLogoResolver.peekCachedLogoUrl(a.asActivity(), cleanTitle, cleanYear)
         if (quickDetailLogo.isNotEmpty() && onLogoResolved != null) {
             a.uiHandler.post {
                 if (token == hdRevision &&
@@ -615,7 +615,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                     onLogoResolved?.onLogoResolved(quickDetailLogo)
                 }
             }
-        } else if (onLogoResolved != null && !TvTmdbArtworkClient.hasValidApiKey(a)) {
+        } else if (onLogoResolved != null && !TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
             launchAsyncClearLogoBackfill(
                 a,
                 stub,
@@ -668,7 +668,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                             if (ovCheck != null && ovCheck.logoUrl.isNotEmpty()) {
                                 ovCheck.logoUrl
                             } else {
-                                TvClearLogoResolver.peekCachedLogoUrl(a, cleanTitle, cleanYear)
+                                TvClearLogoResolver.peekCachedLogoUrl(a.asActivity(), cleanTitle, cleanYear)
                             }
                         if (directLogo.isNotEmpty() && onLogoResolved != null) {
                             a.uiHandler.post {
@@ -805,13 +805,13 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                 var chosenUrl = primaryUrl
                 var data: ByteArray? =
                     if (primaryUrl.isNotEmpty()) {
-                        TvTmdbArtworkClient.fetchImageBytes(a, primaryUrl, 3200, 4800)
+                        TvTmdbArtworkClient.fetchImageBytes(a.asActivity(), primaryUrl, 3200, 4800)
                     } else {
                         null
                     }
                 var wide = decodeWideBytes(data)
                 if (wide == null && secondaryUrl.isNotEmpty() && secondaryUrl != primaryUrl) {
-                    val secData = TvTmdbArtworkClient.fetchImageBytes(a, secondaryUrl, 3200, 4500)
+                    val secData = TvTmdbArtworkClient.fetchImageBytes(a.asActivity(), secondaryUrl, 3200, 4500)
                     wide = decodeWideBytes(secData)
                     if (wide != null) {
                         data = secData
@@ -843,7 +843,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                                 System.currentTimeMillis(),
                                 expectedTag,
                             ),
-                            a,
+                            a.asActivity(),
                             true,
                         )
                     }
@@ -892,7 +892,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         backdrop.invalidate()
     }
 
-    inner class Art : ImageView(a) {
+    inner class Art : ImageView(a.asActivity()) {
         @JvmField val mask: Paint = Paint(3)
 
         override fun setImageBitmap(b: Bitmap?) {
@@ -957,7 +957,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         }
     }
 
-    inner class Backdrop : View(a) {
+    inner class Backdrop : View(a.asActivity()) {
         @JvmField var bitmap: Bitmap? = null
         @JvmField var rawBitmap: Bitmap? = null
         @JvmField var wideBitmap: Bitmap? = null
@@ -1362,7 +1362,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
             val year = extractFourDigitYear(item.year)
             CURATED_PORTRAIT_POOL.execute {
                 if (generation != a.hostGeneration || !a.isHostAlive() || a.isPrivateMode) return@execute
-                var poster = TmdbArtwork.findPortrait(a.asActivity(), title, year, likelySeries(item))
+                var poster = TmdbArtwork.findPortrait(a, title, year, likelySeries(item))
                 if (poster.isEmpty()) {
                     for (candidate in ImmersiveMetadataScraper.findVerifiedDoubanSubjects(title, year)) {
                         if (candidate.imgUrl.isEmpty()) continue

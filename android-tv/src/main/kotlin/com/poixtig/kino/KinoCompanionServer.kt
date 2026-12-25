@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.app.Activity
 import com.poixtig.kino.core.KinoAppHost
 
 import com.poixtig.kino.core.KinoLanServerRuntime
@@ -315,6 +316,11 @@ object KinoCompanionServer {
             try { candidate?.close() } catch (_: IOException) {}
             null
         }
+    }
+
+    @JvmStatic
+    fun start(activity: Activity) {
+        (activity as? MainActivity)?.let { start(it) }
     }
 
     @JvmStatic

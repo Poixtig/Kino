@@ -373,7 +373,7 @@ def main():
         run(
             kotlinc,
             f"-J-Xmx{os.environ.get('KOTLINC_XMX', '3g')}",
-            '-jvm-target', '1.8',
+            '-jvm-target', '11',
             '-no-stdlib',
             '-no-reflect',
             *[f'-Xplugin={p}' for p in compiler_plugins],

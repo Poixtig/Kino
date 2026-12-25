@@ -248,7 +248,7 @@ internal object DoubanScoreRepository {
                 video.doubanScore = String.format(Locale.US, "%.1f", immediate)
             }
             if (!a.isPrivateMode) {
-                seedScore(a, title, video.year, immediate)
+                seedScore(a.asActivity(), title, video.year, immediate)
             }
             return
         }
@@ -260,7 +260,7 @@ internal object DoubanScoreRepository {
         }
 
         // 2. Check our persistent disk/memory card cache
-        val cached = getCached(a, key)
+        val cached = getCached(a.asActivity(), key)
         if (cached != null) {
             if (cached.score >= 2.0) {
                 badge.text = formatBadgeText(cached.score)

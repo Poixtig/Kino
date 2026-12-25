@@ -314,9 +314,9 @@ internal class TvEpisodeMetadata private constructor(
                     TvPublicEpisodeCache.Access {
                         !Thread.currentThread().isInterrupted &&
                             externalAllowed(
-                                ctx.privateMode,
-                                ctx.switchingPrivacy,
-                                ctx.prefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
+                                ctx.isPrivateMode,
+                                ctx.isSwitchingPrivacy,
+                                ctx.hostPrefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
                                 site
                             )
                     }
@@ -454,9 +454,9 @@ internal class TvEpisodeMetadata private constructor(
                     }
                 }
                 if (!externalAllowed(
-                        ctx.privateMode,
-                        ctx.switchingPrivacy,
-                        ctx.prefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
+                        ctx.isPrivateMode,
+                        ctx.isSwitchingPrivacy,
+                        ctx.hostPrefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
                         site
                     )
                 ) {

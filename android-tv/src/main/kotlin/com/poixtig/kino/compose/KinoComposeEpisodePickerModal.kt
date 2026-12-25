@@ -142,11 +142,12 @@ internal object KinoComposeEpisodePickerModal {
                 target.media?.remove("_isoPlaylistLabel")
             } catch (_: Throwable) {
             }
+            val targetSite = site ?: return
             if (a.isPlaybackActiveForVideo(video)) {
                 PlaybackControls.markSleepTimerInPlaceSwitch()
-                a.switchPlaybackEpisode(site, video, line, target)
+                a.switchPlaybackEpisode(targetSite, video, line, target)
             } else {
-                a.startPlaybackEpisode(site, video, line, target)
+                a.startPlaybackEpisode(targetSite, video, line, target)
             }
         }
 

@@ -150,7 +150,7 @@ object KinoJsonCodec {
 
     @JvmStatic
     @Throws(JSONException::class)
-    fun encodeFavoriteEntry(entry: Favorites.Entry): JSONObject =
+    internal fun encodeFavoriteEntry(entry: Favorites.Entry): JSONObject =
         JSONObject()
             .put("site", entry.site)
             .put("id", entry.id)
@@ -158,7 +158,7 @@ object KinoJsonCodec {
             .put("poster", entry.poster)
 
     @JvmStatic
-    fun decodeFavoriteEntry(o: JSONObject?): Favorites.Entry? {
+    internal fun decodeFavoriteEntry(o: JSONObject?): Favorites.Entry? {
         if (o == null) return null
         val entry = Favorites.Entry().apply {
             site = optSafeString(o, "site")
@@ -171,14 +171,14 @@ object KinoJsonCodec {
 
     @JvmStatic
     @JvmOverloads
-    fun encodeFavoritesList(
+    internal fun encodeFavoritesList(
         entries: List<Favorites.Entry>,
         limit: Int = Favorites.LIMIT,
     ): String = encodeArray(entries, limit) { encodeFavoriteEntry(it) }.toString()
 
     @JvmStatic
     @JvmOverloads
-    fun decodeFavoritesList(
+    internal fun decodeFavoritesList(
         raw: String?,
         limit: Int = Favorites.LIMIT,
     ): MutableList<Favorites.Entry> {

@@ -362,6 +362,7 @@ public open class MoviePlayer private constructor(
                         } else {
                             userDecoder
                         }
+                    val initialPrefs = com.poixtig.kino.core.KinoSettingsRepository.bind(this.context)
                     val dsp =
                         TvAudioEffectProcessor(
                             initialPrefs.getInt(Prefs.AUDIO_EFFECT, 0),

@@ -262,13 +262,13 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     override fun obtainSourcePickerSnapshot(): SourcePicker.PickerSnapshot =
         KinoSourcePickerSnapshotCache.obtainSnapshot(this)
 
-    override fun reorderSourceSites(ordered: List<Cms.Site>): Boolean =
+    override fun reorderSourceSites(ordered: List<String>): Boolean =
         SourceSiteManager.reorderSitesProgrammatic(this, ordered)
 
-    override fun removeSourceSites(sites: List<Cms.Site>): Int =
+    override fun removeSourceSites(sites: List<String>): Int =
         SourceSiteManager.removeSitesProgrammatic(this, sites)
 
-    override fun setSourceSitesGroup(sites: List<Cms.Site>, group: String): Int =
+    override fun setSourceSitesGroup(sites: List<String>, group: String): Int =
         SourcePicker.setSiteGroupProgrammatic(this, sites, group)
 
     override fun handleSourceSiteSelected(
@@ -2039,10 +2039,6 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
     fun chooseLiveChannel() {
         LiveController.chooseLiveChannel(this)
-    }
-
-    fun chooseLiveStream() {
-        LiveController.chooseLiveStream(this)
     }
 
     fun clearLiveNumber() {

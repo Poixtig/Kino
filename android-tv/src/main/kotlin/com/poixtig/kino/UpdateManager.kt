@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoHttpClient
 import com.poixtig.kino.core.KinoUpdateAccelerator
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream

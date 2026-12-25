@@ -486,7 +486,7 @@ object AccountPanel {
             ed.apply()
             val refresh = activePageRefresh
             if (refresh != null) {
-                a.ui.post(refresh)
+                a.uiHandler.post(refresh)
             }
         }
     }

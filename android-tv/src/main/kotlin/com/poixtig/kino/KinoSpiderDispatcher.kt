@@ -4,6 +4,7 @@ package com.poixtig.kino
 
 import com.poixtig.kino.core.SpiderEngineKind
 import com.poixtig.kino.core.SpiderRuntime
+import com.poixtig.kino.emby.EmbyLibrary
 import java.io.IOException
 
 /**

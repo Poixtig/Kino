@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.core.KinoAppHost
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
@@ -187,6 +188,11 @@ internal object KinoComposeHostBridge {
     }
 
     @JvmStatic
+    fun createComposeView(
+        host: KinoAppHost,
+        content: @Composable () -> Unit,
+    ): ComposeView = createComposeView(host.asActivity(), content)
+
     fun createComposeView(
         activity: Activity,
         content: @Composable () -> Unit,

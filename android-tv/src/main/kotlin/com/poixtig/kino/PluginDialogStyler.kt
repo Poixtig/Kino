@@ -719,10 +719,10 @@ object PluginDialogStyler {
         return null
     }
 
-    private fun belongsToApp(ctx: Context?, a: MainActivity?): Boolean {
+    private fun belongsToApp(ctx: Context?, a: KinoAppHost?): Boolean {
         if (ctx == null || a == null) return false
         return try {
-            a.packageName == ctx.packageName
+            a.asActivity().packageName == ctx.packageName
         } catch (_: Throwable) {
             true
         }

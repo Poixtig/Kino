@@ -101,11 +101,11 @@ interface KinoSourceHost : KinoAppHost {
 
     fun obtainSourcePickerSnapshot(): SourcePicker.PickerSnapshot
 
-    fun reorderSourceSites(ordered: List<Cms.Site>): Boolean
+    fun reorderSourceSites(ordered: List<String>): Boolean
 
-    fun removeSourceSites(sites: List<Cms.Site>): Int
+    fun removeSourceSites(sites: List<String>): Int
 
-    fun setSourceSitesGroup(sites: List<Cms.Site>, group: String): Int
+    fun setSourceSitesGroup(sites: List<String>, group: String): Int
 
     fun handleSourceSiteSelected(
         dlg: Dialog,

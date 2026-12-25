@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.app.Activity
 import android.app.Dialog
 import android.view.KeyEvent
 import com.poixtig.kino.core.KinoAppHost
@@ -17,6 +18,10 @@ internal open class TvRemoteDialog : Dialog {
     constructor(host: KinoAppHost, themeResId: Int) : super(host.asActivity(), themeResId) {
         this.host = host
     }
+
+    constructor(activity: Activity) : this(activity as KinoAppHost)
+
+    constructor(activity: Activity, themeResId: Int) : this(activity as KinoAppHost, themeResId)
 
     @JvmField var onWindowFocusGained: (() -> Unit)? = null
     @JvmField var onDispatchDpadKey: ((KeyEvent) -> Boolean)? = null

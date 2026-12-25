@@ -75,7 +75,7 @@ internal object KinoNavCustomizeDialogUiSupport {
                 val value = input.text?.toString() ?: ""
                 if (onConfirm != null) {
                     try {
-                        onConfirm.accept(value)
+                        onConfirm(value)
                     } catch (_: Exception) {
                     }
                 }

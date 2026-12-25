@@ -131,7 +131,7 @@ internal object TvPageSurface {
     }
 
     @JvmStatic
-    fun clock(a: KinoAppHost): TextClock = TextClock(a).apply {
+    fun clock(a: KinoAppHost): TextClock = TextClock(a.asActivity()).apply {
         format12Hour = "HH:mm"
         format24Hour = "HH:mm"
         setTextSize(TypedValue.COMPLEX_UNIT_PX, a.dpPx(16f).toFloat())

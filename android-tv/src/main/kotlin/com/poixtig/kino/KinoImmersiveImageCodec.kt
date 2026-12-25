@@ -379,7 +379,7 @@ internal object KinoImmersiveImageCodec {
 
                 for (candidate in candidates) {
                     if (generation != a.hostGeneration || !a.isHostAlive()) return@execute
-                    val data = ImmersiveMetadataScraper.downloadImageBytes(a, candidate, 5500)
+                    val data = ImmersiveMetadataScraper.downloadImageBytes(a.asActivity(), candidate, 5500)
                     if (data == null || data.size < 12288) continue
                     val hdBmp = decodePortraitHdBytes(data)
                     if (hdBmp != null) {

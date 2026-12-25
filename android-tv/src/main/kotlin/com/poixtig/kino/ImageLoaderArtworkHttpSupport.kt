@@ -487,7 +487,7 @@ internal object ImageLoaderArtworkHttpSupport {
             val serial = ++decodeSerial
             val showWallpaper =
                 if (a.isTvMode()) {
-                    HomeAmbient.effectiveBgMode(a.asActivity()) == Prefs.BG_MODE_WALLPAPER
+                    HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER
                 } else {
                     a.hostPrefs.getBoolean(Prefs.WALLPAPER_ENABLED, false)
                 }

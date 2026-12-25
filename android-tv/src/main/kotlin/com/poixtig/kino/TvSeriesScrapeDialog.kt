@@ -916,7 +916,7 @@ internal object TvSeriesScrapeDialog {
                 if ("tmdb".equals(cand.source, ignoreCase = true) && cand.subjectId.trim().isNotEmpty()) {
                     tmdb =
                         TvTmdbArtworkClient.resolveArtworkById(
-                            a,
+                            a.asActivity(),
                             if ("movie" == cand.kind) "movie" else "tv",
                             cand.subjectId,
                             cand.title,
@@ -929,7 +929,7 @@ internal object TvSeriesScrapeDialog {
                         if (candParsed.baseTitle.isNotEmpty()) candParsed.baseTitle else cand.title
                     tmdb =
                         TvTmdbArtworkClient.resolveArtwork(
-                            a,
+                            a.asActivity(),
                             artQueryTitle,
                             year,
                             "movie" != cand.kind,
@@ -975,7 +975,7 @@ internal object TvSeriesScrapeDialog {
             SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
             if (record.backdropUrl.isNotEmpty() || record.logoUrl.isNotEmpty()) {
                 SeriesScrapeStore.saveArtworkOverride(
-                    a,
+                    a.asActivity(),
                     siteKey,
                     videoId,
                     cand.title,

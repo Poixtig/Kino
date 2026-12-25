@@ -111,8 +111,8 @@ internal object KinoComposeCatalogScreen {
             root.addView(cv, FrameLayout.LayoutParams(-1, -1))
             a.hostScrollView?.visibility = View.GONE
             a.hostBodyView?.visibility = View.GONE
-            a.setTvInitialFocusView(cv)
-            { next -> stateHolder.value = next }
+            a.setTvInitialFocusView(cv);
+            { next: ComposeCatalogVideosState -> stateHolder.value = next }
         } catch (t: Throwable) {
             android.util.Log.e("KinoComposeCatalog", "Compose videos mount failed", t)
             null

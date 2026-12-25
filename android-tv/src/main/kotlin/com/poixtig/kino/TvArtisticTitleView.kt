@@ -63,8 +63,6 @@ internal class TvArtisticTitleView private constructor(
 
     constructor(context: Context) : this(context as? KinoAppHost, context)
 
-    constructor(a: KinoAppHost) : this(a, a.asActivity())
-
     init {
         clipChildren = false
         clipToPadding = false

@@ -1967,7 +1967,7 @@ object Cms {
     @Throws(Exception::class)
     fun listing(json: String): Listing = KinoCmsVideoParser.listing(json)
 
-    private fun isLoopbackUrlHost(host: String?): Boolean {
+    internal fun isLoopbackUrlHost(host: String?): Boolean {
         if (host.isNullOrEmpty()) return false
         var bare = host.trim()
         if ("::1" == bare) return true

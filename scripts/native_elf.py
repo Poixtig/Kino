@@ -130,7 +130,17 @@ def inspect_dynamic_symbols(data):
     return defined, required_undef
 
 
+BIONIC_LIBC_CXA_SYMBOLS = frozenset((
+    '__cxa_atexit',
+    '__cxa_finalize',
+    '__cxa_thread_atexit',
+    '__cxa_thread_atexit_impl',
+))
+
+
 def _is_libcpp_symbol(name):
+    if name in BIONIC_LIBC_CXA_SYMBOLS:
+        return False
     return name.startswith(LIBCPP_SYMBOL_PREFIXES)
 
 

@@ -197,9 +197,17 @@ internal object ImmersiveWideArtworkRace {
                             var data = TvTmdbArtworkClient.fetchImageBytes(a, tmdbImgUrl, 2400, 3000)
                             var bmp = ImmersivePoster.decodeWideBytes(data)
                             if (bmp == null && !Thread.currentThread().isInterrupted) {
-                                // One tolerant retry on the verified TMDB image before
-                                // ever falling back to Douban/CMS fuzzy sources.
-                                data = TvTmdbArtworkClient.fetchImageBytes(a, tmdbImgUrl, 3200, 4500)
+                                // One tolerant retry on the verified TMDB image (and original URL
+                                // if different) so TMDB backdrop stays paired with TMDB ClearLogo.
+                                val retryUrl =
+                                    if (tmdb.backdropOriginalUrl.isNotEmpty() &&
+                                        tmdb.backdropOriginalUrl != tmdbImgUrl
+                                    ) {
+                                        tmdb.backdropOriginalUrl
+                                    } else {
+                                        tmdbImgUrl
+                                    }
+                                data = TvTmdbArtworkClient.fetchImageBytes(a, retryUrl, 3200, 4500)
                                 bmp = ImmersivePoster.decodeWideBytes(data)
                             }
                             if (bmp != null) {
@@ -413,7 +421,7 @@ internal object ImmersiveWideArtworkRace {
                         )
                         earlyLogoListener?.onLogoResolved(resolvedLogo)
                     }
-                    if (bestWideHit == null && tmdbAlt.hasBackdrop()) {
+                    if ((bestWideHit == null || bestWideHit.priority > 1) && tmdbAlt.hasBackdrop()) {
                         val data = TvTmdbArtworkClient.fetchImageBytes(
                             a,
                             tmdbAlt.backdropUrl,
@@ -422,6 +430,10 @@ internal object ImmersiveWideArtworkRace {
                         )
                         val bmp = ImmersivePoster.decodeWideBytes(data)
                         if (bmp != null) {
+                            val prev = bestWideHit
+                            if (prev != null && prev.wide != null && !prev.wide.isRecycled) {
+                                prev.wide.recycle()
+                            }
                             val altTag = if (!tmdbAlt.tmdbId.isNullOrEmpty()) {
                                 "tmdb:${tmdbAlt.tmdbId}"
                             } else {

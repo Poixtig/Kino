@@ -1088,7 +1088,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
         val ARTWORK_BUNDLE_PERSIST_MAP: ConcurrentHashMap<String, ArtworkBundle> =
             ConcurrentHashMap()
 
-        const val ARTWORK_BUNDLE_FILE: String = "tv_artwork_bundle_v1.json"
+        const val ARTWORK_BUNDLE_FILE: String = "tv_artwork_bundle_v2.json"
         const val ARTWORK_BUNDLE_TTL_MS: Long = 7L * 24L * 3600L * 1000L
         const val ARTWORK_BUNDLE_FALLBACK_TTL_MS: Long = 6L * 3600L * 1000L
 
@@ -1252,10 +1252,12 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
                             name.startsWith("tv_wide_v3_") ||
                             name.startsWith("tv_wide_v4_") ||
                             name.startsWith("tv_wide_v5_") ||
-                            name.startsWith("tv_wide_v6_")
+                            name.startsWith("tv_wide_v6_") ||
+                            name.startsWith("tv_wide_v7_") ||
+                            name == "tv_artwork_bundle_v1.json"
                         ) {
                             f.delete()
-                        } else if (name.startsWith("tv_wide_v7_") &&
+                        } else if (name.startsWith("tv_wide_v8_") &&
                             name.endsWith(".img") &&
                             f.isFile &&
                             f.length() > 8192L
@@ -1338,7 +1340,7 @@ class ImmersivePoster(host: MainActivity, tag: String?) : FrameLayout(host) {
 
         @JvmStatic
         fun wideDiskFileName(cacheKey: String): String =
-            "tv_wide_v7_${Integer.toHexString(cacheKey.hashCode())}.img"
+            "tv_wide_v8_${Integer.toHexString(cacheKey.hashCode())}.img"
 
         @JvmStatic
         fun loadCuratedPortrait(

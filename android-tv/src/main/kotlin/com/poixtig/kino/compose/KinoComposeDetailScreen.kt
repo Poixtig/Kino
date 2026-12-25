@@ -141,6 +141,9 @@ internal data class KinoComposeDetailUiState(
     val cast: List<ComposeDetailCastItem> = emptyList(),
     val descending: Boolean = false,
     val topInsetDp: Int = 44,
+    val resolvedTmdbId: String = "",
+    val resolvedTmdbMediaType: String = "",
+    val resolvedTmdbSeason: Int = 0,
     val scrapeRevision: Int = 0,
     val refreshSerial: Int = 0,
 )
@@ -759,6 +762,9 @@ internal fun KinoComposeDetailScreen(
                                     video = state.video,
                                     item = epItem,
                                     scrapeRevision = state.scrapeRevision,
+                                    resolvedTmdbId = state.resolvedTmdbId,
+                                    resolvedTmdbMediaType = state.resolvedTmdbMediaType,
+                                    resolvedTmdbSeason = state.resolvedTmdbSeason,
                                     focusRequester = if (rowIdx == 0 && col == 0) firstEpisodeFocusRequester else null,
                                     onClick = {
                                         actions.onPlayEpisode(epItem.line, epItem.episode, epItem.originalIndex)
@@ -887,6 +893,9 @@ private fun CinemaEpisodeStillCard(
     video: Cms.Video?,
     item: ComposeDetailEpisodeItem,
     scrapeRevision: Int,
+    resolvedTmdbId: String = "",
+    resolvedTmdbMediaType: String = "",
+    resolvedTmdbSeason: Int = 0,
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -914,7 +923,7 @@ private fun CinemaEpisodeStillCard(
     val cardShape = RoundedCornerShape(12.dp)
     val interactionSource = remember { MutableInteractionSource() }
 
-    val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}|r$scrapeRevision"
+    val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}|r$scrapeRevision|t$resolvedTmdbId|s$resolvedTmdbSeason"
     var episodeMeta by remember(metaKey) {
         mutableStateOf(ComposeEpisodeMetaCache.get(metaKey))
     }
@@ -935,6 +944,9 @@ private fun CinemaEpisodeStillCard(
                         video,
                         item.episode,
                         item.scrapedEpisode,
+                        resolvedTmdbId,
+                        resolvedTmdbMediaType,
+                        resolvedTmdbSeason,
                     )
                     if (!resolved.temporarilyUnavailable &&
                         (resolved.stillUrl.isNotBlank() || resolved.overview.isNotBlank())

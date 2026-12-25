@@ -96,7 +96,10 @@ internal class KinoDetailStateController(
         }
 
         val hasManualOverride = storedOverride != null
-        val tmdbBackdrop = host.resolvedTmdbArtwork?.backdropUrl?.trim().orEmpty()
+        val autoTmdb = if (!hasManualOverride) host.resolvedTmdbArtwork else null
+        val tmdbBackdrop = (autoTmdb ?: host.resolvedTmdbArtwork)?.let { art ->
+            art.backdropUrl.trim().ifEmpty { art.seasonPosterUrl.trim() }
+        }.orEmpty()
         val backdrop = if (hasManualOverride) {
             storedOverride!!.backdropUrl.trim()
                 .ifEmpty { tmdbBackdrop }
@@ -126,9 +129,15 @@ internal class KinoDetailStateController(
                     }
                 }
         } else {
-            host.headerLogoUrl.trim()
-                .ifEmpty { host.resolvedTmdbArtwork?.logoUrl?.trim().orEmpty() }
-                .ifEmpty { TvClearLogoResolver.peekCachedLogoUrl(a, title, year).orEmpty() }
+            // Single-source auto-recognition lock: when TMDB has authoritatively resolved this
+            // work (non-blank tmdbId), strictly use that entity's ClearLogo (empty -> clean text
+            // title) so we never pair a mismatched cached/fallback logo with TMDB's backdrop.
+            if (autoTmdb != null && autoTmdb.tmdbId.isNotBlank()) {
+                autoTmdb.logoUrl.trim()
+            } else {
+                host.headerLogoUrl.trim()
+                    .ifEmpty { TvClearLogoResolver.peekCachedLogoUrl(a, title, year).orEmpty() }
+            }
         }
 
         val ratings = ArrayList<ComposeRatingItem>(6)
@@ -312,6 +321,7 @@ internal class KinoDetailStateController(
             specBadgeTokens = specBadges,
             synopsis = pickPreferredChineseSynopsis(
                 storedOverride?.synopsis,
+                autoTmdb?.overview,
                 host.officialDetails?.intro,
                 v.description,
             ),
@@ -330,6 +340,9 @@ internal class KinoDetailStateController(
             cast = castMembers,
             descending = host.workbenchState.descending,
             topInsetDp = topDp,
+            resolvedTmdbId = autoTmdb?.tmdbId?.trim().orEmpty(),
+            resolvedTmdbMediaType = autoTmdb?.mediaType?.trim().orEmpty(),
+            resolvedTmdbSeason = autoTmdb?.seasonNumber ?: 0,
             scrapeRevision = host.scrapeRevision,
             refreshSerial = ++serial,
         )

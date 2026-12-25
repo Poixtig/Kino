@@ -228,6 +228,23 @@ internal class TvEpisodeMetadata private constructor(
             video: Cms.Video?,
             ep: Cms.Episode?,
             scraped: TvSeriesScraper.ScrapedEpisode?
+        ): TvEpisodeMetadata = resolve(ctx, site, video, ep, scraped, "", "", 0)
+
+        /**
+         * Single-source-aware resolver: when auto-recognition already resolved a verified TMDB
+         * entity (lockedTmdbId / lockedMediaType / lockedSeason), bind episode stills & overviews
+         * directly to that exact TMDB ID without running a second independent title search.
+         */
+        @JvmStatic
+        fun resolve(
+            ctx: Context?,
+            site: Cms.Site?,
+            video: Cms.Video?,
+            ep: Cms.Episode?,
+            scraped: TvSeriesScraper.ScrapedEpisode?,
+            lockedTmdbId: String,
+            lockedMediaType: String,
+            lockedSeason: Int
         ): TvEpisodeMetadata {
             var source = fromSource(ep)
             var remembered = EMPTY
@@ -257,17 +274,27 @@ internal class TvEpisodeMetadata private constructor(
                 }
                 val boundRec =
                     SeriesScrapeStore.load(ctx, site.key, video.id, video.title, video.year)
+                val cleanLockedId =
+                    lockedTmdbId.trim().takeIf { POSITIVE_ID.matcher(it).matches() }.orEmpty()
+                val cleanLockedType = lockedMediaType.trim().lowercase(Locale.ROOT)
                 val identity = episodeNumbers(ep, scraped)
-                if (identity == null) {
-                    if (isMovieItem(video, ep, boundRec) && TvTmdbArtworkClient.hasValidApiKey(ctx)) {
-                        val movieMeta = fromTmdbMovie(ctx, source, video, ep, boundRec)
+                val hasManualTmdbId = extractBoundTmdbId(boundRec).isNotEmpty()
+                val forceLockedMovie =
+                    !hasManualTmdbId && cleanLockedId.isNotEmpty() && cleanLockedType == "movie"
+                if (identity == null || forceLockedMovie) {
+                    val movieMatched =
+                        forceLockedMovie ||
+                            (isMovieItem(video, ep, boundRec) && cleanLockedType != "tv")
+                    if (movieMatched && TvTmdbArtworkClient.hasValidApiKey(ctx)) {
+                        val movieMeta = fromTmdbMovie(ctx, source, video, ep, boundRec, cleanLockedId)
                         return movieMeta ?: source
                     }
-                    return source
+                    if (identity == null) return source
                 }
                 val names = lookupNames(video)
                 if (names.isEmpty() &&
                     extractBoundTmdbId(boundRec).isEmpty() &&
+                    cleanLockedId.isEmpty() &&
                     video.tmdbSeriesId.isEmpty() &&
                     video.tvmazeSeriesId.isEmpty() &&
                     video.tvdbSeriesId.isEmpty() &&
@@ -311,9 +338,10 @@ internal class TvEpisodeMetadata private constructor(
                             boundRec.matchedTitle.isNotBlank() ||
                             boundRec.subjectId.isNotBlank()
                         )
+                val hasLockedTmdbBinding = hasManualTmdbBinding || cleanLockedId.isNotEmpty()
                 // Retrieve verified rows before a fresh search/cross-provider lookup can time out,
-                // unless a manual override is bound (which must always take precedence over stale cache).
-                if (!hasManualTmdbBinding) {
+                // unless an authoritative TMDB entity (manual or auto-recognized) is already locked.
+                if (!hasLockedTmdbBinding) {
                     val fresh =
                         source.withFallback(
                             disk.remembered(tmdbDisk != null, TvPublicEpisodeCache.FRESH)
@@ -323,12 +351,23 @@ internal class TvEpisodeMetadata private constructor(
                 }
                 if (tmdbEnabled) {
                     try {
-                        source = fromTmdb(ctx, source, video, identity, names, tmdbDisk, boundRec)
+                        source =
+                            fromTmdb(
+                                ctx,
+                                source,
+                                video,
+                                identity,
+                                names,
+                                tmdbDisk,
+                                boundRec,
+                                cleanLockedId,
+                                lockedSeason
+                            )
                     } catch (_: IOException) {
                         failed = true
                     }
                 }
-                if (!hasManualTmdbBinding &&
+                if (!hasLockedTmdbBinding &&
                     source.stillUrl.isEmpty() &&
                     identity[0] != 0 &&
                     externalAllowed(
@@ -540,12 +579,16 @@ internal class TvEpisodeMetadata private constructor(
             source: TvEpisodeMetadata,
             video: Cms.Video,
             ep: Cms.Episode,
-            bound: SeriesScrapeStore.OverrideRecord?
+            bound: SeriesScrapeStore.OverrideRecord?,
+            lockedTmdbId: String = ""
         ): TvEpisodeMetadata {
             return try {
                 var id = if (isBoundMovie(bound)) extractBoundTmdbId(bound) else ""
                 if (id.isEmpty() && bound != null && !isBoundTv(bound)) {
                     id = extractBoundTmdbId(bound)
+                }
+                if (id.isEmpty() && lockedTmdbId.isNotEmpty()) {
+                    id = lockedTmdbId
                 }
                 val names = lookupNames(video)
                 if (bound != null &&
@@ -646,13 +689,19 @@ internal class TvEpisodeMetadata private constructor(
             identity: IntArray,
             names: List<String>,
             disk: TvPublicEpisodeCache?,
-            bound: SeriesScrapeStore.OverrideRecord?
+            bound: SeriesScrapeStore.OverrideRecord?,
+            lockedTmdbId: String = "",
+            lockedSeason: Int = 0
         ): TvEpisodeMetadata {
             var id = if (!isBoundMovie(bound)) extractBoundTmdbId(bound) else ""
+            if (id.isEmpty() && lockedTmdbId.isNotEmpty()) {
+                id = lockedTmdbId
+            }
             if (id.isEmpty() && video.tmdbSeriesId != null) {
                 id = video.tmdbSeriesId.trim()
             }
-            var seasonNumber = identity[0]
+            var seasonNumber =
+                if (identity[0] <= 0 && lockedSeason > 0) lockedSeason else identity[0]
             if (id.isEmpty()) {
                 val tryNames = ArrayList(names)
                 if (bound != null &&

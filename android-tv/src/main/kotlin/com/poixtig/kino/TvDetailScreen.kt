@@ -1060,7 +1060,8 @@ internal class TvDetailScreen(
         cover.setKnownBackdropUrl(video.backdrop)
         cover.setArtworkAltTitles(ImmersivePoster.collectArtworkAltTitles(video, officialDetails))
         cover.onLogoResolved = ImmersivePoster.LogoListener { logoUrl ->
-            if (!logoUrl.isNullOrBlank() && headerLogoUrl.isEmpty()) {
+            val tmdbLocked = resolvedTmdbArtwork?.tmdbId?.isNotBlank() == true
+            if (!tmdbLocked && !logoUrl.isNullOrBlank() && headerLogoUrl.isEmpty()) {
                 setTitleLogoUrl(logoUrl)
             }
         }
@@ -1082,8 +1083,11 @@ internal class TvDetailScreen(
             if (resolvedImdb < 1.0 && resolvedTmdb < 1.0 && resolvedMetacritic <= 0) {
                 fetchMdbListRatings(null, details)
             }
+            val hasAuthoritativeTmdbOverview =
+                resolvedTmdbArtwork?.overview?.isNotBlank() == true
             val existingSynopsis = cleanSynopsisText(this.video.description)
-            if (details.intro.isNotEmpty() &&
+            if (!hasAuthoritativeTmdbOverview &&
+                details.intro.isNotEmpty() &&
                 (existingSynopsis.isEmpty() || existingSynopsis.length < 18)
             ) {
                 this.video.description = details.intro
@@ -1099,7 +1103,11 @@ internal class TvDetailScreen(
             ) {
                 a.poster(details.posterUrl, cover.image, true)
             }
-            if (cover.visibility == View.VISIBLE) {
+            val tmdbArtworkLocked =
+                resolvedTmdbArtwork?.let {
+                    it.tmdbId.isNotBlank() && (it.hasBackdrop() || it.seasonPosterUrl.isNotEmpty())
+                } == true
+            if (cover.visibility == View.VISIBLE && !tmdbArtworkLocked) {
                 cover.retryArtworkWithEnrichedMeta(
                     this.video,
                     officialDetails,
@@ -1907,7 +1915,7 @@ internal class TvDetailScreen(
         }
     }
 
-    private fun updateSynopsisText(raw: String?) {
+    internal fun updateSynopsisText(raw: String?) {
         val text = cleanSynopsisText(raw)
         synopsisView.text = text
         synopsisView.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE

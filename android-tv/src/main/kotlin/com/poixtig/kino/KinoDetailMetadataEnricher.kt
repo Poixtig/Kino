@@ -70,7 +70,7 @@ internal object KinoDetailMetadataEnricher {
                 if (!ovYear.isNullOrEmpty() && YEAR_4_REGEX.matches(ovYear)) {
                     seasonYearSnap = ovYear
                 }
-                if (hasTmdbKey) {
+                if (hasTmdbKey && !hasExplicitTmdb) {
                     val cleanT = ImmersivePoster.normalizeTitleForBackdrop(mdbTitle)
                     val cleanY = ImmersivePoster.extractFourDigitYear(mdbYear)
                     val alts =
@@ -156,17 +156,28 @@ internal object KinoDetailMetadataEnricher {
                         screen.resolvedTmdb = finalSeasonTmdb
                     }
                     val syncedArt = screen.resolvedTmdbArtwork
-                    if (syncedArt != null) {
-                        if (syncedArt.hasLogo() &&
-                            (screen.headerLogoUrl.isNullOrEmpty() ||
-                                screen.headerLogoUrl != syncedArt.logoUrl)
-                        ) {
-                            screen.setTitleLogoUrl(syncedArt.logoUrl)
+                    if (syncedArt != null && !syncedArt.tmdbId.isNullOrBlank()) {
+                        // Single-source atomic sync for Detail Screen: ClearLogo, HD backdrop,
+                        // Chinese overview, and episode lookups all lock to this exact TMDB ID.
+                        val authoritativeLogo = syncedArt.logoUrl.trim()
+                        if (screen.headerLogoUrl != authoritativeLogo) {
+                            screen.setTitleLogoUrl(authoritativeLogo)
+                        }
+                        val authoritativeBackdrop =
+                            syncedArt.backdropUrl.trim().ifEmpty { syncedArt.seasonPosterUrl.trim() }
+                        if (authoritativeBackdrop.isNotEmpty() && screen.video != null) {
+                            screen.video.backdrop = authoritativeBackdrop
+                        }
+                        val authoritativeOverview = syncedArt.overview.trim()
+                        if (authoritativeOverview.isNotEmpty()) {
+                            if (screen.video != null) {
+                                screen.video.description = authoritativeOverview
+                            }
+                            screen.updateSynopsisText(authoritativeOverview)
                         }
                         if (screen.cover != null &&
                             screen.cover.visibility == View.VISIBLE &&
-                            !syncedArt.tmdbId.isNullOrBlank() &&
-                            (syncedArt.hasBackdrop() || !syncedArt.seasonPosterUrl.isNullOrEmpty())
+                            authoritativeBackdrop.isNotEmpty()
                         ) {
                             screen.cover.syncAuthoritativeTmdbArtwork(
                                 syncedArt.tmdbId,
@@ -177,6 +188,7 @@ internal object KinoDetailMetadataEnricher {
                         }
                     }
                     screen.rebuildNameplateBadges()
+                    screen.composeBridge.sync()
                     prefetchVisibleTmdbEpisodeTitles(screen)
                     probeCloudSkipSupportBadge(screen)
                 }

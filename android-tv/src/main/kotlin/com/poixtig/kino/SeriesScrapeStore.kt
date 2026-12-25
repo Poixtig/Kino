@@ -656,15 +656,23 @@ public object SeriesScrapeStore {
 
     private fun ensureLoadedLocked(context: Context): LinkedHashMap<String, OverrideRecord> {
         cache?.let { return it }
-        val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
-        val loaded = LinkedHashMap(parseMapJson(sp.getString(PREF_KEY, "")))
+        val loaded = try {
+            com.poixtig.kino.data.KinoSeriesScrapeRepository.loadAll(context)
+        } catch (_: Throwable) {
+            val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            LinkedHashMap(parseMapJson(sp.getString(PREF_KEY, "")))
+        }
         cache = loaded
         return loaded
     }
 
     private fun persistLocked(context: Context, map: LinkedHashMap<String, OverrideRecord>) {
-        val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
-        sp.edit().putString(PREF_KEY, serializeMapJson(map)).apply()
+        try {
+            com.poixtig.kino.data.KinoSeriesScrapeRepository.persistDiff(context, map)
+        } catch (_: Throwable) {
+            val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+            sp.edit().putString(PREF_KEY, serializeMapJson(map)).apply()
+        }
     }
 
     private fun safeStr(obj: JSONObject, key: String, fallback: String): String =

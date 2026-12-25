@@ -168,12 +168,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         if (a.privateMode) {
             return SubtitlePreferenceStore.getPrivate(site.key, videoKey)
         }
-        val prefs = a.prefs ?: return null
-        return SubtitlePreferenceStore.read(
-            prefs.getString(Prefs.VIDEO_SUBTITLE_RECORDS, "[]"),
-            site.key,
-            videoKey,
-        )
+        return com.poixtig.kino.data.KinoTrackPreferenceRepository.getSubtitle(a, site.key, videoKey)
     }
 
     private fun saveSeriesSubtitlePreference(trackIndex: Int, rawLabel: String?) {
@@ -191,15 +186,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             SubtitlePreferenceStore.setPrivate(site.key, videoKey, sel)
             return
         }
-        val prefs = a.prefs ?: return
-        val updated =
-            SubtitlePreferenceStore.write(
-                prefs.getString(Prefs.VIDEO_SUBTITLE_RECORDS, "[]"),
-                site.key,
-                videoKey,
-                sel,
-            )
-        prefs.edit().putString(Prefs.VIDEO_SUBTITLE_RECORDS, updated).apply()
+        com.poixtig.kino.data.KinoTrackPreferenceRepository.putSubtitle(a, site.key, videoKey, sel)
     }
 
     fun selectAndRememberSubtitle(trackIndex: Int, rawLabel: String?) {
@@ -218,12 +205,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         if (a.privateMode) {
             return SubtitlePreferenceStore.getPrivateAudio(site.key, videoKey)
         }
-        val prefs = a.prefs ?: return null
-        return SubtitlePreferenceStore.read(
-            prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"),
-            site.key,
-            videoKey,
-        )
+        return com.poixtig.kino.data.KinoTrackPreferenceRepository.getAudio(a, site.key, videoKey)
     }
 
     private fun saveSeriesAudioPreference(trackIndex: Int, rawLabel: String?) {
@@ -235,14 +217,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             if (a.privateMode) {
                 SubtitlePreferenceStore.removePrivateAudio(site.key, videoKey)
             } else {
-                val prefs = a.prefs ?: return
-                val updated =
-                    SubtitlePreferenceStore.remove(
-                        prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"),
-                        site.key,
-                        videoKey,
-                    )
-                prefs.edit().putString(Prefs.VIDEO_AUDIO_RECORDS, updated).apply()
+                com.poixtig.kino.data.KinoTrackPreferenceRepository.removeAudio(a, site.key, videoKey)
             }
             return
         }
@@ -251,15 +226,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             SubtitlePreferenceStore.setPrivateAudio(site.key, videoKey, sel)
             return
         }
-        val prefs = a.prefs ?: return
-        val updated =
-            SubtitlePreferenceStore.write(
-                prefs.getString(Prefs.VIDEO_AUDIO_RECORDS, "[]"),
-                site.key,
-                videoKey,
-                sel,
-            )
-        prefs.edit().putString(Prefs.VIDEO_AUDIO_RECORDS, updated).apply()
+        com.poixtig.kino.data.KinoTrackPreferenceRepository.putAudio(a, site.key, videoKey, sel)
     }
 
     fun selectAndRememberAudio(trackIndex: Int, rawLabel: String?) {
@@ -503,12 +470,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         if (a.privateMode) {
             return SubtitlePreferenceStore.getPrivateExternalBinding(siteKey, videoKey)
         }
-        val prefs = a.prefs ?: return null
-        return SubtitlePreferenceStore.getExternalBinding(
-            prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
-            siteKey,
-            videoKey,
-        )
+        return com.poixtig.kino.data.KinoTrackPreferenceRepository.getExternalBinding(a, siteKey, videoKey)
     }
 
     private fun saveExternalSubtitleBinding(
@@ -523,15 +485,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             SubtitlePreferenceStore.setPrivateExternalBinding(siteKey, videoKey, binding)
             return
         }
-        val prefs = a.prefs ?: return
-        val updated =
-            SubtitlePreferenceStore.putExternalBinding(
-                prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
-                siteKey,
-                videoKey,
-                binding,
-            )
-        prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, updated).apply()
+        com.poixtig.kino.data.KinoTrackPreferenceRepository.putExternalBinding(a, siteKey, videoKey, binding)
         if (!binding.url.isNullOrEmpty()) {
             CloudSyncDialog.scheduleAutoPush(a, true)
         }
@@ -543,14 +497,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
             SubtitlePreferenceStore.setPrivateExternalBinding(siteKey, videoKey, null)
             return
         }
-        val prefs = a.prefs ?: return
-        val updated =
-            SubtitlePreferenceStore.removeExternalBinding(
-                prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
-                siteKey,
-                videoKey,
-            )
-        prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, updated).apply()
+        com.poixtig.kino.data.KinoTrackPreferenceRepository.removeExternalBinding(a, siteKey, videoKey)
         CloudSyncDialog.scheduleAutoPush(a, true)
     }
 

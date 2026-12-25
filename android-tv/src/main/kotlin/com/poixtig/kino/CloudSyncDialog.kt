@@ -672,11 +672,11 @@ object CloudSyncDialog {
                 val rObj = JSONObject(remoteJson)
                 remoteExt = rObj.optJSONArray("externalSubtitles")
             }
-            val localExt = prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]") ?: "[]"
+            val localExt = com.poixtig.kino.data.KinoTrackPreferenceRepository.exportExternalBindingsJson(a)
             val mergedExt = SubtitlePreferenceStore.mergeExternalBindingsJson(localExt, remoteExt)
             val extChanged = mergedExt != localExt
             if (extChanged) {
-                prefs.edit().putString(Prefs.VIDEO_EXTERNAL_SUBTITLES, mergedExt).apply()
+                com.poixtig.kino.data.KinoTrackPreferenceRepository.importExternalBindingsJson(a, mergedExt)
             }
             val syncableExt = SubtitlePreferenceStore.exportSyncableExternalBindings(mergedExt)
             if (syncableExt.length() > 0 && !finalRes.payloadJson.isNullOrEmpty()) {
@@ -722,7 +722,7 @@ object CloudSyncDialog {
         val basePayload = CloudSync.exportPayload(snap[0], snap[1], snap[2], localSubs, syncSubs, now)
         try {
             val syncableExt = SubtitlePreferenceStore.exportSyncableExternalBindings(
-                prefs.getString(Prefs.VIDEO_EXTERNAL_SUBTITLES, "[]"),
+                com.poixtig.kino.data.KinoTrackPreferenceRepository.exportExternalBindingsJson(a),
             )
             if (syncableExt.length() > 0) {
                 val pObj = JSONObject(basePayload)

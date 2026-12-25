@@ -99,6 +99,8 @@ internal object KinoLibraryModule {
                 KinoFavoritesRepository.ensureMigrated(appCtx)
                 KinoVideoSkipRepository.ensureMigrated(appCtx)
                 KinoSearchHistoryRepository.ensureMigrated(appCtx)
+                KinoSeriesScrapeRepository.ensureMigrated(appCtx)
+                KinoTrackPreferenceRepository.ensureMigrated(appCtx)
                 KinoKvCacheRepository.pruneExpired(appCtx)
             } catch (_: Throwable) {
             }

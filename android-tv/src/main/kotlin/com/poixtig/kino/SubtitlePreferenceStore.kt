@@ -47,7 +47,7 @@ internal object SubtitlePreferenceStore {
             this.langBucket = detectLangBucket(this.label)
         }
 
-        private constructor(
+        internal constructor(
             disabled: Boolean,
             trackIndex: Int,
             label: String?,

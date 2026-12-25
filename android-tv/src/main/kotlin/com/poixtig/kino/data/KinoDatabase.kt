@@ -124,6 +124,54 @@ internal class KinoDatabase private constructor(context: Context) :
         db.execSQL(
             "CREATE INDEX IF NOT EXISTS idx_kv_cache_expires ON $TABLE_KV_CACHE(expires_at)",
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_SERIES_SCRAPE_OVERRIDES (
+                record_key TEXT PRIMARY KEY NOT NULL,
+                payload_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_series_scrape_updated ON $TABLE_SERIES_SCRAPE_OVERRIDES(updated_at DESC)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_TRACK_PREFERENCES (
+                kind TEXT NOT NULL,
+                record_key TEXT NOT NULL,
+                disabled INTEGER NOT NULL DEFAULT 0,
+                track_index INTEGER NOT NULL DEFAULT 0,
+                label TEXT NOT NULL DEFAULT '',
+                template TEXT NOT NULL DEFAULT '',
+                lang_bucket TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (kind, record_key)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_track_prefs_kind_updated ON $TABLE_TRACK_PREFERENCES(kind, updated_at DESC)",
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_EXTERNAL_SUBTITLE_BINDINGS (
+                record_key TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                provider TEXT NOT NULL DEFAULT '',
+                url TEXT NOT NULL DEFAULT '',
+                format TEXT NOT NULL DEFAULT 'srt',
+                lang_label TEXT NOT NULL DEFAULT '',
+                local_path TEXT NOT NULL DEFAULT '',
+                delay_ms INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_ext_sub_updated ON $TABLE_EXTERNAL_SUBTITLE_BINDINGS(updated_at DESC)",
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -175,14 +223,17 @@ internal class KinoDatabase private constructor(context: Context) :
 
     companion object {
         const val DB_NAME = "kino_app.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
 
         const val TABLE_DB_META = "db_meta"
         const val TABLE_WATCH_HISTORY = "watch_history"
         const val TABLE_FAVORITES = "favorites"
         const val TABLE_VIDEO_SKIP_MARKERS = "video_skip_markers"
         const val TABLE_SEARCH_HISTORY = "search_history"
-        const val TABLE_KV_CACHE = "kv_cache"
+                const val TABLE_KV_CACHE = "kv_cache"
+        const val TABLE_SERIES_SCRAPE_OVERRIDES = "series_scrape_overrides"
+        const val TABLE_TRACK_PREFERENCES = "track_preferences"
+        const val TABLE_EXTERNAL_SUBTITLE_BINDINGS = "external_subtitle_bindings"
 
         @Volatile
         private var instance: KinoDatabase? = null

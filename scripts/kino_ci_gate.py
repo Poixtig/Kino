@@ -582,6 +582,8 @@ def check_sqlite_data_layer() -> None:
         "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoFavoritesRepository.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoVideoSkipRepository.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoSearchHistoryRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoSeriesScrapeRepository.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoTrackPreferenceRepository.kt",
         "android-tv/src/main/kotlin/com/poixtig/kino/data/KinoLibraryModule.kt",
     )
     for rel in required:

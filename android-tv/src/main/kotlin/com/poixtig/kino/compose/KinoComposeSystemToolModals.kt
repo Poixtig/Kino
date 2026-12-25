@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -93,10 +94,13 @@ internal object KinoComposeSystemToolModals {
 
     private fun createOverlayDialog(
         a: MainActivity,
+        diagName: String = "system-tool",
+        onDialogCreated: ((TvRemoteDialog) -> Unit)? = null,
         onDismiss: (() -> Unit)? = null,
         content: @Composable (dismiss: () -> Unit) -> Unit,
     ): Dialog {
         val dlg = TvRemoteDialog(a)
+        dlg.diagName = diagName
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
@@ -130,6 +134,7 @@ internal object KinoComposeSystemToolModals {
                 composeView.getChildAt(0)?.requestFocus()
             }
         }
+        onDialogCreated?.invoke(dlg)
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "system-tool-compose")
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
@@ -163,30 +168,124 @@ internal object KinoComposeSystemToolModals {
         } else {
             orderedCodes.lastOrNull() ?: Int.MIN_VALUE
         }
+        val initialBtnIdx = orderedCodes.indexOf(focusBtnCode).let {
+            if (it >= 0) it else (orderedCodes.lastIndex.coerceAtLeast(0))
+        }
 
-        var hostViewRef: ViewGroup? = null
-        val windowFocusTick = mutableIntStateOf(0)
-        val composeView = KinoComposeHostBridge.createComposeView(a) {
-            val firstFocus = remember { FocusRequester() }
-            val anyFocused = remember { mutableStateOf(false) }
-            val inputModeManager = LocalInputModeManager.current
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialItemIdx)
-            val kick = windowFocusTick.intValue
-            LaunchedEffect(kick) {
-                if (itemsList.isNotEmpty()) {
-                    runCatching { listState.scrollToItem(initialItemIdx) }
-                }
-                val retryDelays = longArrayOf(16L, 64L, 150L, 280L)
-                for (waitMs in retryDelays) {
-                    delay(waitMs)
-                    if (anyFocused.value) break
-                    runCatching {
-                        hostViewRef?.getChildAt(0)?.requestFocus()
-                        inputModeManager.requestInputMode(InputMode.Keyboard)
-                        firstFocus.requestFocus()
+        val activeItemIdx = mutableIntStateOf(initialItemIdx)
+        val activeBtnIdx = mutableIntStateOf(initialBtnIdx)
+        val inButtonZone = mutableStateOf(itemsList.isEmpty() && orderedCodes.isNotEmpty())
+        val msgScrollTick = mutableIntStateOf(0)
+        val msgScrollDir = mutableIntStateOf(0)
+
+        dialog.diagName = "app-dialog:${spec.title?.trim().orEmpty().take(24)}"
+        dialog.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (inButtonZone.value && itemsList.isNotEmpty()) {
+                            inButtonZone.value = false
+                            activeItemIdx.intValue = itemsList.lastIndex
+                        } else if (!inButtonZone.value && itemsList.isNotEmpty()) {
+                            if (activeItemIdx.intValue > 0) {
+                                activeItemIdx.intValue -= 1
+                            }
+                        } else if (!spec.message.isNullOrBlank()) {
+                            msgScrollDir.intValue = -1
+                            msgScrollTick.intValue++
+                        }
                     }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (!inButtonZone.value && itemsList.isNotEmpty()) {
+                            if (activeItemIdx.intValue < itemsList.lastIndex) {
+                                activeItemIdx.intValue += 1
+                            } else if (orderedCodes.isNotEmpty()) {
+                                inButtonZone.value = true
+                            }
+                        } else if (!spec.message.isNullOrBlank()) {
+                            msgScrollDir.intValue = 1
+                            msgScrollTick.intValue++
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZone.value && activeBtnIdx.intValue > 0) {
+                        activeBtnIdx.intValue -= 1
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZone.value && activeBtnIdx.intValue < orderedCodes.lastIndex) {
+                        activeBtnIdx.intValue += 1
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
+                        if (!inButtonZone.value && itemsList.isNotEmpty()) {
+                            val idx = activeItemIdx.intValue.coerceIn(0, itemsList.lastIndex)
+                            if (dialog.isShowing) dialog.dismiss()
+                            spec.pick?.onClick(dialog, idx)
+                        } else if (orderedCodes.isNotEmpty()) {
+                            val code = orderedCodes[activeBtnIdx.intValue.coerceIn(0, orderedCodes.lastIndex)]
+                            if (dialog.isShowing) dialog.dismiss()
+                            spec.callbacks[code]?.onClick(dialog, code)
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        spec.cancel?.onCancel(dialog)
+                        if (dialog.isShowing) dialog.dismiss()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+
+        val composeView = KinoComposeHostBridge.createComposeView(a) {
+            val listState = rememberLazyListState(
+                initialFirstVisibleItemIndex = (initialItemIdx - 2).coerceAtLeast(0),
+            )
+            val msgScrollState = rememberScrollState()
+            val curItemIdx = activeItemIdx.intValue
+            val curBtnIdx = activeBtnIdx.intValue
+            val curInButtons = inButtonZone.value
+            val curMsgTick = msgScrollTick.intValue
+
+            LaunchedEffect(curItemIdx, itemsList.size) {
+                if (itemsList.isEmpty() || curItemIdx !in itemsList.indices) return@LaunchedEffect
+                val visible = listState.layoutInfo.visibleItemsInfo
+                val isComfortablyVisible = visible.any {
+                    it.index == curItemIdx &&
+                        it.offset >= 0 &&
+                        it.offset + it.size <= listState.layoutInfo.viewportEndOffset
+                }
+                if (!isComfortablyVisible) {
+                    val firstVis = visible.firstOrNull()?.index ?: 0
+                    val target = if (curItemIdx < firstVis) {
+                        (curItemIdx - 1).coerceAtLeast(0)
+                    } else {
+                        (curItemIdx - 3).coerceAtLeast(0)
+                    }
+                    runCatching { listState.animateScrollToItem(target) }
                 }
             }
+
+            LaunchedEffect(curMsgTick) {
+                if (curMsgTick > 0) {
+                    val delta = msgScrollDir.intValue * 180
+                    val next = (msgScrollState.value + delta).coerceIn(0, msgScrollState.maxValue)
+                    runCatching { msgScrollState.animateScrollTo(next) }
+                }
+            }
+
             KinoComposePlaybackToolModals.ModalBackdrop(
                 onDismiss = {
                     spec.cancel?.onCancel(dialog)
@@ -205,7 +304,6 @@ internal object KinoComposeSystemToolModals {
                         .clip(cardShape)
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, cardShape)
-                        .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
                         .padding(
                             horizontal = if (isCompactConfirm) 28.dp else 24.dp,
                             vertical = if (isCompactConfirm) 24.dp else 22.dp,
@@ -218,7 +316,7 @@ internal object KinoComposeSystemToolModals {
                             text = spec.title.orEmpty(),
                             style = TextStyle(
                                 color = Color.White,
-                                fontSize = if (isCompactConfirm) 20.sp else 20.sp,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = if (isCompactConfirm) TextAlign.Center else TextAlign.Start,
                             ),
@@ -226,13 +324,11 @@ internal object KinoComposeSystemToolModals {
                         )
                     }
                     if (!spec.message.isNullOrBlank()) {
-                        val focusMsg = itemsList.isEmpty() && orderedCodes.isEmpty()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false)
-                                .verticalScroll(rememberScrollState())
-                                .let { if (focusMsg) it.focusRequester(firstFocus).focusable() else it },
+                                .verticalScroll(msgScrollState),
                             horizontalAlignment = if (isCompactConfirm) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
                             BasicText(
@@ -248,7 +344,6 @@ internal object KinoComposeSystemToolModals {
                         }
                     }
                     if (itemsList.isNotEmpty()) {
-                        val hasButtons = orderedCodes.isNotEmpty()
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -258,24 +353,13 @@ internal object KinoComposeSystemToolModals {
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(itemsList) { idx, label ->
-                                val isInitial = idx == initialItemIdx
-                                val isFirst = idx == 0
-                                val isLast = idx == itemsList.lastIndex
                                 KinoComposePlaybackToolModals.ModalListRow(
                                     title = label,
                                     subtitle = if (idx == spec.selected) "当前已选" else "",
                                     selected = idx == spec.selected,
-                                    forceFocusedVisual = isInitial && !anyFocused.value,
-                                    modifier = (if (isInitial) Modifier.focusRequester(firstFocus) else Modifier)
-                                        .onPreviewKeyEvent { ev ->
-                                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                            when (ev.key) {
-                                                Key.DirectionUp -> isFirst
-                                                Key.DirectionDown -> isLast && !hasButtons
-                                                else -> false
-                                            }
-                                        },
+                                    forceFocusedVisual = !curInButtons && idx == curItemIdx,
                                     onClick = {
+                                        activeItemIdx.intValue = idx
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.pick?.onClick(dialog, idx)
                                     },
@@ -295,14 +379,14 @@ internal object KinoComposeSystemToolModals {
                             orderedCodes.forEachIndexed { idx, code ->
                                 if (!isCompactConfirm && idx > 0) Spacer(modifier = Modifier.width(10.dp))
                                 val label = spec.buttons[code].orEmpty()
-                                val shouldFocus = itemsList.isEmpty() && code == focusBtnCode
                                 val baseBtnMod = if (isCompactConfirm) Modifier.weight(1f).height(42.dp) else Modifier
                                 KinoComposePlaybackToolModals.ModalPillButton(
                                     text = label,
                                     primary = code == -1,
-                                    forceFocusedVisual = shouldFocus && !anyFocused.value,
-                                    modifier = if (shouldFocus) baseBtnMod.focusRequester(firstFocus) else baseBtnMod,
+                                    forceFocusedVisual = curInButtons && idx == curBtnIdx,
+                                    modifier = baseBtnMod,
                                     onClick = {
+                                        activeBtnIdx.intValue = idx
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.callbacks[code]?.onClick(dialog, code)
                                     },
@@ -313,7 +397,6 @@ internal object KinoComposeSystemToolModals {
                 }
             }
         }
-        hostViewRef = composeView
         composeView.isFocusable = false
         composeView.isFocusableInTouchMode = false
         composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -322,18 +405,6 @@ internal object KinoComposeSystemToolModals {
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dialog.setContentView(composeView)
-        dialog.onWindowFocusGained = {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-                windowFocusTick.intValue++
-            }
-        }
-        dialog.setOnShowListener {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-                windowFocusTick.intValue++
-            }
-        }
     }
 
     fun showNavCustomize(
@@ -748,22 +819,80 @@ internal object KinoComposeSystemToolModals {
         onClear: () -> Unit,
     ) {
         if (a.isFinishing || a.isDestroyed) return
-        createOverlayDialog(a) { dismiss ->
-            val exportFocus = remember { FocusRequester() }
-            val anyFocused = remember { mutableStateOf(false) }
-            val inputModeManager = LocalInputModeManager.current
-            val scrollState = rememberScrollState()
-            val scope = rememberCoroutineScope()
+        val activeBtnIdx = mutableIntStateOf(0)
+        val logScrollTick = mutableIntStateOf(0)
+        val logScrollDir = mutableIntStateOf(0)
 
-            LaunchedEffect(Unit) {
-                val retryDelays = longArrayOf(24L, 80L, 180L, 320L)
-                for (waitMs in retryDelays) {
-                    delay(waitMs)
-                    if (anyFocused.value) break
-                    runCatching {
-                        inputModeManager.requestInputMode(InputMode.Keyboard)
-                        exportFocus.requestFocus()
+        createOverlayDialog(
+            a = a,
+            diagName = "runtime-log",
+            onDialogCreated = { dlg ->
+                dlg.onDispatchDpadKey = { ev ->
+                    when (ev.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            if (ev.action == KeyEvent.ACTION_DOWN) {
+                                logScrollDir.intValue = -1
+                                logScrollTick.intValue++
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (ev.action == KeyEvent.ACTION_DOWN) {
+                                logScrollDir.intValue = 1
+                                logScrollTick.intValue++
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnIdx.intValue > 0) {
+                                activeBtnIdx.intValue -= 1
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnIdx.intValue < 2) {
+                                activeBtnIdx.intValue += 1
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
+                                when (activeBtnIdx.intValue) {
+                                    0 -> {
+                                        if (dlg.isShowing) dlg.dismiss()
+                                        onExportQr()
+                                    }
+                                    1 -> {
+                                        onClear()
+                                        if (dlg.isShowing) dlg.dismiss()
+                                    }
+                                    else -> {
+                                        if (dlg.isShowing) dlg.dismiss()
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                            if (ev.action == KeyEvent.ACTION_UP) {
+                                if (dlg.isShowing) dlg.dismiss()
+                            }
+                            true
+                        }
+                        else -> false
                     }
+                }
+            },
+        ) { dismiss ->
+            val scrollState = rememberScrollState()
+            val curBtn = activeBtnIdx.intValue
+            val curScrollTick = logScrollTick.intValue
+
+            LaunchedEffect(curScrollTick) {
+                if (curScrollTick > 0) {
+                    val delta = logScrollDir.intValue * 260
+                    val next = (scrollState.value + delta).coerceIn(0, scrollState.maxValue)
+                    runCatching { scrollState.animateScrollTo(next) }
                 }
             }
 
@@ -776,7 +905,6 @@ internal object KinoComposeSystemToolModals {
                         .clip(cardShape)
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, cardShape)
-                        .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
                         .padding(horizontal = 26.dp, vertical = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -796,13 +924,12 @@ internal object KinoComposeSystemToolModals {
                                 .padding(horizontal = 12.dp, vertical = 4.dp),
                         ) {
                             BasicText(
-                                text = if (lineCount > 0) "共 $lineCount 行 · 上下键滚动" else "暂无异常记录",
+                                text = if (lineCount > 0) "共 $lineCount 行 · 上下键滚动 · 左右键选按钮" else "暂无异常记录",
                                 style = TextStyle(color = Color(0xFFB6C0D2), fontSize = 12.sp),
                             )
                         }
                     }
 
-                    var logFocused by remember { mutableStateOf(false) }
                     val logShape = RoundedCornerShape(14.dp)
                     Box(
                         modifier = Modifier
@@ -810,35 +937,7 @@ internal object KinoComposeSystemToolModals {
                             .weight(1f)
                             .clip(logShape)
                             .background(Color(0xFF080A0E))
-                            .border(
-                                width = if (logFocused) 2.dp else 1.dp,
-                                color = if (logFocused) Color.White else Color(0x28FFFFFF),
-                                shape = logShape,
-                            )
-                            .onFocusChanged { logFocused = it.isFocused || it.hasFocus }
-                            .focusable()
-                            .onPreviewKeyEvent { ev ->
-                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when (ev.key) {
-                                    Key.DirectionDown -> {
-                                        if (scrollState.value < scrollState.maxValue) {
-                                            scope.launch { scrollState.animateScrollTo((scrollState.value + 240).coerceAtMost(scrollState.maxValue)) }
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    }
-                                    Key.DirectionUp -> {
-                                        if (scrollState.value > 0) {
-                                            scope.launch { scrollState.animateScrollTo((scrollState.value - 240).coerceAtLeast(0)) }
-                                            true
-                                        } else {
-                                            true
-                                        }
-                                    }
-                                    else -> false
-                                }
-                            }
+                            .border(1.dp, Color(0x28FFFFFF), logShape)
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                             .verticalScroll(scrollState),
                     ) {
@@ -863,32 +962,38 @@ internal object KinoComposeSystemToolModals {
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "扫码导出",
                             primary = true,
-                            forceFocusedVisual = !anyFocused.value,
+                            forceFocusedVisual = curBtn == 0,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .focusRequester(exportFocus),
+                                .height(44.dp),
                             onClick = {
+                                activeBtnIdx.intValue = 0
                                 dismiss()
                                 onExportQr()
                             },
                         )
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "清空记录",
+                            forceFocusedVisual = curBtn == 1,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
                             onClick = {
+                                activeBtnIdx.intValue = 1
                                 onClear()
                                 dismiss()
                             },
                         )
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "关闭",
+                            forceFocusedVisual = curBtn == 2,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
-                            onClick = dismiss,
+                            onClick = {
+                                activeBtnIdx.intValue = 2
+                                dismiss()
+                            },
                         )
                     }
                 }

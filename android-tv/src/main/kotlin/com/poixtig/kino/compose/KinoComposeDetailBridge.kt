@@ -4,9 +4,12 @@ package com.poixtig.kino.compose
 
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.ComposeView
+import com.poixtig.kino.MainActivity
 import com.poixtig.kino.TvDetailHost
 import com.poixtig.kino.TvDetailScreen
+import java.lang.ref.WeakReference
 
 /**
  * Thin lifecycle host mounting [KinoComposeDetailScreen] driven by [KinoDetailStateController].
@@ -30,6 +33,17 @@ internal class KinoComposeDetailBridge(
     getPlayLabel: () -> String,
     isPlayEnabled: () -> Boolean,
 ) {
+    companion object {
+        private var activeBridgeRef: WeakReference<KinoComposeDetailBridge>? = null
+
+        @JvmStatic
+        fun onActivityWindowFocusGained(a: MainActivity) {
+            val bridge = activeBridgeRef?.get() ?: return
+            if (bridge.host.host !== a || !bridge.isMounted()) return
+            bridge.notifyWindowFocusGained()
+        }
+    }
+
     val stateController: KinoDetailStateController = KinoDetailStateController(
         host = host,
         actions = actions,
@@ -50,15 +64,25 @@ internal class KinoComposeDetailBridge(
         isPlayEnabled = isPlayEnabled,
     )
     private var composeView: ComposeView? = null
+    private val windowFocusTick = mutableIntStateOf(0)
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
-        return cv.parent === host.view && cv.visibility == View.VISIBLE
+        return cv.parent === host.view && cv.visibility == View.VISIBLE && cv.isAttachedToWindow
+    }
+
+    fun notifyWindowFocusGained() {
+        val cv = composeView ?: return
+        cv.post {
+            cv.getChildAt(0)?.requestFocus()
+            windowFocusTick.intValue++
+        }
     }
 
     fun mountIfTv() {
         val a = host.host
         if (!a.isTvDevice()) return
+        activeBridgeRef = WeakReference(this)
         if (composeView != null && composeView?.parent === host.view) {
             sync()
             return
@@ -69,6 +93,7 @@ internal class KinoComposeDetailBridge(
                 activity = a,
                 state = stateController.uiState.value,
                 actions = composeActions,
+                windowFocusTick = windowFocusTick.intValue,
             )
         }
         cv.tag = "tv-v17-detail-compose"
@@ -76,7 +101,7 @@ internal class KinoComposeDetailBridge(
         host.scroll.visibility = View.GONE
         composeView = cv
         sync()
-        cv.post { cv.requestFocus() }
+        cv.post { cv.getChildAt(0)?.requestFocus() }
     }
 
     fun sync() {

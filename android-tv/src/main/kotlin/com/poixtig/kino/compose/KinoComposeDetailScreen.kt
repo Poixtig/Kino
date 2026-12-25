@@ -202,11 +202,16 @@ internal fun KinoComposeDetailScreen(
     activity: MainActivity,
     state: KinoComposeDetailUiState,
     actions: KinoComposeDetailActions,
+    windowFocusTick: Int = 0,
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val playFocusRequester = remember { FocusRequester() }
+    val seasonsFocusRequester = remember { FocusRequester() }
+    val scrapeFocusRequester = remember { FocusRequester() }
+    val allSourceFocusRequester = remember { FocusRequester() }
     val firstEpisodeFocusRequester = remember { FocusRequester() }
+    var lastActionTarget by remember(state.site?.key, state.video?.id) { mutableStateOf("play") }
     var initialFocusGranted by remember(state.site?.key, state.video?.id) { mutableStateOf(false) }
 
     LaunchedEffect(state.site?.key, state.video?.id) {
@@ -221,6 +226,25 @@ internal fun KinoComposeDetailScreen(
                     initialFocusGranted = true
                     break
                 }
+            }
+        }
+    }
+
+    LaunchedEffect(windowFocusTick) {
+        if (windowFocusTick > 0) {
+            kotlinx.coroutines.delay(40L)
+            val target = when (lastActionTarget) {
+                "seasons" -> if (state.showSeasonsBtn) seasonsFocusRequester else playFocusRequester
+                "scrape" -> if (state.showScrapeBtn) scrapeFocusRequester else playFocusRequester
+                "allsource" -> if (state.showAllSourceBtn) allSourceFocusRequester else playFocusRequester
+                else -> playFocusRequester
+            }
+            val ok = runCatching {
+                target.requestFocus()
+                true
+            }.getOrDefault(false)
+            if (!ok) {
+                runCatching { playFocusRequester.requestFocus() }
             }
         }
     }
@@ -581,27 +605,45 @@ internal fun KinoComposeDetailScreen(
                         if (state.showSeasonsBtn) {
                             DetailSecondaryActionPill(
                                 label = state.seasonsBtnLabel,
-                                onClick = actions.onSeasons,
-                                    onFocused = onActionRailFocused,
-                                modifier = lockUpModifier,
+                                onClick = {
+                                    lastActionTarget = "seasons"
+                                    actions.onSeasons()
+                                },
+                                onFocused = {
+                                    lastActionTarget = "seasons"
+                                    onActionRailFocused()
+                                },
+                                modifier = lockUpModifier.focusRequester(seasonsFocusRequester),
                             )
                         }
 
                         if (state.showAllSourceBtn) {
                             DetailSecondaryActionPill(
                                 label = "全源搜索",
-                                onClick = actions.onAllSourceSearch,
-                                    onFocused = onActionRailFocused,
-                                modifier = lockUpModifier,
+                                onClick = {
+                                    lastActionTarget = "allsource"
+                                    actions.onAllSourceSearch()
+                                },
+                                onFocused = {
+                                    lastActionTarget = "allsource"
+                                    onActionRailFocused()
+                                },
+                                modifier = lockUpModifier.focusRequester(allSourceFocusRequester),
                             )
                         }
 
                         if (state.showScrapeBtn) {
                             DetailSecondaryActionPill(
                                 label = "刮削信息",
-                                onClick = actions.onScrape,
-                                    onFocused = onActionRailFocused,
-                                modifier = lockUpModifier,
+                                onClick = {
+                                    lastActionTarget = "scrape"
+                                    actions.onScrape()
+                                },
+                                onFocused = {
+                                    lastActionTarget = "scrape"
+                                    onActionRailFocused()
+                                },
+                                modifier = lockUpModifier.focusRequester(scrapeFocusRequester),
                             )
                         }
 

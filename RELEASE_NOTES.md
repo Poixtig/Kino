@@ -1,3 +1,8 @@
+## v0.2.26 (Build 237)
+- **Deterministic TV DPAD Key State Machine for All Popups & Playback Menus**: Routed `DPAD_UP / DOWN / LEFT / RIGHT / CENTER / BACK` directly through `TvRemoteDialog.dispatchKeyEvent` across `KinoComposePlayerBubble` (playback lines, subtitles, audio tracks, danmu, speed, aspect ratio, skip intro, more, Blu-ray episodes) and `KinoComposeSystemToolModals` (same-source movie series, season picker, update channel, confirmation dialogs, runtime logs) so every popup highlights the active item on Frame 0 and responds on the first remote press regardless of Android 14 Touch Mode.
+- **TV Settings Split-Pane Focus Architecture Overhaul**: Upgraded `KinoComposeSettingsScreen` to a deterministic 2-pane native DPAD state machine with per-category row key memory, smooth auto-scroll, crisp white pill focus cards (zero clipping/scale overflow), and automatic focus restoration after toggles or modal dialogs.
+- **Global Window-Focus Restoration & Lightweight Focus Diagnostics**: Wired `MainActivity.onWindowFocusChanged(true)` to notify active Settings and Detail screens on dialog dismiss, and added lightweight `TvFocusDiag` logging.
+
 ## v0.2.25 (Build 236)
 - **Instant Frame-0 White Focus & Zero Clipping Across ALL TV Popups & Player Menus**:
   - Removed `requestFocusFromTouch()` (which forced Android 14 Dialog windows into Touch Mode) and added `TvRemoteDialog.onWindowFocusGained` to request real Compose focus the exact moment the Dialog window gains OS input focus.

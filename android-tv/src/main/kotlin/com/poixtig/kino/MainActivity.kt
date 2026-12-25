@@ -2075,6 +2075,13 @@ public class MainActivity : Activity() {
         if (KinoMainNavigationController.dispatchKeyEventBeforeSuper(this, event)) {
             return true
         }
+        if (event != null &&
+            isTvDevice() &&
+            !isOwnModalDialogShowing() &&
+            com.poixtig.kino.compose.KinoComposeSettingsScreen.dispatchTvKey(this, event)
+        ) {
+            return true
+        }
         val trackBoundary =
             event != null &&
                 event.action == KeyEvent.ACTION_DOWN &&
@@ -2124,6 +2131,11 @@ public class MainActivity : Activity() {
             if (!isOwnModalDialogShowing()) {
                 PluginDialogStyler.watch(this)
             }
+        } else if (isTvDevice()) {
+            val inTouch = runCatching { window?.decorView?.isInTouchMode }.getOrNull()
+            AppLog.i("TvFocusDiag", "activity_focus_gained inTouch=$inTouch")
+            com.poixtig.kino.compose.KinoComposeSettingsScreen.onActivityWindowFocusGained(this)
+            com.poixtig.kino.compose.KinoComposeDetailBridge.onActivityWindowFocusGained(this)
         }
         SourceController.onActivityFocusChanged(this, focus)
     }

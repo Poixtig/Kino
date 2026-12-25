@@ -5,9 +5,11 @@ package com.poixtig.kino
 import android.app.Dialog
 import android.view.KeyEvent
 
-/** Includes modal windows in the TV remote's three-Back gesture. */
+/** Includes modal windows in the TV remote's three-Back gesture and deterministic DPAD key routing. */
 internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host) {
     @JvmField var onWindowFocusGained: (() -> Unit)? = null
+    @JvmField var onDispatchDpadKey: ((KeyEvent) -> Boolean)? = null
+    @JvmField var diagName: String = "dialog"
 
     override fun onStart() {
         super.onStart()
@@ -17,6 +19,8 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            val inTouch = runCatching { window?.decorView?.isInTouchMode }.getOrNull()
+            AppLog.i("TvFocusDiag", "dialog_focus name=$diagName inTouch=$inTouch")
             onWindowFocusGained?.invoke()
         }
     }
@@ -27,17 +31,26 @@ internal open class TvRemoteDialog(private val host: MainActivity) : Dialog(host
             event.action == KeyEvent.ACTION_DOWN &&
             event.repeatCount == 0
         ) {
-            val code = event.keyCode
-            when {
-                code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER ->
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
                     TvFocusSound.onConfirmKey(host)
-                code == KeyEvent.KEYCODE_BACK ->
+                KeyEvent.KEYCODE_BACK ->
                     TvFocusSound.onBackKey(host)
-                FocusMotion.isDpadDirectionKey(code) -> {
-                    // Never nudge/shake the dialog root window at list boundaries (prevents fullscreen scrim jitter).
-                    return super.dispatchKeyEvent(event)
-                }
             }
+        }
+        val keyInterceptor = onDispatchDpadKey
+        if (host.isTvDevice() && keyInterceptor != null) {
+            if (keyInterceptor.invoke(event)) {
+                return true
+            }
+        }
+        if (host.isTvDevice() &&
+            event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            FocusMotion.isDpadDirectionKey(event.keyCode)
+        ) {
+            // Never nudge/shake the dialog root window at list boundaries (prevents fullscreen scrim jitter).
+            return super.dispatchKeyEvent(event)
         }
         return super.dispatchKeyEvent(event)
     }

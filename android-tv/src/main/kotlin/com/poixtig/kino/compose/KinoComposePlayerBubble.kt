@@ -5,12 +5,10 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,27 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +46,14 @@ import com.poixtig.kino.PlayerBubble
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvRemoteDialog
-import kotlinx.coroutines.delay
 
 /**
  * Pure Jetpack Compose TV in-player menu overlay replacing [PlayerBubble] native View popups
  * across episodes, lines/quality, speed, audio tracks, subtitles, decoder, skip tools, and more.
+ *
+ * Uses a deterministic native [KeyEvent] index state machine via [TvRemoteDialog.onDispatchDpadKey]
+ * so every playback menu highlights the active item on Frame 0 and responds on the very first DPAD
+ * press regardless of Android 14 Dialog Touch Mode.
  */
 internal object KinoComposePlayerBubble {
 
@@ -87,35 +73,90 @@ internal object KinoComposePlayerBubble {
         dlg.setCancelable(true)
         dlg.setCanceledOnTouchOutside(true)
 
+        val resolvedTitle = title?.trim().orEmpty().ifEmpty { "播放菜单" }
+        dlg.diagName = "player-bubble:$resolvedTitle"
+
         var actionInvoked = false
         var backInvoked = false
         var focusToken: TvDialogFocusCoordinator.Token? = null
-        var hostViewRef: ViewGroup? = null
-        val windowFocusTick = mutableIntStateOf(0)
+
+        val selectableIndices = rows.indices.filter { !rows[it].header }
+        val initialRowIdx = run {
+            val exact = rows.indexOfFirst { !it.header && it.actionIndex == initialFocusActionIndex }
+            if (exact >= 0) {
+                exact
+            } else {
+                val checkedIdx = rows.indexOfFirst { !it.header && it.checked }
+                if (checkedIdx >= 0) checkedIdx else selectableIndices.firstOrNull() ?: 0
+            }
+        }
+        val activeRowIdx = mutableIntStateOf(initialRowIdx)
+
+        fun triggerRow(rowIdx: Int) {
+            val target = rows.getOrNull(rowIdx) ?: return
+            if (target.header) return
+            actionInvoked = true
+            if (dlg.isShowing) dlg.dismiss()
+            action?.accept(target.actionIndex)
+        }
+
+        fun closeWithBack() {
+            backInvoked = true
+            if (dlg.isShowing) dlg.dismiss()
+        }
+
+        dlg.onDispatchDpadKey = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
+                        val pos = selectableIndices.indexOf(activeRowIdx.intValue).let { if (it < 0) 0 else it }
+                        if (pos > 0) {
+                            activeRowIdx.intValue = selectableIndices[pos - 1]
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
+                        val pos = selectableIndices.indexOf(activeRowIdx.intValue).let { if (it < 0) 0 else it }
+                        if (pos < selectableIndices.lastIndex) {
+                            activeRowIdx.intValue = selectableIndices[pos + 1]
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
+                        triggerRow(activeRowIdx.intValue)
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        closeWithBack()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
             PlayerBubbleOverlayContent(
                 activity = a,
-                title = title?.trim().orEmpty().ifEmpty { "播放菜单" },
+                title = resolvedTitle,
                 statusBanner = statusBanner?.trim().orEmpty(),
                 message = message?.trim().orEmpty(),
                 rows = rows,
-                initialFocusActionIndex = initialFocusActionIndex,
-                windowFocusTick = windowFocusTick.intValue,
-                requestHostFocus = { hostViewRef?.getChildAt(0)?.requestFocus() },
-                onSelectAction = { actionIdx ->
-                    actionInvoked = true
-                    dlg.dismiss()
-                    action?.accept(actionIdx)
-                },
-                onBack = {
-                    backInvoked = true
-                    dlg.dismiss()
+                activeRowIdx = activeRowIdx.intValue,
+                onSelectRow = { idx ->
+                    activeRowIdx.intValue = idx
+                    triggerRow(idx)
                 },
             )
         }
 
-        hostViewRef = cv
         cv.isFocusable = false
         cv.isFocusableInTouchMode = false
         cv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -126,18 +167,6 @@ internal object KinoComposePlayerBubble {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-        dlg.onWindowFocusGained = {
-            cv.post {
-                cv.getChildAt(0)?.requestFocus()
-                windowFocusTick.intValue++
-            }
-        }
-        dlg.setOnShowListener {
-            cv.post {
-                cv.getChildAt(0)?.requestFocus()
-                windowFocusTick.intValue++
-            }
-        }
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
@@ -167,56 +196,36 @@ private fun PlayerBubbleOverlayContent(
     statusBanner: String,
     message: String,
     rows: List<PlayerBubble.Row>,
-    initialFocusActionIndex: Int,
-    windowFocusTick: Int,
-    requestHostFocus: () -> Unit,
-    onSelectAction: (Int) -> Unit,
-    onBack: () -> Unit,
+    activeRowIdx: Int,
+    onSelectRow: (Int) -> Unit,
 ) {
-    val listState = rememberLazyListState()
-    val focusIndex = remember(rows, initialFocusActionIndex) {
-        val exact = rows.indexOfFirst { !it.header && it.actionIndex == initialFocusActionIndex }
-        if (exact >= 0) {
-            exact
-        } else {
-            val checkedIdx = rows.indexOfFirst { !it.header && it.checked }
-            if (checkedIdx >= 0) checkedIdx else rows.indexOfFirst { !it.header }.coerceAtLeast(0)
-        }
-    }
-    val targetFocusRequester = remember(focusIndex) { FocusRequester() }
-    val anyFocused = remember { mutableStateOf(false) }
-    val inputModeManager = LocalInputModeManager.current
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (activeRowIdx - 2).coerceAtLeast(0),
+    )
 
-    LaunchedEffect(focusIndex, rows.size, windowFocusTick) {
-        if (rows.isNotEmpty()) {
-            runCatching { listState.scrollToItem((focusIndex - 2).coerceAtLeast(0)) }
-            val retryDelays = longArrayOf(16L, 64L, 150L, 280L)
-            for (waitMs in retryDelays) {
-                delay(waitMs)
-                if (anyFocused.value) break
-                runCatching {
-                    requestHostFocus()
-                    inputModeManager.requestInputMode(InputMode.Keyboard)
-                    targetFocusRequester.requestFocus()
-                }
+    LaunchedEffect(activeRowIdx, rows.size) {
+        if (rows.isEmpty() || activeRowIdx !in rows.indices) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val isComfortablyVisible = visible.any {
+            it.index == activeRowIdx &&
+                it.offset >= 0 &&
+                it.offset + it.size <= listState.layoutInfo.viewportEndOffset
+        }
+        if (!isComfortablyVisible) {
+            val firstVis = visible.firstOrNull()?.index ?: 0
+            val target = if (activeRowIdx < firstVis) {
+                (activeRowIdx - 1).coerceAtLeast(0)
+            } else {
+                (activeRowIdx - 3).coerceAtLeast(0)
             }
+            runCatching { listState.animateScrollToItem(target) }
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KinoComposeTokens.LiquidGlassScrim)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp &&
-                    (ev.key == Key.Back || ev.key == Key.Escape)
-                ) {
-                    onBack()
-                    true
-                } else {
-                    false
-                }
-            },
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.CenterEnd,
     ) {
         Column(
@@ -227,7 +236,6 @@ private fun PlayerBubbleOverlayContent(
                 .clip(RoundedCornerShape(24.dp))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(24.dp))
-                .onFocusChanged { if (it.hasFocus) anyFocused.value = true }
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -290,8 +298,6 @@ private fun PlayerBubbleOverlayContent(
                 )
             }
 
-            val firstActionIdx = remember(rows) { rows.indexOfFirst { !it.header } }
-            val lastActionIdx = remember(rows) { rows.indexOfLast { !it.header } }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -316,11 +322,8 @@ private fun PlayerBubbleOverlayContent(
                             activity = activity,
                             label = row.label.removePrefix("✓").trim(),
                             checked = row.checked,
-                            focusRequester = if (index == focusIndex) targetFocusRequester else null,
-                            forceFocusedVisual = index == focusIndex && !anyFocused.value,
-                            isFirst = index == firstActionIdx,
-                            isLast = index == lastActionIdx,
-                            onClick = { onSelectAction(row.actionIndex) },
+                            isActive = index == activeRowIdx,
+                            onClick = { onSelectRow(index) },
                         )
                     }
                 }
@@ -334,22 +337,17 @@ private fun PlayerBubbleOptionRow(
     activity: MainActivity,
     label: String,
     checked: Boolean,
-    focusRequester: FocusRequester?,
-    forceFocusedVisual: Boolean = false,
-    isFirst: Boolean = false,
-    isLast: Boolean = false,
+    isActive: Boolean,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val showFocused = focused || forceFocusedVisual
     val bg = when {
-        showFocused -> KinoComposeTokens.FocusFillPearl
+        isActive -> KinoComposeTokens.FocusFillPearl
         checked -> Color(0x28FFFFFF)
         else -> Color(0x14FFFFFF)
     }
-    val textColor = if (showFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
+    val textColor = if (isActive) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
     val borderColor = when {
-        showFocused -> Color.White
+        isActive -> Color.White
         checked -> Color(0x66FFFFFF)
         else -> Color(0x18FFFFFF)
     }
@@ -357,23 +355,9 @@ private fun PlayerBubbleOptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(if (showFocused) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
-            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-            .onPreviewKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (ev.key) {
-                    Key.DirectionUp -> isFirst
-                    Key.DirectionDown -> isLast
-                    else -> false
-                }
-            }
-            .tvConfirmKey {
-                TvFocusSound.onConfirmKey(activity)
-                onClick()
-            }
+            .border(if (isActive) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -392,7 +376,7 @@ private fun PlayerBubbleOptionRow(
             style = TextStyle(
                 color = textColor,
                 fontSize = 15.sp,
-                fontWeight = if (checked || showFocused) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (checked || isActive) FontWeight.SemiBold else FontWeight.Normal,
                 lineHeight = 20.sp,
             ),
             modifier = Modifier.weight(1f),
@@ -401,7 +385,7 @@ private fun PlayerBubbleOptionRow(
             BasicText(
                 text = "✓",
                 style = TextStyle(
-                    color = if (showFocused) KinoComposeTokens.TextOnFocus else Color(0xFF93C5FD),
+                    color = if (isActive) KinoComposeTokens.TextOnFocus else Color(0xFF93C5FD),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import android.view.KeyEvent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -37,31 +38,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.poixtig.kino.AppLog
 import com.poixtig.kino.MainActivity
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SettingsScreen
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvSettingsRegistry
-import kotlinx.coroutines.delay
 
 internal sealed class ComposeSettingRow {
     data class Section(val title: String) : ComposeSettingRow()
@@ -83,12 +74,47 @@ internal sealed class ComposeSettingRow {
 
 /**
  * Pure Jetpack Compose 6-category split-pane Android TV Settings Center,
- * replacing legacy LinearLayout / ScrollView inflation inside [SettingsScreen].
+ * driven by a deterministic native [KeyEvent] 2-pane state machine so DPAD focus never drops
+ * across category switches, list refreshes, or returning from modal dialogs.
  */
 internal object KinoComposeSettingsScreen {
 
+    private const val PANE_LEFT = 0
+    private const val PANE_RIGHT = 1
+
     private var activeViewRef: java.lang.ref.WeakReference<android.view.View>? = null
     private var activeRefreshFn: ((Int?) -> Unit)? = null
+    private var activeKeyHandler: ((KeyEvent) -> Boolean)? = null
+
+    private fun rowKeyOf(row: ComposeSettingRow): String? = when (row) {
+        is ComposeSettingRow.Action -> row.key
+        is ComposeSettingRow.Toggle -> row.key
+        is ComposeSettingRow.Section -> null
+    }
+
+    private fun actionableIndices(rows: List<ComposeSettingRow>): List<Int> =
+        rows.indices.filter { rows[it] !is ComposeSettingRow.Section }
+
+    fun isActiveOn(a: MainActivity): Boolean {
+        val root = a.root ?: return false
+        val view = activeViewRef?.get() ?: return false
+        return view.parent === root && view.isAttachedToWindow && view.visibility == View.VISIBLE
+    }
+
+    fun dispatchTvKey(a: MainActivity, event: KeyEvent): Boolean {
+        if (!isActiveOn(a)) return false
+        val handler = activeKeyHandler ?: return false
+        return handler(event)
+    }
+
+    fun onActivityWindowFocusGained(a: MainActivity) {
+        if (!isActiveOn(a)) return
+        val view = activeViewRef?.get() ?: return
+        view.post {
+            activeRefreshFn?.invoke(null)
+            AppLog.i("TvFocusDiag", "settings_focus_restored inTouch=${view.isInTouchMode}")
+        }
+    }
 
     fun tryRefreshInPlace(a: MainActivity, requestedCatIdx: Int?): Boolean {
         val root = a.root ?: return false
@@ -96,6 +122,7 @@ internal object KinoComposeSettingsScreen {
         if (view.parent !== root || !view.isAttachedToWindow) {
             activeViewRef = null
             activeRefreshFn = null
+            activeKeyHandler = null
             return false
         }
         val fn = activeRefreshFn ?: return false
@@ -111,16 +138,174 @@ internal object KinoComposeSettingsScreen {
     ): Boolean {
         val a = settings.a
         val root = a.root ?: return false
-        val selectedCatState = mutableIntStateOf(initialCategoryIndex.coerceIn(0, TvSettingsRegistry.CATEGORY_COUNT - 1))
-        val rowsState = mutableStateOf(collectRows(selectedCatState.intValue))
-        val refreshTick = mutableIntStateOf(0)
+        val initCat = initialCategoryIndex.coerceIn(0, TvSettingsRegistry.CATEGORY_COUNT - 1)
+        val selectedCatState = mutableIntStateOf(initCat)
+        val initialRows = collectRows(initCat)
+        val rowsState = mutableStateOf(initialRows)
+        val lastRowKeyPerCat = HashMap<Int, String>()
+
+        val initialTargetIdx = if (targetRowTag.isNullOrBlank()) {
+            -1
+        } else {
+            initialRows.indexOfFirst { rowKeyOf(it) == targetRowTag }
+        }
+        val initialActionable = actionableIndices(initialRows)
+        val activePaneState = mutableIntStateOf(if (initialTargetIdx >= 0) PANE_RIGHT else PANE_LEFT)
+        val activeRightIdxState = mutableIntStateOf(
+            if (initialTargetIdx >= 0) initialTargetIdx else (initialActionable.firstOrNull() ?: -1),
+        )
+        if (activeRightIdxState.intValue in initialRows.indices) {
+            rowKeyOf(initialRows[activeRightIdxState.intValue])?.let { lastRowKeyPerCat[initCat] = it }
+        }
+
+        fun resolveRightIndex(catIdx: Int, rows: List<ComposeSettingRow>): Int {
+            val acts = actionableIndices(rows)
+            if (acts.isEmpty()) return -1
+            val savedKey = lastRowKeyPerCat[catIdx]
+            if (!savedKey.isNullOrBlank()) {
+                val found = rows.indexOfFirst { rowKeyOf(it) == savedKey }
+                if (found >= 0) return found
+            }
+            return acts.first()
+        }
+
+        fun rememberActiveRightKey(catIdx: Int, rows: List<ComposeSettingRow>, idx: Int) {
+            if (idx in rows.indices) {
+                rowKeyOf(rows[idx])?.let { lastRowKeyPerCat[catIdx] = it }
+            }
+        }
+
+        fun selectCategory(nextIdx: Int) {
+            val clamped = nextIdx.coerceIn(0, TvSettingsRegistry.CATEGORY_COUNT - 1)
+            if (clamped != selectedCatState.intValue) {
+                selectedCatState.intValue = clamped
+                a.prefs?.edit()?.putString(
+                    Prefs.TV_SETTINGS_LAST_CATEGORY,
+                    TvSettingsRegistry.specAt(clamped).id,
+                )?.apply()
+                val nextRows = collectRows(clamped)
+                rowsState.value = nextRows
+                activeRightIdxState.intValue = resolveRightIndex(clamped, nextRows)
+            }
+        }
 
         fun refreshCurrentCategory(overrideCatIdx: Int? = null) {
             if (overrideCatIdx != null && overrideCatIdx in 0 until TvSettingsRegistry.CATEGORY_COUNT) {
                 selectedCatState.intValue = overrideCatIdx
             }
-            rowsState.value = collectRows(selectedCatState.intValue)
-            refreshTick.intValue++
+            val cat = selectedCatState.intValue
+            val refreshed = collectRows(cat)
+            rowsState.value = refreshed
+            val resolved = resolveRightIndex(cat, refreshed)
+            activeRightIdxState.intValue = resolved
+            if (resolved < 0 && activePaneState.intValue == PANE_RIGHT) {
+                activePaneState.intValue = PANE_LEFT
+            }
+        }
+
+        fun invokeRowAt(idx: Int) {
+            val rows = rowsState.value
+            val row = rows.getOrNull(idx) ?: return
+            rememberActiveRightKey(selectedCatState.intValue, rows, idx)
+            when (row) {
+                is ComposeSettingRow.Action -> {
+                    TvFocusSound.onConfirmKey(a)
+                    row.onClick()
+                    a.ui.postDelayed({ refreshCurrentCategory() }, 180L)
+                }
+                is ComposeSettingRow.Toggle -> {
+                    TvFocusSound.onConfirmKey(a)
+                    row.onToggle(!row.checked)
+                    refreshCurrentCategory()
+                }
+                is ComposeSettingRow.Section -> Unit
+            }
+        }
+
+        val keyHandler: (KeyEvent) -> Boolean = { ev ->
+            when (ev.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (activePaneState.intValue == PANE_LEFT) {
+                            if (selectedCatState.intValue > 0) {
+                                selectCategory(selectedCatState.intValue - 1)
+                            }
+                        } else {
+                            val rows = rowsState.value
+                            val acts = actionableIndices(rows)
+                            val pos = acts.indexOf(activeRightIdxState.intValue).let { if (it < 0) 0 else it }
+                            if (pos > 0) {
+                                val nextIdx = acts[pos - 1]
+                                activeRightIdxState.intValue = nextIdx
+                                rememberActiveRightKey(selectedCatState.intValue, rows, nextIdx)
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN) {
+                        if (activePaneState.intValue == PANE_LEFT) {
+                            if (selectedCatState.intValue < TvSettingsRegistry.CATEGORY_COUNT - 1) {
+                                selectCategory(selectedCatState.intValue + 1)
+                            }
+                        } else {
+                            val rows = rowsState.value
+                            val acts = actionableIndices(rows)
+                            val pos = acts.indexOf(activeRightIdxState.intValue).let { if (it < 0) 0 else it }
+                            if (pos < acts.lastIndex) {
+                                val nextIdx = acts[pos + 1]
+                                activeRightIdxState.intValue = nextIdx
+                                rememberActiveRightKey(selectedCatState.intValue, rows, nextIdx)
+                            }
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && activePaneState.intValue == PANE_LEFT) {
+                        val rows = rowsState.value
+                        val resolved = resolveRightIndex(selectedCatState.intValue, rows)
+                        if (resolved >= 0) {
+                            activeRightIdxState.intValue = resolved
+                            rememberActiveRightKey(selectedCatState.intValue, rows, resolved)
+                            activePaneState.intValue = PANE_RIGHT
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && activePaneState.intValue == PANE_RIGHT) {
+                        activePaneState.intValue = PANE_LEFT
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
+                        if (activePaneState.intValue == PANE_LEFT) {
+                            val rows = rowsState.value
+                            val resolved = resolveRightIndex(selectedCatState.intValue, rows)
+                            if (resolved >= 0) {
+                                TvFocusSound.onConfirmKey(a)
+                                activeRightIdxState.intValue = resolved
+                                rememberActiveRightKey(selectedCatState.intValue, rows, resolved)
+                                activePaneState.intValue = PANE_RIGHT
+                            }
+                        } else {
+                            invokeRowAt(activeRightIdxState.intValue)
+                        }
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
+                    if (ev.action == KeyEvent.ACTION_UP) {
+                        TvFocusSound.onBackKey(a)
+                        a.onBackPressed()
+                    }
+                    true
+                }
+                else -> false
+            }
         }
 
         return try {
@@ -130,27 +315,27 @@ internal object KinoComposeSettingsScreen {
                 SettingsSplitPaneContent(
                     activity = a,
                     selectedCatIndex = catIdx,
+                    activePane = activePaneState.intValue,
+                    activeRightIdx = activeRightIdxState.intValue,
                     categoryTitle = spec.title,
                     categorySubtitle = spec.subtitle,
                     rows = rowsState.value,
-                    targetRowTag = targetRowTag,
                     onSelectCategory = { nextIdx ->
-                        if (nextIdx != selectedCatState.intValue) {
-                            selectedCatState.intValue = nextIdx
-                            a.prefs?.edit()?.putString(
-                                Prefs.TV_SETTINGS_LAST_CATEGORY,
-                                TvSettingsRegistry.specAt(nextIdx).id,
-                            )?.apply()
-                            rowsState.value = collectRows(nextIdx)
+                        activePaneState.intValue = PANE_LEFT
+                        selectCategory(nextIdx)
+                    },
+                    onEnterRightPane = {
+                        val rows = rowsState.value
+                        val resolved = resolveRightIndex(selectedCatState.intValue, rows)
+                        if (resolved >= 0) {
+                            activeRightIdxState.intValue = resolved
+                            activePaneState.intValue = PANE_RIGHT
                         }
                     },
-                    onActionInvoked = { row ->
-                        row.onClick()
-                        a.ui.postDelayed({ refreshCurrentCategory() }, 180L)
-                    },
-                    onToggleInvoked = { row, checked ->
-                        row.onToggle(checked)
-                        refreshCurrentCategory()
+                    onInvokeRow = { idx ->
+                        activePaneState.intValue = PANE_RIGHT
+                        activeRightIdxState.intValue = idx
+                        invokeRowAt(idx)
                     },
                     onBack = { a.onBackPressed() },
                 )
@@ -159,6 +344,7 @@ internal object KinoComposeSettingsScreen {
             root.addView(cv, FrameLayout.LayoutParams(-1, -1))
             activeViewRef = java.lang.ref.WeakReference(cv)
             activeRefreshFn = { catOverride -> refreshCurrentCategory(catOverride) }
+            activeKeyHandler = keyHandler
             a.scroll?.visibility = View.GONE
             a.body?.visibility = View.GONE
             a.tvInitialFocus = cv
@@ -174,39 +360,43 @@ internal object KinoComposeSettingsScreen {
 private fun SettingsSplitPaneContent(
     activity: MainActivity,
     selectedCatIndex: Int,
+    activePane: Int,
+    activeRightIdx: Int,
     categoryTitle: String,
     categorySubtitle: String,
     rows: List<ComposeSettingRow>,
-    targetRowTag: String?,
     onSelectCategory: (Int) -> Unit,
-    onActionInvoked: (ComposeSettingRow.Action) -> Unit,
-    onToggleInvoked: (ComposeSettingRow.Toggle, Boolean) -> Unit,
+    onEnterRightPane: () -> Unit,
+    onInvokeRow: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val categories = TvSettingsRegistry.CATEGORIES
-    val sidebarRequesters = remember { List(categories.size) { FocusRequester() } }
-    val firstRightRequester = remember { FocusRequester() }
-    val targetRowRequester = remember { FocusRequester() }
-    val firstFocusableIdx = remember(rows) {
-        rows.indexOfFirst { it !is ComposeSettingRow.Section }
-    }
-    val targetIdx = remember(rows, targetRowTag) {
-        if (targetRowTag.isNullOrBlank()) -1
-        else rows.indexOfFirst {
-            (it is ComposeSettingRow.Action && it.key == targetRowTag) ||
-                (it is ComposeSettingRow.Toggle && it.key == targetRowTag)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(selectedCatIndex) {
+        if (activeRightIdx >= 0 && activeRightIdx in rows.indices) {
+            runCatching { listState.scrollToItem((activeRightIdx - 1).coerceAtLeast(0)) }
+        } else {
+            runCatching { listState.scrollToItem(0) }
         }
     }
 
-    LaunchedEffect(Unit) {
-        delay(36L)
-        try {
-            if (targetIdx >= 0) {
-                targetRowRequester.requestFocus()
-            } else if (selectedCatIndex in sidebarRequesters.indices) {
-                sidebarRequesters[selectedCatIndex].requestFocus()
+    LaunchedEffect(activePane, activeRightIdx, rows.size) {
+        if (activePane != 1 || activeRightIdx !in rows.indices) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val isComfortablyVisible = visible.any {
+            it.index == activeRightIdx &&
+                it.offset >= 0 &&
+                it.offset + it.size <= listState.layoutInfo.viewportEndOffset
+        }
+        if (!isComfortablyVisible) {
+            val firstVis = visible.firstOrNull()?.index ?: 0
+            val target = if (activeRightIdx < firstVis) {
+                (activeRightIdx - 1).coerceAtLeast(0)
+            } else {
+                (activeRightIdx - 3).coerceAtLeast(0)
             }
-        } catch (_: Throwable) {
+            runCatching { listState.animateScrollToItem(target) }
         }
     }
 
@@ -214,17 +404,7 @@ private fun SettingsSplitPaneContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 42.dp, vertical = 28.dp)
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp &&
-                    (ev.key == Key.Back || ev.key == Key.Escape)
-                ) {
-                    onBack()
-                    true
-                } else {
-                    false
-                }
-            },
+            .padding(horizontal = 42.dp, vertical = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         // Left category rail
@@ -235,18 +415,7 @@ private fun SettingsSplitPaneContent(
                 .clip(RoundedCornerShape(20.dp))
                 .background(KinoComposeTokens.SurfaceGlassLow)
                 .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 18.dp)
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionRight && firstFocusableIdx >= 0) {
-                        try {
-                            firstRightRequester.requestFocus()
-                        } catch (_: Throwable) {
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .padding(horizontal = 14.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -262,7 +431,18 @@ private fun SettingsSplitPaneContent(
                     ),
                     modifier = Modifier.weight(1f),
                 )
-                TvComposeFilterChip(label = "返回", selected = false, onClick = onBack)
+                BasicText(
+                    text = "返回退出",
+                    style = TextStyle(
+                        color = KinoComposeTokens.TextMuted,
+                        fontSize = 12.sp,
+                    ),
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onBack,
+                    ),
+                )
             }
             Spacer(modifier = Modifier.height(6.dp))
             categories.forEachIndexed { idx, spec ->
@@ -271,16 +451,10 @@ private fun SettingsSplitPaneContent(
                     categoryIndex = idx,
                     title = spec.title,
                     selected = idx == selectedCatIndex,
-                    focusRequester = sidebarRequesters[idx],
-                    onFocused = { onSelectCategory(idx) },
+                    isActiveFocus = activePane == 0 && idx == selectedCatIndex,
                     onClick = {
                         onSelectCategory(idx)
-                        if (firstFocusableIdx >= 0) {
-                            try {
-                                firstRightRequester.requestFocus()
-                            } catch (_: Throwable) {
-                            }
-                        }
+                        onEnterRightPane()
                     },
                 )
             }
@@ -290,20 +464,7 @@ private fun SettingsSplitPaneContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxHeight()
-                .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionLeft) {
-                        if (selectedCatIndex in sidebarRequesters.indices) {
-                            try {
-                                sidebarRequesters[selectedCatIndex].requestFocus()
-                            } catch (_: Throwable) {
-                            }
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                },
+                .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BasicText(
@@ -324,6 +485,7 @@ private fun SettingsSplitPaneContent(
                 )
             }
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp, start = 4.dp, end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -335,11 +497,7 @@ private fun SettingsSplitPaneContent(
                         is ComposeSettingRow.Toggle -> "tog-${item.key}-$idx"
                     }
                 }) { idx, row ->
-                    val req = when {
-                        idx == targetIdx -> targetRowRequester
-                        idx == firstFocusableIdx -> firstRightRequester
-                        else -> null
-                    }
+                    val isRowFocused = activePane == 1 && idx == activeRightIdx
                     when (row) {
                         is ComposeSettingRow.Section -> {
                             BasicText(
@@ -354,23 +512,21 @@ private fun SettingsSplitPaneContent(
                         }
                         is ComposeSettingRow.Action -> {
                             SettingsActionRowCard(
-                                activity = activity,
                                 rowKey = row.key,
                                 title = row.title,
                                 subtitle = row.subtitle,
-                                focusRequester = req,
-                                onClick = { onActionInvoked(row) },
+                                focused = isRowFocused,
+                                onClick = { onInvokeRow(idx) },
                             )
                         }
                         is ComposeSettingRow.Toggle -> {
                             SettingsToggleRowCard(
-                                activity = activity,
                                 rowKey = row.key,
                                 title = row.title,
                                 subtitle = row.subtitle,
                                 checked = row.checked,
-                                focusRequester = req,
-                                onToggle = { onToggleInvoked(row, !row.checked) },
+                                focused = isRowFocused,
+                                onToggle = { onInvokeRow(idx) },
                             )
                         }
                     }
@@ -386,36 +542,25 @@ private fun SettingsSidebarItem(
     categoryIndex: Int,
     title: String,
     selected: Boolean,
-    focusRequester: FocusRequester,
-    onFocused: () -> Unit,
+    isActiveFocus: Boolean,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-        label = "settingsSideScale",
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(RoundedCornerShape(13.dp))
             .background(
                 when {
-                    focused -> Color.White
+                    isActiveFocus -> Color.White
                     selected -> KinoComposeTokens.SurfaceGlassHigh
                     else -> Color.Transparent
                 },
             )
-            .focusRequester(focusRequester)
-            .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused()
-            }
+            .border(
+                width = if (isActiveFocus) 1.5.dp else if (selected) 1.dp else 0.dp,
+                color = if (isActiveFocus) Color.White else if (selected) Color(0x44FFFFFF) else Color.Transparent,
+                shape = RoundedCornerShape(13.dp),
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -430,7 +575,7 @@ private fun SettingsSidebarItem(
     ) {
         KinoSettingIconTile(
             glyph = categoryGlyphForIndex(categoryIndex),
-            focused = focused,
+            focused = isActiveFocus,
             tileSize = 30.dp,
             iconSize = 16.dp,
             onLightFocus = true,
@@ -440,9 +585,9 @@ private fun SettingsSidebarItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                color = if (focused) Color(0xFF0A0C10) else Color.White,
+                color = if (isActiveFocus) Color(0xFF0A0C10) else Color.White,
                 fontSize = 15.sp,
-                fontWeight = if (focused || selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (isActiveFocus || selected) FontWeight.Bold else FontWeight.Medium,
             ),
         )
     }
@@ -450,42 +595,26 @@ private fun SettingsSidebarItem(
 
 @Composable
 private fun SettingsActionRowCard(
-    activity: MainActivity,
     rowKey: String,
     title: String,
     subtitle: String,
-    focusRequester: FocusRequester?,
+    focused: Boolean,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.015f else 1f,
-        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-        label = "settingsRowScale",
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(RoundedCornerShape(15.dp))
-            .background(if (focused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)
+            .background(if (focused) Color(0xFFF4F6FA) else KinoComposeTokens.SurfaceGlassLow)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
                 color = if (focused) Color.White else KinoComposeTokens.StrokeHairline,
                 shape = RoundedCornerShape(15.dp),
             )
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {
-                    TvFocusSound.onConfirmKey(activity)
-                    onClick()
-                },
+                onClick = onClick,
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -495,6 +624,7 @@ private fun SettingsActionRowCard(
             focused = focused,
             tileSize = 36.dp,
             iconSize = 19.dp,
+            onLightFocus = true,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -502,41 +632,45 @@ private fun SettingsActionRowCard(
                 text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(
+                    color = if (focused) Color(0xFF0A0C10) else Color.White,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
             )
             if (subtitle.isNotBlank()) {
                 BasicText(
                     text = subtitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.5.sp),
+                    style = TextStyle(
+                        color = if (focused) Color(0xFF3A4252) else KinoComposeTokens.TextSecondary,
+                        fontSize = 12.5.sp,
+                    ),
                 )
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
         BasicText(
             text = "›",
-            style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(
+                color = if (focused) Color(0xFF0A0C10) else KinoComposeTokens.TextSecondary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+            ),
         )
     }
 }
 
 @Composable
 private fun SettingsToggleRowCard(
-    activity: MainActivity,
     rowKey: String,
     title: String,
     subtitle: String,
     checked: Boolean,
-    focusRequester: FocusRequester?,
+    focused: Boolean,
     onToggle: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.015f else 1f,
-        animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
-        label = "settingsToggleScale",
-    )
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
         animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
@@ -545,26 +679,17 @@ private fun SettingsToggleRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(RoundedCornerShape(15.dp))
-            .background(if (focused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)
+            .background(if (focused) Color(0xFFF4F6FA) else KinoComposeTokens.SurfaceGlassLow)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
                 color = if (focused) Color.White else KinoComposeTokens.StrokeHairline,
                 shape = RoundedCornerShape(15.dp),
             )
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .onFocusChanged { focused = it.isFocused }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {
-                    TvFocusSound.onConfirmKey(activity)
-                    onToggle()
-                },
+                onClick = onToggle,
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -574,6 +699,7 @@ private fun SettingsToggleRowCard(
             focused = focused,
             tileSize = 36.dp,
             iconSize = 19.dp,
+            onLightFocus = true,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -581,14 +707,21 @@ private fun SettingsToggleRowCard(
                 text = title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(
+                    color = if (focused) Color(0xFF0A0C10) else Color.White,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
             )
             if (subtitle.isNotBlank()) {
                 BasicText(
                     text = subtitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.5.sp),
+                    style = TextStyle(
+                        color = if (focused) Color(0xFF3A4252) else KinoComposeTokens.TextSecondary,
+                        fontSize = 12.5.sp,
+                    ),
                 )
             }
         }
@@ -598,8 +731,19 @@ private fun SettingsToggleRowCard(
                 .width(46.dp)
                 .height(26.dp)
                 .clip(CircleShape)
-                .background(if (checked) Color(0xFFEAEFF7) else Color(0x36FFFFFF))
-                .border(1.dp, if (checked) Color(0xCCFFFFFF) else Color(0x38FFFFFF), CircleShape),
+                .background(
+                    when {
+                        focused && checked -> Color(0xFF0E131D)
+                        focused -> Color(0x330E131D)
+                        checked -> Color(0xFFEAEFF7)
+                        else -> Color(0x36FFFFFF)
+                    },
+                )
+                .border(
+                    1.dp,
+                    if (focused) Color(0x550E131D) else if (checked) Color(0xCCFFFFFF) else Color(0x38FFFFFF),
+                    CircleShape,
+                ),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
@@ -607,7 +751,14 @@ private fun SettingsToggleRowCard(
                     .offset(x = thumbOffset)
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(if (checked) Color(0xFF0E131D) else Color(0xF0FFFFFF)),
+                    .background(
+                        when {
+                            focused && checked -> Color.White
+                            focused -> Color(0xFF0E131D)
+                            checked -> Color(0xFF0E131D)
+                            else -> Color(0xF0FFFFFF)
+                        },
+                    ),
             )
         }
     }

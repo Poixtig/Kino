@@ -193,7 +193,7 @@ internal object KinoTrackPreferenceRepository {
                     c.getLong(8),
                 )
                 try {
-                    arr.put(b.toJson(key))
+                    arr.put(b.toJson(key, true))
                 } catch (_: Throwable) {
                 }
             }

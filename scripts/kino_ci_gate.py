@@ -541,6 +541,38 @@ def check_native_16kb_page_alignment_contract() -> None:
     if "compatible_16kb" not in build_tv or "inspect_elf" not in build_tv:
         fail("NATIVE_16KB_AUDIT_MISSING", "scripts/build_android_tv.py must audit arm64-v8a .so 16KB alignment via inspect_elf")
 
+
+
+def check_single_track_compose_ui() -> None:
+    """Enforce single-track Jetpack Compose UI on migrated screens and prevent legacy View regressions."""
+    retired_files = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/TvHistoryGridSupport.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/SourcePickerAdapters.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/KinoSettingsCategoryAndRowHelper.kt",
+    )
+    for rel in retired_files:
+        if os.path.exists(os.path.join(ROOT, rel)):
+            fail("SINGLE_TRACK_UI", f"Retired legacy View file must not reappear: {rel}")
+
+    compose_bridges = (
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHomeBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLiveScreen.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeCollectionScreens.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlayerHud.kt",
+    )
+    for rel in compose_bridges:
+        full = os.path.join(ROOT, rel)
+        if not os.path.isfile(full):
+            continue
+        txt = open(full, "r", encoding="utf-8", errors="ignore").read()
+        if "if (!a.isTvDevice()) return" in txt or "if (!activity.isTvMode()) return" in txt:
+            fail("SINGLE_TRACK_UI", f"{rel} still contains dual-track isTvDevice/isTvMode guard")
+        if "falling back to legacy view" in txt:
+            fail("SINGLE_TRACK_UI", f"{rel} still contains legacy View fallback")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -554,6 +586,7 @@ def main() -> int:
     check_kotlin_no_inline_regex()
     check_architecture_layer_boundaries()
     check_native_16kb_page_alignment_contract()
+    check_single_track_compose_ui()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

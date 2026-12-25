@@ -475,8 +475,7 @@ internal class KinoComposeLiveBridge(
     private val state: MutableState<KinoComposeLiveUiState> = mutableStateOf(KinoComposeLiveUiState())
     private var composeView: ComposeView? = null
 
-    fun mountIfTv(legacyShell: View) {
-        if (!activity.isTvMode()) return
+    fun mountIfTv(legacyShell: View? = null) {
         val root = activity.hostRootView ?: return
         if (composeView != null && composeView?.parent === root) return
         val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
@@ -484,7 +483,7 @@ internal class KinoComposeLiveBridge(
         }
         cv.tag = "v17-live-compose"
         root.addView(cv, FrameLayout.LayoutParams(-1, -1))
-        legacyShell.visibility = View.GONE
+        legacyShell?.visibility = View.GONE
         composeView = cv
     }
 

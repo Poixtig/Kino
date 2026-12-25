@@ -2,14 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.graphics.Typeface
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.KeyEvent
-import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-
 internal class FavoritesScreen(@JvmField val a: MainActivity) {
     class CardLayout(
         @JvmField val columns: Int,
@@ -48,14 +40,11 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
 
     fun show() {
         a.renderPage("", "")
-        val padHPx = a.dp(48f)
-        a.body!!.setPadding(padHPx, a.dp(24f), padHPx, a.dp(36f))
-        a.body!!.clipChildren = false
-        a.body!!.clipToPadding = false
-
         val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
-        val rootView = a.root ?: return
-        val cv = com.poixtig.kino.compose.KinoComposeHostBridge.createComposeView(a.asActivity()) {
+        com.poixtig.kino.compose.KinoComposeAppRoot.mountFullScreen(
+            activity = a,
+            tag = "favorites-compose",
+        ) {
             com.poixtig.kino.compose.KinoComposeFavoritesScreen(
                 activity = a,
                 entries = entries,
@@ -65,15 +54,14 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
                 onBack = { a.onBackPressed() },
             )
         }
-        cv.tag = "favorites-compose"
-        rootView.addView(cv, android.widget.FrameLayout.LayoutParams(-1, -1))
-        a.scroll?.visibility = View.GONE
-        a.tvInitialFocus = cv
+        val mounted = a.root?.findViewWithTag<android.view.View>("favorites-compose")
+        if (mounted != null) {
+            a.tvInitialFocus = mounted
+        }
     }
 
     fun open(e: Favorites.Entry) {
-        if (a.isTvDevice() &&
-            a.multiSourceStore != null &&
+        if (a.multiSourceStore != null &&
             a.configStore != null &&
             !a.privateMode
         ) {

@@ -629,18 +629,10 @@ internal class HomeDock(host: MainActivity) {
 
     private fun revealTopBarNow() {
         if (!tvTopLabeled) return
-        if (isComposeTopNavMounted()) {
-            rail.visibility = View.GONE
-            rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            topScrim?.visibility = View.GONE
-            composeTopNavHost?.revealAndFocus(homeIndex)
-            return
-        }
-        a.ui.removeCallbacks(topIdleHideRunnable)
-        topIdleHidden = false
-        rail.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        rail.visibility = View.VISIBLE
-        topScrim?.visibility = View.VISIBLE
+        rail.visibility = View.GONE
+        rail.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        topScrim?.visibility = View.GONE
+        composeTopNavHost?.revealAndFocus(homeIndex)
     }
 
     fun topSafeInsetPx(): Int {

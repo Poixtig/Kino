@@ -40,7 +40,6 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
 
     fun mountIfTv() {
         val a = host.a
-        if (!a.isTvDevice()) return
         val root = a.root ?: return
         if (composeView != null && composeView?.parent === root) {
             historyDirty = true
@@ -224,7 +223,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
 
     fun sync() {
         val a = host.a
-        if (!a.isTvDevice() || composeView == null) return
+        if (composeView == null) return
         lastSyncMs = SystemClock.uptimeMillis()
         val kb = host.keyboard
         if (historyDirty) {
@@ -279,10 +278,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             )
         }
 
-        val canLoadMore = host.moreResults?.visibility == View.VISIBLE
-        val moreLabel = host.moreResults?.text?.toString().orEmpty().ifBlank { "展开更多结果" }
+        val canLoadMore = ranked.size > visibleLimit
+        val moreLabel = if (canLoadMore) "展开更多结果（剩余 ${ranked.size - visibleLimit} 条）" else "展开更多结果"
         val hintText = host.resultHint?.text?.toString().orEmpty()
-        val groupLabel = host.groupScopeBtn?.text?.toString().orEmpty().ifBlank { "全部分组" }
+        val savedGroup = a.prefs?.getString(Prefs.GLOBAL_SEARCH_GROUP, "")?.trim().orEmpty()
+        val groupLabel = savedGroup.ifBlank { "全部分组" }
 
         uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),

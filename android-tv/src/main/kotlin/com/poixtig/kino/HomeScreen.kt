@@ -280,9 +280,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     fun show() {
         val startupCache = a.startupHomeCache
-        if (a.isTvDevice()) {
-            PlaybackControls.resetTvSessionSpeed()
-        }
+        PlaybackControls.resetTvSessionSpeed()
         a.renderPage("", "", true)
         ambient = a.homeAmbient
         ticket = a.generation
@@ -293,88 +291,16 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             a.current?.homeState = st
         }
         state = st
-
-        val tvLeftDock = a.homeDock != null && a.homeDock!!.tvLeft
-        val tvTopBar = a.homeDock != null && a.homeDock!!.tvTopLabeled
-        val bottomDock = !tvLeftDock && a.useBottomDock()
-        val rightPadDp =
-            if (a.isTvDevice()) {
-                maxOf(48, a.homeDock?.sideMarginDp ?: 48)
-            } else {
-                a.homeDock?.sideMarginDp ?: 44
-            }
-        val bottomPadDp = maxOf(86, (50f * navScale).roundToInt() + 36)
-        val density = maxOf(0.5f, a.resources.displayMetrics.density)
-        val leftPadDp =
-            if (tvLeftDock) {
-                val dock = a.homeDock
-                if (dock != null) {
-                    maxOf(64, (dock.contentLeftInsetPx() / density).roundToInt())
-                } else {
-                    maxOf(64, (46f * navScale).roundToInt() + 18)
-                }
-            } else {
-                rightPadDp
-            }
-        val topPadDp = if (tvTopBar) a.homeDock?.topOverlayInsetDp() ?: 84 else 28
-        tvHeroHiddenTopPadDp = topPadDp
-        fullBleedTvHero = !a.privateMode && (tvTopBar || tvLeftDock)
-        tvContentLeftPadPx =
-            if (tvLeftDock && a.homeDock != null) {
-                a.homeDock!!.contentLeftInsetPx()
-            } else {
-                a.dp(leftPadDp.toFloat())
-            }
-        tvContentRightPadPx = a.dp(rightPadDp.toFloat())
-        if (bottomDock) {
-            a.body!!.setPadding(a.dp(18f), a.dp(16f), a.dp(18f), a.dp(bottomPadDp.toFloat()))
-        } else if (fullBleedTvHero) {
-            a.body!!.setPadding(0, 0, 0, a.dp(48f))
-        } else {
-            a.body!!.setPadding(
-                a.dp(leftPadDp.toFloat()),
-                a.dp(topPadDp.toFloat()),
-                a.dp(rightPadDp.toFloat()),
-                a.dp(48f),
-            )
-        }
-        a.body!!.clipChildren = false
-        a.body!!.clipToPadding = false
         KinoObsidianBadges.prewarmCommonAsync(a)
-        a.body!!.background = null
-        a.scroll!!.clipChildren = false
-        a.scroll!!.background = null
 
-        val width = a.windowWidth() / a.resources.displayMetrics.density
-        val marginDp = if (bottomDock) 36 else leftPadDp + rightPadDp
-        posterWidth = maxOf(48, ((width - marginDp - (COLUMNS - 1) * 18) / COLUMNS).toInt() - 8)
+        val width = a.windowWidth() / maxOf(0.5f, a.resources.displayMetrics.density)
+        posterWidth = maxOf(48, ((width - 96 - (COLUMNS - 1) * 18) / COLUMNS).toInt() - 8)
         curatedHeroHeightPx = 0
         heroBackdropStageHeightPx = 0
-        if (tvLeftDock && !fullBleedTvHero) {
-            val homeTitle = a.text("首页", 28f, MainActivity.WHITE)
-            homeTitle.setTypeface(null, Typeface.BOLD)
-            a.body!!.addView(homeTitle)
-            a.gap(a.body!!, 18)
-        }
 
-        val tvScroller = if (a.isTvDevice() && a.scroll is TvScrollView) a.scroll as TvScrollView else null
         if (!a.privateMode) {
-            val cHost: LinearLayout =
-                if (tvScroller != null) TvScrollView.ViewportLinearLayout(a, tvScroller) else a.vertical()
-            curatedHost = cHost
-            cHost.tag = "home-curated-host"
-            cHost.background = null
-            cHost.clipChildren = false
-            cHost.clipToPadding = false
-            a.body!!.addView(cHost, LinearLayout.LayoutParams(-1, -2))
             val initialCatalog = startupCache?.curated ?: TvCuratedHome.peekOrSeed(a)
             curatedCatalog = initialCatalog
-            val curatedStart = SystemClock.elapsedRealtime()
-            renderCuratedSection(initialCatalog)
-            if (!a.layoutReady) {
-                a.startupCuratedBuildMs = SystemClock.elapsedRealtime() - curatedStart
-                a.startupDramaCards = curatedDramaCards.size
-            }
             val curatedTicket = ticket
             if (!initialCatalog.live || initialCatalog.stale) {
                 val refreshCurated = Runnable {
@@ -414,37 +340,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                                         curatedCatalog = fresh
                                         return
                                     }
-                                    val curF = a.currentFocus
-                                    val curTag = curF?.tag as? String
-                                    val restoreCuratedTag =
-                                        if (curTag != null && curTag.startsWith("home-curated-")) curTag else null
                                     curatedCatalog = fresh
-                                    renderCuratedSection(fresh)
-                                    wireNavigation()
-                                    val host = curatedHost
-                                    val anchor = pendingSwitchAnchor
-                                    if (restoreCuratedTag != null && host != null) {
-                                        if (anchor == null || anchor.consumed || anchor.userMovedFocus) {
-                                            val match = host.findViewWithTag<View>(restoreCuratedTag)
-                                            if (match != null && match.isShown) {
-                                                match.requestFocus()
-                                            } else {
-                                                val fallback = firstVisibleCuratedFocusTarget()
-                                                if (fallback != null && fallback.isShown) {
-                                                    fallback.requestFocus()
-                                                }
-                                            }
-                                        }
-                                    } else if (anchor != null &&
-                                        anchor.canApplyFocus(
-                                            ticket,
-                                            sourceSwitchSerial,
-                                            site.key,
-                                            hasModalDialogOpen(),
-                                        )
-                                    ) {
-                                        alignSwitchAnchorIfActive(false)
-                                    }
+                                    composeBridge.sync()
                                 }
                             }
                         applyFresh.run()
@@ -459,314 +356,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             }
         }
 
-        val belowHeroWrap: LinearLayout =
-            if (fullBleedTvHero) {
-                (if (tvScroller != null) TvScrollView.ViewportLinearLayout(a, tvScroller) else a.vertical()).also {
-                    it.background = null
-                    it.clipChildren = false
-                    it.clipToPadding = false
-                    it.setPadding(tvContentLeftPadPx, 0, tvContentRightPadPx, 0)
-                    a.body!!.addView(it, LinearLayout.LayoutParams(-1, -2))
-                }
-            } else {
-                a.body!!
-            }
-
-        val hHost = a.vertical()
-        historyHost = hHost
-        hHost.background = null
-        hHost.clipChildren = false
-        hHost.clipToPadding = false
-        belowHeroWrap.addView(hHost, LinearLayout.LayoutParams(-1, -2))
-        historySection()
-
-        val libraryParent = a.vertical()
-        sourceLibraryHost = libraryParent
-        libraryParent.tag = "home-source-library-host"
-        libraryParent.background = null
-        libraryParent.clipChildren = false
-        libraryParent.clipToPadding = false
         val showSourceLibrary = TvHomeSections.isVisible(a, TvHomeSections.ID_SOURCE_LIBRARY)
-        libraryParent.visibility = if (showSourceLibrary) View.VISIBLE else View.GONE
-        belowHeroWrap.addView(libraryParent, LinearLayout.LayoutParams(-1, -2))
-
-        val heading = a.row()
-        heading.background = null
-        heading.gravity = Gravity.CENTER_VERTICAL
-        heading.clipChildren = false
-        heading.clipToPadding = false
-        heading.setPadding(0, a.dp(10f), 0, a.dp(14f))
-        val title = a.text("片库", 24f, TvDesignTokens.TEXT_PRIMARY)
-        title.setTypeface(null, Typeface.BOLD)
-        heading.addView(title, LinearLayout.LayoutParams(-2, -2))
-
-        val formattedSiteName = SourceDisplayName.format(a, site.name)
-        val srcPill = pill(formattedSiteName, "source-switcher") { a.chooseSources() }
-        source = srcPill
-        val pillPadH = a.dp((14f * navScale).roundToInt().toFloat())
-        srcPill.setPadding(pillPadH, 0, pillPadH, 0)
-        srcPill.compoundDrawablePadding = a.dp(9f)
-        srcPill.onFocusChangeListener = View.OnFocusChangeListener { _, f -> styleSource(f) }
-        styleSource(false)
-        srcPill.maxWidth = a.dp((220f * maxOf(1f, navScale)).roundToInt().toFloat())
-        srcPill.contentDescription = "当前线路：$formattedSiteName，按确认键切换"
-        val sourceSize = LinearLayout.LayoutParams(-2, a.dp((38f * navScale).roundToInt().toFloat()))
-        sourceSize.leftMargin = a.dp(14f)
-        heading.addView(srcPill, sourceSize)
-
-        val fToggle = pill("筛选", "home-filters", Runnable(::showFilters))
-        filterToggle = fToggle
-        fToggle.setPadding(pillPadH, 0, pillPadH, 0)
-        UiCompat.setDefaultFocusHighlightEnabled(fToggle, false)
-        fToggle.onFocusChangeListener = View.OnFocusChangeListener { _, f -> styleFilterToggle(f) }
-        styleFilterToggle(false)
-        fToggle.visibility =
-            if (SourceController.isConfigOrNetdiskSite(site)) View.GONE else View.VISIBLE
-        val filterSize = LinearLayout.LayoutParams(-2, a.dp((38f * navScale).roundToInt().toFloat()))
-        filterSize.leftMargin = a.dp(10f)
-        heading.addView(fToggle, filterSize)
-
-        val libAction = pill("打开片库", "home-open-source-library", Runnable(::openSourceLibrary))
-        libraryAction = libAction
-        libAction.visibility = View.GONE
-        heading.addView(libAction, LinearLayout.LayoutParams(filterSize))
-
-        libraryParent.addView(heading)
-
-        val flow = CategoryFlow(a, Runnable(::wireNavigation))
-        filters = flow
-        flow.setPadding(0, a.dp(2f), 0, a.dp(8f))
-        val catScroll = HorizontalScrollView(a)
-        categoryScroll = catScroll
-        catScroll.tag = "home-category-scroll"
-        catScroll.background = null
-        catScroll.isHorizontalScrollBarEnabled = false
-        catScroll.overScrollMode = View.OVER_SCROLL_NEVER
-        catScroll.isFocusable = false
-        catScroll.clipToPadding = false
-        catScroll.addView(flow, FrameLayout.LayoutParams(-2, -2))
-        libraryParent.addView(catScroll, LinearLayout.LayoutParams(-1, -2))
-
-        val inFilters = InlineFilters(this)
-        inlineFilters = inFilters
-        libraryParent.addView(inFilters, LinearLayout.LayoutParams(-1, -2))
-
-        val statusTv = a.text("正在整理片单…", 14f, TvDesignTokens.TEXT_SECONDARY)
-        status = statusTv
-        statusTv.setPadding(a.dp(4f), a.dp(12f), a.dp(4f), a.dp(12f))
-        val statusLp = LinearLayout.LayoutParams(-2, -2)
-        statusLp.topMargin = a.dp(6f)
-        statusLp.bottomMargin = a.dp(8f)
-        libraryParent.addView(statusTv, statusLp)
-
-        val errCard = a.vertical().apply {
-            tag = "home-library-error-card"
-            visibility = View.GONE
-            clipChildren = false
-            clipToPadding = false
-            setPadding(a.dp(24f), a.dp(20f), a.dp(24f), a.dp(20f))
-            background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_MID,
-                a.dp(22f).toFloat(),
-                TvDesignTokens.STROKE_SPECULAR,
-                maxOf(1, a.dp(1f)),
-            )
-        }
-        val errTitle = a.text("当前来源暂时无法加载", 17f, TvDesignTokens.TEXT_PRIMARY).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
-        errCard.addView(errTitle, LinearLayout.LayoutParams(-2, -2))
-        val errDetail = a.text("", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
-            setLineSpacing(a.dp(3f).toFloat(), 1f)
-        }
-        val errDetailLp = LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = a.dp(8f)
-            bottomMargin = a.dp(16f)
-        }
-        errCard.addView(errDetail, errDetailLp)
-        val errActions = a.row().apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        val retryBtn = pill("重试加载", "home-library-retry") {
-            val curState = state
-            if (snapshot == null || curState == null || curState.category.isEmpty()) {
-                loadHome()
-            } else {
-                loadCategory(true)
-            }
-        }
-        retryBtn.id = View.generateViewId()
-        retryBtn.setPadding(a.dp(20f), 0, a.dp(20f), 0)
-        val switchBtn = pill("切换来源", "home-library-switch-source") { a.chooseSources() }
-        switchBtn.id = View.generateViewId()
-        switchBtn.setPadding(a.dp(20f), 0, a.dp(20f), 0)
-        retryBtn.nextFocusRightId = switchBtn.id
-        switchBtn.nextFocusLeftId = retryBtn.id
-        val errBtnH = a.dp(42f)
-        errActions.addView(retryBtn, LinearLayout.LayoutParams(-2, errBtnH))
-        val swLp = LinearLayout.LayoutParams(-2, errBtnH).apply { leftMargin = a.dp(12f) }
-        errActions.addView(switchBtn, swLp)
-        errCard.addView(errActions, LinearLayout.LayoutParams(-2, -2))
-        val errCardLp = LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = a.dp(10f)
-            bottomMargin = a.dp(16f)
-        }
-        libraryParent.addView(errCard, errCardLp)
-        libraryErrorCard = errCard
-        libraryErrorDetail = errDetail
-        libraryRetryBtn = retryBtn
-        librarySwitchBtn = switchBtn
-
-        val earlierBtn =
-            pill("查看前面的影片", "home-earlier") {
-                val curState = state ?: return@pill
-                showWindow(maxOf(0, curState.windowStart - windowSize()))
-            }
-        earlier = earlierBtn
-        earlierBtn.visibility = View.GONE
-        libraryParent.addView(earlierBtn, LinearLayout.LayoutParams(a.dp(180f), a.dp(40f)))
-
-        val contentHost: LinearLayout =
-            if (tvScroller != null) TvScrollView.ViewportLinearLayout(a, tvScroller) else a.vertical()
-        content = contentHost
-        contentHost.background = null
-        contentHost.clipChildren = false
-        contentHost.clipToPadding = false
-        if (a.isTvDevice()) {
-            contentHost.minimumHeight = maxOf(a.dp(420f), a.windowHeight() - a.dp(96f))
-        }
-        libraryParent.addView(contentHost)
-
-        val moreBtn =
-            pill("加载更多", "home-load-more") {
-                val snap = snapshot
-                val curState = state
-                if (snap == null || (snap.recommendationsPending && curState?.category.isNullOrEmpty())) {
-                    loadHome()
-                    return@pill
-                }
-                loadCategory(curState == null || !curState.ready)
-            }
-        more = moreBtn
-        val footer = a.row()
-        footer.clipChildren = false
-        footer.clipToPadding = false
-        footer.gravity = Gravity.CENTER
-        footer.setPadding(0, a.dp(14f), 0, a.dp(8f))
-        footer.addView(moreBtn, LinearLayout.LayoutParams(a.dp(180f), a.dp(40f)))
-        libraryParent.addView(footer)
-        moreBtn.visibility = View.GONE
-
-        var lastHomeScrollY = Int.MIN_VALUE
-        val homeScrollListener = ViewTreeObserver.OnScrollChangedListener {
-            val scroller = a.scroll ?: return@OnScrollChangedListener
-            if (!active()) return@OnScrollChangedListener
-            val sy = scroller.scrollY
-            // Window-wide notifications include every horizontal shelf animation.
-            if (sy == lastHomeScrollY) return@OnScrollChangedListener
-            val scrolling = lastHomeScrollY != Int.MIN_VALUE
-            lastHomeScrollY = sy
-            if (scrolling) beginNavigation()
-            a.homeDock?.onScrollY(sy)
-            syncBackdropScrollState(sy)
-            val amb = ambient
-            if (amb != null && !navigationBusy) {
-                amb.setScrollReveal(HomeAmbient.computeScrollReveal(sy, curatedHeroHeightPx))
-                if (fullBleedTvHero &&
-                    lastHeroAmbientC0 != 0 &&
-                    !shouldAllowCardAmbientFollow(true, sy, heroBackdropStageHeightPx) &&
-                    amb.wanted != null
-                ) {
-                    amb.followHeroColors(lastHeroAmbientC0, lastHeroAmbientC1)
-                }
-            }
-            if (curatedHost != null && scrolling) viewportPostersDeferred = true
-            if (sy <= 0) return@OnScrollChangedListener
-            val child = scroller.getChildAt(0) ?: return@OnScrollChangedListener
-            val diff = child.bottom - (scroller.height + sy)
-            if (diff <= a.dp(260f)) {
-                maybeAutoLoadMore()
-            }
-        }
-        wireNavigation()
-
-        val homeFocusListener: ViewTreeObserver.OnGlobalFocusChangeListener? =
-            if (a.root == null) {
-                null
-            } else {
-                ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-                    val anchor = pendingSwitchAnchor
-                    if (!active() || anchor == null || anchor.consumed) return@OnGlobalFocusChangeListener
-                    if (hasModalDialogOpen()) return@OnGlobalFocusChangeListener
-                    if (newFocus != null && newFocus !== source && newFocus !== a.root) {
-                        anchor.markUserMovedFocus()
-                    }
-                }
-            }
-        a.scroll!!.addOnAttachStateChangeListener(
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    val scrollVto = v.viewTreeObserver
-                    if (scrollVto != null && scrollVto.isAlive) {
-                        scrollVto.removeOnScrollChangedListener(homeScrollListener)
-                        scrollVto.addOnScrollChangedListener(homeScrollListener)
-                    }
-                    if (homeFocusListener != null && a.root != null) {
-                        val rootVto = a.root!!.viewTreeObserver
-                        if (rootVto != null && rootVto.isAlive) {
-                            rootVto.removeOnGlobalFocusChangeListener(homeFocusListener)
-                            rootVto.addOnGlobalFocusChangeListener(homeFocusListener)
-                        }
-                    }
-                }
-
-                override fun onViewDetachedFromWindow(v: View) {
-                    a.ui.removeCallbacks(settleNavigation)
-                    deferredFocusWork = null
-                    navigationBusy = false
-                    viewportPostersDeferred = false
-                    ambient?.setNavigationPaused(false)
-                    lastHomeScrollY = Int.MIN_VALUE
-                    val scrollVto = v.viewTreeObserver
-                    if (scrollVto != null && scrollVto.isAlive) {
-                        scrollVto.removeOnScrollChangedListener(homeScrollListener)
-                    }
-                    if (homeFocusListener != null && a.root != null) {
-                        val rootVto = a.root!!.viewTreeObserver
-                        if (rootVto != null && rootVto.isAlive) {
-                            rootVto.removeOnGlobalFocusChangeListener(homeFocusListener)
-                        }
-                    }
-                    detachPendingAnchorLayoutListener()
-                    cancelHeroPreview()
-                    pendingHeroLoad?.let {
-                        a.ui.removeCallbacks(it)
-                        pendingHeroLoad = null
-                    }
-                    pendingHeroPrewarm?.let {
-                        a.ui.removeCallbacks(it)
-                        pendingHeroPrewarm = null
-                    }
-                }
-            },
-        )
-        try {
-            val initScrollVto = a.scroll!!.viewTreeObserver
-            if (initScrollVto != null && initScrollVto.isAlive) {
-                initScrollVto.addOnScrollChangedListener(homeScrollListener)
-            }
-        } catch (_: Throwable) {
-        }
-        if (homeFocusListener != null && a.root != null) {
-            try {
-                val initRootVto = a.root!!.viewTreeObserver
-                if (initRootVto != null && initRootVto.isAlive) {
-                    initRootVto.addOnGlobalFocusChangeListener(homeFocusListener)
-                }
-            } catch (_: Throwable) {
-            }
-        }
 
         retainedRoot = a.root
         retainedBody = a.body
@@ -780,15 +370,13 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         a.current?.retainedHome = this
         composeBridge.mountIfTv()
 
-        if (a.isTvDevice()) {
-            SourcePicker.prewarmForHomeIdle(a)
-            CatalogScreen.prewarmTvHistoryOnIdle(a)
-        }
+        SourcePicker.prewarmForHomeIdle(a)
+
         val explicitSelection =
             a.current != null && site.key == a.current!!.explicitlySelectedHomeSite
         a.current?.explicitlySelectedHomeSite = null
         val deferred =
-            !showSourceLibrary || deferPluginLibrary(curatedHost != null, explicitSelection, site)
+            !showSourceLibrary || deferPluginLibrary(!a.privateMode, explicitSelection, site)
         val saved = st.snapshot ?: a.homeData[site.key]
         if (saved != null && (st.snapshot != null || System.currentTimeMillis() - saved.time < 300_000L)) {
             snapshot = saved
@@ -807,7 +395,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 snapshot = disk
                 a.homeData[site.key] = disk
                 renderSnapshot(!deferred)
-                if (needsLibraryRefresh(disk, a.isTvDevice())) {
+                if (needsLibraryRefresh(disk, true)) {
                     if (deferred) offerSourceLibrary() else refreshHomeSilently()
                 }
                 return
@@ -989,10 +577,11 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     /** Reattach the exact home tree after detail/playback, without a catalogue request. */
+    /** Reattach the single-track Compose home root after detail/playback, without a catalogue request. */
     fun resume(): Boolean {
         val rRoot = retainedRoot ?: return false
         val st = state ?: return false
-        if ((!st.ready && !(snapshot == null && libraryAction?.visibility == View.VISIBLE)) ||
+        if ((!st.ready && snapshot != null) ||
             busy ||
             retainedWidth != a.windowWidth() ||
             retainedHeight != a.windowHeight() ||
@@ -1003,9 +592,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         ) {
             return false
         }
-        if (a.isTvDevice()) {
-            PlaybackControls.resetTvSessionSpeed()
-        }
+        PlaybackControls.resetTvSessionSpeed()
         a.preparePage(true)
         ticket = a.generation
         request++
@@ -1019,189 +606,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             amb.setStagePaused(false)
             if (!navigationBusy) amb.setNavigationPaused(false)
         }
-        val alreadyAttached = rRoot.isAttachedToWindow
         a.presentRoot(rRoot, false)
-        completeColdMovieShelf()
-        val resumeTicket = ticket
-        val deferReturnRebuilds = !alreadyAttached && a.isTvDevice()
-        var deferredHistoryScheduled = false
-        if (!deferReturnRebuilds) {
-            historySection()
-        }
-        var curatedFirstShelfRebuilt = false
-        val firstShelf = curatedFirstShelfHost
-        val curCat = curatedCatalog
-        if (!a.privateMode && firstShelf != null && curCat != null) {
-            val showHistory = TvHomeSections.isVisible(a, TvHomeSections.ID_CONTINUE_WATCHING)
-            val showDramas = TvHomeSections.isVisible(a, TvHomeSections.ID_HOT_DRAMAS)
-            val hasDramas = showDramas && !curCat.hotDramas.isNullOrEmpty()
-            val expandFullRow =
-                TvHomeSections.shouldExpandContinueWatchingFullRow(showHistory, showDramas, hasDramas)
-            val maxHistoryCards = TvHomeSections.maxContinueWatchingCards(expandFullRow)
-            val recentEntries =
-                if (showHistory) {
-                    selectCuratedRecentHistory(a.watchHistory(), a.privateMode, maxHistoryCards)
-                } else {
-                    emptyList()
-                }
-            val nextSig =
-                (if (expandFullRow) "F:" else "S:") + buildCuratedHistorySignature(recentEntries)
-            if (nextSig != lastCuratedHistorySig) {
-                if (deferReturnRebuilds) {
-                    deferredHistoryScheduled = true
-                    rRoot.postDelayed(
-                        {
-                            if (!active() || resumeTicket != ticket) return@postDelayed
-                            val curF = a.currentFocus
-                            var focusInFirstShelf = false
-                            var focusTag: Any? = null
-                            val host = curatedFirstShelfHost
-                            if (curF != null && host != null) {
-                                var vp = curF.parent
-                                while (vp is View) {
-                                    if (vp === host) {
-                                        focusInFirstShelf = true
-                                        focusTag = curF.tag
-                                        break
-                                    }
-                                    vp = vp.parent
-                                }
-                            }
-                            historySection()
-                            val catNow = curatedCatalog
-                            if (catNow != null && host != null) {
-                                renderCuratedFirstShelfRow(catNow.hotDramas)
-                                wireNavigation()
-                                if (focusInFirstShelf) {
-                                    val restored =
-                                        if (focusTag != null) host.findViewWithTag<View>(focusTag) else null
-                                    if (restored != null && restored.isShown && restored.isFocusable) {
-                                        restored.requestFocus()
-                                    } else {
-                                        val avail = ArrayList<View>()
-                                        host.addFocusables(avail, View.FOCUS_FORWARD)
-                                        if (avail.isNotEmpty()) avail[0].requestFocus()
-                                    }
-                                }
-                            }
-                        },
-                        280L,
-                    )
-                } else {
-                    renderCuratedFirstShelfRow(curCat.hotDramas)
-                    curatedFirstShelfRebuilt = true
-                }
-            }
-            if (TvCuratedHome.isMemoryCatalogStale()) {
-                val resumeCuratedTicket = ticket
-                TvCuratedHome.loadAsync(a) { fresh ->
-                    if (!active() ||
-                        resumeCuratedTicket != ticket ||
-                        fresh == null ||
-                        !fresh.live ||
-                        a.current == null ||
-                        !a.current!!.home ||
-                        hasModalDialogOpen()
-                    ) {
-                        return@loadAsync
-                    }
-                    val existingCat = curatedCatalog
-                    if (existingCat != null &&
-                        existingCat.live &&
-                        TvCuratedHome.sameCatalogVisuals(existingCat, fresh)
-                    ) {
-                        curatedCatalog = fresh
-                        return@loadAsync
-                    }
-                    val curF = a.currentFocus
-                    val curTag = curF?.tag as? String
-                    val restoreTag =
-                        if (curTag != null && curTag.startsWith("home-curated-")) curTag else null
-                    curatedCatalog = fresh
-                    renderCuratedSection(fresh)
-                    wireNavigation()
-                    if (restoreTag != null) {
-                        val match = curatedHost?.findViewWithTag<View>(restoreTag)
-                        if (match != null && match.isShown) match.requestFocus()
-                    }
-                }
-            }
-        }
-        var drawn = st.windowStart
-        for (row in rows) drawn += row.size
-        val appended = drawn < windowEnd()
-        if (appended) {
-            if ((alreadyAttached || deferReturnRebuilds) && rows.size >= 2) {
-                val resumeDrawn = drawn
-                val resumeEpoch = gridEpoch
-                rRoot.postOnAnimation {
-                    if (active() && resumeEpoch == gridEpoch) {
-                        appendCards(resumeDrawn, resumeEpoch, true)
-                    }
-                }
-            } else {
-                appendCards(drawn, gridEpoch, true)
-            }
-        }
-        if (deferReturnRebuilds && !deferredHistoryScheduled) {
-            rRoot.postDelayed(
-                {
-                    if (active() && resumeTicket == ticket) {
-                        historySection()
-                    }
-                },
-                280L,
-            )
-        }
-        if (!alreadyAttached) {
-            rRoot.post {
-                if (active() && resumeTicket == ticket) {
-                    resumeVisibleMissingPosters(rRoot)
-                }
-            }
-        }
-        rRoot.postDelayed(
-            {
-                if (active() && resumeTicket == ticket) {
-                    resumeMissingPosters(rRoot)
-                }
-            },
-            if (alreadyAttached) 850L else 360L,
-        )
-        updateMore()
-        updateFilterContinueButton()
-        if (curatedFirstShelfRebuilt || (appended && !(alreadyAttached && rows.size >= 2))) {
-            wireNavigation()
-        }
-        a.scroll?.let { scroller ->
-            val sy = scroller.scrollY
-            a.homeDock?.syncScrollYImmediate(sy)
-            syncBackdropScrollState(sy)
-            ambient?.setScrollReveal(HomeAmbient.computeScrollReveal(sy, curatedHeroHeightPx))
-        }
-        val current = a.current
-        if (alreadyAttached && a.isTvDevice() && current != null) {
-            val scroller = a.scroll
-            if (scroller != null && scroller.scrollY != current.scroll) {
-                scroller.scrollTo(0, current.scroll)
-                a.homeDock?.syncScrollYImmediate(current.scroll)
-                syncBackdropScrollState(current.scroll)
-                ambient?.setScrollReveal(
-                    HomeAmbient.computeScrollReveal(current.scroll, curatedHeroHeightPx),
-                )
-            }
-            val focusTag = current.focus
-            if (focusTag != null) {
-                var target = rRoot.findViewWithTag<View>(focusTag)
-                if (target != null && (!target.isShown || !target.isFocusable || !target.isEnabled)) {
-                    target = MainActivity.findVisibleFocusableByTag(rRoot, focusTag)
-                }
-                if (target != null) {
-                    if (!target.hasFocus()) target.requestFocus()
-                    a.autoFocus = target
-                }
-            }
-        }
         composeBridge.sync()
         composeBridge.requestFocusOnResume()
         return true
@@ -1485,53 +890,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun buildTabs() {
-        if (composeBridge.isMounted()) {
-            composeBridge.sync()
-            return
-        }
-        val flow = filters ?: return
-        val snap = snapshot ?: return
-        val st = state ?: return
-        buildingTabs = true
-        flow.removeAllViews()
-        flow.lines.clear()
-        tabs.clear()
-        tabIds.clear()
-        val configSite = SourceController.isConfigOrNetdiskSite(site)
-        var tabIdx = 0
-        if (!configSite || snap.skip.isEmpty()) {
-            addTab("推荐", "", tabIdx++)
-        }
-        val visible = minOf(128, snap.categories.size)
-        for (i in 0 until visible) {
-            val c = snap.categories[i]
-            addTab(c.name, c.id, tabIdx++)
-        }
-        if (snap.categories.size > visible) {
-            val extra =
-                pill("更多分类  ⌄", "home-category-more") {
-                    val names = Array(snap.categories.size) { "" }
-                    var selected = -1
-                    for (i in names.indices) {
-                        val c = snap.categories[i]
-                        names[i] = c.name
-                        if (c.id == st.category) selected = i
-                    }
-                    AppDialog.Builder(a)
-                        .setTitle("选择分类")
-                        .wrapChoices()
-                        .setSingleChoiceItems(names, selected) { _, n ->
-                            choose(snap.categories[n].id, true)
-                        }
-                        .setNegativeButton("关闭", null)
-                        .show()
-                }
-            extra.onFocusChangeListener = View.OnFocusChangeListener { _, _ -> updateTabs() }
-            addTabView(extra)
-        }
-        updateTabs()
-        wireNavigation()
-        buildingTabs = false
+        composeBridge.sync()
     }
 
     fun filterDefinitions(): List<VideoFilters.Definition> {
@@ -1559,40 +918,10 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         return definitions
     }
 
-    fun styleFilterToggle(focused: Boolean) {
-        val toggle = filterToggle ?: return
-        val hasActive = state != null && state!!.selectedFilters.isNotEmpty()
-        val idleFill = if (hasActive) TvDesignTokens.SELECTED_UNFOCUSED else TvDesignTokens.SURFACE_GLASS_LOW
-        val focusFill = TvDesignTokens.FOCUS_FILL_PEARL
-        FocusMotion.style(
-            a,
-            toggle,
-            focused,
-            idleFill,
-            focusFill,
-            TvDesignTokens.RADIUS_PILL_DP,
-            if (hasActive) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY,
-            TvDesignTokens.TEXT_ON_FOCUS,
-            true,
-            TvDesignTokens.PILL_FOCUS_SCALE,
-        )
-    }
+    fun styleFilterToggle(focused: Boolean) {}
 
     fun updateFilterToggle() {
-        if (composeBridge.isMounted()) {
-            composeBridge.sync()
-            return
-        }
-        val toggle = filterToggle ?: return
-        val st = state ?: return
-        val show = !SourceController.isConfigOrNetdiskSite(site)
-        toggle.visibility = if (show) View.VISIBLE else View.GONE
-        if (!show) return
-        val base =
-            if (st.selectedFilters.isEmpty()) "筛选" else "筛选 · ${st.selectedFilters.size}"
-        toggle.text = base
-        toggle.contentDescription = "$base，按确认键${if (st.filtersExpanded) "收起筛选" else "展开筛选"}"
-        styleFilterToggle(toggle.hasFocus())
+        composeBridge.sync()
     }
 
     fun returnLibraryToCategories(): Boolean {
@@ -1751,11 +1080,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun updateTabs() {
-        if (composeBridge.isMounted()) {
-            composeBridge.sync()
-            return
-        }
-        HomeScreenSwitchAndTabSupport.updateTabs(this)
+        composeBridge.sync()
     }
 
     fun selectedTab(): View? {
@@ -1908,27 +1233,6 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun drawGrid(append: Boolean) {
-        cancelGrid()
-        val st = state ?: return
-        if (!append) clearGrid()
-        if (st.videos.isNotEmpty()) {
-            a.learnTitles(st.videos)
-        }
-        val hasFilters = st.selectedFilters.isNotEmpty()
-        composeStatusMessage = when {
-            !hasFilters && st.videos.isEmpty() -> "这个分类暂无内容，可切换其他分类或使用全局搜索。"
-            hasFilters && st.videos.isEmpty() -> {
-                val note = st.activeFilterNote?.trim().orEmpty()
-                if (note.isEmpty()) "当前已读取的影片没有匹配结果，可继续加载下一页或调整筛选条件。"
-                else "$note · 暂无匹配影片，可点击下方继续筛选或调整条件。"
-            }
-            hasFilters -> {
-                val note = st.activeFilterNote?.trim().orEmpty()
-                if (note.isEmpty()) "已筛选出 ${st.videos.size} 部影片"
-                else "$note · 已匹配 ${st.videos.size} 部影片"
-            }
-            else -> ""
-        }
         composeBridge.sync()
     }
 
@@ -2042,31 +1346,9 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key)
 
     fun styleLibraryStatus(text: String, isError: Boolean) {
-        if (isError) {
-            composeErrorDetail = text.ifBlank { "网络请求失败或来源暂无响应" }
-            composeStatusMessage = ""
-        } else {
-            composeErrorDetail = ""
-            composeStatusMessage = text
-        }
-        if (composeBridge.isMounted()) {
-            composeBridge.sync()
-            return
-        }
-        val st = status ?: return
-        st.text = text
-        val card = libraryErrorCard
-        if (isError && card != null) {
-            st.visibility = View.GONE
-            libraryErrorDetail?.text = text
-            card.visibility = View.VISIBLE
-            wireNavigation()
-        } else {
-            card?.visibility = View.GONE
-            st.setTextColor(TvDesignTokens.TEXT_SECONDARY)
-            st.setPadding(a.dp(4f), a.dp(12f), a.dp(4f), a.dp(12f))
-            st.background = null
-        }
+        composeStatusMessage = text
+        composeErrorDetail = if (isError) text else ""
+        composeBridge.sync()
     }
 
     fun styleSource(focused: Boolean) {

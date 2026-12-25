@@ -81,7 +81,6 @@ internal class KinoComposeDetailBridge(
 
     fun mountIfTv() {
         val a = host.host
-        if (!a.isTvDevice()) return
         activeBridgeRef = WeakReference(this)
         if (composeView != null && composeView?.parent === host.view) {
             sync()
@@ -97,8 +96,10 @@ internal class KinoComposeDetailBridge(
             )
         }
         cv.tag = "tv-v17-detail-compose"
+        for (i in 0 until host.view.childCount) {
+            host.view.getChildAt(i).visibility = View.GONE
+        }
         host.view.addView(cv, FrameLayout.LayoutParams(-1, -1))
-        host.scroll.visibility = View.GONE
         composeView = cv
         sync()
         cv.post { cv.getChildAt(0)?.requestFocus() }
@@ -106,7 +107,7 @@ internal class KinoComposeDetailBridge(
 
     fun sync() {
         val a = host.host
-        if (!a.isTvDevice() || composeView == null) return
+        if (composeView == null) return
         stateController.refreshState()
     }
 }

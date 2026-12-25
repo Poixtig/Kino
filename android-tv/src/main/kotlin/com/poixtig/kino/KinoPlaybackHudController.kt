@@ -116,28 +116,25 @@ internal object KinoPlaybackHudController {
         a.playerChrome?.setProgressOnlyMode(visible && progressOnly)
         a.playbackControls?.visible(visible)
         a.playerChrome?.update()
+        // Single-track pure Compose PlayerChrome renders the control bar; keep legacy overlay hidden.
         a.playerOverlay?.let { overlay ->
             overlay.animate().cancel()
-            if (visible) {
-                overlay.alpha = 1f
-                overlay.translationY = 0f
-                overlay.visibility = View.VISIBLE
-            } else {
-                overlay.alpha = 0f
-                overlay.visibility = View.GONE
-                a.root?.requestFocus()
-            }
+            overlay.alpha = 0f
+            overlay.visibility = View.GONE
         }
         if (visible) {
             val chrome = a.playerChrome
             if (chrome != null && chrome.terminalError) {
                 chrome.focusPrimaryErrorAction()
-            } else if (changed) {
-                a.playbackControls?.timeline?.requestFocus()
+            } else if (changed && !progressOnly) {
+                chrome?.composeHudBridge?.requestFocusTarget("timeline")
             }
+            chrome?.syncComposeChromeState()
             scheduleHide(a)
         } else {
             a.hideControls?.let { a.ui.removeCallbacks(it) }
+            a.playerChrome?.syncComposeChromeState()
+            a.root?.requestFocus()
         }
     }
 

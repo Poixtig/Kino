@@ -1,16 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.graphics.Typeface
 import android.os.SystemClock
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import java.util.ArrayList
 import java.util.Collections
 import java.util.LinkedHashMap
@@ -62,176 +53,25 @@ internal object CatalogScreen {
 
     /** Modern 10-foot Chinese page header replacing legacy ASCII eyebrows and 82x32dp back buttons. */
     @JvmStatic
-    fun addModernHeader(
-        a: MainActivity,
-        titleText: String?,
-        metaText: String?,
-        vararg actions: View?,
-    ) {
-        val header = a.row()
-        header.tag = "catalog-modern-header"
-        header.gravity = Gravity.CENTER_VERTICAL
-        header.clipChildren = false
-        header.clipToPadding = false
-
-        val heading = a.text(titleText ?: "", 28f, TvTheme.TEXT)
-        heading.setTypeface(null, Typeface.BOLD)
-        heading.isSingleLine = true
-        heading.ellipsize = TextUtils.TruncateAt.END
-        header.addView(heading, LinearLayout.LayoutParams(-2, -2))
-
-        if (!metaText.isNullOrBlank()) {
-            val pill = a.text(metaText.trim(), TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_SECONDARY)
-            pill.setTypeface(null, Typeface.BOLD)
-            pill.isSingleLine = true
-            pill.ellipsize = TextUtils.TruncateAt.END
-            pill.setPadding(a.dp(12f), a.dp(5f), a.dp(12f), a.dp(5f))
-            pill.background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_LOW,
-                a.dp(999f).toFloat(),
-                TvDesignTokens.STROKE_HAIRLINE,
-                maxOf(1, a.dp(0.8f)),
-            )
-            TvDesignTokens.applyTabularNums(pill)
-            val pillLp = LinearLayout.LayoutParams(-2, -2)
-            pillLp.leftMargin = a.dp(14f)
-            header.addView(pill, pillLp)
-        }
-
-        header.addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-
-        for (act in actions) {
-            if (act == null) continue
-            val alp = LinearLayout.LayoutParams(-2, a.dp(38f))
-            alp.leftMargin = a.dp(10f)
-            header.addView(act, alp)
-        }
-        a.body!!.addView(header, LinearLayout.LayoutParams(-1, -2))
-        a.gap(a.body!!, 18)
-    }
-
-    @JvmStatic
-    fun buildHeaderPill(
-        a: MainActivity,
-        label: String,
-        tag: String,
-        onClick: Runnable,
-    ): Button {
-        val b = a.navButton(label, tag, onClick)
-        b.minimumHeight = a.dp(38f)
-        b.minHeight = a.dp(38f)
-        b.setPadding(a.dp(16f), 0, a.dp(16f), 0)
-        return b
-    }
-
-    @JvmStatic
     fun categories(a: MainActivity, s: Cms.Site) {
-        if (a.isTvDevice()) {
-            PlaybackControls.resetTvSessionSpeed()
-        }
+        PlaybackControls.resetTvSessionSpeed()
         a.prefs.edit().putString(Prefs.SELECTED_SITE, s.key).apply()
         a.renderPage("", "")
-        a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
-        a.body!!.clipChildren = false
-        a.body!!.clipToPadding = false
-
-        val searchBtn = buildHeaderPill(a, "全局搜索", "search") { a.globalSearchDialog() }
-        val latestBtn =
-            buildHeaderPill(a, "最新内容", "latest") {
-                a.open(MainActivity.Screen { videos(a, s, "", "最新内容", 1, null) }, true)
-            }
-        val backBtn = buildHeaderPill(a, "‹ 返回", "catalog-back") { a.onBackPressed() }
-        addModernHeader(a, s.name, "选择分类", searchBtn, latestBtn, backBtn)
 
         a.load(
             "正在读取分类…",
             { Cms.categories(a.engine(s).home()) },
         ) { cats ->
             if (cats.isEmpty()) {
-                a.paragraph("来源没有返回分类，可尝试“最新内容”或搜索。")
+                a.notice("来源没有返回分类，可尝试“最新内容”或搜索。")
                 return@load
             }
-            if (a.isTvDevice() && com.poixtig.kino.compose.KinoComposeCatalogScreen.mountCategories(
-                    a,
-                    s,
-                    cats,
-                ) { c ->
-                    a.open(MainActivity.Screen { videos(a, s, c.id, c.name, 1, null) }, true)
-                }
-            ) {
-                return@load
-            }
-            val cols = if (a.isTvDevice()) 4 else 2
-            val pills = ArrayList<View>(cats.size)
-            var row: LinearLayout? = null
-            for (i in cats.indices) {
-                val c = cats[i]
-                if (i % cols == 0) {
-                    row = a.row()
-                    row.clipChildren = false
-                    row.clipToPadding = false
-                    val rlp = LinearLayout.LayoutParams(-1, -2)
-                    rlp.bottomMargin = a.dp(12f)
-                    a.body!!.addView(row, rlp)
-                }
-                val pill = Button(a)
-                pill.id = View.generateViewId()
-                pill.tag = "category:${c.id}"
-                pill.text = c.name
-                pill.isAllCaps = false
-                pill.textSize = 15f
-                pill.setTypeface(null, Typeface.BOLD)
-                pill.isSingleLine = true
-                pill.ellipsize = TextUtils.TruncateAt.END
-                pill.gravity = Gravity.CENTER
-                pill.setPadding(a.dp(16f), a.dp(14f), a.dp(16f), a.dp(14f))
-                pill.minHeight = a.dp(52f)
-                pill.minimumHeight = a.dp(52f)
-                pill.isFocusable = true
-                pill.isFocusableInTouchMode = true
-                pill.isClickable = true
-                UiCompat.setDefaultFocusHighlightEnabled(pill, false)
-                val bg = TvSurface.rounded(TvTheme.SURFACE_CARD, a.dp(14f).toFloat(), 0, 0)
-                pill.background = bg
-                pill.setTextColor(TvTheme.TEXT)
-                a.pressFeedback(pill)
-                pill.setOnClickListener {
-                    a.open(MainActivity.Screen { videos(a, s, c.id, c.name, 1, null) }, true)
-                }
-                val spring =
-                    FocusMotion.bindCustomSpring(a, pill, 1.045f) { p ->
-                        FocusMotion.unclipAncestors(pill)
-                        bg.setColor(FocusMotion.lerpColor(TvTheme.SURFACE_CARD, TvTheme.FOCUS, p))
-                        pill.setTextColor(FocusMotion.lerpColor(TvTheme.TEXT, TvTheme.FOCUS_TEXT, p))
-                    }
-                pill.setOnFocusChangeListener { _, f -> spring.setFocused(f) }
-                val lp = LinearLayout.LayoutParams(0, a.dp(56f), 1f)
-                if (i % cols < cols - 1) lp.rightMargin = a.dp(12f)
-                row!!.addView(pill, lp)
-                pills.add(pill)
-                if (i == 0 && a.isTvDevice()) a.tvInitialFocus = pill
-            }
-            val rem = cats.size % cols
-            if (rem > 0 && row != null) {
-                for (k in rem until cols) {
-                    val blank = LinearLayout.LayoutParams(0, 1, 1f)
-                    if (k < cols - 1) blank.rightMargin = a.dp(12f)
-                    row.addView(View(a), blank)
-                }
-            }
-            for (i in pills.indices) {
-                val cur = pills[i]
-                val r = i / cols
-                val col = i % cols
-                if (col > 0) cur.nextFocusLeftId = pills[i - 1].id
-                if (col + 1 < cols && i + 1 < pills.size) cur.nextFocusRightId = pills[i + 1].id
-                if (r > 0) cur.nextFocusUpId = pills[(r - 1) * cols + col].id
-                val downIdx = (r + 1) * cols + col
-                if (downIdx < pills.size) cur.nextFocusDownId = pills[downIdx].id
-            }
-            val focusTarget = a.tvInitialFocus
-            if (focusTarget != null) {
-                a.ui.post { focusTarget.requestFocus() }
+            com.poixtig.kino.compose.KinoComposeCatalogScreen.mountCategories(
+                a,
+                s,
+                cats,
+            ) { c ->
+                a.open(MainActivity.Screen { videos(a, s, c.id, c.name, 1, null) }, true)
             }
         }
     }
@@ -270,19 +110,11 @@ internal object CatalogScreen {
         page: Int,
         search: String?,
     ) {
-        if (a.isTvDevice()) {
-            PlaybackControls.resetTvSessionSpeed()
-        }
+        PlaybackControls.resetTvSessionSpeed()
         a.renderPage("", "")
-        a.body!!.setPadding(a.dp(48f), a.dp(24f), a.dp(48f), a.dp(36f))
-        a.body!!.clipChildren = false
-        a.body!!.clipToPadding = false
-
-        val backBtn = buildHeaderPill(a, "‹ 返回", "catalog-back") { a.onBackPressed() }
-        addModernHeader(a, title, "${s.name} · 第 $page 页", backBtn)
 
         val cacheKey = listingCacheKey(a, s, cat, page, search)
-        val updateComposeVideos = if (a.isTvDevice()) {
+        val updateComposeVideos =
             com.poixtig.kino.compose.KinoComposeCatalogScreen.mountVideosHost(
                 a = a,
                 initialState = com.poixtig.kino.compose.ComposeCatalogVideosState(
@@ -308,9 +140,6 @@ internal object CatalogScreen {
                     a.open(MainActivity.Screen { videos(a, s, cat, title, page + 1, search) }, false)
                 },
             )
-        } else {
-            null
-        }
         val renderListingPair = ListingPairRenderer { pair ->
             val fallbackVideo = pair[1] as Cms.Video?
             if (fallbackVideo != null) {
@@ -318,205 +147,16 @@ internal object CatalogScreen {
                 return@ListingPairRenderer
             }
             val list = pair[0] as Cms.Listing?
-            if (updateComposeVideos != null) {
-                updateComposeVideos(
-                    com.poixtig.kino.compose.ComposeCatalogVideosState(
-                        title = title ?: "",
-                        subtitle = "${s.name} · 第 $page 页",
-                        page = page,
-                        pageCount = list?.pageCount ?: 0,
-                        loading = false,
-                        videos = list?.videos ?: emptyList(),
-                    ),
-                )
-                return@ListingPairRenderer
-            }
-            if (list == null || list.videos.isEmpty()) a.paragraph("这一页没有影片。")
-            val cols =
-                TvLayoutPolicy.catalogColumns(
-                    a.windowWidth() / a.resources.displayMetrics.density,
-                    a.formFactor,
-                    a.isPortrait(),
-                )
-            val availPx = Math.max(a.dp(480f), a.windowWidth() - a.dp(48f) * 2)
-            val cellMarginH = a.dp(6f)
-            val cardPadH = a.dp(5f)
-            val posterWPx =
-                Math.max(
-                    a.dp(88f),
-                    (availPx / Math.max(1, cols)) - cellMarginH * 2 - cardPadH * 2,
-                )
-            val posterHPx = Math.round(posterWPx * 1.5f)
-            val rowPosterViews = ArrayList<MutableList<ImageView>>()
-            val rowCards = ArrayList<MutableList<View>>()
-            val lastLoadedCenterRow = intArrayOf(-1)
-            var cards: LinearLayout? = null
-            val videosList = list?.videos ?: emptyList()
-            for (i in videosList.indices) {
-                val rowIdx = i / Math.max(1, cols)
-                if (i % cols == 0) {
-                    cards = a.row()
-                    cards.gravity = Gravity.TOP
-                    cards.clipChildren = false
-                    cards.clipToPadding = false
-                    a.body!!.addView(cards)
-                    rowPosterViews.add(ArrayList())
-                    rowCards.add(ArrayList())
-                }
-                val v = videosList[i]
-                val alistFolder =
-                    s.api != null &&
-                        s.api.startsWith(AlistEngine.PREFIX) &&
-                        "folder".equals(v.tag, ignoreCase = true)
-                val card = a.vertical()
-                card.id = View.generateViewId()
-                card.setPadding(cardPadH, a.dp(5f), cardPadH, a.dp(10f))
-                card.gravity = Gravity.CENTER_HORIZONTAL
-                card.clipChildren = false
-                card.clipToPadding = false
-                val lp = LinearLayout.LayoutParams(0, -2, 1f)
-                lp.setMargins(cellMarginH, a.dp(5f), cellMarginH, a.dp(18f))
-                cards!!.addView(card, lp)
-                rowCards[rowIdx].add(card)
-
-                val img = ImageView(a)
-                TvPosterCard.artwork(a, img)
-                val art = TvPosterCard.wrapArtworkWithDoubanBadge(a, img, v, false)
-                if (!alistFolder && !SourceController.isConfigOrNetdiskActionCard(s, v)) {
-                    TvPosterCard.attachDoubanBadge(a, art, v)
-                }
-                card.addView(
-                    art,
-                    LinearLayout.LayoutParams(
-                        posterWPx,
-                        if (alistFolder) Math.max(a.dp(80f), posterWPx / 2) else posterHPx,
-                    ),
-                )
-                if (!alistFolder || !TextUtils.isEmpty(v.poster)) {
-                    img.tag = v.poster
-                    rowPosterViews[rowIdx].add(img)
-                    if (rowIdx < 3) {
-                        a.poster(v.poster, img)
-                    }
-                }
-
-                val label = a.text(v.title, 15f, TvTheme.TEXT)
-                label.setTypeface(null, Typeface.BOLD)
-                label.setPadding(a.dp(3f), a.dp(9f), a.dp(3f), 0)
-                label.maxLines = 2
-                label.ellipsize = TextUtils.TruncateAt.END
-                if (alistFolder) {
-                    label.gravity = Gravity.CENTER_VERTICAL
-                    label.setPadding(a.dp(10f), a.dp(4f), a.dp(12f), a.dp(4f))
-                    label.setBackgroundColor(
-                        if (TextUtils.isEmpty(v.poster)) TvTheme.SURFACE_CARD else TvDesignTokens.SURFACE_GLASS_MID,
-                    )
-                    art.addView(label, FrameLayout.LayoutParams(-1, -1))
-                    card.contentDescription = v.title
-                } else {
-                    card.addView(label, LinearLayout.LayoutParams(-1, -2))
-                    val remark = a.text(v.remarks, TvDesignTokens.CAPTION_META_SP, TvTheme.MUTED)
-                    remark.maxLines = 1
-                    remark.ellipsize = TextUtils.TruncateAt.END
-                    remark.setPadding(a.dp(3f), a.dp(2f), a.dp(3f), 0)
-                    card.addView(remark, LinearLayout.LayoutParams(-1, -2))
-                }
-
-                card.isFocusable = a.isTvDevice()
-                card.isFocusableInTouchMode = a.isTvDevice()
-                card.isClickable = true
-                UiCompat.setDefaultFocusHighlightEnabled(card, false)
-                card.tag = if (i == 0) "primary" else "video:${v.id}"
-                if (i == 0) a.tvInitialFocus = card
-                card.setOnClickListener { a.openListing(s, v) }
-                if (a.isTvDevice()) {
-                    TvPosterCard.focus(a, card, label, false)
-                }
-                card.setOnFocusChangeListener { _, focus ->
-                    if (a.isTvDevice()) {
-                        TvPosterCard.focus(a, card, label, focus)
-                        if (focus && rowIdx != lastLoadedCenterRow[0]) {
-                            lastLoadedCenterRow[0] = rowIdx
-                            val minR = Math.max(0, rowIdx - 1)
-                            val maxR = Math.min(rowPosterViews.size - 1, rowIdx + 3)
-                            for (r in minR..maxR) {
-                                for (iv in rowPosterViews[r]) {
-                                    if (iv.drawable == null && iv.tag is String) {
-                                        a.poster(iv.tag as String, iv)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        FocusMotion.style(
-                            a,
-                            card,
-                            focus,
-                            0,
-                            TvTheme.SURFACE_CARD,
-                            12,
-                            MainActivity.WHITE,
-                            MainActivity.WHITE,
-                            true,
-                            1.035f,
-                        )
-                    }
-                }
-            }
-            if (cards != null) {
-                val remainder = videosList.size % cols
-                if (remainder > 0) {
-                    for (i in remainder until cols) {
-                        val blank = LinearLayout.LayoutParams(0, 1, 1f)
-                        blank.setMargins(cellMarginH, a.dp(5f), cellMarginH, a.dp(18f))
-                        cards.addView(View(a), blank)
-                    }
-                }
-            }
-            if (a.isTvDevice() && rowCards.size > 1) {
-                for (r in rowCards.indices) {
-                    val curRow = rowCards[r]
-                    val prevRow = if (r > 0) rowCards[r - 1] else null
-                    val nextRow = if (r + 1 < rowCards.size) rowCards[r + 1] else null
-                    for (c in curRow.indices) {
-                        val cell = curRow[c]
-                        if (!prevRow.isNullOrEmpty()) {
-                            cell.nextFocusUpId = prevRow[Math.min(c, prevRow.size - 1)].id
-                        }
-                        if (!nextRow.isNullOrEmpty()) {
-                            cell.nextFocusDownId = nextRow[Math.min(c, nextRow.size - 1)].id
-                        }
-                    }
-                }
-            }
-            val paging = a.row()
-            paging.clipChildren = false
-            paging.clipToPadding = false
-            paging.setPadding(0, a.dp(8f), 0, a.dp(6f))
-            if (page > 1) {
-                val prevBtn =
-                    buildHeaderPill(a, "‹ 上一页", "previous") {
-                        a.open(
-                            MainActivity.Screen { videos(a, s, cat, title, page - 1, search) },
-                            false,
-                        )
-                    }
-                val plp = LinearLayout.LayoutParams(-2, a.dp(38f))
-                plp.rightMargin = a.dp(12f)
-                paging.addView(prevBtn, plp)
-            }
-            if (list != null && page < list.pageCount) {
-                val nextBtn =
-                    buildHeaderPill(a, "下一页 ›", "next") {
-                        a.open(
-                            MainActivity.Screen { videos(a, s, cat, title, page + 1, search) },
-                            false,
-                        )
-                    }
-                paging.addView(nextBtn, LinearLayout.LayoutParams(-2, a.dp(38f)))
-            }
-            a.body!!.addView(paging)
-            a.restore(a.current)
+            updateComposeVideos?.invoke(
+                com.poixtig.kino.compose.ComposeCatalogVideosState(
+                    title = title ?: "",
+                    subtitle = "${s.name} · 第 $page 页",
+                    page = page,
+                    pageCount = list?.pageCount ?: 0,
+                    loading = false,
+                    videos = list?.videos ?: emptyList(),
+                ),
+            )
         }
 
         val cached = LISTING_CACHE[cacheKey]

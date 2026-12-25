@@ -96,32 +96,6 @@ internal object KinoSourcePickerSnapshotCache {
                     return@postDelayed
                 }
                 warmSnapshotAsync(a)
-                try {
-                    val shell = KinoSourcePickerShellController.ensureCachedShellForActivity(a)
-                    shell.schedulePoolPrewarm(8)
-                    a.ui.postDelayed(
-                        {
-                            if (a.isFinishing ||
-                                a.isDestroyed ||
-                                a.generation != homeGen ||
-                                a.config == null ||
-                                a.player != null ||
-                                a.sourceDialog != null ||
-                                a.current == null ||
-                                !a.current!!.home ||
-                                SourcePicker.cachedPickerShell !== shell
-                            ) {
-                                return@postDelayed
-                            }
-                            try {
-                                shell.prebindForIdle(a)
-                            } catch (_: Throwable) {
-                            }
-                        },
-                        180L
-                    )
-                } catch (_: Throwable) {
-                }
             },
             4500L
         )

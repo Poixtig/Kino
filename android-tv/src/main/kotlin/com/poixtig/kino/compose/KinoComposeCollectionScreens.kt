@@ -426,7 +426,6 @@ internal class KinoComposeLocalDriveBridge(
     private var composeView: ComposeView? = null
 
     fun mountIfTv() {
-        if (!activity.isTvMode()) return
         val root = activity.hostRootView ?: return
         if (composeView != null && composeView?.parent === root) return
         val cv = KinoComposeHostBridge.createComposeView(activity) {

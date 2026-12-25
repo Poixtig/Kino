@@ -722,6 +722,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 } else {
                     loadingSpeedText.text = speedStr
                 }
+                syncComposeChromeState()
             }
         )
         loadingPill.addOnAttachStateChangeListener(
@@ -904,6 +905,51 @@ internal class PlayerChrome @JvmOverloads constructor(
         hudLp.topMargin = vp(a, 20f)
         hudLp.rightMargin = vp(a, 28f)
         a.playbackLayer!!.addView(tvTopRightHud, hudLp)
+        composeHudBridge.setChromeCallbacks(
+            com.poixtig.kino.compose.KinoComposePlayerChromeCallbacks(
+                onTogglePlayPause = {
+                    if (!a.prepared && terminalError) {
+                        a.playbackControls?.reload(false)
+                    } else {
+                        val wasVisible = a.controlsVisible
+                        a.togglePlayback()
+                        if (PlaybackController.shouldShowHudOnPauseToggle(a.isTvDevice(), wasVisible, a.playing)) {
+                            a.showControls(true)
+                        } else if (wasVisible && !a.playing) {
+                            a.showControls(false)
+                        } else {
+                            update()
+                        }
+                    }
+                },
+                onSeekStep = { dir ->
+                    val player = a.player
+                    if (!isLiveStream && player != null && a.prepared) {
+                        val dur = player.getDuration()
+                        if (dur > 0) {
+                            val cur = player.getCurrentPosition()
+                            val target = maxOf(0, minOf(dur, cur + dir * 15000))
+                            player.seekTo(target)
+                            updatePlaybackHud(target, dur, false)
+                            syncComposeChromeState()
+                        }
+                    }
+                },
+                onToolbarAction = { key ->
+                    a.playbackControls?.buttons?.get(key)?.performClick()
+                    syncComposeChromeState()
+                },
+                onErrorRetry = { errorRetryBtn.performClick() },
+                onErrorSwitchLine = { errorSwitchLineBtn.performClick() },
+                onErrorDecoder = { errorDecoderBtn.performClick() },
+                onErrorLogQr = { errorLogBtn.performClick() },
+                onUserInteraction = {
+                    if (a.controlsVisible) {
+                        PlaybackController.scheduleHide(a)
+                    }
+                },
+            )
+        )
         composeHudBridge.mount(a.playbackLayer!!)
 
         persistentClockTicker = object : Runnable {
@@ -1168,13 +1214,20 @@ internal class PlayerChrome @JvmOverloads constructor(
 
     fun syncErrorPanel() {
         KinoPlayerChromeErrorAndLoadingHelper.syncErrorPanel(this)
+        // Pure Compose PlayerChrome renders the terminal error card; suppress legacy View card.
+        errorCard.visibility = View.GONE
+        syncComposeChromeState()
     }
 
     fun isErrorCardFocused(v: View?): Boolean =
-        KinoPlayerChromeErrorAndLoadingHelper.isErrorCardFocused(this, v)
+        (terminalError && composeHudBridge.isErrorCardActive()) ||
+            KinoPlayerChromeErrorAndLoadingHelper.isErrorCardFocused(this, v)
 
     fun focusPrimaryErrorAction() {
-        KinoPlayerChromeErrorAndLoadingHelper.focusPrimaryErrorAction(this)
+        syncErrorPanel()
+        if (terminalError && !a.miniMode) {
+            composeHudBridge.requestFocusTarget("error")
+        }
     }
 
     private fun syncLoadingPillPlacement(compactCorner: Boolean) {
@@ -1290,6 +1343,7 @@ internal class PlayerChrome @JvmOverloads constructor(
 
     fun setLoadingStatus(headline: String?, subtitle: String?) {
         KinoPlayerChromeErrorAndLoadingHelper.setLoadingStatus(this, headline, subtitle)
+        syncComposeChromeState()
     }
 
     fun resetLoadingSpeedSession() {
@@ -1613,6 +1667,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             lastHudProgressKey = key
             hudProgressView.text = formatTvHudProgress(elapsed, total)
         }
+        syncComposeChromeState(displayPosMs = displayPosMs, durationMs = durationMs)
     }
 
     private fun syncSlimProgressVisibility(durationMs: Int, live: Boolean) {
@@ -1630,7 +1685,8 @@ internal class PlayerChrome @JvmOverloads constructor(
                     durationMs,
                     PlayerHudPrefs.isSlimProgressEnabled(a)
                 )
-        slimProgressBar.setActiveVisible(showSlim)
+        // Pure Compose renders the slim bottom progress bar.
+        slimProgressBar.setActiveVisible(false)
     }
 
     private fun isEffectivePersistentLogo(): Boolean =
@@ -1690,10 +1746,13 @@ internal class PlayerChrome @JvmOverloads constructor(
 
     fun syncClockViews() {
         PlayerChromeHudAndLogoSupport.syncClockViews(this)
+        tvTopRightHud.visibility = View.GONE
+        syncComposeChromeState()
     }
 
     fun syncSleepHudPill(elapsedMs: Long) {
         PlayerChromeHudAndLogoSupport.syncSleepHudPill(this, elapsedMs)
+        syncComposeChromeState()
     }
 
     fun update() {
@@ -1718,25 +1777,16 @@ internal class PlayerChrome @JvmOverloads constructor(
             !quietStartup &&
                 overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode)
         syncLoadingPillPlacement(a.prepared && overlayState.buffering)
-        val nextPillVis = if (showSpinner) View.VISIBLE else View.GONE
-        if (loadingPill.visibility != nextPillVis) {
-            loadingPill.visibility = nextPillVis
-        }
+        // Pure Compose PlayerChrome renders loading/buffering and pause indicators.
+        loadingPill.visibility = View.GONE
         if (showSpinner) loadingSpeedMonitor.start() else loadingSpeedMonitor.stop()
         brandLoader.setReducedMotion(a.reduced)
-        brandLoader.setActive(showSpinner)
-
-        val showMinimalPause =
-            a.prepared &&
-                !a.playing &&
-                !a.controlsVisible &&
-                !showSpinner &&
-                !terminalError &&
-                !a.miniMode &&
-                a.playbackLoading == null
-        tvMinimalPauseBadge.visibility = if (showMinimalPause) View.VISIBLE else View.GONE
+        brandLoader.setActive(false)
+        tvMinimalPauseBadge.visibility = View.GONE
+        overlay.visibility = View.GONE
 
         if (!a.controlsVisible && !loading && !buffering && !terminalError && a.prepared) {
+            syncComposeChromeState()
             return
         }
         if (a.player != null && a.prepared) {
@@ -1789,6 +1839,195 @@ internal class PlayerChrome @JvmOverloads constructor(
         state.contentDescription =
             if (!a.prepared) "正在准备" else if (a.playing) "正在播放，确认暂停" else "已暂停，确认继续"
         state.invalidate()
+        syncComposeChromeState()
+    }
+
+    fun syncComposeChromeState(displayPosMs: Int = -1, durationMs: Int = -1) {
+        val player = a.player
+        val controls = a.playbackControls
+        val pos = if (displayPosMs >= 0) {
+            displayPosMs
+        } else if (player != null && a.prepared) {
+            try {
+                controls?.displayPosition(player.getCurrentPosition()) ?: player.getCurrentPosition()
+            } catch (_: Throwable) {
+                0
+            }
+        } else {
+            0
+        }
+        var dur = if (durationMs >= 0) {
+            durationMs
+        } else if (player != null && a.prepared) {
+            try {
+                player.getDuration()
+            } catch (_: Throwable) {
+                0
+            }
+        } else {
+            0
+        }
+        if (dur <= 0) {
+            val bmDur = a.playingBookmark?.duration ?: 0
+            if (bmDur > 0) dur = bmDur
+        }
+        val buffered = if (controls != null && dur > 0 && controls.timeline.max > 0) {
+            ((controls.timeline.secondaryProgress.toLong() * dur.toLong()) / controls.timeline.max.toLong()).toInt()
+                .coerceIn(0, dur)
+        } else {
+            pos
+        }
+        val elapsedStr = if (isLiveStream) "LIVE" else PlaybackController.formatTime(maxOf(0, pos))
+        val totalStr = if (isLiveStream) "" else if (dur > 0) PlaybackController.formatTime(dur) else "--:--"
+
+        val hudEnabled = a.prefs?.getBoolean(
+            if (isLiveStream) Prefs.TV_LIVE_TOP_RIGHT_CLOCK else Prefs.TV_PLAYER_TOP_RIGHT_HUD,
+            true
+        ) ?: true
+        val suppressLiveHud = shouldSuppressLiveHudRedraws(a.isTvDevice(), hdrSurfaceActive, a.controlsVisible)
+        val showTopRightHud = shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible)
+        val showSlim =
+            !suppressLiveHud &&
+                !(a.seekGesture.active && a.seekLightCapsuleMode) &&
+                shouldShowSlimProgressBar(
+                    a.controlsVisible,
+                    a.miniMode,
+                    isLiveStream,
+                    a.prepared,
+                    dur,
+                    PlayerHudPrefs.isSlimProgressEnabled(a)
+                )
+        val showSpinner =
+            !quietStartup &&
+                overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode)
+        val showMinimalPause =
+            a.prepared &&
+                !a.playing &&
+                !a.controlsVisible &&
+                !showSpinner &&
+                !terminalError &&
+                !a.miniMode &&
+                a.playbackLoading == null
+        val showError = terminalError && !a.miniMode
+
+        val rawTitle = chromeVideo?.title?.trim().orEmpty()
+        val epName = a.activeEpisode?.name?.trim().orEmpty()
+        val displayTitle = decodeDisplayEntities(
+            if (rawTitle.isNotEmpty()) TvTitleNormalizer.cleanDisplayTitle(rawTitle)?.trim().orEmpty().ifEmpty { rawTitle }
+            else epName
+        )
+        val epTag = modernEpisodeLabel?.text?.toString()?.trim().orEmpty().ifEmpty {
+            PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
+        }
+        val lineName = a.activeLine?.name?.trim().orEmpty()
+        val siteName = activeSiteName()
+        val siteLineCaption = listOf(siteName, lineName).filter { it.isNotBlank() }.joinToString(" · ")
+        val badges = if (player != null && a.prepared) {
+            try {
+                buildHudBadgeLabels(
+                    player.mediaBadges(),
+                    lastVideoWidth,
+                    lastVideoHeight,
+                    lineName,
+                    epName,
+                    isLiveStream
+                )
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        val errTitle = errorTitleView.text?.toString().orEmpty()
+        val recError = when {
+            errTitle.contains("限速") || errTitle.contains("超时") || errTitle.contains("失效") -> "switch_line"
+            errTitle.contains("不兼容") || errTitle.contains("未就绪") -> "decoder"
+            else -> "retry"
+        }
+
+        val toolbarItems = buildComposeToolbarItems(controls)
+        val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"
+
+        composeHudBridge.updateChromeState { prev ->
+            prev.copy(
+                controlsVisible = a.controlsVisible,
+                progressOnlyMode = progressOnlyMode,
+                miniMode = a.miniMode,
+                isPlaying = a.playing,
+                isPrepared = a.prepared,
+                isLive = isLiveStream,
+                title = displayTitle,
+                episodeTag = epTag,
+                siteLineCaption = siteLineCaption,
+                resolutionLabel = resolution.text?.toString().orEmpty(),
+                badges = badges,
+                wallClock = lastWallClock.ifBlank { formatWallTime() },
+                showTopRightHud = showTopRightHud,
+                topRightProgressText = topRightProg,
+                sleepHudLabel = lastSleepHudText,
+                positionMs = pos,
+                durationMs = dur,
+                bufferedMs = buffered,
+                elapsedText = elapsedStr,
+                totalText = totalStr,
+                showSlimProgress = showSlim,
+                showMinimalPause = showMinimalPause,
+                showSpinner = showSpinner,
+                spinnerCompactCorner = loadingPillCompactCornerMode,
+                loadingHeadline = loadingTitleText.text?.toString().orEmpty(),
+                loadingSubtitle = loadingSubText.text?.toString().orEmpty(),
+                loadingSpeedText = loadingSpeedText.text?.toString().orEmpty(),
+                showError = showError,
+                errorTitle = errTitle,
+                errorDetail = errorDetailView.text?.toString().orEmpty(),
+                hasAltLines = controls?.hasAlternativeLines() == true,
+                showLogQr = true,
+                recommendedErrorAction = recError,
+                toolbarItems = toolbarItems,
+            )
+        }
+    }
+
+    private fun buildComposeToolbarItems(
+        controls: PlaybackControls?,
+    ): List<com.poixtig.kino.compose.KinoComposePlayerToolbarItem> {
+        if (controls == null) return emptyList()
+        val savedOrder = a.prefs?.let { TvPlayerToolbarOrder.saved(it, isLiveStream) }
+        val keys = TvPlayerToolbarOrder.resolveOrder(savedOrder, true, isLiveStream)
+        val out = ArrayList<com.poixtig.kino.compose.KinoComposePlayerToolbarItem>(keys.size)
+        for (key in keys) {
+            val btn = controls.buttons[key] ?: continue
+            if (btn.visibility != View.VISIBLE) continue
+            val label = when (key) {
+                TvPlayerToolbarOrder.KEY_PLAY_PAUSE -> if (a.playing) "暂停" else "播放"
+                TvPlayerToolbarOrder.KEY_NEXT_EPISODE -> if (isLiveStream) "下台" else "下一集"
+                TvPlayerToolbarOrder.KEY_EPISODES -> if (isLiveStream) "频道" else "选集"
+                TvPlayerToolbarOrder.KEY_LINES -> if (isLiveStream) "线路" else "线路/画质"
+                TvPlayerToolbarOrder.KEY_DANMAKU -> "弹幕"
+                TvPlayerToolbarOrder.KEY_SPEED -> {
+                    val spd = com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed
+                    if (kotlin.math.abs(spd - 1f) > 0.01f) "${String.format("%.2g", spd)}x" else "倍速"
+                }
+                TvPlayerToolbarOrder.KEY_ASPECT -> "画面比例"
+                TvPlayerToolbarOrder.KEY_EPG -> "节目单"
+                TvPlayerToolbarOrder.KEY_SUBTITLES -> "字幕"
+                TvPlayerToolbarOrder.KEY_AUDIO_TRACKS -> "音轨"
+                TvPlayerToolbarOrder.KEY_DECODER -> "解码"
+                TvPlayerToolbarOrder.KEY_SLEEP_TIMER -> if (lastSleepHudText.isNotBlank()) lastSleepHudText else "定时关闭"
+                TvPlayerToolbarOrder.KEY_SKIP_INTRO, TvPlayerToolbarOrder.KEY_SKIP_OUTRO -> "跳过片头"
+                TvPlayerToolbarOrder.KEY_MORE -> "更多"
+                else -> btn.contentDescription?.toString()?.takeIf { it.isNotBlank() } ?: key
+            }
+            val active = when (key) {
+                TvPlayerToolbarOrder.KEY_PLAY_PAUSE -> !a.playing
+                TvPlayerToolbarOrder.KEY_SPEED ->
+                    kotlin.math.abs(com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed - 1f) > 0.01f
+                TvPlayerToolbarOrder.KEY_SLEEP_TIMER -> lastSleepHudText.isNotBlank()
+                else -> false
+            }
+            out.add(com.poixtig.kino.compose.KinoComposePlayerToolbarItem(key = key, label = label, active = active))
+        }
+        return out
     }
 
     companion object {

@@ -964,11 +964,13 @@ public class PlaybackControls internal constructor(
     }
 
     fun focusPrimaryAction() {
-        KinoPlaybackToolbarController.focusPrimaryAction(this)
+        a.playerChrome?.syncComposeChromeState()
+        a.playerChrome?.composeHudBridge?.requestFocusTarget("primary_action")
     }
 
     fun restoreToolbarFocusAfterSubmenu() {
-        KinoPlaybackToolbarController.restoreToolbarFocusAfterSubmenu(this)
+        a.playerChrome?.syncComposeChromeState()
+        a.playerChrome?.composeHudBridge?.requestFocusTarget("primary_action")
     }
 
     fun syncModernActionVisibility() {
@@ -2093,6 +2095,7 @@ public class PlaybackControls internal constructor(
                 basePx
             }
         subtitle.translationY = -(targetPx - basePx).toFloat()
+        a.playerChrome?.syncComposeChromeState()
     }
 
     companion object {

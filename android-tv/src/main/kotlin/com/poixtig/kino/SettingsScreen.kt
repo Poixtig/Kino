@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.text.TextUtils
-import android.util.SparseArray
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -30,372 +29,14 @@ import org.json.JSONObject
 internal class SettingsScreen(@JvmField val a: MainActivity) {
     private var composeRowSink: MutableList<com.poixtig.kino.compose.ComposeSettingRow>? = null
 
-    @JvmField var tvActiveCategoryButton: View? = null
-    private var tvFirstRightControl: View? = null
-    @JvmField var tvRightHost: FrameLayout? = null
-    @JvmField var tvActiveScroll: TvScrollView? = null
-    @JvmField var tvSelectedCategory: Int = TV_CAT_SOURCES
-    private var tvBuildingCategory: Int = -1
-    @JvmField var tvDirectEntryMode: Boolean = false
-    private val tvCategoryScrolls = arrayOfNulls<TvScrollView>(TV_CAT_COUNT)
-    @JvmField val tvCategoryPanes = arrayOfNulls<LinearLayout>(TV_CAT_COUNT)
-    private val tvCategoryFirstControls = arrayOfNulls<View>(TV_CAT_COUNT)
-    private val tvCategoryControls: Array<MutableList<View>> =
-        Array(TV_CAT_COUNT) { ArrayList() }
-    private val tvCategoryControlTags: Array<MutableList<String>> =
-        Array(TV_CAT_COUNT) { ArrayList() }
-
-    @JvmField val tvCategoryRefreshers = SparseArray<Runnable>()
-    @JvmField val tvCategoryViews = SparseArray<View>()
-    private var pendingTvCategorySwitch: Runnable? = null
-    private var pendingTvCategoryTarget: Int = -1
-    @JvmField var pendingCategoryPrefWrite: Runnable? = null
-
     fun interface AccountChoice {
         fun accept(index: Int)
     }
 
-    fun page(title: String, note: String) {
-        a.renderDirectTvPage()
-        if (HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER && a.root != null) {
-            a.root!!.addView(
-                ImageLoader.createAtmosphere(a),
-                0,
-                FrameLayout.LayoutParams(-1, -1),
-            )
-        }
-        tvPage(title, note)
-    }
+    fun handleTvBackToCategoryRail(): Boolean = false
 
-    fun handleTvBackToCategoryRail(): Boolean {
-        if (!a.isTvDevice()) return false
-        val rightHost = tvRightHost ?: return false
-        if (!rightHost.isAttachedToWindow || !rightHost.isShown) return false
-        val focus = a.currentFocus ?: return false
-        var p: android.view.ViewParent? = focus.parent
-        var insideRight = focus === rightHost
-        while (!insideRight && p != null) {
-            if (p === rightHost) {
-                insideRight = true
-                break
-            }
-            p = p.parent
-        }
-        if (!insideRight) return false
-        val catBtn = tvActiveCategoryButton ?: tvCategoryViews.get(tvSelectedCategory) ?: return false
-        if (!catBtn.isShown || !catBtn.requestFocus()) return false
-        if (a.current != null && catBtn.tag != null) {
-            a.current!!.focus = catBtn.tag.toString()
-        }
-        return true
-    }
-
-    private fun cancelPendingTvCategoryCallbacks() {
-        val ui = a.ui
-        if (ui != null) {
-            pendingTvCategorySwitch?.let {
-                ui.removeCallbacks(it)
-                pendingTvCategorySwitch = null
-            }
-            pendingCategoryPrefWrite?.let {
-                ui.removeCallbacks(it)
-                pendingCategoryPrefWrite = null
-            }
-        }
-        pendingTvCategoryTarget = -1
-    }
-
-    fun tvPage(title: String, note: String) {
-        cancelPendingTvCategoryCallbacks()
-        tvActiveCategoryButton = null
-        tvFirstRightControl = null
-        tvActiveScroll = null
-        tvBuildingCategory = -1
-        tvCategoryScrolls.fill(null)
-        tvCategoryPanes.fill(null)
-        tvCategoryFirstControls.fill(null)
-        for (i in 0 until TV_CAT_COUNT) {
-            tvCategoryControls[i].clear()
-            tvCategoryControlTags[i].clear()
-        }
-        tvCategoryRefreshers.clear()
-        tvCategoryViews.clear()
-        tvSelectedCategory = resolveTvCategoryIndex(title)
-        val isSubpage = "解码组件" == title || "首页壁纸" == title
-        if (!isSubpage && !tvDirectEntryMode && a.prefs != null) {
-            a.prefs
-                .edit()
-                .putString(
-                    Prefs.TV_SETTINGS_LAST_CATEGORY,
-                    TvSettingsRegistry.specAt(tvSelectedCategory).id,
-                )
-                .apply()
-        }
-
-        // Replace outer page body with a fixed full-screen Apple tvOS split container using exact
-        // precomputed pixel bounds (zero nested LinearLayout weight=1 double-measure passes).
-        if (a.scroll != null) a.root!!.removeView(a.scroll)
-        if (a.body != null && a.body!!.parent === a.root) a.root!!.removeView(a.body)
-
-        val winW = a.windowWidth()
-        val winH = a.windowHeight()
-        val padH = minOf(a.dp(48f), winW / 18)
-        val padTop = minOf(a.dp(24f), winH / 18)
-        val padBottom = minOf(a.dp(20f), winH / 22)
-        val innerW = winW - padH * 2
-        val headerH = a.dp(42f)
-        val headerGap = a.dp(16f)
-        val columnsH = maxOf(1, winH - padTop - padBottom - headerH - headerGap)
-        val navW = minOf(a.dp(274f), innerW * 31 / 100)
-        val navGap = minOf(a.dp(22f), innerW / 32)
-        val rightW = innerW - navW - navGap
-
-        val shell = a.vertical()
-        shell.clipChildren = false
-        shell.clipToPadding = false
-        shell.setPadding(padH, padTop, padH, padBottom)
-        a.root!!.addView(shell, FrameLayout.LayoutParams(-1, -1))
-
-        // Fixed Top Apple tvOS Header Row (Title + Live Clock)
-        val headerBar = FrameLayout(a)
-        val heading = a.text("设置", 30f, TvTheme.TEXT)
-        heading.setTypeface(null, Typeface.BOLD)
-        headerBar.addView(
-            heading,
-            FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL),
-        )
-        val clock = TvPageSurface.clock(a)
-        headerBar.addView(
-            clock,
-            FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL),
-        )
-        shell.addView(headerBar, LinearLayout.LayoutParams(innerW, headerH))
-        shell.addView(View(a), LinearLayout.LayoutParams(1, headerGap))
-
-        val columns = a.row()
-        columns.gravity = Gravity.TOP
-        columns.clipChildren = false
-        columns.clipToPadding = false
-        shell.addView(columns, LinearLayout.LayoutParams(innerW, columnsH))
-
-        // Left Fixed Primary Sidebar: scrollable 6-category rail above pinned footer card so
-        // 110%/120% UI_SCALE_PERCENT never clips Kino footer or traps DPAD focus.
-        val navigation = a.vertical()
-        navigation.tag = "tv-settings-left-rail"
-        navigation.clipChildren = false
-        navigation.clipToPadding = false
-        navigation.setPadding(a.dp(10f), a.dp(10f), a.dp(10f), a.dp(10f))
-        navigation.background = TvPageSurface.panel(a)
-        navigation.clipToOutline = true
-        val navSize = LinearLayout.LayoutParams(navW, columnsH)
-        navSize.rightMargin = navGap
-        columns.addView(navigation, navSize)
-
-        val rightHost = FrameLayout(a)
-        tvRightHost = rightHost
-        rightHost.addOnAttachStateChangeListener(
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    KinoMainNavigationController.bindActiveSettingsScreen(this@SettingsScreen)
-                }
-
-                override fun onViewDetachedFromWindow(v: View) {
-                    KinoMainNavigationController.unbindActiveSettingsScreen(this@SettingsScreen)
-                    cancelPendingTvCategoryCallbacks()
-                }
-            },
-        )
-        rightHost.tag = "tv-settings-right-pane"
-        rightHost.clipChildren = false
-        rightHost.clipToPadding = false
-        rightHost.background = TvPageSurface.panel(a)
-        rightHost.setPadding(a.dp(14f), a.dp(8f), a.dp(14f), a.dp(8f))
-        rightHost.clipToOutline = true
-        columns.addView(rightHost, LinearLayout.LayoutParams(rightW, columnsH))
-
-        val railScroll = TvScrollView(a)
-        railScroll.tag = "tv-settings-left-rail-scroll"
-        railScroll.setFocusFrameEnabled(false)
-        railScroll.isFocusable = false
-        railScroll.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        railScroll.isFillViewport = true
-        railScroll.isVerticalScrollBarEnabled = false
-        railScroll.clipChildren = false
-        railScroll.clipToPadding = false
-
-        val railList = a.vertical()
-        railList.tag = "tv-settings-left-rail-list"
-        railList.clipChildren = false
-        railList.clipToPadding = false
-        railList.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(2f))
-        railScroll.addView(railList, FrameLayout.LayoutParams(-1, -2))
-        navigation.addView(railScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        for (spec in TvSettingsRegistry.CATEGORIES) {
-            tvCategory(railList, spec.index, spec.title, spec.navTag)
-        }
-        // Keep vertical navigation strictly inside the left rail (never leaks into right pane)
-        for (i in 0 until TV_CAT_COUNT) {
-            val cur = tvCategoryViews.get(i) ?: continue
-            val up = tvCategoryViews.get(maxOf(0, i - 1))
-            val down = tvCategoryViews.get(minOf(TV_CAT_COUNT - 1, i + 1))
-            cur.nextFocusLeftId = cur.id
-            if (up != null) cur.nextFocusUpId = up.id
-            if (down != null) cur.nextFocusDownId = down.id
-        }
-
-        val brandFoot = a.vertical()
-        brandFoot.tag = "tv-settings-brand-foot"
-        brandFoot.setPadding(a.dp(14f), a.dp(12f), a.dp(14f), a.dp(12f))
-        brandFoot.background =
-            TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_LOW, a.dp(16f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, maxOf(1, a.dp(1f)))
-        val brandTitle =
-            a.text("当前版本  " + UpdateManager.installedVersion(a), 14f, TvDesignTokens.TEXT_SECONDARY)
-        brandTitle.setTypeface(null, Typeface.BOLD)
-        brandTitle.isSingleLine = true
-        brandTitle.ellipsize = TextUtils.TruncateAt.END
-        TvDesignTokens.applyTabularNums(brandTitle)
-        brandFoot.addView(brandTitle)
-        val hint = a.text("↑↓ 切换分类 · → 进入内容 · 返回退出", 14f, 0x99ebebf5.toInt())
-        hint.isSingleLine = true
-        hint.ellipsize = TextUtils.TruncateAt.END
-        hint.setPadding(0, a.dp(4f), 0, 0)
-        brandFoot.addView(hint)
-        val footLp = LinearLayout.LayoutParams(-1, -2)
-        footLp.topMargin = a.dp(8f)
-        navigation.addView(brandFoot, footLp)
-
-        val activeCat = tvActiveCategoryButton
-        if (activeCat != null) {
-            railScroll.post {
-                if (activeCat.isAttachedToWindow && activeCat.hasFocus()) {
-                    railScroll.reveal(activeCat)
-                }
-            }
-        }
-
-        val initialScroll = createTvRightScroll()
-        val initialPane = createTvCategoryPane()
-        initialScroll.addView(initialPane, FrameLayout.LayoutParams(-1, -2))
-        rightHost.addView(initialScroll, FrameLayout.LayoutParams(-1, -1))
-        tvActiveScroll = initialScroll
-        a.scroll = initialScroll
-        a.body = initialPane
-        if (!isSubpage && tvSelectedCategory in 0 until TV_CAT_COUNT) {
-            tvCategoryScrolls[tvSelectedCategory] = initialScroll
-            tvCategoryPanes[tvSelectedCategory] = initialPane
-        }
-        renderTvRightHeader(initialPane, title, note)
-        if (!isSubpage) {
-            scheduleTvCategoryPrewarm()
-        }
-        if (activeCat != null) {
-            a.tvInitialFocus = activeCat
-        }
-        if (activeCat != null && (a.current == null || a.current!!.focus.isNullOrEmpty())) {
-            a.ui.post {
-                if (activeCat.isAttachedToWindow && (a.current == null || a.current!!.focus.isNullOrEmpty())) {
-                    activeCat.requestFocus()
-                }
-            }
-        }
-    }
-
-    private fun createTvRightScroll(): TvScrollView {
-        val scroller = TvScrollView(a)
-        scroller.readingMode = true
-        scroller.setFocusFrameEnabled(false)
-        scroller.isFillViewport = true
-        scroller.isVerticalScrollBarEnabled = false
-        scroller.clipChildren = false
-        scroller.clipToPadding = false
-        return scroller
-    }
-
-    private fun createTvCategoryPane(): LinearLayout {
-        val pane = a.vertical()
-        pane.clipChildren = false
-        pane.clipToPadding = false
-        pane.setPadding(a.dp(8f), a.dp(4f), a.dp(16f), a.dp(56f))
-        return pane
-    }
-
-    private fun scheduleTvCategoryPrewarm() {
-        val host = tvRightHost ?: return
-        if (a.isFinishing) return
-        val ticket = a.generation
-        host.post {
-            if (a.isFinishing || a.generation != ticket || !host.isAttachedToWindow) {
-                return@post
-            }
-            syncTvCategoryRightFocusLink(tvSelectedCategory)
-            reconcileMissingRestoredRowFocus()
-        }
-    }
-
-    private fun reconcileMissingRestoredRowFocus() {
-        val current = a.current ?: return
-        val wanted = current.focus
-        if (wanted.isNullOrEmpty()) return
-        val exact = MainActivity.findVisibleFocusableByTag(a.root, wanted)
-        if (exact != null) return
-        // Requested right-pane row disappeared (e.g. conditional item hidden): land on nearest
-        // visible row in the active category instead of stranding focus.
-        val wantedCatId = TvSettingsRegistry.categoryIdForRowTag(wanted)
-        if (wantedCatId != null && wantedCatId == TvSettingsRegistry.specAt(tvSelectedCategory).id) {
-            val fallback = resolveTargetRightControl(tvSelectedCategory)
-            val tag = fallback?.tag as? String
-            if (tag != null) {
-                current.focus = tag
-                fallback.requestFocus()
-            }
-        }
-    }
-
-    fun ensureTvCategoryScroll(catIndex: Int, active: Boolean): TvScrollView {
-        val existing = tvCategoryScrolls[catIndex]
-        if (existing != null) return existing
-        val prevBody = a.body
-        val prevBuilding = tvBuildingCategory
-        tvBuildingCategory = catIndex
-        val scroller = createTvRightScroll()
-        val pane = createTvCategoryPane()
-        scroller.addView(pane, FrameLayout.LayoutParams(-1, -2))
-        tvCategoryScrolls[catIndex] = scroller
-        tvCategoryPanes[catIndex] = pane
-        tvCategoryFirstControls[catIndex] = null
-        tvCategoryControls[catIndex].clear()
-        tvCategoryControlTags[catIndex].clear()
-        a.body = pane
-        val spec = TvSettingsRegistry.specAt(catIndex)
-        try {
-            renderTvRightHeader(pane, spec.title, spec.subtitle)
-            renderTvCategoryRows(catIndex)
-        } finally {
-            tvBuildingCategory = prevBuilding
-            a.body = if (active) pane else prevBody
-        }
-        syncTvCategoryRightFocusLink(catIndex)
-        val rightHost = tvRightHost
-        if (active) {
-            scroller.visibility = View.VISIBLE
-            scroller.isFocusable = true
-            scroller.alpha = 1f
-            scroller.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            rightHost?.addView(scroller, FrameLayout.LayoutParams(-1, -1))
-        } else {
-            scroller.isFocusable = false
-            scroller.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            scroller.alpha = 0.002f
-            rightHost?.addView(scroller, 0, FrameLayout.LayoutParams(-1, -1))
-            scroller.postOnAnimation {
-                if (scroller.isAttachedToWindow && tvSelectedCategory != catIndex) {
-                    scroller.alpha = 0f
-                    scroller.visibility = View.INVISIBLE
-                }
-            }
-        }
-        return scroller
+    fun registerTvRightControl(control: View?) {
+        // No-op: Settings is single-track Jetpack Compose.
     }
 
     private fun renderTvCategoryRows(catIndex: Int) {
@@ -407,20 +48,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             TV_CAT_DATA_SYNC -> tvDataSyncRows()
             TV_CAT_UPDATES -> tvUpdatesDiagRows()
             else -> tvSourcesRows()
-        }
-    }
-
-    private fun renderTvRightHeader(content: LinearLayout, title: String, note: String?) {
-        val section = a.text(title, 25f, TvTheme.TEXT)
-        section.setTypeface(null, Typeface.BOLD)
-        content.addView(section)
-        if (!note.isNullOrEmpty()) {
-            val noteView = a.text(note, 14f, 0xa8ebebf5.toInt())
-            noteView.setLineSpacing(a.dp(2f).toFloat(), 1.12f)
-            noteView.setPadding(0, a.dp(6f), 0, a.dp(18f))
-            content.addView(noteView)
-        } else {
-            a.gap(content, 16)
         }
     }
 
@@ -442,212 +69,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val current = a.current ?: return
         val catId = TvSettingsRegistry.specAt(catIndex).id
         current.render = Runnable { SettingsScreen(a).openTvCategoryById(catId, null, false) }
-    }
-
-    fun resolveTargetRightControl(catIndex: Int): View? {
-        if (catIndex !in 0 until TV_CAT_COUNT) return tvFirstRightControl
-        val controls = tvCategoryControls[catIndex]
-        val visibleControls = ArrayList<View>(controls.size)
-        val visibleTags = ArrayList<String>(controls.size)
-        for (i in controls.indices) {
-            val v = controls[i]
-            if (v.visibility == View.VISIBLE && v.isFocusable && v.isEnabled) {
-                visibleControls.add(v)
-                visibleTags.add(v.tag as? String ?: "")
-            }
-        }
-        if (visibleControls.isEmpty()) return tvCategoryFirstControls[catIndex]
-        val catId = TvSettingsRegistry.specAt(catIndex).id
-        val savedTag = TV_LAST_ROW_TAG_BY_CAT[catId]
-        val savedIdx = TV_LAST_ROW_IDX_BY_CAT[catId] ?: -1
-        val idx = TvSettingsRegistry.resolveNearestVisibleRowIndex(visibleTags, savedTag, savedIdx)
-        return if (idx in visibleControls.indices) visibleControls[idx] else visibleControls[0]
-    }
-
-    fun syncTvCategoryRightFocusLink(catIndex: Int) {
-        if (catIndex !in 0 until TV_CAT_COUNT) return
-        val catBtn = tvCategoryViews.get(catIndex)
-        val target = resolveTargetRightControl(catIndex)
-        if (catBtn != null && target != null) {
-            catBtn.nextFocusRightId = target.id
-        }
-        if (catIndex == tvSelectedCategory) {
-            tvFirstRightControl = target
-        }
-    }
-
-    private fun recordTvRightRowFocus(catIndex: Int, control: View?) {
-        if (catIndex !in 0 until TV_CAT_COUNT || control == null) return
-        val catId = TvSettingsRegistry.specAt(catIndex).id
-        val tag = control.tag as? String ?: ""
-        val idx = tvCategoryControls[catIndex].indexOf(control)
-        if (tag.isNotEmpty()) {
-            TV_LAST_ROW_TAG_BY_CAT[catId] = tag
-        }
-        if (idx >= 0) {
-            TV_LAST_ROW_IDX_BY_CAT[catId] = idx
-        }
-        val catBtn = tvCategoryViews.get(catIndex)
-        if (catBtn != null) {
-            catBtn.nextFocusRightId = control.id
-        }
-        if (catIndex == tvSelectedCategory) {
-            tvFirstRightControl = control
-        }
-    }
-
-    private fun switchTvCategoryInPlace(catIndex: Int, moveFocusToRight: Boolean) {
-        KinoSettingsCategoryAndRowHelper.switchTvCategoryInPlace(this, catIndex, moveFocusToRight)
-    }
-
-    fun registerTvRightControl(control: View?) {
-        if (control == null) return
-        if (control.id == View.NO_ID) control.id = View.generateViewId()
-        val targetCat = if (tvBuildingCategory >= 0) tvBuildingCategory else tvSelectedCategory
-        val catBtn =
-            if (targetCat in 0 until TV_CAT_COUNT) {
-                tvCategoryViews.get(targetCat)
-            } else {
-                tvActiveCategoryButton
-            }
-        if (catBtn != null) {
-            control.nextFocusLeftId = catBtn.id
-        }
-        if (targetCat in 0 until TV_CAT_COUNT) {
-            tvCategoryControls[targetCat].add(control)
-            tvCategoryControlTags[targetCat].add(control.tag as? String ?: "")
-            if (tvCategoryFirstControls[targetCat] == null) {
-                tvCategoryFirstControls[targetCat] = control
-                if (catBtn != null) catBtn.nextFocusRightId = control.id
-                if (targetCat == tvSelectedCategory) {
-                    tvFirstRightControl = control
-                }
-            }
-            val existing = control.onFocusChangeListener
-            control.onFocusChangeListener = View.OnFocusChangeListener { v, focused ->
-                existing?.onFocusChange(v, focused)
-                if (focused) {
-                    recordTvRightRowFocus(targetCat, control)
-                }
-            }
-        } else if (tvFirstRightControl == null) {
-            tvFirstRightControl = control
-            if (catBtn != null) catBtn.nextFocusRightId = control.id
-        }
-    }
-
-    fun tvCategory(parent: LinearLayout, catIndex: Int, title: String, tag: String) {
-        val row = a.row()
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(a.dp(14f), a.dp(11f), a.dp(16f), a.dp(11f))
-        row.tag = tag
-        row.id = View.generateViewId()
-        row.isFocusable = true
-        row.isFocusableInTouchMode = true
-        row.isClickable = true
-        a.pressFeedback(row)
-
-        val icon =
-            MobileShell.SettingIconView(
-                a,
-                MobileShell.SettingIconView.kindForSetting(tag, title),
-            )
-        val iconLp = LinearLayout.LayoutParams(a.dp(30f), a.dp(30f))
-        iconLp.rightMargin = a.dp(12f)
-        row.addView(icon, iconLp)
-
-        val label = a.text(title, 15.5f, MainActivity.WHITE)
-        label.setTypeface(null, Typeface.BOLD)
-        label.isSingleLine = true
-        row.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
-
-        row.elevation = 0f
-        val reducedTrans = a.prefs != null && a.prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
-        val idleFill = if (reducedTrans) TvDesignTokens.BG_ELEVATED else 0x00000000
-        val idleStroke = 0x00000000
-        val activeFill = TvDesignTokens.SURFACE_GLASS_HIGH
-        val activeStroke = TvDesignTokens.STROKE_STRONG
-        val focusFill = TvDesignTokens.FOCUS_FILL_PEARL
-        val focusStroke = TvDesignTokens.FOCUS_RIM_WHITE
-        val strokePx = maxOf(1, a.dp(1f))
-        val focusStrokePx = maxOf(2, a.dp(2f))
-        val rowBg = TvSurface.rounded(idleFill, a.dp(14f).toFloat(), idleStroke, strokePx)
-        row.background = rowBg
-        val rowSpring =
-            FocusMotion.bindCustomSpring(a, row, 1.03f) { p ->
-                val active = catIndex == tvSelectedCategory
-                val baseFill = if (active) activeFill else idleFill
-                val baseStroke = if (active) activeStroke else idleStroke
-                val baseText = if (active) TvDesignTokens.TEXT_PRIMARY else TvDesignTokens.TEXT_SECONDARY
-                rowBg.setColor(FocusMotion.lerpColor(baseFill, focusFill, p))
-                rowBg.setStroke(
-                    if (p > 0.5f) focusStrokePx else strokePx,
-                    FocusMotion.lerpColor(baseStroke, focusStroke, p),
-                )
-                val textCol = FocusMotion.lerpColor(baseText, TvDesignTokens.TEXT_ON_FOCUS, p)
-                if (label.currentTextColor != textCol) {
-                    label.setTextColor(textCol)
-                }
-                icon.setFocusProgress(p)
-            }
-        tvCategoryRefreshers.put(catIndex, Runnable { rowSpring.refresh() })
-        tvCategoryViews.put(catIndex, row)
-        rowSpring.refresh()
-        row.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
-            rowSpring.setFocused(focused)
-            if (focused && catIndex != tvSelectedCategory) {
-                pendingTvCategorySwitch?.let { pending ->
-                    a.ui?.removeCallbacks(pending)
-                    pendingTvCategorySwitch = null
-                }
-                val delayMs =
-                    tvCategorySwitchDebounceMs(a.reduced, FocusMotion.isRapidKeyRepeatActive())
-                if (delayMs <= 0L || a.ui == null) {
-                    pendingTvCategoryTarget = -1
-                    switchTvCategoryInPlace(catIndex, false)
-                } else {
-                    pendingTvCategoryTarget = catIndex
-                    val task = Runnable {
-                        pendingTvCategorySwitch = null
-                        pendingTvCategoryTarget = -1
-                        if (row.hasFocus() && row.isAttachedToWindow && catIndex != tvSelectedCategory) {
-                            switchTvCategoryInPlace(catIndex, false)
-                        }
-                    }
-                    pendingTvCategorySwitch = task
-                    a.ui.postDelayed(task, delayMs)
-                }
-            }
-        }
-        row.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
-                event != null &&
-                event.action == KeyEvent.ACTION_DOWN &&
-                (pendingTvCategoryTarget == catIndex || catIndex != tvSelectedCategory)
-            ) {
-                pendingTvCategorySwitch?.let { pending ->
-                    a.ui?.removeCallbacks(pending)
-                    pendingTvCategorySwitch = null
-                }
-                pendingTvCategoryTarget = -1
-                switchTvCategoryInPlace(catIndex, true)
-                true
-            } else {
-                false
-            }
-        }
-        row.setOnClickListener {
-            pendingTvCategorySwitch?.let { pending ->
-                a.ui?.removeCallbacks(pending)
-                pendingTvCategorySwitch = null
-            }
-            pendingTvCategoryTarget = -1
-            switchTvCategoryInPlace(catIndex, true)
-        }
-        val size = LinearLayout.LayoutParams(-1, a.dp(50f))
-        size.bottomMargin = a.dp(8f)
-        parent.addView(row, size)
-        if (catIndex == tvSelectedCategory) tvActiveCategoryButton = row
     }
 
     private fun tvUpdatesDiagRows() {
@@ -725,7 +146,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             )
             return
         }
-        KinoSettingsCategoryAndRowHelper.addLinkRow(this, title, detail, key, action)
+        // Legacy View fallback removed: Settings is single-track Jetpack Compose.
     }
 
     fun open(page: Runnable) {
@@ -743,56 +164,42 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         targetRowTag: String?,
         directEntry: Boolean,
     ) {
-        tvDirectEntryMode = directEntry
         val idx = TvSettingsRegistry.resolveCategoryIndex(categoryIdOrLegacy)
-        if (a.isTvDevice()) {
-            if (targetRowTag.isNullOrBlank() &&
-                com.poixtig.kino.compose.KinoComposeSettingsScreen.tryRefreshInPlace(a, idx)
-            ) {
-                return
-            }
-            a.renderDirectTvPage()
-            val mounted = com.poixtig.kino.compose.KinoComposeSettingsScreen.mount(
-                settings = this,
-                initialCategoryIndex = idx,
-                targetRowTag = targetRowTag?.trim()?.ifEmpty { null },
-                collectRows = { catIdx ->
-                    val out = ArrayList<com.poixtig.kino.compose.ComposeSettingRow>()
-                    val prevSink = composeRowSink
-                    val prevBody = a.body
-                    composeRowSink = out
-                    a.body = LinearLayout(a)
-                    try {
-                        renderTvCategoryRows(catIdx)
-                    } finally {
-                        composeRowSink = prevSink
-                        a.body = prevBody
-                    }
-                    out
-                },
-            )
-            if (mounted) {
-                updateTvCategoryRenderBinding(idx)
-                return
-            }
+        if (!directEntry && a.prefs != null) {
+            a.prefs
+                .edit()
+                .putString(
+                    Prefs.TV_SETTINGS_LAST_CATEGORY,
+                    TvSettingsRegistry.specAt(idx).id,
+                )
+                .apply()
         }
-        val spec = TvSettingsRegistry.specAt(idx)
-        page(spec.title, spec.subtitle)
-        renderTvCategoryRows(idx)
-        syncTvCategoryRightFocusLink(idx)
-        updateTvCategoryRenderBinding(idx)
-        val wanted = targetRowTag?.trim()
-        if (!wanted.isNullOrEmpty()) {
-            if (a.current != null) a.current!!.focus = wanted
-            a.ui.post {
-                val target = MainActivity.findVisibleFocusableByTag(a.root, wanted)
-                if (target != null) {
-                    target.requestFocus()
-                } else {
-                    resolveTargetRightControl(idx)?.requestFocus()
+        if (targetRowTag.isNullOrBlank() &&
+            com.poixtig.kino.compose.KinoComposeSettingsScreen.tryRefreshInPlace(a, idx)
+        ) {
+            return
+        }
+        a.renderDirectTvPage()
+        com.poixtig.kino.compose.KinoComposeSettingsScreen.mount(
+            settings = this,
+            initialCategoryIndex = idx,
+            targetRowTag = targetRowTag?.trim()?.ifEmpty { null },
+            collectRows = { catIdx ->
+                val out = ArrayList<com.poixtig.kino.compose.ComposeSettingRow>()
+                val prevSink = composeRowSink
+                val prevBody = a.body
+                composeRowSink = out
+                a.body = LinearLayout(a)
+                try {
+                    renderTvCategoryRows(catIdx)
+                } finally {
+                    composeRowSink = prevSink
+                    a.body = prevBody
                 }
-            }
-        }
+                out
+            },
+        )
+        updateTvCategoryRenderBinding(idx)
     }
 
     private fun hasConfiguredSites(): Boolean {
@@ -1293,8 +700,11 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     fun decoders() {
-        page("解码组件", "组件随应用安装，无需另外下载解码包。")
-        a.paragraph(DecoderSupport.description())
+        AppDialog.Builder(a)
+            .setTitle("解码组件")
+            .setMessage("组件随应用安装，无需另外下载解码包。\n\n" + DecoderSupport.description())
+            .setPositiveButton("确定", null)
+            .show()
     }
 
     fun openConfigSiteHome(targetSite: Cms.Site) {

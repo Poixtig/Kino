@@ -1,6 +1,7 @@
 ## v0.2.23 (Build 234)
 - **Global TV Modal Focus, Zero Clipping & Opaque Liquid Glass**: Fixed initial focus loss across `选择季数`, `退出`, `软件更新`, and all standard TV dialogs via window-show focus handoff + guarded focus retry loop; removed horizontal focus scale overflow on `ModalListRow` and added `LazyColumn` / button row padding to eliminate focus pill cropping; darkened `LiquidGlassPanelBrush` and `LiquidGlassScrim` to stop background text bleed-through.
 - **Same-Source Movie Series Picker ("系列合集")**: Extended same-source discovery on the detail screen to movies—when sibling installments exist on the same source, displays a **`系列合集`** action pill and **`同源系列影片`** switcher popup ordered by installment number and year.
+- **Playback Episode Picker Freeze & Focus Fix**: Removed focus-trapping clickable containers in `KinoComposeEpisodePickerModal`, added window-show focus handoff + retry loop, and throttled uncached per-episode TMDB lookups & still decode resolution during live playback so opening the episode picker while playing responds instantly without freezing.
 - **Smart TMDB Scraping & Disambiguation**: Inspects episode filenames (`S01E01` / `第01集` / embedded 4-digit year) to anchor TV vs Movie type and year before searching (`幕府将军` 2024 TV vs 1980 Movie); fixes cross-script TMDB matching (`星期三` -> `Wednesday`) and multi-season year spans; adds sequel numeral normalization (`2`/`II`/`Ⅱ`/`二`) and regional alias matching (`活死人归来2`).
 
 ## v0.2.22 (Build 233)

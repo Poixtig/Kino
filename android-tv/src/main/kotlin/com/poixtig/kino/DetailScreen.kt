@@ -939,14 +939,20 @@ internal object DetailScreen {
         return RelatedSeasons(curSeason, ArrayList(bySeason.keys), bySeason, labels, false)
     }
 
+    private val RX_MOVIE_BRACKET_NOISE = Pattern.compile("\\[[^\\]]*\\]|【[^】]*】|\\([^)]*\\)|（[^）]*）")
     private val RX_MOVIE_SEQUEL_SUFFIX = Pattern.compile(
-        "(?:[\s:：·\-—–]+)?(?:第\s*([0-9一二三四五六七八九十]+)\s*[部集]|[Pp]art\s*([0-9]+|[IVX]+)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(II|III|IV|VI|VII|VIII|IX))\s*$",
+        "(?:[\\s:：·\\-—–]+)?(?:第\\s*([0-9一二三四五六七八九十]+)\\s*[部集]|[Pp]art\\s*([0-9]+|[IVX]+)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(II|III|IV|VI|VII|VIII|IX))\\s*$",
     )
-    private val RX_MOVIE_SUBTITLE_SPLIT = Pattern.compile("[:：·—–]|\s+-\s+")
+    private val RX_MOVIE_SUBTITLE_SPLIT = Pattern.compile("[:：·—–]|\\s+-\\s+")
+
+    private fun stripMovieBracketNoise(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return RX_MOVIE_BRACKET_NOISE.matcher(raw).replaceAll(" ").replace("  ", " ").trim()
+    }
 
     private fun parseMovieInstallment(title: String?): Pair<String, Int> {
         if (title.isNullOrBlank()) return "" to 0
-        val clean = ImmersivePoster.stripBracketNoise(title).trim()
+        val clean = stripMovieBracketNoise(title)
         val m = RX_MOVIE_SEQUEL_SUFFIX.matcher(clean)
         if (m.find()) {
             val base = clean.substring(0, m.start()).trim().trimEnd(':', '：', '·', '-', '—', '–')
@@ -997,7 +1003,7 @@ internal object DetailScreen {
             if (cMeta.explicit) continue
             val (cBase, cNum) = parseMovieInstallment(cTitle)
             val cBaseKey = normalizeSeasonKey(cBase)
-            val cFullKey = normalizeSeasonKey(ImmersivePoster.stripBracketNoise(cTitle))
+            val cFullKey = normalizeSeasonKey(stripMovieBracketNoise(cTitle))
             val sameFranchise =
                 cBaseKey == baseKey ||
                     (baseKey.length >= 3 && (cFullKey == baseKey || cFullKey.startsWith(baseKey)))
@@ -1020,7 +1026,7 @@ internal object DetailScreen {
         matched.forEachIndexed { idx, (vid, partNum) ->
             val slot = idx + 1
             if (Objects.equals(vid.id, currentVideo.id)) curSlot = slot
-            val cleanTitle = ImmersivePoster.stripBracketNoise(vid.title).trim().ifEmpty { vid.title ?: "" }
+            val cleanTitle = stripMovieBracketNoise(vid.title).ifEmpty { vid.title ?: "" }
             val yr = TvTmdbArtworkClient.parseYearInt(vid.year)
             val yrSuffix = if (yr in 1900..2100) "（${yr}）" else ""
             val label =

@@ -404,8 +404,8 @@ object TvTmdbArtworkClient {
     fun normalizeAreaToIso(area: String?, genre: String?): String =
         KinoSeriesMetadataExtractor.normalizeAreaToIso(area, genre)
 
-    private val RX_EPISODE_FILENAME_TV = Regex("(?:^|[^a-z0-9])s\d{1,2}[._\- ]?e\d{1,3}(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])ep?\d{1,3}(?:[^a-z0-9]|$)|第\s*\d+\s*[集话話]|全\s*\d+\s*集")
-    private val RX_EMBEDDED_YEAR = Regex("(?:^|\D)((?:19[3-9]|20[0-3])\d)(?:\D|$)")
+    private val RX_EPISODE_FILENAME_TV = Regex("(?:^|[^a-z0-9])s\\d{1,2}[._\\- ]?e\\d{1,3}(?:[^a-z0-9]|$)|(?:^|[^a-z0-9])ep?\\d{1,3}(?:[^a-z0-9]|$)|第\\s*\\d+\\s*[集话話]|全\\s*\\d+\\s*集")
+    private val RX_EMBEDDED_YEAR = Regex("(?:^|\\D)((?:19[3-9]|20[0-3])\\d)(?:\\D|$)")
 
     @JvmStatic
     fun extractSourceHints(item: Cms.Video?, likelyTvSeries: Boolean): SourceHints {

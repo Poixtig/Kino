@@ -13,7 +13,7 @@ import org.json.JSONObject
 internal object KinoTmdbSearchScorer {
 
     private val ISO_LANG_REGEX = Regex("[a-z]{2,3}")
-    private val SEQUEL_NUM_REGEX = Regex("(?:第\s*([2-9一二三四五六七八九])\s*[部集]|part\s*([2-9]|ii|iii|iv|v|vi|vii|viii|ix)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(?:\s|[:：·\-])(ii|iii|iv|vi|vii|viii|ix))\s*$", RegexOption.IGNORE_CASE)
+    private val SEQUEL_NUM_REGEX = Regex("(?:第\\s*([2-9一二三四五六七八九])\\s*[部集]|part\\s*([2-9]|ii|iii|iv|v|vi|vii|viii|ix)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(?:\\s|[:：·\\-])(ii|iii|iv|vi|vii|viii|ix))\\s*$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_VIII = Regex("(?:part)?viii$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_VII = Regex("(?:part)?vii$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_III = Regex("(?:part)?iii$", RegexOption.IGNORE_CASE)

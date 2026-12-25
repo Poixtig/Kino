@@ -130,6 +130,8 @@ internal object KinoComposeEpisodePickerModal {
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
+        var hostViewRef: android.view.View? = null
+        val isPlaybackActive = a.playbackControls != null && a.playbackLayer != null
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
             EpisodePickerModalContent(
@@ -143,6 +145,8 @@ internal object KinoComposeEpisodePickerModal {
                 storedOverride = storedOverride,
                 fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
+                isPlaybackActive = isPlaybackActive,
+                requestHostFocus = { hostViewRef?.requestFocus() },
                 onSelectEpisode = { idx ->
                     val target = episodes.getOrNull(idx) ?: return@EpisodePickerModalContent
                     dlg.dismiss()
@@ -165,6 +169,9 @@ internal object KinoComposeEpisodePickerModal {
             )
         }
 
+        hostViewRef = cv
+        cv.isFocusable = true
+        cv.isFocusableInTouchMode = true
         dlg.setContentView(
             cv,
             ViewGroup.LayoutParams(
@@ -172,6 +179,11 @@ internal object KinoComposeEpisodePickerModal {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        dlg.setOnShowListener {
+            cv.post {
+                cv.requestFocus()
+            }
+        }
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
@@ -203,6 +215,8 @@ private fun EpisodePickerModalContent(
     storedOverride: SeriesScrapeStore.OverrideRecord?,
     fallbackStillUrl: String,
     currentIndex: Int,
+    isPlaybackActive: Boolean,
+    requestHostFocus: () -> Unit,
     onSelectEpisode: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -216,20 +230,21 @@ private fun EpisodePickerModalContent(
     val safeTarget = if (total > 0) currentIndex.coerceIn(0, total - 1) else -1
     val gridState = rememberLazyGridState()
     val targetRequester = remember(safeTarget, total) { FocusRequester() }
+    val anyCardFocused = remember { mutableStateOf(false) }
 
     LaunchedEffect(safeTarget, total) {
         if (safeTarget in 0 until total) {
             val targetRowStart = (safeTarget / columns) * columns
             val scrollIdx = (targetRowStart - columns).coerceAtLeast(0)
             runCatching { gridState.scrollToItem(scrollIdx) }
-            delay(28L)
-            val focused = runCatching {
-                targetRequester.requestFocus()
-                true
-            }.getOrDefault(false)
-            if (!focused) {
-                delay(64L)
-                runCatching { targetRequester.requestFocus() }
+            val retryDelays = longArrayOf(36L, 100L, 200L, 340L)
+            for (waitMs in retryDelays) {
+                delay(waitMs)
+                if (anyCardFocused.value) break
+                runCatching {
+                    requestHostFocus()
+                    targetRequester.requestFocus()
+                }
             }
         }
     }
@@ -241,12 +256,7 @@ private fun EpisodePickerModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x8804060C))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onBack,
-            )
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onPreviewKeyEvent { ev ->
                 if (ev.key == Key.Back || ev.key == Key.Escape) {
                     if (ev.type == KeyEventType.KeyDown) {
@@ -270,11 +280,7 @@ private fun EpisodePickerModalContent(
                 .clip(RoundedCornerShape(22.dp))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(22.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .onFocusChanged { if (it.hasFocus) anyCardFocused.value = true }
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -370,6 +376,7 @@ private fun EpisodePickerModalContent(
                             isLastRow = isLastRow,
                             isFirstCol = isFirstCol,
                             isLastCol = isLastCol,
+                            isPlaybackActive = isPlaybackActive,
                             onClick = { onSelectEpisode(idx) },
                         )
                     }
@@ -397,11 +404,12 @@ private fun EpisodePickerStillCard(
     isLastRow: Boolean,
     isFirstCol: Boolean,
     isLastCol: Boolean,
+    isPlaybackActive: Boolean,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.035f else 1f,
+        targetValue = 1f,
         animationSpec = tween(130, easing = FastOutSlowInEasing),
         label = "epPickerCardScale",
     )
@@ -431,7 +439,7 @@ private fun EpisodePickerStillCard(
         val existing = EpisodePickerMetaCache.get(metaKey)
         if (existing != null) {
             episodeMeta = existing
-        } else if (site != null) {
+        } else if (site != null && !isPlaybackActive) {
             try {
                 KinoArtworkRuntime.submitEpisodeLookup {
                     if (cancelled) return@submitEpisodeLookup
@@ -509,8 +517,8 @@ private fun EpisodePickerStillCard(
                 KinoPosterImage(
                     activity = activity,
                     url = resolvedStillUrl,
-                    targetWidthPx = 420,
-                    targetHeightPx = 236,
+                    targetWidthPx = if (isPlaybackActive) 280 else 420,
+                    targetHeightPx = if (isPlaybackActive) 158 else 236,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

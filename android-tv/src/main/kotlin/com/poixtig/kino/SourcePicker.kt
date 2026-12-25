@@ -556,7 +556,7 @@ object SourcePicker {
             }
 
         init {
-            dialog = object : TvRemoteDialog(a) {
+            dialog = object : TvRemoteDialog(a.asActivity()) {
                 override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         a.markUserInteraction()

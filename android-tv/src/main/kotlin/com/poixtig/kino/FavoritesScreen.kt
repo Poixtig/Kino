@@ -55,7 +55,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
 
         val entries = Favorites.read(a.prefs.getString(Prefs.FAVORITES, "[]"))
         val rootView = a.root ?: return
-        val cv = com.poixtig.kino.compose.KinoComposeHostBridge.createComposeView(a) {
+        val cv = com.poixtig.kino.compose.KinoComposeHostBridge.createComposeView(a.asActivity()) {
             com.poixtig.kino.compose.KinoComposeFavoritesScreen(
                 activity = a,
                 entries = entries,

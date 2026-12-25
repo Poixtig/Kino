@@ -44,7 +44,7 @@ internal object PlaybackDialogs {
         onChanged: Runnable?
     ) {
         if (a.isFinishing || a.isDestroyed) return
-        val dlg: Dialog = TvRemoteDialog(a)
+        val dlg: Dialog = TvRemoteDialog(a.asActivity())
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"

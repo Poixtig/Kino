@@ -1504,7 +1504,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         }
         val anchor = a.currentFocus
 
-        val dlg = TvRemoteDialog(a)
+        val dlg = TvRemoteDialog(a.asActivity())
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
 
         val card = android.widget.LinearLayout(a).apply {

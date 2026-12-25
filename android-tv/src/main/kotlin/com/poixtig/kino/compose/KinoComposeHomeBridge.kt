@@ -36,7 +36,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
         val scroll = a.scroll
         var cv: ComposeView? = null
         try {
-            cv = KinoComposeHostBridge.createComposeView(a) {
+            cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
                 KinoComposeHomeScreen(
                     activity = a,
                     state = stateController.uiState.value,

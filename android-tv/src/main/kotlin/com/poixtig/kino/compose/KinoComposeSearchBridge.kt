@@ -134,7 +134,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 sync()
             },
         )
-        val cv = KinoComposeHostBridge.createComposeView(a) {
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             KinoComposeSearchScreen(
                 activity = a,
                 state = uiState.value,

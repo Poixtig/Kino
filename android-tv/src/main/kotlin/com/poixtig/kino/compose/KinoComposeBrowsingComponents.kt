@@ -347,7 +347,7 @@ private object NativeRatingBrandBitmapCache {
         val wPx = (widthDp * density).roundToInt().coerceAtLeast(16)
         val hPx = (heightDp * density).roundToInt().coerceAtLeast(16)
         val bmp = try {
-            val view = KinoDetailRatingBrandView(activity.asActivity(), nativeBrand)
+            val view = KinoDetailRatingBrandView(activity, nativeBrand)
             view.measure(
                 View.MeasureSpec.makeMeasureSpec(wPx, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(hPx, View.MeasureSpec.EXACTLY),

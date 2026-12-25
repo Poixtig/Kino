@@ -236,7 +236,7 @@ internal object LivePreferences {
         source: LiveCatalog.Source?,
         catalog: LiveCatalog.Catalog?,
     ): LiveSession =
-        LiveSession(source, catalog, loadFavorites(a?.asActivity()), loadBlockedGroups(a?.asActivity()), loadGroupOrders(a?.asActivity()))
+        LiveSession(source, catalog, loadFavorites(a), loadBlockedGroups(a), loadGroupOrders(a?.asActivity()))
 
     @JvmStatic
     fun openSessionForChannel(
@@ -249,15 +249,15 @@ internal object LivePreferences {
             source,
             catalog,
             channel,
-            loadFavorites(a?.asActivity()),
-            loadBlockedGroups(a?.asActivity()),
+            loadFavorites(a),
+            loadBlockedGroups(a),
             loadGroupOrders(a?.asActivity()),
         )
 
     @JvmStatic
     fun refreshSession(a: KinoAppHost?, session: LiveSession?) {
         if (a == null || session == null) return
-        session.refresh(loadFavorites(a.asActivity()), loadBlockedGroups(a.asActivity()), loadGroupOrders(a.asActivity()))
+        session.refresh(loadFavorites(a), loadBlockedGroups(a), loadGroupOrders(a.asActivity()))
     }
 
     /** Resolves preferred initial live source index honoring the user's last selected source. */

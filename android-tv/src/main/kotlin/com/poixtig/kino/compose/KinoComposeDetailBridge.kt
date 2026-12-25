@@ -88,7 +88,7 @@ internal class KinoComposeDetailBridge(
             return
         }
         val composeActions = stateController.createActions()
-        val cv = KinoComposeHostBridge.createComposeView(a) {
+        val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             KinoComposeDetailScreen(
                 activity = a,
                 state = stateController.uiState.value,

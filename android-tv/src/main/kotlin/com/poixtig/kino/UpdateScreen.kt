@@ -103,7 +103,7 @@ internal class UpdateScreen(
         composeUiState = stateHolder
         a.scroll?.visibility = View.GONE
         val composeView =
-            KinoComposeHostBridge.createComposeView(a) {
+            KinoComposeHostBridge.createComposeView(a.asActivity()) {
                 KinoComposeUpdateScreen(
                     state = stateHolder.value,
                     onPrimaryClick = {

@@ -378,9 +378,9 @@ internal class TvEpisodeMetadata private constructor(
                     source.stillUrl.isEmpty() &&
                     identity[0] != 0 &&
                     externalAllowed(
-                        ctx.privateMode,
-                        ctx.switchingPrivacy,
-                        ctx.prefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
+                        ctx.isPrivateMode,
+                        ctx.isSwitchingPrivacy,
+                        ctx.hostPrefs.getBoolean(Prefs.TV_EPISODE_METADATA, true),
                         site
                     ) &&
                     !Thread.currentThread().isInterrupted

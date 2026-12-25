@@ -664,7 +664,7 @@ internal object TvCuratedHome {
                         val newEp = item.optJSONObject("new_ep")
                         val indexShow = newEp?.optString("index_show", "")?.trim() ?: ""
                         // Exclude multi-decade legacy franchises (e.g. 1284话 Conan / 1100话 One Piece) from recent-hot anime
-                        val epNumMatch = java.util.regex.Pattern.compile("(\d{2,5})\s*[话集]").matcher(indexShow)
+                        val epNumMatch = java.util.regex.Pattern.compile("(\\d{2,5})\\s*[话集]").matcher(indexShow)
                         if (epNumMatch.find()) {
                             val epCnt = epNumMatch.group(1)?.toIntOrNull() ?: 0
                             if (epCnt > 60) {

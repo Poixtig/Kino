@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -54,23 +58,40 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.MainActivity
 import com.poixtig.kino.PlaybackControls
+import com.poixtig.kino.SeriesScrapeStore
 import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.TvSeriesScraper
+import com.poixtig.kino.core.KinoArtworkRuntime
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
 
+private object EpisodePickerMetaCache {
+    private val map = ConcurrentHashMap<String, TvEpisodeMetadata>()
+
+    fun get(key: String): TvEpisodeMetadata? = map[key]
+
+    fun put(key: String, meta: TvEpisodeMetadata) {
+        if (map.size > 240) {
+            map.clear()
+        }
+        map[key] = meta
+    }
+}
+
 /**
- * Dedicated TV Episode Picker modal:
- * 1. Auto-focuses the current episode (or episode 1 if none) immediately on open.
- * 2. No Cancel/Close button — closes cleanly via Back key.
- * 3. Displays the exact number of episodes in the active line, keeping focus strictly inside
- *    the episode grid.
+ * Dedicated TV Episode Picker modal aligned with Detail Screen's 16:9 Cinema Episode Still Cards:
+ * 1. Displays per-episode 16:9 HD still, episode badge, official title, and short overview.
+ * 2. Auto-focuses the current episode (or episode 1 if none) immediately on open.
+ * 3. No Cancel/Close button — closes cleanly via Back key.
  * 4. Hard-clamps D-pad focus at top/bottom/left/right boundaries with [clipToBounds] and zero
  *    flashing top mask or content overflow.
  */
@@ -86,6 +107,22 @@ internal object KinoComposeEpisodePickerModal {
     ): Dialog {
         val episodes = line.episodes ?: emptyList()
         val safeInitial = if (initialEpisodeIndex in episodes.indices) initialEpisodeIndex else 0
+        val siteKey = site?.key ?: ""
+        val storedOverride = try {
+            SeriesScrapeStore.load(a, siteKey, video.id ?: "", video.title ?: "", video.year)
+        } catch (_: Throwable) {
+            null
+        }
+        val scrapedLine = TvSeriesScraper.scrapeLine(
+            video.title ?: "",
+            line.name ?: "",
+            episodes,
+            storedOverride,
+        )
+        val fallbackStill = storedOverride?.backdropUrl?.trim().orEmpty()
+            .ifEmpty { video.backdrop?.trim().orEmpty() }
+            .ifEmpty { storedOverride?.posterUrl?.trim().orEmpty() }
+            .ifEmpty { video.poster?.trim().orEmpty() }
 
         val dlg = Dialog(a, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -97,8 +134,14 @@ internal object KinoComposeEpisodePickerModal {
         val cv = KinoComposeHostBridge.createComposeView(a) {
             EpisodePickerModalContent(
                 activity = a,
+                site = site,
+                video = video,
+                line = line,
                 title = line.name?.trim().orEmpty().ifEmpty { "选集" },
                 episodes = episodes,
+                scrapedLine = scrapedLine,
+                storedOverride = storedOverride,
+                fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
                 onSelectEpisode = { idx ->
                     val target = episodes.getOrNull(idx) ?: return@EpisodePickerModalContent
@@ -151,17 +194,23 @@ internal object KinoComposeEpisodePickerModal {
 @Composable
 private fun EpisodePickerModalContent(
     activity: MainActivity,
+    site: Cms.Site?,
+    video: Cms.Video,
+    line: Cms.Line,
     title: String,
     episodes: List<Cms.Episode>,
+    scrapedLine: TvSeriesScraper.ScrapedLine,
+    storedOverride: SeriesScrapeStore.OverrideRecord?,
+    fallbackStillUrl: String,
     currentIndex: Int,
     onSelectEpisode: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val total = episodes.size
     val columns = when {
-        total <= 6 -> total.coerceAtLeast(1)
-        total <= 12 -> 4
-        else -> 5
+        total <= 3 -> total.coerceAtLeast(1)
+        total <= 8 -> 3
+        else -> 4
     }
     val totalRows = if (total == 0) 0 else (total + columns - 1) / columns
     val safeTarget = if (total > 0) currentIndex.coerceIn(0, total - 1) else -1
@@ -170,7 +219,6 @@ private fun EpisodePickerModalContent(
 
     LaunchedEffect(safeTarget, total) {
         if (safeTarget in 0 until total) {
-            // Scroll the target row cleanly into view, then land focus directly on the active episode
             val targetRowStart = (safeTarget / columns) * columns
             val scrollIdx = (targetRowStart - columns).coerceAtLeast(0)
             runCatching { gridState.scrollToItem(scrollIdx) }
@@ -187,7 +235,8 @@ private fun EpisodePickerModalContent(
     }
 
     val screenH = LocalConfiguration.current.screenHeightDp
-    val maxPanelH = (screenH * 0.78f).coerceAtLeast(280f).dp
+    val maxPanelH = (screenH * 0.84f).coerceAtLeast(320f).dp
+    val isSingleMovieFile = total == 1 && video.tag == "电影"
 
     Box(
         modifier = Modifier
@@ -216,7 +265,7 @@ private fun EpisodePickerModalContent(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 480.dp, max = 760.dp)
+                .widthIn(min = 660.dp, max = 940.dp)
                 .heightIn(max = maxPanelH)
                 .clip(RoundedCornerShape(22.dp))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
@@ -278,8 +327,8 @@ private fun EpisodePickerModalContent(
                         .weight(1f, fill = false)
                         .clipToBounds(),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     itemsIndexed(episodes, key = { idx, _ -> idx }) { idx, ep ->
                         val row = idx / columns
@@ -288,11 +337,33 @@ private fun EpisodePickerModalContent(
                         val isLastRow = row == totalRows - 1
                         val isFirstCol = col == 0
                         val isLastCol = col == columns - 1 || idx == total - 1
-                        val label = ep.name?.trim().orEmpty().ifEmpty { "第 ${idx + 1} 集" }
+                        val scrapedEp = scrapedLine.atSourceIndex(idx)
+                        val epNum = if (isSingleMovieFile) 1 else (scrapedEp?.episodeNumber ?: (idx + 1))
+                        val episodeBadge = when {
+                            isSingleMovieFile -> "正片"
+                            scrapedEp?.isSpecial == true -> scrapedEp.specialLabel.ifBlank { "SP" }
+                            scrapedEp?.isVarietyPeriod == true && scrapedEp.dateLabel.isNotBlank() -> scrapedEp.dateLabel
+                            epNum > 0 -> String.format(Locale.US, "第 %02d 集", epNum)
+                            else -> String.format(Locale.US, "%02d", idx + 1)
+                        }
+                        val overrideEpTitle =
+                            if (epNum > 0) storedOverride?.officialEpisodeTitles?.get(epNum)?.takeIf { it.isNotBlank() } else null
+                        val fallbackTitle = overrideEpTitle
+                            ?: scrapedEp?.episodeTitle?.takeIf { it.isNotBlank() }
+                            ?: scrapedEp?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
+                            ?: ep.name?.trim().orEmpty().ifBlank { episodeBadge }
 
-                        EpisodeGridCell(
+                        EpisodePickerStillCard(
                             activity = activity,
-                            label = label,
+                            site = site,
+                            video = video,
+                            lineName = line.name ?: "",
+                            episode = ep,
+                            scrapedEpisode = scrapedEp,
+                            episodeNumber = epNum,
+                            episodeBadge = episodeBadge,
+                            fallbackTitle = fallbackTitle,
+                            fallbackStillUrl = fallbackStillUrl,
                             isCurrent = idx == safeTarget,
                             focusRequester = if (idx == safeTarget) targetRequester else null,
                             isFirstRow = isFirstRow,
@@ -309,9 +380,17 @@ private fun EpisodePickerModalContent(
 }
 
 @Composable
-private fun EpisodeGridCell(
+private fun EpisodePickerStillCard(
     activity: MainActivity,
-    label: String,
+    site: Cms.Site?,
+    video: Cms.Video,
+    lineName: String,
+    episode: Cms.Episode,
+    scrapedEpisode: TvSeriesScraper.ScrapedEpisode?,
+    episodeNumber: Int,
+    episodeBadge: String,
+    fallbackTitle: String,
+    fallbackStillUrl: String,
     isCurrent: Boolean,
     focusRequester: FocusRequester?,
     isFirstRow: Boolean,
@@ -322,23 +401,71 @@ private fun EpisodeGridCell(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(100, easing = FastOutSlowInEasing),
-        label = "epCellScale",
+        targetValue = if (focused) 1.035f else 1f,
+        animationSpec = tween(130, easing = FastOutSlowInEasing),
+        label = "epPickerCardScale",
     )
-    val bg = when {
-        focused -> KinoComposeTokens.FocusFillPearl
-        isCurrent -> Color(0x2EFFFFFF)
-        else -> Color(0x16FFFFFF)
-    }
-    val stroke = when {
-        focused -> Color.White
-        isCurrent -> Color(0x70FFFFFF)
-        else -> Color(0x1EFFFFFF)
-    }
-    val textColor = if (focused) KinoComposeTokens.TextOnFocus else Color.White
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            focused -> KinoComposeTokens.FocusRimWhite
+            isCurrent -> KinoComposeTokens.StrokeSpecular
+            else -> KinoComposeTokens.StrokeHairline
+        },
+        animationSpec = tween(130),
+        label = "epPickerCardBorder",
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow,
+        animationSpec = tween(130),
+        label = "epPickerCardBg",
+    )
+    val cardShape = RoundedCornerShape(12.dp)
 
-    Box(
+    val metaKey = "${site?.key.orEmpty()}|${video.id.orEmpty()}|$lineName|${episode.name}|$episodeNumber"
+    var episodeMeta by remember(metaKey) {
+        mutableStateOf(EpisodePickerMetaCache.get(metaKey))
+    }
+
+    DisposableEffect(activity, metaKey) {
+        var cancelled = false
+        val existing = EpisodePickerMetaCache.get(metaKey)
+        if (existing != null) {
+            episodeMeta = existing
+        } else if (site != null) {
+            try {
+                KinoArtworkRuntime.submitEpisodeLookup {
+                    if (cancelled) return@submitEpisodeLookup
+                    val resolved = TvEpisodeMetadata.resolve(
+                        activity,
+                        site,
+                        video,
+                        episode,
+                        scrapedEpisode,
+                    )
+                    if (!resolved.temporarilyUnavailable &&
+                        (resolved.stillUrl.isNotBlank() || resolved.overview.isNotBlank() || resolved.title.isNotBlank())
+                    ) {
+                        EpisodePickerMetaCache.put(metaKey, resolved)
+                    }
+                    activity.ui?.post {
+                        if (!cancelled) {
+                            episodeMeta = resolved
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        onDispose {
+            cancelled = true
+        }
+    }
+
+    val resolvedStillUrl = episodeMeta?.stillUrl?.takeIf { it.isNotBlank() } ?: fallbackStillUrl
+    val resolvedTitle = episodeMeta?.title?.takeIf { it.isNotBlank() } ?: fallbackTitle
+    val resolvedOverview = episodeMeta?.overview?.trim().orEmpty()
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -346,10 +473,14 @@ private fun EpisodeGridCell(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(if (focused) 1.5.dp else 1.dp, stroke, RoundedCornerShape(12.dp))
-            .onFocusChanged { focused = it.isFocused }
+            .clip(cardShape)
+            .background(cardBg, cardShape)
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = borderColor,
+                shape = cardShape,
+            )
+            .onFocusChanged { focused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -366,20 +497,104 @@ private fun EpisodeGridCell(
             ) {
                 TvFocusSound.onConfirmKey(activity)
                 onClick()
-            }
-            .padding(horizontal = 10.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+            },
     ) {
-        BasicText(
-            text = if (isCurrent) "● $label" else label,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(
-                color = textColor,
-                fontSize = 14.sp,
-                fontWeight = if (focused || isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                textAlign = TextAlign.Center,
-            ),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(KinoComposeTokens.BgElevated),
+        ) {
+            if (resolvedStillUrl.isNotBlank()) {
+                KinoPosterImage(
+                    activity = activity,
+                    url = resolvedStillUrl,
+                    targetWidthPx = 420,
+                    targetHeightPx = 236,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.55f to Color.Transparent,
+                                1.0f to Color(0xB804060A),
+                            ),
+                        ),
+                    ),
+            )
+            // Top-left episode number pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xB8080A10))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            ) {
+                BasicText(
+                    text = episodeBadge,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    ),
+                )
+            }
+            // Top-right current playing pill
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xE0F5C518))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    BasicText(
+                        text = "正在播放",
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0A0A0A),
+                        ),
+                    )
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            BasicText(
+                text = resolvedTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                    color = Color.White,
+                ),
+            )
+            if (resolvedOverview.isNotBlank()) {
+                BasicText(
+                    text = resolvedOverview,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = KinoComposeTokens.TextSecondary,
+                    ),
+                )
+            }
+        }
     }
 }

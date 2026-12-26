@@ -707,17 +707,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         if (first == null && orderedActions.isNotEmpty()) first = orderedActions[0]
         if (first != null) {
             first.requestFocus()
-            if (first is Button && useLiquidGlassButtons()) {
-                applyLiquidButtonState(first, true)
-            }
             val initialTarget = first
             TvDialogFocusCoordinator.ensureDialogInitialFocus(this, initialTarget)
             initialTarget.post {
                 if (isShowing && currentFocus == null) {
                     initialTarget.requestFocus()
-                    if (initialTarget is Button && useLiquidGlassButtons()) {
-                        applyLiquidButtonState(initialTarget, true)
-                    }
                 }
             }
         } else {

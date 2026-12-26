@@ -45,7 +45,7 @@ internal object TvNativeEpisodeSheet {
             a.showControls(false)
         }
 
-        val dlg = TvRemoteDialog(a).apply {
+        val dlg = TvRemoteDialog(a as KinoAppHost).apply {
             diagName = "tv-episode-sheet"
             onDispatchDpadKey = null
         }
@@ -180,7 +180,7 @@ internal object TvNativeEpisodeSheet {
 
         var currentPage = 0
         var totalPages = 1
-        var activeOrdered = IntArray(0)
+        var activeOrdered: List<Int> = emptyList()
         var activeScraped: TvSeriesScraper.ScrapedLine? = null
         var firstFocusTarget: View? = null
 
@@ -189,8 +189,9 @@ internal object TvNativeEpisodeSheet {
                 return a.playbackControls!!.episodeIndex()
             }
             if (bookmark != null && bookmark.line == line.name) {
-                val idx = line.episodes.indexOfFirst { it.name == bookmark.episode || it.url == bookmark.episodeUrl }
+                val idx = line.episodes.indexOfFirst { it.name == bookmark.episode }
                 if (idx >= 0) return idx
+                if (bookmark.index in line.episodes.indices) return bookmark.index
             }
             return -1
         }
@@ -306,7 +307,7 @@ internal object TvNativeEpisodeSheet {
                     val ep = line.episodes[rawIdx]
                     val sc = activeScraped?.episodes?.getOrNull(rawIdx)
                     val epNumLabel =
-                        sc?.displayLabel?.takeIf { it.isNotBlank() }
+                        sc?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
                             ?: ep.name?.trim()?.takeIf { it.isNotBlank() }
                             ?: "第${pos + 1}集"
                     val isPlaying = rawIdx == playingRawIdx
@@ -331,7 +332,7 @@ internal object TvNativeEpisodeSheet {
                                 PlaybackControls.markSleepTimerInPlaceSwitch()
                                 a.changeEpisode(site, video, line, ep, 0)
                             } else {
-                                a.play(site, video, line, ep, 0)
+                                if (site != null) a.startPlaybackEpisode(site, video, line, ep) else a.openPlayer(site, video, ep)
                             }
                         }
                         // Seamless edge paging on DPAD Left / Right

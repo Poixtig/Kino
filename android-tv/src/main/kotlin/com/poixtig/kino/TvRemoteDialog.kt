@@ -57,6 +57,7 @@ internal open class TvRemoteDialog : Dialog {
         val keyInterceptor = onDispatchDpadKey
         if (host.isTvMode() && keyInterceptor != null) {
             if (keyInterceptor.invoke(event)) {
+                window?.decorView?.postInvalidateOnAnimation()
                 return true
             }
         }

@@ -465,57 +465,81 @@ internal fun KinoComposePlayerHudOverlay(
                     onUserInteraction = chromeCallbacks.onUserInteraction,
                 )
 
-                // Row 3: Action Toolbar Pills (Deterministic Solid White Fill Focus)
+                // Row 3: Pure Circular Vector Icon Toolbar + Right-Aligned Focused Function Label
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
-                    LazyRow(
-                        state = toolbarListState,
+                    val focusedItem = if (chrome.activeZone == HUD_ZONE_TOOLBAR) {
+                        chrome.toolbarItems.getOrNull(chrome.activeToolbarIndex)
+                    } else {
+                        null
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        itemsIndexed(
-                            items = chrome.toolbarItems,
-                            key = { _, item -> item.key },
-                        ) { idx, item ->
-                            val isActivePill = chrome.activeZone == HUD_ZONE_TOOLBAR && idx == chrome.activeToolbarIndex
-                            TvObsidianFocusSurface(
-                                onClick = {
-                                    chromeCallbacks.onUserInteraction()
-                                    chromeCallbacks.onToolbarAction(item.key)
-                                },
-                                deterministicFocus = isActivePill,
-                                invertOnFocus = true,
-                                cornerRadius = 999.dp,
-                                restColor = if (item.active) Color(0x22FFFFFF) else Color(0x14FFFFFF),
-                                restStroke = Color(0x16FFFFFF),
-                                focusScale = 1.045f,
-                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                                onFocused = chromeCallbacks.onUserInteraction,
-                            ) { focused ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (item.active) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.5.dp)
-                                                .clip(CircleShape)
-                                                .background(if (focused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+                        LazyRow(
+                            state = toolbarListState,
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                        ) {
+                            itemsIndexed(
+                                items = chrome.toolbarItems,
+                                key = { _, item -> item.key },
+                            ) { idx, item ->
+                                val isActiveBtn = chrome.activeZone == HUD_ZONE_TOOLBAR && idx == chrome.activeToolbarIndex
+                                TvObsidianFocusSurface(
+                                    onClick = {
+                                        chromeCallbacks.onUserInteraction()
+                                        chromeCallbacks.onToolbarAction(item.key)
+                                    },
+                                    modifier = Modifier.size(44.dp),
+                                    deterministicFocus = isActiveBtn,
+                                    invertOnFocus = true,
+                                    cornerRadius = 999.dp,
+                                    restColor = if (item.active) Color(0x28FFFFFF) else Color(0x16FFFFFF),
+                                    restStroke = if (item.active) Color(0x45FFFFFF) else Color(0x1EFFFFFF),
+                                    focusScale = 1.08f,
+                                    contentPadding = PaddingValues(0.dp),
+                                    contentAlignment = Alignment.Center,
+                                    onFocused = chromeCallbacks.onUserInteraction,
+                                ) { focused ->
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ComposePlayerToolbarVectorIcon(
+                                            key = item.key,
+                                            isPlaying = chrome.isPlaying,
+                                            tint = if (focused) Color(0xFF0A0B0F) else Color(0xF0F1F5FF),
+                                            modifier = Modifier.size(20.dp),
                                         )
+                                        if (item.active && item.key != "play-pause") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomCenter)
+                                                    .padding(bottom = 5.dp)
+                                                    .size(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (focused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+                                            )
+                                        }
                                     }
-                                    BasicText(
-                                        text = item.label,
-                                        maxLines = 1,
-                                        style = TextStyle(
-                                            fontSize = 13.5.sp,
-                                            fontWeight = if (focused || item.active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (focused) Color(0xFF0A0B0F) else Color(0xDDEEF4FF),
-                                            fontFeatureSettings = "tnum",
-                                        ),
-                                    )
                                 }
                             }
+                        }
+
+                        if (focusedItem != null) {
+                            BasicText(
+                                text = focusedItem.label,
+                                maxLines = 1,
+                                style = TextStyle(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xEBFFFFFF),
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
                         }
                     }
                 }
@@ -959,6 +983,234 @@ internal fun KinoComposePlayerHudOverlay(
                         color = KinoComposeTokens.TextMuted,
                     ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposePlayerToolbarVectorIcon(
+    key: String,
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = (w * 0.095f).coerceAtLeast(1.8f)
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (key) {
+            "play-pause" -> {
+                if (isPlaying) {
+                    val barW = w * 0.22f
+                    val barH = h * 0.68f
+                    val top = (h - barH) * 0.5f
+                    val r = CornerRadius(barW * 0.35f, barW * 0.35f)
+                    drawRoundRect(tint, Offset(w * 0.22f, top), Size(barW, barH), r)
+                    drawRoundRect(tint, Offset(w * 0.56f, top), Size(barW, barH), r)
+                } else {
+                    val p = Path().apply {
+                        moveTo(w * 0.28f, h * 0.16f)
+                        lineTo(w * 0.82f, h * 0.50f)
+                        lineTo(w * 0.28f, h * 0.84f)
+                        close()
+                    }
+                    drawPath(p, color = tint)
+                }
+            }
+            "next-episode" -> {
+                val p = Path().apply {
+                    moveTo(w * 0.18f, h * 0.20f)
+                    lineTo(w * 0.64f, h * 0.50f)
+                    lineTo(w * 0.18f, h * 0.80f)
+                    close()
+                }
+                drawPath(p, color = tint)
+                drawLine(tint, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), sw * 1.25f, StrokeCap.Round)
+            }
+            "episodes" -> {
+                drawLine(tint, Offset(w * 0.16f, h * 0.24f), Offset(w * 0.84f, h * 0.24f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.16f, h * 0.50f), Offset(w * 0.84f, h * 0.50f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.16f, h * 0.76f), Offset(w * 0.54f, h * 0.76f), sw, StrokeCap.Round)
+                val p = Path().apply {
+                    moveTo(w * 0.66f, h * 0.64f)
+                    lineTo(w * 0.88f, h * 0.76f)
+                    lineTo(w * 0.66f, h * 0.88f)
+                    close()
+                }
+                drawPath(p, color = tint)
+            }
+            "lines" -> {
+                val top = Path().apply {
+                    moveTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.86f, h * 0.34f)
+                    lineTo(w * 0.50f, h * 0.54f)
+                    lineTo(w * 0.14f, h * 0.34f)
+                    close()
+                }
+                drawPath(top, color = tint, style = stroke)
+                val mid = Path().apply {
+                    moveTo(w * 0.14f, h * 0.54f)
+                    lineTo(w * 0.50f, h * 0.72f)
+                    lineTo(w * 0.86f, h * 0.54f)
+                }
+                drawPath(mid, color = tint, style = stroke)
+                val bot = Path().apply {
+                    moveTo(w * 0.14f, h * 0.72f)
+                    lineTo(w * 0.50f, h * 0.90f)
+                    lineTo(w * 0.86f, h * 0.72f)
+                }
+                drawPath(bot, color = tint, style = stroke)
+            }
+            "subtitles" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.10f, h * 0.20f),
+                    size = Size(w * 0.80f, h * 0.60f),
+                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.24f, h * 0.52f), Offset(w * 0.54f, h * 0.52f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.64f, h * 0.52f), Offset(w * 0.76f, h * 0.52f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.24f, h * 0.66f), Offset(w * 0.40f, h * 0.66f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.66f), Offset(w * 0.76f, h * 0.66f), sw, StrokeCap.Round)
+            }
+            "audio-tracks" -> {
+                val speaker = Path().apply {
+                    moveTo(w * 0.14f, h * 0.38f)
+                    lineTo(w * 0.34f, h * 0.38f)
+                    lineTo(w * 0.56f, h * 0.20f)
+                    lineTo(w * 0.56f, h * 0.80f)
+                    lineTo(w * 0.34f, h * 0.62f)
+                    lineTo(w * 0.14f, h * 0.62f)
+                    close()
+                }
+                drawPath(speaker, color = tint, style = stroke)
+                drawArc(
+                    color = tint,
+                    startAngle = -45f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.54f, h * 0.30f),
+                    size = Size(w * 0.24f, h * 0.40f),
+                    style = stroke,
+                )
+                drawArc(
+                    color = tint,
+                    startAngle = -48f,
+                    sweepAngle = 96f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.62f, h * 0.18f),
+                    size = Size(w * 0.30f, h * 0.64f),
+                    style = stroke,
+                )
+            }
+            "danmaku" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.10f, h * 0.16f),
+                    size = Size(w * 0.80f, h * 0.56f),
+                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.24f, h * 0.36f), Offset(w * 0.66f, h * 0.36f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.36f, h * 0.54f), Offset(w * 0.76f, h * 0.54f), sw, StrokeCap.Round)
+                val tail = Path().apply {
+                    moveTo(w * 0.32f, h * 0.72f)
+                    lineTo(w * 0.24f, h * 0.88f)
+                    lineTo(w * 0.48f, h * 0.72f)
+                }
+                drawPath(tail, color = tint, style = stroke)
+            }
+            "speed" -> {
+                drawArc(
+                    color = tint,
+                    startAngle = 150f,
+                    sweepAngle = 240f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.12f, h * 0.16f),
+                    size = Size(w * 0.76f, h * 0.76f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.50f, h * 0.58f), Offset(w * 0.72f, h * 0.34f), sw * 1.1f, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.58f))
+            }
+            "aspect" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.10f, h * 0.20f),
+                    size = Size(w * 0.80f, h * 0.60f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke,
+                )
+                // Inner corner expand brackets
+                drawLine(tint, Offset(w * 0.24f, h * 0.36f), Offset(w * 0.38f, h * 0.36f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.24f, h * 0.36f), Offset(w * 0.24f, h * 0.48f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.76f, h * 0.64f), Offset(w * 0.62f, h * 0.64f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.76f, h * 0.64f), Offset(w * 0.76f, h * 0.52f), sw, StrokeCap.Round)
+            }
+            "skip-intro-tool", "skip-outro-tool" -> {
+                val p1 = Path().apply {
+                    moveTo(w * 0.14f, h * 0.26f)
+                    lineTo(w * 0.44f, h * 0.50f)
+                    lineTo(w * 0.14f, h * 0.74f)
+                    close()
+                }
+                val p2 = Path().apply {
+                    moveTo(w * 0.46f, h * 0.26f)
+                    lineTo(w * 0.76f, h * 0.50f)
+                    lineTo(w * 0.46f, h * 0.74f)
+                    close()
+                }
+                drawPath(p1, color = tint)
+                drawPath(p2, color = tint)
+                val barX = if (key == "skip-intro-tool") w * 0.86f else w * 0.86f
+                drawLine(tint, Offset(barX, h * 0.24f), Offset(barX, h * 0.76f), sw * 1.15f, StrokeCap.Round)
+            }
+            "decoder" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.24f, h * 0.24f),
+                    size = Size(w * 0.52f, h * 0.52f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke,
+                )
+                drawRect(tint, topLeft = Offset(w * 0.40f, h * 0.40f), size = Size(w * 0.20f, h * 0.20f))
+                // Pins
+                drawLine(tint, Offset(w * 0.38f, h * 0.10f), Offset(w * 0.38f, h * 0.22f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.62f, h * 0.10f), Offset(w * 0.62f, h * 0.22f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.78f), Offset(w * 0.38f, h * 0.90f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.62f, h * 0.78f), Offset(w * 0.62f, h * 0.90f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.10f, h * 0.38f), Offset(w * 0.22f, h * 0.38f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.10f, h * 0.62f), Offset(w * 0.22f, h * 0.62f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.78f, h * 0.38f), Offset(w * 0.90f, h * 0.38f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.78f, h * 0.62f), Offset(w * 0.90f, h * 0.62f), sw, StrokeCap.Round)
+            }
+            "sleep_timer" -> {
+                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.52f), style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.50f, h * 0.32f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.66f, h * 0.58f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.40f, h * 0.10f), Offset(w * 0.60f, h * 0.10f), sw, StrokeCap.Round)
+            }
+            "epg" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.18f),
+                    size = Size(w * 0.76f, h * 0.64f),
+                    cornerRadius = CornerRadius(w * 0.12f, w * 0.12f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.26f, h * 0.38f), Offset(w * 0.74f, h * 0.38f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.26f, h * 0.54f), Offset(w * 0.62f, h * 0.54f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.26f, h * 0.68f), Offset(w * 0.50f, h * 0.68f), sw, StrokeCap.Round)
+            }
+            else -> {
+                // "more" or fallback: three crisp dots
+                val r = w * 0.095f
+                drawCircle(tint, radius = r, center = Offset(w * 0.22f, h * 0.50f))
+                drawCircle(tint, radius = r, center = Offset(w * 0.50f, h * 0.50f))
+                drawCircle(tint, radius = r, center = Offset(w * 0.78f, h * 0.50f))
             }
         }
     }
@@ -1476,7 +1728,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
                 if (down) {
                     callbacks.onUserInteraction()
                     if (zone == HUD_ZONE_TOOLBAR) {
-                        _chromeState.update { it.copy(activeZone = HUD_ZONE_TIMELINE) }
+                        _chromeState.update { it.copy(activeZone = HUD_ZONE_TIMELINE) }; composeView?.postInvalidateOnAnimation()
                     }
                 }
                 true
@@ -1501,7 +1753,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
                     if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
                         val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
                         if (cur > 0) {
-                            _chromeState.update { it.copy(activeToolbarIndex = cur - 1) }
+                            _chromeState.update { it.copy(activeToolbarIndex = cur - 1) }; composeView?.postInvalidateOnAnimation()
                         }
                     } else if (!c.isLive) {
                         callbacks.onSeekStep(-1)
@@ -1515,7 +1767,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
                     if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
                         val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
                         if (cur < items.lastIndex) {
-                            _chromeState.update { it.copy(activeToolbarIndex = cur + 1) }
+                            _chromeState.update { it.copy(activeToolbarIndex = cur + 1) }; composeView?.postInvalidateOnAnimation()
                         }
                     } else if (!c.isLive) {
                         callbacks.onSeekStep(1)

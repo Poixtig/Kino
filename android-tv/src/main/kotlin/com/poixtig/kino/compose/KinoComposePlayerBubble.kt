@@ -5,7 +5,6 @@ package com.poixtig.kino.compose
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
-import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -32,33 +31,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshots.Snapshot
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.PlayerBubble
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvRemoteDialog
+import com.poixtig.kino.core.KinoAppHost
+import kotlinx.coroutines.delay
 
 /**
- * Pure Jetpack Compose TV in-player menu overlay replacing [PlayerBubble] native View popups
- * across episodes, lines/quality, speed, audio tracks, subtitles, decoder, skip tools, and more.
- *
- * Uses a deterministic native [KeyEvent] index state machine via [TvRemoteDialog.onDispatchDpadKey]
- * so every playback menu highlights the active item on Frame 0 and responds on the very first DPAD
- * press regardless of Android 14 Dialog Touch Mode.
+ * Pure Jetpack Compose TV in-player menu overlay using native Compose TV focus
+ * (matching [KinoComposeScrapeModal]) so every single short DPAD tap moves focus
+ * immediately on Android 14 TV without dialog redraw throttling.
  */
 internal object KinoComposePlayerBubble {
 
@@ -82,7 +81,6 @@ internal object KinoComposePlayerBubble {
         dlg.diagName = "player-bubble:$resolvedTitle"
 
         var actionInvoked = false
-        var backInvoked = false
         var focusToken: TvDialogFocusCoordinator.Token? = null
 
         val selectableIndices = rows.indices.filter { !rows[it].header }
@@ -95,7 +93,6 @@ internal object KinoComposePlayerBubble {
                 if (checkedIdx >= 0) checkedIdx else selectableIndices.firstOrNull() ?: 0
             }
         }
-        val activeRowFlow = MutableStateFlow(initialRowIdx)
 
         fun triggerRow(rowIdx: Int) {
             val target = rows.getOrNull(rowIdx) ?: return
@@ -105,67 +102,15 @@ internal object KinoComposePlayerBubble {
             action?.accept(target.actionIndex)
         }
 
-        fun closeWithBack() {
-            backInvoked = true
-            if (dlg.isShowing) dlg.dismiss()
-        }
-
-        dlg.onDispatchDpadKey = { ev ->
-            when (ev.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
-                        val pos = selectableIndices.indexOf(activeRowFlow.value).let { if (it < 0) 0 else it }
-                        if (pos > 0) {
-                            activeRowFlow.value = selectableIndices[pos - 1]
-                            Snapshot.sendApplyNotifications()
-                        } else {
-                            TvFocusSound.onBoundaryHit(a)
-                        }
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
-                        val pos = selectableIndices.indexOf(activeRowFlow.value).let { if (it < 0) 0 else it }
-                        if (pos < selectableIndices.lastIndex) {
-                            activeRowFlow.value = selectableIndices[pos + 1]
-                            Snapshot.sendApplyNotifications()
-                        } else {
-                            TvFocusSound.onBoundaryHit(a)
-                        }
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
-                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                        triggerRow(activeRowFlow.value)
-                    }
-                    true
-                }
-                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                    if (ev.action == KeyEvent.ACTION_UP) {
-                        closeWithBack()
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
-            val curActiveRow by activeRowFlow.collectAsState()
             PlayerBubbleOverlayContent(
                 activity = a,
                 title = resolvedTitle,
                 statusBanner = statusBanner?.trim().orEmpty(),
                 message = message?.trim().orEmpty(),
                 rows = rows,
-                activeRowIdx = curActiveRow,
-                onSelectRow = { idx ->
-                    activeRowFlow.value = idx
-                    triggerRow(idx)
-                },
+                initialRowIdx = initialRowIdx,
+                onSelectRow = { idx -> triggerRow(idx) },
             )
         }
 
@@ -179,6 +124,7 @@ internal object KinoComposePlayerBubble {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        KinoComposeHostBridge.attachToDialog(a.asActivity(), dlg, cv)
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
@@ -188,10 +134,16 @@ internal object KinoComposePlayerBubble {
                 WindowManager.LayoutParams.MATCH_PARENT,
             )
         }
+        dlg.onWindowFocusGained = {
+            cv.post { cv.getChildAt(0)?.requestFocus() }
+        }
+        dlg.setOnShowListener {
+            cv.post { cv.getChildAt(0)?.requestFocus() }
+        }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
             closed?.run()
-            if (!actionInvoked && backInvoked) {
+            if (!actionInvoked) {
                 onCancelBack?.run()
             }
         }
@@ -208,29 +160,18 @@ private fun PlayerBubbleOverlayContent(
     statusBanner: String,
     message: String,
     rows: List<PlayerBubble.Row>,
-    activeRowIdx: Int,
+    initialRowIdx: Int,
     onSelectRow: (Int) -> Unit,
 ) {
     val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (activeRowIdx - 2).coerceAtLeast(0),
+        initialFirstVisibleItemIndex = (initialRowIdx - 2).coerceAtLeast(0),
     )
+    val initialFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(activeRowIdx, rows.size) {
-        if (rows.isEmpty() || activeRowIdx !in rows.indices) return@LaunchedEffect
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val isComfortablyVisible = visible.any {
-            it.index == activeRowIdx &&
-                it.offset >= 0 &&
-                it.offset + it.size <= listState.layoutInfo.viewportEndOffset
-        }
-        if (!isComfortablyVisible) {
-            val firstVis = visible.firstOrNull()?.index ?: 0
-            val target = if (activeRowIdx < firstVis) {
-                (activeRowIdx - 1).coerceAtLeast(0)
-            } else {
-                (activeRowIdx - 3).coerceAtLeast(0)
-            }
-            runCatching { listState.scrollToItem(target) }
+    LaunchedEffect(rows.size, initialRowIdx) {
+        if (rows.isNotEmpty() && initialRowIdx in rows.indices) {
+            delay(40)
+            runCatching { initialFocusRequester.requestFocus() }
         }
     }
 
@@ -332,9 +273,9 @@ private fun PlayerBubbleOverlayContent(
                     } else {
                         PlayerBubbleOptionRow(
                             activity = activity,
-                            label = row.label.removePrefix("✓").trim(),
+                            label = row.label.trimStart('✓', '●', '•', ' '),
                             checked = row.checked,
-                            isActive = index == activeRowIdx,
+                            focusRequester = if (index == initialRowIdx) initialFocusRequester else null,
                             onClick = { onSelectRow(index) },
                         )
                     }
@@ -349,23 +290,30 @@ private fun PlayerBubbleOptionRow(
     activity: KinoAppHost,
     label: String,
     checked: Boolean,
-    isActive: Boolean,
+    focusRequester: FocusRequester?,
     onClick: () -> Unit,
 ) {
+    var isFocused by remember { mutableStateOf(false) }
     val bg = when {
-        isActive -> Color.White
+        isFocused -> Color.White
         checked -> Color(0x1EFFFFFF)
         else -> Color(0x12FFFFFF)
     }
-    val textColor = if (isActive) Color(0xFF0A0B0F) else Color(0xE6EEF4FF)
-    val borderColor = if (isActive) Color.White else Color(0x14FFFFFF)
+    val textColor = if (isFocused) Color(0xFF0A0B0F) else Color(0xE6EEF4FF)
+    val borderColor = if (isFocused) Color.White else Color(0x14FFFFFF)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(if (isActive) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .border(if (isFocused) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
+            .tvConfirmKey(onClick = {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
+            })
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -382,7 +330,7 @@ private fun PlayerBubbleOptionRow(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (isActive) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+                    .background(if (isFocused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
             )
         }
         BasicText(
@@ -392,7 +340,7 @@ private fun PlayerBubbleOptionRow(
             style = TextStyle(
                 color = textColor,
                 fontSize = 15.sp,
-                fontWeight = if (isActive || checked) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (isFocused || checked) FontWeight.Bold else FontWeight.Normal,
                 lineHeight = 20.sp,
             ),
             modifier = Modifier.weight(1f),
@@ -401,7 +349,7 @@ private fun PlayerBubbleOptionRow(
             BasicText(
                 text = "✓",
                 style = TextStyle(
-                    color = if (isActive) Color(0xFF0A0B0F) else Color(0xFF93C5FD),
+                    color = if (isFocused) Color(0xFF0A0B0F) else Color(0xFF93C5FD),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

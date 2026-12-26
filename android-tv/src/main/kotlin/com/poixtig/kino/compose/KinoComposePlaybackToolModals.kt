@@ -131,6 +131,7 @@ internal object KinoComposePlaybackToolModals {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
+        KinoComposeHostBridge.attachToDialog(a.asActivity(), dlg, composeView)
         dlg.setContentView(composeView)
         dlg.onWindowFocusGained = {
             composeView.post {
@@ -1432,9 +1433,10 @@ internal object KinoComposePlaybackToolModals {
                         .background(if (showFocused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
                 )
             }
+            val cleanTitle = title.trimStart('●', '•', '✓', ' ')
             Column(modifier = Modifier.weight(1f)) {
                 BasicText(
-                    text = title,
+                    text = cleanTitle.ifEmpty { title },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(

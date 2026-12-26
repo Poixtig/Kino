@@ -595,6 +595,10 @@ object TvDetailHost {
             return
         }
         val safeLine = initialLine.coerceIn(0, video.lines.size - 1)
+        if (a.isTvDevice()) {
+            TvNativeEpisodeSheet.show(a, site, video, safeLine, onDismiss)
+            return
+        }
         val targetLine = video.lines[safeLine]
         val epCount = targetLine?.episodes?.size ?: 0
         val safePage = EpisodeSelection.boundPage(initialPage, epCount)

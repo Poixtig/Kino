@@ -4,6 +4,7 @@ package com.poixtig.kino.compose
 
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -111,6 +112,9 @@ internal object KinoComposeSettingsScreen {
         if (!isActiveOn(a)) return
         val view = activeViewRef?.get() ?: return
         view.post {
+            if (!isActiveOn(a)) return@post
+            view.requestFocus()
+            (view as? ViewGroup)?.getChildAt(0)?.requestFocus()
             activeRefreshFn?.invoke(null)
             AppLog.i("TvFocusDiag", "settings_focus_restored inTouch=${view.isInTouchMode}")
         }

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.AppLog
 import com.poixtig.kino.core.KinoAppHost
 
 internal data class KinoComposePlayerToolbarItem(
@@ -1662,6 +1663,24 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
         if (c.hasAltLines) add("switch_line")
         add("decoder")
         if (c.showLogQr) add("log_qr")
+    }
+
+    fun onActivityWindowFocusGained() {
+        val cv = composeView ?: return
+        if (!cv.isAttachedToWindow || cv.visibility != View.VISIBLE) return
+        val c = _chromeState.value
+        if (c.miniMode) return
+        if (!c.showError && (!c.controlsVisible || c.progressOnlyMode)) return
+        cv.post {
+            if (!cv.isAttachedToWindow || cv.visibility != View.VISIBLE) return@post
+            cv.requestFocus()
+            cv.getChildAt(0)?.requestFocus()
+            focusTokenCounter++
+            _chromeState.update { prev ->
+                prev.copy(focusRequestToken = focusTokenCounter)
+            }
+            AppLog.i("TvFocusDiag", "player_hud_focus_restored zone=${_chromeState.value.activeZone} idx=${_chromeState.value.activeToolbarIndex}")
+        }
     }
 
     fun isInteractiveHudActive(): Boolean {

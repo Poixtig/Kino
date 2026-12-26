@@ -77,6 +77,7 @@ internal class KinoComposeDetailBridge(
     fun notifyWindowFocusGained() {
         val cv = composeView ?: return
         cv.post {
+            cv.requestFocus()
             cv.getChildAt(0)?.requestFocus()
             windowFocusTick.update { it + 1 }
         }

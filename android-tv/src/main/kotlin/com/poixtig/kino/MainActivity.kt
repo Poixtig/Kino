@@ -1984,6 +1984,9 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             AppLog.i("TvFocusDiag", "activity_focus_gained inTouch=$inTouch")
             com.poixtig.kino.compose.KinoComposeSettingsScreen.onActivityWindowFocusGained(this)
             com.poixtig.kino.compose.KinoComposeDetailBridge.onActivityWindowFocusGained(this)
+            if (player != null) {
+                playerChrome?.composeHudBridge?.onActivityWindowFocusGained()
+            }
         }
         SourceController.onActivityFocusChanged(this, focus)
     }

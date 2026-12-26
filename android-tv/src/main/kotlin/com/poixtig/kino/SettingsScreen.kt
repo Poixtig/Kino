@@ -962,47 +962,19 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
             )
         }
-        fun makeActionBtn(label: String, isPrimary: Boolean, onClick: () -> Unit): android.widget.Button {
-            return android.widget.Button(a).apply {
-                text = label
-                isAllCaps = false
-                textSize = 14f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
-                gravity = android.view.Gravity.CENTER
-                minHeight = a.dp(44f)
-                minimumHeight = a.dp(44f)
-                setPadding(a.dp(16f), a.dp(10f), a.dp(16f), a.dp(10f))
-                UiCompat.setDefaultFocusHighlightEnabled(this, false)
-                fun updateStyle(focused: Boolean) {
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = a.dp(99f).toFloat()
-                        when {
-                            focused -> {
-                                setColor(0xFFF8FAFC.toInt())
-                                setStroke(kotlin.math.max(2, a.dp(2f)), 0xFFFFFFFF.toInt())
-                            }
-                            isPrimary -> {
-                                setColor(0x38FFFFFF)
-                                setStroke(kotlin.math.max(1, a.dp(1f)), 0x66FFFFFF)
-                            }
-                            else -> {
-                                setColor(0x1EFFFFFF)
-                                setStroke(kotlin.math.max(1, a.dp(1f)), 0x33FFFFFF)
-                            }
-                        }
-                    }
-                    setTextColor(if (focused) 0xFF0A0D14.toInt() else 0xFFF1F5F9.toInt())
-                }
-                updateStyle(false)
-                setOnFocusChangeListener { _, focused -> updateStyle(focused) }
-                setOnClickListener { onClick() }
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    0,
-                    a.dp(44f),
-                    1f,
-                )
+        if (logScroll.id == View.NO_ID) logScroll.id = View.generateViewId()
+        fun makeActionBtn(label: String, isPrimary: Boolean, onClick: () -> Unit): android.widget.Button =
+            TvNativeDialogKit.createPillButton(
+                a = a,
+                label = label,
+                selected = false,
+                primary = isPrimary,
+                textSizeSp = 14.5f,
+                onClick = onClick,
+            ).apply {
+                id = View.generateViewId()
+                layoutParams = android.widget.LinearLayout.LayoutParams(0, a.dp(44f), 1f)
             }
-        }
 
         val exportBtn = makeActionBtn("扫码导出", true) {
             dlg.dismiss()
@@ -1016,6 +988,14 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val closeBtn = makeActionBtn("关闭", false) {
             dlg.dismiss()
         }
+        exportBtn.nextFocusRightId = clearBtn.id
+        clearBtn.nextFocusLeftId = exportBtn.id
+        clearBtn.nextFocusRightId = closeBtn.id
+        closeBtn.nextFocusLeftId = clearBtn.id
+        exportBtn.nextFocusUpId = logScroll.id
+        clearBtn.nextFocusUpId = logScroll.id
+        closeBtn.nextFocusUpId = logScroll.id
+        logScroll.nextFocusDownId = exportBtn.id
         (clearBtn.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
             marginStart = a.dp(14f)
             marginEnd = a.dp(14f)

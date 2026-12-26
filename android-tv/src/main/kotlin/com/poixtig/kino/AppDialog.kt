@@ -58,43 +58,25 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     private fun useLiquidGlassButtons(): Boolean =
         !a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
 
-    private fun liquidButtonBg(focused: Boolean, selected: Boolean, isListRow: Boolean = false): GradientDrawable {
-        val radius = a.dpPx(if (isListRow) 14f else 99f).toFloat()
-        return GradientDrawable().apply {
-            cornerRadius = radius
-            setColor(
-                when {
-                    focused -> 0xFFFFFFFF.toInt()
-                    selected -> 0x28FFFFFF
-                    else -> 0x18FFFFFF
-                }
-            )
-            setStroke(
-                max(1, a.dpPx(if (focused) 2f else 1f)),
-                if (focused) 0xFFFFFFFF.toInt() else 0x26FFFFFF
-            )
-        }
-    }
-
-    private fun applyLiquidButtonState(button: Button, focused: Boolean) {
-        val selected = button.isSelected
-        val isListRow = (button.tag as? String)?.startsWith("dialog-option:") == true
-        button.elevation = 0f
-        button.stateListAnimator = null
-        button.background = liquidButtonBg(focused, selected, isListRow)
-        button.setTextColor(if (focused) 0xFF0A0B0F.toInt() else 0xFFF2F5FA.toInt())
-        button.setTypeface(null, if (focused || selected) Typeface.BOLD else Typeface.NORMAL)
-        button.animate().cancel()
-        button.scaleX = 1.0f
-        button.scaleY = 1.0f
-    }
-
     fun style(button: Button) {
         button.elevation = 0f
+        button.stateListAnimator = null
+        button.scaleX = 1.0f
+        button.scaleY = 1.0f
         if (useLiquidGlassButtons()) {
+            val selected = button.isSelected
+            val isListRow = (button.tag as? String)?.startsWith("dialog-option:") == true
             UiCompat.setDefaultFocusHighlightEnabled(button, false)
-            applyLiquidButtonState(button, button.isFocused)
-            button.setOnFocusChangeListener { _, focused -> applyLiquidButtonState(button, focused) }
+            button.background = TvNativeDialogKit.createFocusDrawable(
+                a = a,
+                radiusDp = if (isListRow) 14f else 99f,
+                selected = selected,
+            )
+            button.setTextColor(TvNativeDialogKit.createFocusTextColors())
+            button.setTypeface(null, if (button.isFocused || selected) Typeface.BOLD else Typeface.NORMAL)
+            button.setOnFocusChangeListener { _, focused ->
+                button.setTypeface(null, if (focused || button.isSelected) Typeface.BOLD else Typeface.NORMAL)
+            }
             return
         }
         val restColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED

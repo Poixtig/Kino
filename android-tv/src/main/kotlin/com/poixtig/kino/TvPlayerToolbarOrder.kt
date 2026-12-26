@@ -42,14 +42,10 @@ internal object TvPlayerToolbarOrder {
             KEY_NEXT_EPISODE,
             KEY_EPISODES,
             KEY_LINES,
-            KEY_SUBTITLES,
             KEY_AUDIO_TRACKS,
-            KEY_DANMAKU,
+            KEY_SUBTITLES,
             KEY_SPEED,
-            KEY_ASPECT,
-            KEY_SKIP_INTRO,
-            KEY_DECODER,
-            KEY_SLEEP_TIMER,
+            KEY_DANMAKU,
             KEY_MORE
         )
 
@@ -77,9 +73,6 @@ internal object TvPlayerToolbarOrder {
             KEY_LINES,
             KEY_EPG,
             KEY_NEXT_EPISODE,
-            KEY_ASPECT,
-            KEY_DECODER,
-            KEY_SLEEP_TIMER,
             KEY_MORE
         )
 

@@ -144,6 +144,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         owner.dialogOpen = true
         owner.hideButtonTooltip(true)
         hideControls?.let { ui.removeCallbacks(it) }
+        playerChrome?.syncComposeChromeState()
         return true
     }
 
@@ -152,6 +153,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         if (owner.activeDialog === dlg) {
             owner.activeDialog = null
             owner.dialogOpen = false
+            playerChrome?.syncComposeChromeState()
             scheduleHide()
             if (controlsVisible) owner.restoreToolbarFocusAfterSubmenu()
         }

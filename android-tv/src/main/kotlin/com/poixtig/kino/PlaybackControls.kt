@@ -1119,6 +1119,7 @@ public class PlaybackControls internal constructor(
         dialogOpen = true
         hideButtonTooltip(true)
         a.hideControls?.let { a.ui.removeCallbacks(it) }
+        a.playerChrome?.syncComposeChromeState()
         val holder = arrayOfNulls<Dialog>(1)
         holder[0] =
             PlayerBubble.showStructured(

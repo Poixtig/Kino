@@ -99,6 +99,7 @@ internal const val HUD_ZONE_ERROR = 2
 internal data class KinoComposePlayerChromeState(
     val controlsVisible: Boolean = false,
     val progressOnlyMode: Boolean = false,
+    val dialogOpen: Boolean = false,
     val miniMode: Boolean = false,
     val isPlaying: Boolean = false,
     val isPrepared: Boolean = false,
@@ -118,6 +119,8 @@ internal data class KinoComposePlayerChromeState(
     val bufferedMs: Int = 0,
     val elapsedText: String = "00:00",
     val totalText: String = "--:--",
+    val remainingText: String = "",
+    val endsAtText: String = "",
     val showSlimProgress: Boolean = false,
     val showMinimalPause: Boolean = false,
     val showSpinner: Boolean = false,
@@ -241,33 +244,33 @@ internal fun KinoComposePlayerHudOverlay(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Subtle Top/Bottom Scrims when full controls are visible
+        // 1. Cinema Multi-Stop Top/Bottom Scrims (hidden when submenu dialog is open)
         AnimatedVisibility(
-            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode,
+            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode && !chrome.dialogOpen,
             enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(160)),
+            exit = fadeOut(tween(140)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(186.dp)
+                        .height(196.dp)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xCC000000), Color(0x5E000000), Color.Transparent),
+                                listOf(Color(0xC2000000), Color(0x4A000000), Color.Transparent),
                             ),
                         ),
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(242.dp)
+                        .height(288.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0x66000000), Color(0xDC000000)),
+                                listOf(Color.Transparent, Color(0x36000000), Color(0xA805070B), Color(0xEB05070B)),
                             ),
                         ),
                 )
@@ -329,135 +332,144 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 3. Minimal Top Header Bar (Clean ClearLogo Left + Wall Clock Right)
+        // 3. Editorial Top Cinema Header (Left: ClearLogo + Episode & Official Spec Badges | Right: Minimalist Wall Clock)
         AnimatedVisibility(
-            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode,
+            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode && !chrome.dialogOpen,
             enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(150)),
+            exit = fadeOut(tween(130)),
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 44.dp, vertical = 28.dp),
+                .padding(horizontal = 52.dp, vertical = 30.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                KinoClearLogoTitle(
-                    activity = activity,
-                    logoUrl = chrome.clearLogoUrl,
-                    fallbackTitle = chrome.title.ifBlank { "正在播放" },
-                    compact = false,
-                    maxLogoHeight = 48.dp,
-                    maxLogoWidth = 320.dp,
-                    modifier = Modifier.widthIn(max = 440.dp),
-                )
-
                 Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (chrome.wallClock.isNotBlank()) {
-                        BasicText(
-                            text = chrome.wallClock,
-                            style = TextStyle(
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFAFFFFFF),
-                                fontFeatureSettings = "tnum",
-                            ),
-                        )
-                    }
-                    if (chrome.sleepHudLabel.isNotBlank()) {
-                        BasicText(
-                            text = chrome.sleepHudLabel,
-                            style = TextStyle(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xCCFFFFFF),
-                                fontFeatureSettings = "tnum",
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-
-        // 4. Bottom Control Dock: (1) Episode Left + Video/Audio Badges Right -> (2) Seekbar -> (3) Action Pills
-        AnimatedVisibility(
-            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.showError,
-            enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(140)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 44.dp, vertical = 24.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Row 1 (right above progress bar): Left = Current Episode, Right = Official Video & Audio Spec Badges
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val leftLabel = chrome.episodeTag.ifBlank { chrome.title }
+                    KinoClearLogoTitle(
+                        activity = activity,
+                        logoUrl = chrome.clearLogoUrl,
+                        fallbackTitle = chrome.title.ifBlank { "正在播放" },
+                        compact = false,
+                        maxLogoHeight = 46.dp,
+                        maxLogoWidth = 300.dp,
+                        modifier = Modifier.widthIn(max = 460.dp),
+                    )
                     Row(
-                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (leftLabel.isNotBlank()) {
+                        val epMeta = chrome.episodeTag.ifBlank { "" }
+                        if (epMeta.isNotBlank()) {
                             BasicText(
-                                text = leftLabel,
+                                text = epMeta,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xF2FFFFFF),
                                     fontFeatureSettings = "tnum",
                                 ),
                             )
                         }
-                        if (chrome.siteLineCaption.isNotBlank() && !chrome.progressOnlyMode) {
+                        if (chrome.siteLineCaption.isNotBlank()) {
                             BasicText(
-                                text = "· ${chrome.siteLineCaption}",
+                                text = if (epMeta.isNotBlank()) "·  ${chrome.siteLineCaption}" else chrome.siteLineCaption,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xB8DCE3F0),
+                                    color = Color(0xA8DCE3F0),
                                 ),
                             )
                         }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        chrome.badges.take(6).forEach { badgeToken ->
-                            KinoComposeOfficialSpecBadge(
-                                activity = activity,
-                                token = badgeToken,
-                                heightDp = 20.dp,
-                            )
-                        }
-                        if (chrome.resolutionLabel.isNotBlank() && chrome.badges.isEmpty()) {
+                        if (chrome.badges.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                chrome.badges.take(5).forEach { badgeToken ->
+                                    KinoComposeOfficialSpecBadge(
+                                        activity = activity,
+                                        token = badgeToken,
+                                        heightDp = 18.dp,
+                                    )
+                                }
+                            }
+                        } else if (chrome.resolutionLabel.isNotBlank()) {
                             BasicText(
                                 text = chrome.resolutionLabel,
-                                style = KinoComposeTokens.TabularCaption,
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xB8DCE3F0),
+                                    fontFeatureSettings = "tnum",
+                                ),
                             )
                         }
                     }
                 }
 
-                // Row 2: Cinema Timeline + Tabular Time Row
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (chrome.wallClock.isNotBlank()) {
+                        BasicText(
+                            text = chrome.wallClock,
+                            style = TextStyle(
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xF5FFFFFF),
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
+                    if (chrome.sleepHudLabel.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x22FFFFFF))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            BasicText(
+                                text = chrome.sleepHudLabel,
+                                style = TextStyle(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xE0F1F5F9),
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Apple TV+ / Infuse 8 Cinema Bottom Dock: Expanding Seekbar + Floating Obsidian Liquid-Glass Pill Bar
+        AnimatedVisibility(
+            visible = !chrome.miniMode && chrome.controlsVisible && !chrome.showError && !chrome.dialogOpen,
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(120)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 52.dp, vertical = 26.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // Row 1: Centerpiece Cinema Seekbar + Tabular Elapsed / Remaining / Ends-At Time Row
                 ComposePlayerTimelineRow(
                     chrome = chrome,
                     timelineFocusRequester = timelineFocusRequester,
@@ -467,61 +479,71 @@ internal fun KinoComposePlayerHudOverlay(
                     onUserInteraction = chromeCallbacks.onUserInteraction,
                 )
 
-                // Row 3: Pure Circular Vector Icon Toolbar + Right-Aligned Focused Function Label
+                // Row 2: Floating Obsidian Liquid-Glass Pill Dock (Icon + Crisp Short Chinese Label)
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
-                    val focusedItem = if (chrome.activeZone == HUD_ZONE_TOOLBAR) {
-                        chrome.toolbarItems.getOrNull(chrome.activeToolbarIndex)
-                    } else {
-                        null
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xBA0B0F17))
+                            .border(0.8.dp, Color(0x26FFFFFF), RoundedCornerShape(22.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                     ) {
                         LazyRow(
                             state = toolbarListState,
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             itemsIndexed(
                                 items = chrome.toolbarItems,
                                 key = { _, item -> item.key },
                             ) { idx, item ->
                                 val isActiveBtn = chrome.activeZone == HUD_ZONE_TOOLBAR && idx == chrome.activeToolbarIndex
+                                val isPrimaryAnchor = item.key == "play-pause"
                                 TvObsidianFocusSurface(
                                     onClick = {
                                         chromeCallbacks.onUserInteraction()
                                         chromeCallbacks.onToolbarAction(item.key)
                                     },
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.height(40.dp),
                                     deterministicFocus = isActiveBtn,
                                     invertOnFocus = true,
                                     cornerRadius = 999.dp,
-                                    restColor = if (item.active) Color(0x28FFFFFF) else Color(0x16FFFFFF),
-                                    restStroke = if (item.active) Color(0x45FFFFFF) else Color(0x1EFFFFFF),
-                                    focusScale = 1.08f,
-                                    contentPadding = PaddingValues(0.dp),
+                                    restColor = when {
+                                        item.active && !isPrimaryAnchor -> Color(0x24FFFFFF)
+                                        isPrimaryAnchor -> Color(0x1CFFFFFF)
+                                        else -> Color.Transparent
+                                    },
+                                    restStroke = Color.Transparent,
+                                    focusScale = 1.04f,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                     contentAlignment = Alignment.Center,
                                     onFocused = chromeCallbacks.onUserInteraction,
                                 ) { focused ->
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         ComposePlayerToolbarVectorIcon(
                                             key = item.key,
                                             isPlaying = chrome.isPlaying,
-                                            tint = if (focused) Color(0xFF0A0B0F) else Color(0xF0F1F5FF),
-                                            modifier = Modifier.size(20.dp),
+                                            tint = if (focused) Color(0xFF0A0B0F) else Color(0xF2F5F7FA),
+                                            modifier = Modifier.size(18.dp),
                                         )
-                                        if (item.active && item.key != "play-pause") {
+                                        BasicText(
+                                            text = item.label,
+                                            maxLines = 1,
+                                            style = TextStyle(
+                                                fontSize = 13.sp,
+                                                fontWeight = if (focused || isPrimaryAnchor || item.active) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (focused) Color(0xFF0A0B0F) else Color(0xE8F1F5F9),
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                        )
+                                        if (item.active && !isPrimaryAnchor) {
                                             Box(
                                                 modifier = Modifier
-                                                    .align(Alignment.BottomCenter)
-                                                    .padding(bottom = 5.dp)
-                                                    .size(4.dp)
+                                                    .size(4.5.dp)
                                                     .clip(CircleShape)
                                                     .background(if (focused) Color(0xFF0A0B0F) else Color(0xFFE2E8F0)),
                                             )
@@ -529,19 +551,6 @@ internal fun KinoComposePlayerHudOverlay(
                                     }
                                 }
                             }
-                        }
-
-                        if (focusedItem != null) {
-                            BasicText(
-                                text = focusedItem.label,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xEBFFFFFF),
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
                         }
                     }
                 }
@@ -1283,8 +1292,84 @@ private fun ComposePlayerTimelineRow(
                 },
             )
             .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
+        // Floating Scrub-Time Glass Capsule (visible when focused on timeline or scrubbing)
+        if (!chrome.isLive && (focused || chrome.progressOnlyMode)) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xE80D1118))
+                        .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    BasicText(
+                        text = if (chrome.isPlaying) "${chrome.elapsedText}  ·  左右快进快退" else "${chrome.elapsedText}  ·  已暂停",
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xF5FFFFFF),
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Expanding Cinema Track (4.5dp resting -> 8dp focused/scrubbing + glowing Pearl thumb)
+        val expanded = focused || chrome.progressOnlyMode
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (expanded) 22.dp else 12.dp),
+        ) {
+            val barH = if (expanded) 7.5.dp.toPx() else 4.2.dp.toPx()
+            val cy = size.height * 0.5f
+            val top = cy - barH * 0.5f
+            val radius = CornerRadius(barH * 0.5f, barH * 0.5f)
+            // Translucent glass track
+            drawRoundRect(
+                color = if (expanded) Color(0x4AFFFFFF) else Color(0x32FFFFFF),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, barH),
+                cornerRadius = radius,
+            )
+            // Buffered segment
+            if (bufferedFrac > 0f) {
+                drawRoundRect(
+                    color = Color(0x5AFFFFFF),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width * bufferedFrac, barH),
+                    cornerRadius = radius,
+                )
+            }
+            // Active played segment
+            if (progressFrac > 0f) {
+                drawRoundRect(
+                    color = Color(0xFFF8FAFC),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width * progressFrac, barH),
+                    cornerRadius = radius,
+                )
+            }
+            // Glowing Pearl thumb when focused or scrubbing
+            if (expanded && !chrome.isLive) {
+                val thumbX = (size.width * progressFrac).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
+                drawCircle(
+                    color = Color(0x2EFFFFFF),
+                    radius = 11.dp.toPx(),
+                    center = Offset(thumbX, cy),
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 7.dp.toPx(),
+                    center = Offset(thumbX, cy),
+                )
+            }
+        }
+
+        // Apple TV+ Tabular Time Row BELOW the track: Elapsed Left | -Remaining · Ends At Right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1294,76 +1379,40 @@ private fun ComposePlayerTimelineRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (chrome.isPlaying) Color(0xFFFFFFFF) else Color(0x88FFFFFF)),
-                )
+                if (chrome.isLive) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF4444)),
+                    )
+                }
                 BasicText(
-                    text = if (chrome.isLive) "直播" else chrome.elapsedText,
+                    text = if (chrome.isLive) "直播中" else chrome.elapsedText,
                     style = TextStyle(
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xF5FFFFFF),
+                        color = Color(0xF2FFFFFF),
                         fontFeatureSettings = "tnum",
                     ),
                 )
             }
+            val rightMeta = if (chrome.isLive) {
+                "实时信号"
+            } else if (chrome.remainingText.isNotBlank() && chrome.endsAtText.isNotBlank()) {
+                "${chrome.remainingText}   ·   ${chrome.endsAtText}"
+            } else {
+                chrome.totalText
+            }
             BasicText(
-                text = if (chrome.isLive) "实时信号" else chrome.totalText,
+                text = rightMeta,
                 style = TextStyle(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xB8FFFFFF),
+                    color = Color(0xB8DCE3F0),
                     fontFeatureSettings = "tnum",
                 ),
             )
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (focused) 16.dp else 10.dp),
-        ) {
-            val barH = if (focused) 6.dp.toPx() else 3.5.dp.toPx()
-            val cy = size.height * 0.5f
-            val top = cy - barH * 0.5f
-            val radius = CornerRadius(barH * 0.5f, barH * 0.5f)
-            // Track background
-            drawRoundRect(
-                color = if (focused) Color(0x52FFFFFF) else Color(0x30FFFFFF),
-                topLeft = Offset(0f, top),
-                size = Size(size.width, barH),
-                cornerRadius = radius,
-            )
-            // Buffered segment
-            if (bufferedFrac > 0f) {
-                drawRoundRect(
-                    color = Color(0x58FFFFFF),
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width * bufferedFrac, barH),
-                    cornerRadius = radius,
-                )
-            }
-            // Active progress segment
-            if (progressFrac > 0f) {
-                drawRoundRect(
-                    color = KinoComposeTokens.FocusFillPearl,
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width * progressFrac, barH),
-                    cornerRadius = radius,
-                )
-            }
-            // Pearl focus thumb
-            if (focused && !chrome.isLive) {
-                val thumbX = (size.width * progressFrac).coerceIn(6.dp.toPx(), size.width - 6.dp.toPx())
-                drawCircle(
-                    color = Color.White,
-                    radius = 5.5.dp.toPx(),
-                    center = Offset(thumbX, cy),
-                )
-            }
         }
     }
 }

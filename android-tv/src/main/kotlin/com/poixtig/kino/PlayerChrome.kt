@@ -1965,10 +1965,22 @@ internal class PlayerChrome @JvmOverloads constructor(
         val toolbarItems = buildComposeToolbarItems(controls)
         val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"
 
+        val remMs = if (!isLiveStream && dur > 0) (dur - pos).coerceAtLeast(0) else 0
+        val remainingStr = if (!isLiveStream && dur > 0) "-${MainActivity.formatTime(remMs)}" else ""
+        val endsAtStr = if (!isLiveStream && dur > 0) {
+            runCatching {
+                val endMillis = System.currentTimeMillis() + remMs.toLong()
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                "预计 ${fmt.format(java.util.Date(endMillis))} 结束"
+            }.getOrDefault("")
+        } else {
+            ""
+        }
         composeHudBridge.updateChromeState { prev ->
             prev.copy(
                 controlsVisible = a.controlsVisible,
                 progressOnlyMode = progressOnlyMode,
+                dialogOpen = controls?.dialogOpen == true,
                 miniMode = a.miniMode,
                 isPlaying = a.playing,
                 isPrepared = a.prepared,
@@ -1988,6 +2000,8 @@ internal class PlayerChrome @JvmOverloads constructor(
                 bufferedMs = buffered,
                 elapsedText = elapsedStr,
                 totalText = totalStr,
+                remainingText = remainingStr,
+                endsAtText = endsAtStr,
                 showSlimProgress = showSlim,
                 showMinimalPause = showMinimalPause,
                 showSpinner = showSpinner,
@@ -2011,7 +2025,15 @@ internal class PlayerChrome @JvmOverloads constructor(
     ): List<com.poixtig.kino.compose.KinoComposePlayerToolbarItem> {
         if (controls == null) return emptyList()
         val savedOrder = a.prefs?.let { TvPlayerToolbarOrder.saved(it, isLiveStream) }
-        val keys = TvPlayerToolbarOrder.resolveOrder(savedOrder, true, isLiveStream)
+        val baseKeys = TvPlayerToolbarOrder.resolveOrder(savedOrder, true, isLiveStream)
+        val keys = if (lastSleepHudText.isNotBlank() && !baseKeys.contains(TvPlayerToolbarOrder.KEY_SLEEP_TIMER)) {
+            val m = baseKeys.toMutableList()
+            val moreIdx = m.indexOf(TvPlayerToolbarOrder.KEY_MORE)
+            if (moreIdx >= 0) m.add(moreIdx, TvPlayerToolbarOrder.KEY_SLEEP_TIMER) else m.add(TvPlayerToolbarOrder.KEY_SLEEP_TIMER)
+            m
+        } else {
+            baseKeys
+        }
         val out = ArrayList<com.poixtig.kino.compose.KinoComposePlayerToolbarItem>(keys.size)
         for (key in keys) {
             val btn = controls.buttons[key] ?: continue
@@ -2020,11 +2042,11 @@ internal class PlayerChrome @JvmOverloads constructor(
                 TvPlayerToolbarOrder.KEY_PLAY_PAUSE -> if (a.playing) "暂停" else "播放"
                 TvPlayerToolbarOrder.KEY_NEXT_EPISODE -> if (isLiveStream) "下台" else "下一集"
                 TvPlayerToolbarOrder.KEY_EPISODES -> if (isLiveStream) "频道" else "选集"
-                TvPlayerToolbarOrder.KEY_LINES -> if (isLiveStream) "线路" else "线路/画质"
+                TvPlayerToolbarOrder.KEY_LINES -> "线路"
                 TvPlayerToolbarOrder.KEY_DANMAKU -> "弹幕"
                 TvPlayerToolbarOrder.KEY_SPEED -> {
                     val spd = com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed
-                    if (kotlin.math.abs(spd - 1f) > 0.01f) "${String.format("%.2g", spd)}x" else "倍速"
+                    if (kotlin.math.abs(spd - 1f) > 0.01f) "${String.format("%.2g", spd)}×" else "倍速"
                 }
                 TvPlayerToolbarOrder.KEY_ASPECT -> "画面比例"
                 TvPlayerToolbarOrder.KEY_EPG -> "节目单"

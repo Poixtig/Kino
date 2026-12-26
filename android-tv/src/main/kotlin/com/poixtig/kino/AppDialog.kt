@@ -203,28 +203,6 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
 
     @Suppress("DEPRECATION")
     override fun show() {
-        if (a.isTvMode() && spec.view == null) {
-            setOnCancelListener(spec.cancel)
-            if (!NetdiskQrBubble.isBubblePopupShowing()) {
-                AccountPanel.setTvOverlaySuspended(a, true)
-            }
-            focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null)
-            com.poixtig.kino.compose.KinoComposeSystemToolModals.attachStandardAppDialog(this)
-            super.show()
-            a.setActiveAppDialog(this)
-            if (!securityDialog) activeNonSecurityDialogRef = this
-            window?.let { w ->
-                w.setBackgroundDrawableResource(android.R.color.transparent)
-                w.setLayout(
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.MATCH_PARENT,
-                )
-                w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                w.decorView.systemUiVisibility = 5894
-                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-            }
-            return
-        }
         val panel = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
         panel.tag = "app-dialog"
         panel.minimumWidth = 0
@@ -278,8 +256,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             for (i in labels.indices) {
                 val index = i
                 val checked = i == spec.selected
+                val cleanLabel = labels[i].orEmpty().trimStart('●', '•', '✓', ' ')
                 val item = a.makeHostButton(
-                    (if (checked) "✓  " else "") + labels[i].orEmpty(),
+                    (if (checked) "●  " else "") + cleanLabel,
                     "dialog-option:$i"
                 ) {
                     dismiss()

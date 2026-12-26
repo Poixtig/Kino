@@ -3,17 +3,13 @@
 package com.poixtig.kino
 
 import android.app.Dialog
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
-import android.text.Layout
 import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
@@ -21,14 +17,11 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.util.regex.Pattern
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
-/** Custom anchored controls; no platform alert/list chrome. */
+/** Native Android View right-docked playback menu drawer with instant TV DPAD focus. */
 internal object PlayerBubble {
-    private val RX_CHECKMARK_PREFIX: Pattern = Pattern.compile("^✓\\s*")
     private val TV_MEDIUM_TYPEFACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val TV_REGULAR_TYPEFACE: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
 
@@ -55,6 +48,36 @@ internal object PlayerBubble {
         }
     }
 
+    private fun rowBackground(a: com.poixtig.kino.core.KinoAppHost, focused: Boolean, checked: Boolean): GradientDrawable {
+        val radius = a.dpPx(14f).toFloat()
+        return GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(
+                when {
+                    focused -> 0xFFFFFFFF.toInt()
+                    checked -> 0x26FFFFFF
+                    else -> 0x16FFFFFF
+                }
+            )
+            setStroke(
+                max(1, a.dpPx(if (focused) 2f else 1f)),
+                if (focused) 0xFFFFFFFF.toInt() else 0x22FFFFFF
+            )
+        }
+    }
+
+    private fun styleOptionButton(
+        a: com.poixtig.kino.core.KinoAppHost,
+        btn: Button,
+        checked: Boolean,
+        focused: Boolean,
+    ) {
+        btn.background = rowBackground(a, focused, checked)
+        btn.setTextColor(if (focused) 0xFF0A0B0F.toInt() else 0xF0EEF4FF.toInt())
+        btn.typeface = if (focused || checked) TV_MEDIUM_TYPEFACE else TV_REGULAR_TYPEFACE
+        btn.elevation = 0f
+    }
+
     @JvmStatic
     @JvmOverloads
     fun show(
@@ -72,7 +95,7 @@ internal object PlayerBubble {
         val rows = ArrayList<Row>(safeLabels.size)
         for (i in safeLabels.indices) {
             val raw = safeLabels[i]
-            val checked = (i == selected) || raw.startsWith("✓")
+            val checked = (i == selected) || raw.startsWith("✓") || raw.startsWith("●")
             rows.add(Row.item(i, raw, checked))
         }
         return showStructured(
@@ -95,16 +118,212 @@ internal object PlayerBubble {
         onCancelBack: Runnable?
     ): Dialog {
         val safeRows = rows ?: emptyList()
-        return com.poixtig.kino.compose.KinoComposePlayerBubble.showStructured(
-            a = a,
-            title = title,
-            statusBanner = statusBanner,
-            rows = safeRows,
-            initialFocusActionIndex = initialFocusActionIndex,
-            action = action,
-            closed = closed,
-            message = message,
-            onCancelBack = onCancelBack,
-        )
+        val ctx = a.asActivity()
+        val resolvedTitle = title?.trim().orEmpty().ifEmpty { "播放菜单" }
+        val dlg = TvRemoteDialog(ctx).apply {
+            diagName = "player-bubble:$resolvedTitle"
+            onDispatchDpadKey = null
+        }
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setCancelable(true)
+        dlg.setCanceledOnTouchOutside(true)
+
+        var actionInvoked = false
+        var focusToken: TvDialogFocusCoordinator.Token? = null
+
+        val panelW = min(a.dpPx(440f), max(a.dpPx(320f), (a.hostWindowWidth() * 0.42f).toInt()))
+        val panelMaxH = max(a.dpPx(260f), (a.hostWindowHeight() * 0.84f).toInt())
+
+        val root = FrameLayout(ctx).apply {
+            setBackgroundColor(0x66000000)
+            setOnClickListener {
+                if (dlg.isShowing) dlg.dismiss()
+            }
+        }
+
+        val panel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            background = GradientDrawable().apply {
+                setColor(0xF010141D.toInt())
+                cornerRadius = a.dpPx(22f).toFloat()
+                setStroke(max(1, a.dpPx(1.2f)), 0x38FFFFFF)
+            }
+            setPadding(a.dpPx(20f), a.dpPx(18f), a.dpPx(20f), a.dpPx(18f))
+        }
+
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleTv = TextView(ctx).apply {
+            text = resolvedTitle
+            textSize = 19f
+            setTextColor(0xFFFFFFFF.toInt())
+            typeface = TV_MEDIUM_TYPEFACE
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val hintTv = TextView(ctx).apply {
+            text = "返回关闭"
+            textSize = 12f
+            setTextColor(0x99CBD5E1.toInt())
+        }
+        headerRow.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(hintTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(headerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = a.dpPx(10f)
+        })
+
+        val cleanBanner = statusBanner?.trim().orEmpty()
+        if (cleanBanner.isNotEmpty()) {
+            val bannerTv = TextView(ctx).apply {
+                text = cleanBanner
+                textSize = 12.5f
+                setTextColor(0xFFD8E4F8.toInt())
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                background = GradientDrawable().apply {
+                    setColor(0x20FFFFFF)
+                    cornerRadius = a.dpPx(10f).toFloat()
+                }
+                setPadding(a.dpPx(12f), a.dpPx(8f), a.dpPx(12f), a.dpPx(8f))
+            }
+            panel.addView(bannerTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = a.dpPx(10f)
+            })
+        }
+
+        val cleanMsg = message?.trim().orEmpty()
+        if (cleanMsg.isNotEmpty()) {
+            val msgTv = TextView(ctx).apply {
+                text = cleanMsg
+                textSize = 12.5f
+                setTextColor(0xB8CBD5E1.toInt())
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            panel.addView(msgTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = a.dpPx(10f)
+            })
+        }
+
+        val scroll = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            isFocusable = false
+            clipToPadding = false
+        }
+        val listCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dpPx(2f), a.dpPx(4f), a.dpPx(2f), a.dpPx(6f))
+        }
+
+        var preferredFocusBtn: Button? = null
+        var firstCheckedBtn: Button? = null
+        var firstBtn: Button? = null
+
+        for (i in safeRows.indices) {
+            val row = safeRows[i]
+            if (row.header) {
+                val hTv = TextView(ctx).apply {
+                    text = row.label
+                    textSize = 12f
+                    setTextColor(0x99CBD5E1.toInt())
+                    typeface = TV_MEDIUM_TYPEFACE
+                    setPadding(a.dpPx(4f), if (i == 0) a.dpPx(2f) else a.dpPx(10f), a.dpPx(4f), a.dpPx(4f))
+                }
+                listCol.addView(hTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                val cleanLabel = row.label.trimStart('✓', '●', '•', ' ')
+                val displayLabel = if (row.checked) "●  $cleanLabel" else cleanLabel
+                val btn = Button(ctx).apply {
+                    text = displayLabel
+                    isAllCaps = false
+                    textSize = 15f
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    isFocusable = true
+                    isFocusableInTouchMode = false
+                    stateListAnimator = null
+                    UiCompat.setDefaultFocusHighlightEnabled(this, false)
+                    setPadding(a.dpPx(16f), a.dpPx(12f), a.dpPx(16f), a.dpPx(12f))
+                    styleOptionButton(a, this, row.checked, false)
+                    setOnFocusChangeListener { _, hasFocus ->
+                        styleOptionButton(a, this, row.checked, hasFocus)
+                    }
+                    setOnClickListener {
+                        TvFocusSound.onConfirmKey(a)
+                        actionInvoked = true
+                        if (dlg.isShowing) dlg.dismiss()
+                        action?.accept(row.actionIndex)
+                    }
+                }
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    bottomMargin = a.dpPx(8f)
+                }
+                listCol.addView(btn, lp)
+                if (firstBtn == null) firstBtn = btn
+                if (row.checked && firstCheckedBtn == null) firstCheckedBtn = btn
+                if (row.actionIndex == initialFocusActionIndex && preferredFocusBtn == null) {
+                    preferredFocusBtn = btn
+                }
+            }
+        }
+
+        scroll.addView(listCol, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val panelLp = FrameLayout.LayoutParams(panelW, panelMaxH).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            rightMargin = a.dpPx(32f)
+            topMargin = a.dpPx(24f)
+            bottomMargin = a.dpPx(24f)
+        }
+        root.addView(panel, panelLp)
+        dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val targetFocus = preferredFocusBtn ?: firstCheckedBtn ?: firstBtn
+        dlg.onWindowFocusGained = {
+            targetFocus?.let { target ->
+                if (!target.hasFocus() && dlg.currentFocus == null) {
+                    target.requestFocus()
+                }
+            }
+        }
+        dlg.setOnShowListener {
+            targetFocus?.let { target ->
+                target.post {
+                    target.requestFocus()
+                    scroll.requestChildFocus(target, target)
+                }
+            }
+        }
+        dlg.setOnDismissListener {
+            TvDialogFocusCoordinator.release(focusToken)
+            closed?.run()
+            if (!actionInvoked) {
+                onCancelBack?.run()
+            }
+        }
+
+        focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, "player-bubble")
+        dlg.show()
+        dlg.window?.let { w ->
+            w.decorView.tag = "app-dialog"
+            w.setBackgroundDrawable(ColorDrawable(0x00000000))
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (a.isTvMode()) {
+                @Suppress("DEPRECATION")
+                w.decorView.systemUiVisibility = 5894
+            }
+        }
+        return dlg
     }
 }

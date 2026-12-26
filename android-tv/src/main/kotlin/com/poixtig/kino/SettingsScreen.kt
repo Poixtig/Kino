@@ -873,19 +873,6 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val rawText = AppLog.dump()
         val displayText = if (rawText.isEmpty()) "当前运行正常，暂无异常或告警记录。" else rawText
         val lineCount = if (rawText.isEmpty()) 0 else rawText.count { it == '\n' } + 1
-        if (a.isTvDevice()) {
-            com.poixtig.kino.compose.KinoComposeSystemToolModals.showRuntimeLogDialog(
-                a = a,
-                displayText = displayText,
-                lineCount = lineCount,
-                onExportQr = { CrashReportDialog.showRuntimeLogQrDialog(a) },
-                onClear = {
-                    AppLog.clear()
-                    a.toast("已清空运行日志")
-                },
-            )
-            return
-        }
         val anchor = a.currentFocus
 
         val dlg = TvRemoteDialog(a.asActivity())

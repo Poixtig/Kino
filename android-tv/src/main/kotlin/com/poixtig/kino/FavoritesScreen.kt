@@ -197,7 +197,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
     private fun promptDisambiguateCandidates(
         store: TvMultiSourceStore,
         library: ConfigLibrary,
-        candidates: List<TvMultiSourceStore.Candidate>,
+        candidates: List<TvMultiSourceStore.SiteResolution.Candidate>,
         entry: Favorites.Entry,
     ) {
         val labels = Array(candidates.size) { idx ->

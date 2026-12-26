@@ -1224,7 +1224,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "object KinoComposeDanmuSettingsModal" in danmu_modal
         and "object KinoComposeLiveChannelDrawer" in live_drawer
         and "object KinoComposeSkipAdjusterModal" in skip_modal
-        and "KinoComposePlayerBubble.showStructured(" in bubble_host
+        and "styleOptionButton(" in bubble_host
         and "KinoComposeDanmuSettingsModal.show(" in danmu_host
         and "KinoComposeLiveChannelDrawer.show(" in drawer_host
         and "KinoComposeSkipAdjusterModal.show(" in dialogs_host,
@@ -1300,7 +1300,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "KinoComposePlaybackToolModals.showDanmuSearch(" in read(kino_kt_dir / "TvDanmuSearchDialog.kt")
         and "KinoComposePlaybackToolModals.showToolbarOrder(" in read(kino_kt_dir / "TvToolbarOrderDialog.kt")
         and "KinoComposePlaybackToolModals.showFirstPlayGuide(" in read(kino_kt_dir / "TvFirstPlayGuideOverlay.kt")
-        and "KinoComposeSystemToolModals.attachStandardAppDialog(this)" in read(kino_kt_dir / "AppDialog.kt")
+        and "makeHostButton(" in read(kino_kt_dir / "AppDialog.kt")
         and "KinoComposeSystemToolModals.showNavCustomize(" in read(kino_kt_dir / "TvNavCustomizeDialog.kt")
         and "KinoComposeSystemToolModals.showTmdbSettings(" in read(kino_kt_dir / "KinoTmdbSettingsDialog.kt")
         and "KinoComposeSystemToolModals.showPrivacyPin(" in read(kino_kt_dir / "PrivacySpace.kt")

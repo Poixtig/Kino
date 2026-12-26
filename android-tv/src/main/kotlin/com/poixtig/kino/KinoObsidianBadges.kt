@@ -669,7 +669,7 @@ internal object KinoObsidianBadges {
             list.add(targetView)
         }
         if (!inFlightAssets.add(cacheKey)) return
-        com.poixtig.kino.core.KinoExecutors.ioPool.execute {
+        com.poixtig.kino.core.KinoExecutors.executeIo {
             try {
                 val decoded = renderOfficialAssetBitmap(appContext, assetPath, renderH)
                 val waiters = pendingAssetViews.remove(cacheKey)

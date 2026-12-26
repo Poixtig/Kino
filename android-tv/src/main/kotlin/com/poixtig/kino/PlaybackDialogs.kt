@@ -691,14 +691,127 @@ internal object PlaybackDialogs {
             showVideoSkipRecordsDialog(a, onChanged)
             return
         }
-        com.poixtig.kino.compose.KinoComposeSkipAdjusterModal.show(
+        var currentSec = a.getVideoSkipSeconds(site, video, intro).coerceIn(0, 600)
+        val capturedSec = PlaybackControls.captureSkipSecondsFromPlayback(intro, currentPlayerPosMs, currentPlayerDurMs)
+        val titleText = if (intro) "跳过片头设置" else "跳过片尾设置"
+        val unitDesc = if (intro) "片头跳过时长（仅当前影片生效）" else "片尾提前跳过时长（仅当前影片生效）"
+
+        fun formatSec(sec: Int): String {
+            if (sec <= 0) return "已关闭（0 秒）"
+            val m = sec / 60
+            val s = sec % 60
+            return if (m > 0) "${m}分${String.format("%02d", s)}秒（${sec}秒）" else "${sec}秒"
+        }
+
+        TvNativeDialogKit.showRightDrawer(
             a = a,
-            site = site,
-            video = video,
-            intro = intro,
-            currentPlayerPosMs = currentPlayerPosMs,
-            currentPlayerDurMs = currentPlayerDurMs,
-            onChanged = onChanged,
+            diagName = if (intro) "skip-intro-adjuster" else "skip-outro-adjuster",
+            title = titleText,
+            subtitle = unitDesc,
+            widthDp = 440f,
+            contentBuilder = { dlg, container ->
+                val statusView = TextView(a).apply {
+                    text = "当前设置：${formatSec(currentSec)}"
+                    textSize = 16f
+                    setTextColor(0xFFFFFFFF.toInt())
+                    setTypeface(null, Typeface.BOLD)
+                }
+                container.addView(
+                    statusView,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = a.dpPx(12f)
+                    },
+                )
+
+                fun applySec(nextSec: Int) {
+                    currentSec = nextSec.coerceIn(0, 600)
+                    a.setVideoSkipSeconds(site, video, intro, currentSec)
+                    statusView.text = "当前设置：${formatSec(currentSec)}"
+                    onChanged?.run()
+                }
+
+                val captureBtn = TvNativeDialogKit.createRowButton(
+                    a = a,
+                    label = if (capturedSec > 0) "设为当前播放位置（${formatSec(capturedSec)}）" else "按当前播放位置记录",
+                    selected = capturedSec > 0 && capturedSec == currentSec,
+                ) {
+                    if (capturedSec > 0) {
+                        applySec(capturedSec)
+                    } else {
+                        a.toast("当前位置暂不可用")
+                    }
+                }
+                container.addView(
+                    captureBtn,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = a.dpPx(10f)
+                    },
+                )
+
+                val stepRow = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    clipChildren = false
+                    clipToPadding = false
+                }
+                val steps = intArrayOf(-30, -5, 5, 30)
+                val stepLabels = arrayOf("-30秒", "-5秒", "+5秒", "+30秒")
+                for (i in steps.indices) {
+                    val delta = steps[i]
+                    val sb = TvNativeDialogKit.createPillButton(a, stepLabels[i], textSizeSp = 13.5f) {
+                        applySec(currentSec + delta)
+                    }
+                    stepRow.addView(
+                        sb,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (i > 0) leftMargin = a.dpPx(8f)
+                        },
+                    )
+                }
+                container.addView(
+                    stepRow,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = a.dpPx(10f)
+                    },
+                )
+
+                val presetRow = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    clipChildren = false
+                    clipToPadding = false
+                }
+                val presets = intArrayOf(60, 90, 120, 150)
+                for (i in presets.indices) {
+                    val sec = presets[i]
+                    val pb = TvNativeDialogKit.createPillButton(a, "${sec}秒", selected = currentSec == sec, textSizeSp = 13.5f) {
+                        applySec(sec)
+                    }
+                    presetRow.addView(
+                        pb,
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (i > 0) leftMargin = a.dpPx(8f)
+                        },
+                    )
+                }
+                container.addView(
+                    presetRow,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = a.dpPx(10f)
+                    },
+                )
+
+                val clearBtn = TvNativeDialogKit.createRowButton(a, "清除跳过设置（设为 0 秒）", selected = currentSec == 0) {
+                    applySec(0)
+                    if (dlg.isShowing) dlg.dismiss()
+                }
+                container.addView(
+                    clearBtn,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                )
+
+                captureBtn
+            },
         )
     }
 }

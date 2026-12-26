@@ -1547,10 +1547,6 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     fun message(e: Throwable?): String = SourceController.message(e)
 
     fun notice(s: String?) {
-        if (isTvDevice()) {
-            com.poixtig.kino.compose.KinoComposeAppRoot.showNotice(this, message = s)
-            return
-        }
         AppDialog.Builder(this).setMessage(s).setPositiveButton("知道了", null).show()
     }
 

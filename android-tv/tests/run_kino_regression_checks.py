@@ -1225,9 +1225,9 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "object KinoComposeLiveChannelDrawer" in live_drawer
         and "object KinoComposeSkipAdjusterModal" in skip_modal
         and "styleOptionButton(" in bubble_host
-        and "KinoComposeDanmuSettingsModal.show(" in danmu_host
+        and "TvNativeDialogKit.showRightDrawer(" in danmu_host
         and "KinoComposeLiveChannelDrawer.show(" in drawer_host
-        and "KinoComposeSkipAdjusterModal.show(" in dialogs_host,
+        and "TvNativeDialogKit.showRightDrawer(" in dialogs_host,
     )
     app_root = read(KOTLIN_KINO / "compose/KinoComposeAppRoot.kt")
     host_bridge = read(KOTLIN_KINO / "compose/KinoComposeHostBridge.kt")
@@ -1237,7 +1237,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         "object KinoComposeAppRoot" in app_root
         and "fun ensureInstalled(" in host_bridge
         and "KinoComposeAppRoot.ensureInstalled(" in main_act
-        and "KinoComposeAppRoot.showNotice(" in main_act,
+        and "AppDialog.Builder(this).setMessage(s)" in main_act,
     )
     sp_shell_kt = read(KOTLIN_KINO / "KinoSourcePickerShellController.kt")
     ep_meta_kt = read(KOTLIN_KINO / "TvEpisodeMetadata.kt")
@@ -1295,13 +1295,13 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "object KinoComposeUtilityModals" in util_tools_compose
         and "KinoComposeHistoryScreen.show(" in read(kino_kt_dir / "TvHistoryPage.kt")
         and "KinoComposePlaybackToolModals.showOnlineSubtitle(" in read(kino_kt_dir / "TvOnlineSubtitleDialog.kt")
-        and "KinoComposePlaybackToolModals.showSubtitleStyleDrawer(" in read(kino_kt_dir / "KinoPlaybackSubtitleStyleDrawer.kt")
-        and "KinoComposePlaybackToolModals.showVideoFilter(" in read(kino_kt_dir / "VideoFilterDialog.kt")
+        and "TvNativeDialogKit.showRightDrawer(" in read(kino_kt_dir / "KinoPlaybackSubtitleStyleDrawer.kt")
+        and "TvNativeDialogKit.showCenteredModal(" in read(kino_kt_dir / "VideoFilterDialog.kt")
         and "KinoComposePlaybackToolModals.showDanmuSearch(" in read(kino_kt_dir / "TvDanmuSearchDialog.kt")
-        and "KinoComposePlaybackToolModals.showToolbarOrder(" in read(kino_kt_dir / "TvToolbarOrderDialog.kt")
-        and "KinoComposePlaybackToolModals.showFirstPlayGuide(" in read(kino_kt_dir / "TvFirstPlayGuideOverlay.kt")
+        and "TvNativeDialogKit.showCenteredModal(" in read(kino_kt_dir / "TvToolbarOrderDialog.kt")
+        and "syncChapterUi(" in read(kino_kt_dir / "TvFirstPlayGuideOverlay.kt")
         and "makeHostButton(" in read(kino_kt_dir / "AppDialog.kt")
-        and "KinoComposeSystemToolModals.showNavCustomize(" in read(kino_kt_dir / "TvNavCustomizeDialog.kt")
+        and "TvNativeDialogKit.showCenteredModal(" in read(kino_kt_dir / "TvNavCustomizeDialog.kt")
         and "KinoComposeSystemToolModals.showTmdbSettings(" in read(kino_kt_dir / "KinoTmdbSettingsDialog.kt")
         and "KinoComposeSystemToolModals.showPrivacyPin(" in read(kino_kt_dir / "PrivacySpace.kt")
         and "KinoComposeUtilityModals.showSourceCheckProgress(" in read(kino_kt_dir / "TvSourceCheckDialog.kt")

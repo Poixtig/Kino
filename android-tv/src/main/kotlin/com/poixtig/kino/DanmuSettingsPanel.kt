@@ -362,10 +362,207 @@ object DanmuSettingsPanel {
         listener: OnConfigChangedListener?,
         afterDismiss: DialogInterface.OnDismissListener?,
     ): Dialog =
-        com.poixtig.kino.compose.KinoComposeDanmuSettingsModal.show(
-            ma = ma,
-            series = series,
-            listener = listener,
-            afterDismiss = afterDismiss,
-        )
+        run {
+            val ctx = ma.asActivity()
+            var cfg = loadConfig(ctx, isTv, series)
+            val fontPresets = if (isTv) TV_FONT_PRESETS else MOBILE_FONT_PRESETS
+
+            fun emitUpdate(next: DanmuConfig, saveEnabledFlag: Boolean = false) {
+                cfg = next
+                if (saveEnabledFlag) {
+                    setEnabled(ctx, series, next.enabled)
+                }
+                saveConfig(ctx, next, series.isEmpty())
+                listener?.onDanmuConfigChanged(next)
+            }
+
+            fun copyConfig(
+                enabled: Boolean = cfg.enabled,
+                opacity: Float = cfg.opacity,
+                displayArea: Float = cfg.displayArea,
+                fontSizeSp: Float = cfg.fontSizeSp,
+                speedMultiplier: Float = cfg.speedMultiplier,
+                showScroll: Boolean = cfg.showScroll,
+                showTop: Boolean = cfg.showTop,
+                showBottom: Boolean = cfg.showBottom,
+            ): DanmuConfig = DanmuConfig(
+                enabled,
+                cfg.serverUrls,
+                cfg.appId,
+                cfg.appSecret,
+                opacity,
+                displayArea,
+                fontSizeSp,
+                speedMultiplier,
+                cfg.timeOffsetMs,
+                showScroll,
+                showTop,
+                showBottom,
+                cfg.maxRows,
+                cfg.blockRules,
+                isTv,
+            )
+
+            var dialogRef: Dialog? = null
+            val dlg = TvNativeDialogKit.showRightDrawer(
+                a = ma,
+                diagName = "danmu-settings-drawer",
+                title = "弹幕设置",
+                subtitle = "方向键选择参数，立即生效",
+                widthDp = 450f,
+                maxScrollFraction = 0.62f,
+                contentBuilder = { _, container ->
+                    val refreshCallbacks = ArrayList<() -> Unit>()
+                    fun refreshAll() {
+                        for (cb in refreshCallbacks) cb()
+                    }
+
+                    val toggleBtn = TvNativeDialogKit.createRowButton(
+                        a = ma,
+                        label = if (cfg.enabled) "弹幕开关：已开启" else "弹幕开关：已关闭",
+                        selected = cfg.enabled,
+                    ) {
+                        val next = copyConfig(enabled = !cfg.enabled)
+                        emitUpdate(next, saveEnabledFlag = true)
+                        refreshAll()
+                    }
+                    refreshCallbacks.add {
+                        toggleBtn.text = if (cfg.enabled) "●  弹幕开关：已开启" else "弹幕开关：已关闭"
+                        toggleBtn.background = TvNativeDialogKit.createFocusDrawable(ma, 14f, selected = cfg.enabled)
+                    }
+                    container.addView(
+                        toggleBtn,
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = ma.dpPx(12f)
+                        },
+                    )
+
+                    fun addPillSection(
+                        sectionTitle: String,
+                        labels: Array<String>,
+                        isSelectedAt: (Int) -> Boolean,
+                        onPick: (Int) -> Unit,
+                    ) {
+                        container.addView(
+                            TextView(ctx).apply {
+                                text = sectionTitle
+                                textSize = 13f
+                                setTextColor(TvNativeDialogKit.MUTED_TEXT)
+                                setTypeface(null, Typeface.BOLD)
+                            },
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = ma.dpPx(6f)
+                            },
+                        )
+                        val row = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            clipChildren = false
+                            clipToPadding = false
+                        }
+                        val btns = ArrayList<android.widget.Button>(labels.size)
+                        for (i in labels.indices) {
+                            val b = TvNativeDialogKit.createPillButton(
+                                a = ma,
+                                label = labels[i],
+                                selected = isSelectedAt(i),
+                                textSizeSp = 12.5f,
+                            ) {
+                                onPick(i)
+                                refreshAll()
+                            }
+                            row.addView(
+                                b,
+                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    if (i > 0) leftMargin = ma.dpPx(6f)
+                                },
+                            )
+                            btns.add(b)
+                        }
+                        refreshCallbacks.add {
+                            for (i in btns.indices) {
+                                val sel = isSelectedAt(i)
+                                btns[i].background = TvNativeDialogKit.createFocusDrawable(ma, 99f, selected = sel)
+                                btns[i].setTypeface(null, if (sel || btns[i].isFocused) Typeface.BOLD else Typeface.NORMAL)
+                            }
+                        }
+                        container.addView(
+                            row,
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = ma.dpPx(12f)
+                            },
+                        )
+                    }
+
+                    addPillSection(
+                        "透明度",
+                        arrayOf("45%", "72%", "85%", "100%"),
+                        isSelectedAt = { i -> abs(cfg.opacity - OPACITY_PRESETS[i]) < 0.05f },
+                        onPick = { i -> emitUpdate(copyConfig(opacity = OPACITY_PRESETS[i])) },
+                    )
+                    addPillSection(
+                        "显示区域",
+                        AREA_PRESET_LABELS,
+                        isSelectedAt = { i -> abs(cfg.displayArea - AREA_OPTIONS[i]) < 0.04f },
+                        onPick = { i -> emitUpdate(copyConfig(displayArea = AREA_OPTIONS[i])) },
+                    )
+                    addPillSection(
+                        "字体大小",
+                        FONT_PRESET_LABELS,
+                        isSelectedAt = { i -> abs(cfg.fontSizeSp - fontPresets[i]) < 1.5f },
+                        onPick = { i -> emitUpdate(copyConfig(fontSizeSp = fontPresets[i])) },
+                    )
+                    addPillSection(
+                        "弹幕速度",
+                        SPEED_PRESET_LABELS,
+                        isSelectedAt = { i -> abs(cfg.speedMultiplier - SPEED_OPTIONS[i]) < 0.05f },
+                        onPick = { i -> emitUpdate(copyConfig(speedMultiplier = SPEED_OPTIONS[i])) },
+                    )
+                    addPillSection(
+                        "弹幕类型",
+                        arrayOf("滚动", "顶部", "底部"),
+                        isSelectedAt = { i ->
+                            when (i) {
+                                0 -> cfg.showScroll
+                                1 -> cfg.showTop
+                                else -> cfg.showBottom
+                            }
+                        },
+                        onPick = { i ->
+                            when (i) {
+                                0 -> emitUpdate(copyConfig(showScroll = !cfg.showScroll))
+                                1 -> emitUpdate(copyConfig(showTop = !cfg.showTop))
+                                else -> emitUpdate(copyConfig(showBottom = !cfg.showBottom))
+                            }
+                        },
+                    )
+
+                    val resetBtn = TvNativeDialogKit.createRowButton(ma, "恢复默认弹幕设置", selected = false) {
+                        val def = DanmuConfig.defaults(isTv)
+                        emitUpdate(
+                            copyConfig(
+                                opacity = def.opacity,
+                                displayArea = def.displayArea,
+                                fontSizeSp = def.fontSizeSp,
+                                speedMultiplier = def.speedMultiplier,
+                                showScroll = def.showScroll,
+                                showTop = def.showTop,
+                                showBottom = def.showBottom,
+                            ),
+                        )
+                        refreshAll()
+                    }
+                    container.addView(
+                        resetBtn,
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                    )
+                    toggleBtn
+                },
+                onDismiss = {
+                    afterDismiss?.onDismiss(dialogRef)
+                },
+            )
+            dialogRef = dlg
+            dlg
+        }
 }

@@ -215,15 +215,6 @@ internal class TvFirstPlayGuideOverlay(
     }
 
     fun showAnimated() {
-        if (a.isTvMode()) {
-            dismissed = true
-            visibility = GONE
-            markSeen(store)
-            com.poixtig.kino.compose.KinoComposePlaybackToolModals.showFirstPlayGuide(a) {
-                onDismissed?.run()
-            }
-            return
-        }
         dismissed = false
         markSeen(store)
         visibility = VISIBLE

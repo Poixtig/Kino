@@ -1966,7 +1966,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"
 
         val remMs = if (!isLiveStream && dur > 0) (dur - pos).coerceAtLeast(0) else 0
-        val remainingStr = if (!isLiveStream && dur > 0) "-${MainActivity.formatTime(remMs)}" else ""
+        val remainingStr = if (!isLiveStream && dur > 0) { val sec = remMs / 1000; val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60; if (h > 0) String.format(java.util.Locale.US, "-%d:%02d:%02d", h, m, s) else String.format(java.util.Locale.US, "-%02d:%02d", m, s) } else ""
         val endsAtStr = if (!isLiveStream && dur > 0) {
             runCatching {
                 val endMillis = System.currentTimeMillis() + remMs.toLong()

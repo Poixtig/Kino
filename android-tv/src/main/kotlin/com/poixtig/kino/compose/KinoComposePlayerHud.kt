@@ -347,10 +347,7 @@ internal fun KinoComposePlayerHudOverlay(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                Box(modifier = Modifier.weight(1f)) {
                     KinoClearLogoTitle(
                         activity = activity,
                         logoUrl = chrome.clearLogoUrl,
@@ -360,62 +357,6 @@ internal fun KinoComposePlayerHudOverlay(
                         maxLogoWidth = 300.dp,
                         modifier = Modifier.widthIn(max = 460.dp),
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        val epMeta = chrome.episodeTag.ifBlank { "" }
-                        if (epMeta.isNotBlank()) {
-                            BasicText(
-                                text = epMeta,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xF2FFFFFF),
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                        }
-                        if (chrome.siteLineCaption.isNotBlank()) {
-                            BasicText(
-                                text = if (epMeta.isNotBlank()) "·  ${chrome.siteLineCaption}" else chrome.siteLineCaption,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xA8DCE3F0),
-                                ),
-                            )
-                        }
-                        if (chrome.badges.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                chrome.badges.take(5).forEach { badgeToken ->
-                                    KinoComposeOfficialSpecBadge(
-                                        activity = activity,
-                                        token = badgeToken,
-                                        heightDp = 18.dp,
-                                    )
-                                }
-                            }
-                        } else if (chrome.resolutionLabel.isNotBlank()) {
-                            BasicText(
-                                text = chrome.resolutionLabel,
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xB8DCE3F0),
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
-                        }
-                    }
                 }
 
                 Column(
@@ -469,15 +410,93 @@ internal fun KinoComposePlayerHudOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Row 1: Centerpiece Cinema Seekbar + Tabular Elapsed / Remaining / Ends-At Time Row
-                ComposePlayerTimelineRow(
-                    chrome = chrome,
-                    timelineFocusRequester = timelineFocusRequester,
-                    forceFocused = !chrome.progressOnlyMode && chrome.activeZone == HUD_ZONE_TIMELINE,
-                    onTogglePlayPause = chromeCallbacks.onTogglePlayPause,
-                    onSeekStep = chromeCallbacks.onSeekStep,
-                    onUserInteraction = chromeCallbacks.onUserInteraction,
-                )
+                // Row 1: Episode/Line (top-left) & Spec Badges (top-right) hugging directly above the Seekbar
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (!chrome.progressOnlyMode) {
+                        val epMeta = chrome.episodeTag.ifBlank { "" }
+                        val hasLeftMeta = epMeta.isNotBlank() || chrome.siteLineCaption.isNotBlank()
+                        val hasRightBadges = chrome.badges.isNotEmpty() || chrome.resolutionLabel.isNotBlank()
+                        if (hasLeftMeta || hasRightBadges) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (epMeta.isNotBlank()) {
+                                        BasicText(
+                                            text = epMeta,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            style = TextStyle(
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xF5FFFFFF),
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                        )
+                                    }
+                                    if (chrome.siteLineCaption.isNotBlank()) {
+                                        BasicText(
+                                            text = if (epMeta.isNotBlank()) "·  ${chrome.siteLineCaption}" else chrome.siteLineCaption,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = TextStyle(
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color(0xB8DCE3F0),
+                                            ),
+                                        )
+                                    }
+                                }
+
+                                if (chrome.badges.isNotEmpty()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        chrome.badges.take(5).forEach { badgeToken ->
+                                            KinoComposeOfficialSpecBadge(
+                                                activity = activity,
+                                                token = badgeToken,
+                                                heightDp = 18.dp,
+                                            )
+                                        }
+                                    }
+                                } else if (chrome.resolutionLabel.isNotBlank()) {
+                                    BasicText(
+                                        text = chrome.resolutionLabel,
+                                        style = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xC4DCE3F0),
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    ComposePlayerTimelineRow(
+                        chrome = chrome,
+                        timelineFocusRequester = timelineFocusRequester,
+                        forceFocused = !chrome.progressOnlyMode && chrome.activeZone == HUD_ZONE_TIMELINE,
+                        onTogglePlayPause = chromeCallbacks.onTogglePlayPause,
+                        onSeekStep = chromeCallbacks.onSeekStep,
+                        onUserInteraction = chromeCallbacks.onUserInteraction,
+                    )
+                }
 
                 // Row 2: Floating Obsidian Liquid-Glass Pill Dock (Icon + Crisp Short Chinese Label)
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
@@ -1419,7 +1438,7 @@ private fun ComposePlayerTimelineRow(
 
 @Composable
 private fun ComposePlayerLoadingCard(
-    compactCorner: Boolean,
+    @Suppress("UNUSED_PARAMETER") compactCorner: Boolean,
     headline: String,
     subtitle: String,
     speedText: String,
@@ -1435,96 +1454,52 @@ private fun ComposePlayerLoadingCard(
         label = "spinnerRotation",
     )
 
-    if (compactCorner) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xB80E1117))
-                .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(999.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Canvas(modifier = Modifier.size(16.dp)) {
-                drawArc(
-                    color = Color(0x2EFFFFFF),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-                drawArc(
-                    color = Color.White,
-                    startAngle = sweepAngle,
-                    sweepAngle = 110f,
-                    useCenter = false,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
-            BasicText(
-                text = speedText.ifBlank { headline.ifBlank { "缓冲中…" } },
-                style = TextStyle(
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color(0xF0FFFFFF),
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-        }
-        return
+    // Unified single-style Obsidian Glass Pill for both initial loading and mid-playback buffering
+    // so a larger card can never pop out or overlap with the compact buffering pill.
+    val labelText = when {
+        speedText.isNotBlank() -> speedText
+        headline.isNotBlank() -> headline
+        subtitle.isNotBlank() -> subtitle
+        else -> "正在缓冲…"
     }
 
     Row(
         modifier = Modifier
-            .widthIn(min = 260.dp, max = 460.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(KinoComposeTokens.LiquidGlassPanelBrush)
-            .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(18.dp))
-            .padding(horizontal = 22.dp, vertical = 16.dp),
+            .widthIn(max = 420.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xC80B0F17))
+            .border(1.dp, Color(0x32FFFFFF), RoundedCornerShape(999.dp))
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Canvas(modifier = Modifier.size(26.dp)) {
+        Canvas(modifier = Modifier.size(17.dp)) {
             drawArc(
                 color = Color(0x2EFFFFFF),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
-                style = Stroke(width = 2.6.dp.toPx()),
+                style = Stroke(width = 2.1.dp.toPx()),
             )
             drawArc(
                 color = Color.White,
                 startAngle = sweepAngle,
                 sweepAngle = 110f,
                 useCenter = false,
-                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round),
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            BasicText(
-                text = headline.ifBlank { "正在加载播放…" },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KinoComposeTokens.TextPrimary,
-                ),
-            )
-            val subLine = listOf(subtitle, speedText).filter { it.isNotBlank() }.joinToString(" · ")
-            if (subLine.isNotBlank()) {
-                BasicText(
-                    text = subLine,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        fontSize = 12.5.sp,
-                        color = KinoComposeTokens.TextSecondary,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
-            }
-        }
+        BasicText(
+            text = labelText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xF2FFFFFF),
+                fontFeatureSettings = "tnum",
+            ),
+        )
     }
 }
 

@@ -632,6 +632,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         a.playbackLayer!!.addView(overlay, FrameLayout.LayoutParams(-1, -1))
 
         loadingPill = LinearLayout(a)
+        loadingPill.visibility = View.GONE
         loadingPill.orientation = LinearLayout.VERTICAL
         loadingPill.tag = "player-loading"
         loadingPill.contentDescription = "正在加载播放"

@@ -3,7 +3,6 @@ package com.poixtig.kino
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
@@ -21,21 +20,16 @@ import android.widget.FrameLayout
 import android.widget.SeekBar
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * S2 Sequential Cinema Filmstrip + Vernier Time Ruler seek HUD (Obsidian Pearl palette):
- * - 5-slot chronological filmstrip (earlier left -> active center highlighted -> later right)
- *   with smooth spring-damped rolling and per-frame timestamps.
- * - Arrowless tabular readout (`current / total` + monochrome pearl-white delta pill).
- * - Vernier time ruler with 5s/10s/30s ticks, timestamp labels, origin-to-target pearl span,
- *   fixed luminous center pin, and integrated full-movie bottom progress hairline.
- * - Pure Canvas vector drawing (zero blur shaders, ARM32/Mali-G52 60fps safe).
+ * Apple TV+ Minimal Floating Scrubber (Scheme A — Obsidian Pearl palette):
+ * - Clean expanding white progress track (6dp) + buffered track + luminous Pearl thumb (15dp).
+ * - Floating Obsidian glass pill anchored directly above the thumb (clamped within bounds),
+ *   showing animated direction chevrons (`›››` / `‹‹‹`), tabular target time, and delta badge.
+ * - Crisp below-track elapsed & total timestamps with a soft bottom-only legibility scrim.
+ * - Strict single-instance layer deduplication so duplicate seek overlays can never stack.
  */
 internal class TvSeekTimeNeedle(
     private val host: MainActivity,
@@ -49,7 +43,7 @@ internal class TvSeekTimeNeedle(
     private val decorOrigin = IntArray(2)
     private val fadeInterp = DecelerateInterpolator(1.6f)
 
-    private var vernierView: FilmstripVernierOverlayView? = null
+    private var scrubberView: MinimalFloatingScrubberView? = null
 
     private var active: Boolean = false
     private var shown: Boolean = false
@@ -89,7 +83,6 @@ internal class TvSeekTimeNeedle(
         } else if (clamped != prevPos) {
             val newDir = if (clamped > prevPos) 1 else -1
             if (newDir != lastDir) {
-                // Direction reversed (FF <-> RW): immediately reset delta origin to reversal point
                 originPosition = prevPos
             }
             lastDir = newDir
@@ -97,11 +90,13 @@ internal class TvSeekTimeNeedle(
         if (timeline.max != duration) timeline.max = duration
         if (timeline.progress != this.position) timeline.progress = this.position
 
+        val bufferedMs = timeline.secondaryProgress.coerceIn(0, duration)
         ensureView()
-        val view = vernierView ?: return
+        val view = scrubberView ?: return
         view.updateTarget(
             targetSec = this.position / 1000f,
             originSec = this.originPosition / 1000f,
+            bufferedSec = bufferedMs / 1000f,
             durationSec = this.duration / 1000f,
             dir = this.lastDir,
             snap = !shown || host.reduced,
@@ -121,7 +116,7 @@ internal class TvSeekTimeNeedle(
         shown = false
         fadingIn = false
         layer.viewTreeObserver.removeOnPreDrawListener(this)
-        fadeOutView(vernierView)
+        fadeOutView(scrubberView)
     }
 
     fun close() {
@@ -130,12 +125,13 @@ internal class TvSeekTimeNeedle(
         shown = false
         fadingIn = false
         layer.viewTreeObserver.removeOnPreDrawListener(this)
-        vernierView?.let { v ->
+        scrubberView?.let { v ->
             v.animate().cancel()
             v.stopAnimation()
             layer.removeView(v)
         }
-        vernierView = null
+        scrubberView = null
+        purgeStaleSeekOverlays()
     }
 
     override fun onPreDraw(): Boolean {
@@ -145,10 +141,26 @@ internal class TvSeekTimeNeedle(
         return true
     }
 
+    private fun purgeStaleSeekOverlays(keep: View? = null) {
+        for (i in layer.childCount - 1 downTo 0) {
+            val child = layer.getChildAt(i) ?: continue
+            if (child === keep) continue
+            val t = child.tag as? String ?: continue
+            if (t == SEEK_OVERLAY_TAG || t == LEGACY_SEEK_OVERLAY_TAG) {
+                child.animate().cancel()
+                if (child is MinimalFloatingScrubberView) {
+                    child.stopAnimation()
+                }
+                layer.removeViewAt(i)
+            }
+        }
+    }
+
     private fun ensureView() {
-        if (vernierView == null) {
-            val view = FilmstripVernierOverlayView(host).apply {
-                tag = "tv-seek-filmstrip-vernier"
+        if (scrubberView == null || scrubberView?.parent !== layer) {
+            purgeStaleSeekOverlays()
+            val view = MinimalFloatingScrubberView(host).apply {
+                tag = SEEK_OVERLAY_TAG
                 visibility = View.INVISIBLE
                 alpha = 0f
                 isClickable = false
@@ -161,10 +173,12 @@ internal class TvSeekTimeNeedle(
                 view,
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
-                    host.dp(92f),
+                    host.dp(116f),
                 ),
             )
-            vernierView = view
+            scrubberView = view
+        } else {
+            purgeStaleSeekOverlays(keep = scrubberView)
         }
     }
 
@@ -180,7 +194,7 @@ internal class TvSeekTimeNeedle(
             v.visibility = View.VISIBLE
             if (!alreadyVisible) {
                 v.alpha = 0f
-                v.translationY = host.dp(10f).toFloat()
+                v.translationY = host.dp(8f).toFloat()
             }
         }
         if (host.reduced) {
@@ -189,7 +203,7 @@ internal class TvSeekTimeNeedle(
             v.translationY = 0f
         } else if (v.alpha < 0.99f || abs(v.translationY) > 0.5f) {
             fadingIn = true
-            val remainingMs = ((1f - v.alpha) * 140L).toLong().coerceIn(50L, 140L)
+            val remainingMs = ((1f - v.alpha) * 130L).toLong().coerceIn(45L, 130L)
             v.animate()
                 .alpha(1f)
                 .translationY(0f)
@@ -202,7 +216,7 @@ internal class TvSeekTimeNeedle(
         }
     }
 
-    private fun fadeOutView(v: FilmstripVernierOverlayView?) {
+    private fun fadeOutView(v: MinimalFloatingScrubberView?) {
         if (v == null) return
         v.animate().cancel()
         if (v.visibility != View.VISIBLE || v.alpha <= 0.01f || host.reduced) {
@@ -213,8 +227,8 @@ internal class TvSeekTimeNeedle(
         }
         v.animate()
             .alpha(0f)
-            .translationY(host.dp(8f).toFloat())
-            .setDuration(170L)
+            .translationY(host.dp(6f).toFloat())
+            .setDuration(160L)
             .setInterpolator(fadeInterp)
             .withEndAction {
                 if (!active) {
@@ -265,13 +279,13 @@ internal class TvSeekTimeNeedle(
     }
 
     private fun place() {
-        val view = vernierView ?: return
+        val view = scrubberView ?: return
         if (!active || duration <= 0 || layer.width <= 0 || layer.height <= 0) return
         safeBounds()
         if (safe.isEmpty) return
 
-        val desiredW = (safe.width() * 0.84f).roundToInt().coerceAtLeast(host.dp(360f))
-        val desiredH = host.dp(192f).coerceAtMost((safe.height() * 0.42f).roundToInt().coerceAtLeast(host.dp(156f)))
+        val desiredW = (safe.width() * 0.90f).roundToInt().coerceAtLeast(host.dp(360f))
+        val desiredH = host.dp(116f).coerceAtMost((safe.height() * 0.30f).roundToInt().coerceAtLeast(host.dp(96f)))
         val lp = view.layoutParams
         if (lp.width != desiredW || lp.height != desiredH) {
             lp.width = desiredW
@@ -279,7 +293,7 @@ internal class TvSeekTimeNeedle(
             view.layoutParams = lp
         }
         val leftX = safe.left + (safe.width() - desiredW) / 2f
-        val topY = (safe.bottom - desiredH - host.dp(6f)).toFloat().coerceAtLeast(safe.top.toFloat())
+        val topY = (safe.bottom - desiredH - host.dp(10f)).toFloat().coerceAtLeast(safe.top.toFloat())
         view.x = leftX
         view.y = topY
 
@@ -290,106 +304,96 @@ internal class TvSeekTimeNeedle(
     }
 
     /**
-     * Self-contained 60fps Canvas view rendering the S2 Obsidian Pearl Filmstrip + Vernier Ruler.
+     * Self-contained 60fps Canvas view rendering Scheme A: Apple TV+ Minimal Floating Scrubber.
      */
-    private class FilmstripVernierOverlayView(
+    private class MinimalFloatingScrubberView(
         private val activity: MainActivity,
     ) : View(activity as Context) {
         private var targetSec: Float = 0f
         private var displaySec: Float = 0f
         private var originSec: Float = 0f
+        private var bufferedSec: Float = 0f
         private var durationSec: Float = 1f
         private var lastDir: Int = 1
         private var animRunning: Boolean = false
         private var lastFrameMs: Long = 0L
+        private var lastPulseMs: Long = 0L
 
-        private val rectTmp = RectF()
-        private val frameRect = RectF()
-        private val badgeRect = RectF()
+        private val trackRect = RectF()
+        private val pillRect = RectF()
+        private val deltaRect = RectF()
 
+        private var scrimHeight: Int = -1
         private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val boxFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xD20E1018.toInt()
+
+        private val trackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x38FFFFFF
             style = Paint.Style.FILL
         }
-        private val boxStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x2BFFFFFF
+        private val trackBufPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x52FFFFFF
+            style = Paint.Style.FILL
+        }
+        private val trackFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF5F7FA.toInt()
+            style = Paint.Style.FILL
+        }
+        private val thumbHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x45FFFFFF
+            style = Paint.Style.FILL
+        }
+        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            style = Paint.Style.FILL
+        }
+        private val pillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xD80B0F17.toInt()
+            style = Paint.Style.FILL
+        }
+        private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x38FFFFFF
             style = Paint.Style.STROKE
         }
-        private val spanPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
-        private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
-        private val tickTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCCF5F5F7.toInt()
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            textAlign = Paint.Align.CENTER
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                fontFeatureSettings = "tnum"
-            }
-        }
-        private val mainTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF5F5F7.toInt()
+        private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFF5F7FA.toInt()
             typeface = Typeface.DEFAULT_BOLD
             textAlign = Paint.Align.LEFT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                fontFeatureSettings = "tnum"
-            }
         }
-        private val totalTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x73F5F5F7
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            textAlign = Paint.Align.LEFT
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                fontFeatureSettings = "tnum"
-            }
-        }
-        private val deltaTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val pillTimePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFFFFFFF.toInt()
             typeface = Typeface.DEFAULT_BOLD
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 fontFeatureSettings = "tnum"
             }
         }
-        private val deltaPillFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x20FFFFFF
+        private val deltaBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x24FFFFFF
             style = Paint.Style.FILL
         }
-        private val deltaPillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x48FFFFFF
-            style = Paint.Style.STROKE
-        }
-        private val frameFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
-        private val frameStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val frameTagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xBA07090E.toInt()
-            style = Paint.Style.FILL
-        }
-        private val frameTagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val deltaTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE6F1F5F9.toInt()
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 fontFeatureSettings = "tnum"
             }
         }
-        private val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF5F5F7.toInt()
-            style = Paint.Style.FILL
+        private val subTimeLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xE8F5F7FA.toInt()
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
         }
-        private val progressTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x22FFFFFF
-            style = Paint.Style.FILL
-        }
-        private val progressFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFF5F5F7.toInt()
-            style = Paint.Style.FILL
+        private val subTimeRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xA8DCE3F0.toInt()
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.RIGHT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
         }
 
         private val animTicker: Runnable = object : Runnable {
@@ -398,17 +402,21 @@ internal class TvSeekTimeNeedle(
                 val dt = ((now - lastFrameMs).coerceIn(8L, 40L)) / 16f
                 lastFrameMs = now
                 val diff = targetSec - displaySec
-                if (abs(diff) < 0.05f || activity.reduced) {
+                val pulseActive = (now - lastPulseMs) < 420L && !activity.reduced
+                if (abs(diff) < 0.04f || activity.reduced) {
                     displaySec = targetSec
-                    animRunning = false
-                    invalidate()
-                } else {
-                    val factor = (0.28f * dt).coerceIn(0.18f, 0.55f)
-                    displaySec += diff * factor
-                    invalidate()
-                    if (animRunning && isAttachedToWindow) {
-                        postOnAnimation(this)
+                    if (!pulseActive) {
+                        animRunning = false
+                        invalidate()
+                        return
                     }
+                } else {
+                    val factor = (0.30f * dt).coerceIn(0.18f, 0.56f)
+                    displaySec += diff * factor
+                }
+                invalidate()
+                if (animRunning && isAttachedToWindow) {
+                    postOnAnimation(this)
                 }
             }
         }
@@ -416,14 +424,17 @@ internal class TvSeekTimeNeedle(
         fun updateTarget(
             targetSec: Float,
             originSec: Float,
+            bufferedSec: Float,
             durationSec: Float,
             dir: Int,
             snap: Boolean,
         ) {
             this.targetSec = targetSec
             this.originSec = originSec
+            this.bufferedSec = bufferedSec
             this.durationSec = max(1f, durationSec)
             this.lastDir = dir
+            this.lastPulseMs = SystemClock.uptimeMillis()
             if (snap) {
                 this.displaySec = targetSec
                 animRunning = false
@@ -449,310 +460,168 @@ internal class TvSeekTimeNeedle(
             super.onDetachedFromWindow()
         }
 
+        private fun dpF(dp: Float): Float = dp * resources.displayMetrics.density
+        private fun spF(sp: Float): Float = sp * resources.displayMetrics.scaledDensity
+
         override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return
 
-            val dp1 = activity.dp(1f).toFloat().coerceAtLeast(1f)
-            val vernierH = dp1 * 50f
-            val vernierTop = h - vernierH
-            val readoutCenterY = vernierTop - dp1 * 18f
-
-            // 1. Time Readout (`00:42:10 / 01:58:00` + `+15 秒` / `-15 秒` Pearl Pill)
-            drawReadoutRow(canvas, w, readoutCenterY, dp1)
-
-            // 2. Obsidian Pearl Vernier Ruler + Center Pin + Bottom Full-Movie Progress Hairline
-            drawVernierRuler(canvas, w, vernierTop, vernierH, dp1)
-        }
-
-        private fun drawFilmstrip(
-            canvas: Canvas,
-            w: Float,
-            topY: Float,
-            stripH: Float,
-            dp1: Float,
-        ) {
-            val stepSec = 10
-            val baseH = min(stripH * 0.84f, dp1 * 76f)
-            val baseW = baseH * (16f / 9f)
-            val gap = dp1 * 10f
-            val pitch = baseW + gap
-            val centerX = w * 0.5f
-
-            val minSlot = floor(displaySec / stepSec).toInt() - 3
-            val maxSlot = ceil(displaySec / stepSec).toInt() + 3
-
-            // Collect slots sorted outer-to-inner so center active frame paints cleanly on top
-            val slots = ArrayList<Int>(8)
-            for (slot in minSlot..maxSlot) {
-                val sec = slot * stepSec
-                if (sec < 0 || sec > durationSec.toInt()) continue
-                slots.add(slot)
-            }
-            slots.sortByDescending { abs((it * stepSec - displaySec) / stepSec) }
-
-            frameTagTextPaint.textSize = dp1 * 9.5f
-            val cornerR = dp1 * 7f
-
-            for (slot in slots) {
-                val frameSec = slot * stepSec
-                val offsetSlots = (frameSec - displaySec) / stepSec
-                val cx = centerX + offsetSlots * pitch
-                val dist = abs(offsetSlots)
-                if (cx + baseW < 0f || cx - baseW > w) continue
-
-                val edgeFade = (1f - (abs(cx - centerX) / (w * 0.52f))).coerceIn(0f, 1f)
-                val focus = (1f - dist * 1.15f).coerceIn(0f, 1f)
-                val alphaFactor = ((0.38f + 0.62f * focus) * edgeFade).coerceIn(0f, 1f)
-                if (alphaFactor <= 0.02f) continue
-
-                val scale = 0.88f + 0.15f * focus
-                val fw = baseW * scale
-                val fh = baseH * scale
-                val fx = cx - fw * 0.5f
-                val fy = topY + (stripH - fh) * 0.5f
-                frameRect.set(fx, fy, fx + fw, fy + fh)
-
-                // Subtle timeline-synced obsidian cinema frame gradient (distinct per timestamp)
-                val prog = (frameSec / durationSec).coerceIn(0f, 1f)
-                val wave = (0.5f + 0.5f * sin(prog * 18.0 + frameSec * 0.03).toFloat())
-                val cTop = blendArgb(0xFF141824.toInt(), 0xFF1F2636.toInt(), wave)
-                val cBot = blendArgb(0xFF0A0C12.toInt(), 0xFF171B26.toInt(), 1f - wave)
-                frameFillPaint.shader = LinearGradient(
-                    fx, fy, fx + fw, fy + fh,
-                    cTop, cBot,
+            // Subtle bottom-only gradient scrim for crisp legibility over bright frames
+            if (scrimHeight != height) {
+                scrimHeight = height
+                scrimPaint.shader = LinearGradient(
+                    0f, 0f, 0f, h,
+                    intArrayOf(0x00000000, 0x3805070B, 0x7805070B),
+                    floatArrayOf(0f, 0.45f, 1f),
                     Shader.TileMode.CLAMP,
                 )
-                frameFillPaint.alpha = (255 * alphaFactor).roundToInt()
-                canvas.drawRoundRect(frameRect, cornerR, cornerR, frameFillPaint)
-                frameFillPaint.shader = null
-
-                // Subtle film sprocket dots along top & bottom inside each frame
-                tickPaint.color = 0xFFF5F5F7.toInt()
-                tickPaint.alpha = ((28 + 38 * focus) * edgeFade).roundToInt()
-                val dotW = dp1 * 4f
-                val dotH = dp1 * 1.8f
-                var dx = fx + dp1 * 8f
-                while (dx < fx + fw - dp1 * 10f) {
-                    canvas.drawRect(dx, fy + dp1 * 3f, dx + dotW, fy + dp1 * 3f + dotH, tickPaint)
-                    canvas.drawRect(dx, fy + fh - dp1 * 5f, dx + dotW, fy + fh - dp1 * 5f + dotH, tickPaint)
-                    dx += dp1 * 14f
-                }
-
-                // Per-frame chronological timestamp chip (bottom-right)
-                val label = formatShortClock(frameSec)
-                val tw = frameTagTextPaint.measureText(label) + dp1 * 9f
-                val th = dp1 * 14f
-                badgeRect.set(
-                    fx + fw - tw - dp1 * 5f,
-                    fy + fh - th - dp1 * 6f,
-                    fx + fw - dp1 * 5f,
-                    fy + fh - dp1 * 6f,
-                )
-                frameTagBgPaint.alpha = (190 * alphaFactor).roundToInt()
-                canvas.drawRoundRect(badgeRect, dp1 * 3.5f, dp1 * 3.5f, frameTagBgPaint)
-
-                frameTagTextPaint.color = 0xFFF5F5F7.toInt()
-                frameTagTextPaint.alpha = ((175 + 80 * focus) * edgeFade).roundToInt()
-                val fm = frameTagTextPaint.fontMetrics
-                val textY = badgeRect.centerY() - (fm.ascent + fm.descent) * 0.5f
-                canvas.drawText(label, badgeRect.centerX(), textY, frameTagTextPaint)
-
-                // Crisp obsidian pearl rim on active center frame
-                frameStrokePaint.strokeWidth = if (focus > 0.5f) dp1 * 1.8f else dp1 * 1f
-                frameStrokePaint.color = 0xFFF5F5F7.toInt()
-                frameStrokePaint.alpha = if (focus > 0.5f) {
-                    (230 * edgeFade).roundToInt()
-                } else {
-                    (46 * edgeFade).roundToInt()
-                }
-                canvas.drawRoundRect(frameRect, cornerR, cornerR, frameStrokePaint)
             }
-        }
+            canvas.drawRect(0f, 0f, w, h, scrimPaint)
 
-        private fun drawReadoutRow(
-            canvas: Canvas,
-            w: Float,
-            centerY: Float,
-            dp1: Float,
-        ) {
-            val curText = formatFullClock(targetSec.roundToInt())
-            val totalText = "/ ${formatFullClock(durationSec.roundToInt())}"
+            val padX = dpF(16f)
+            val trackLeft = padX
+            val trackRight = w - padX
+            val trackW = max(1f, trackRight - trackLeft)
+            val trackH = dpF(6f)
+            val trackCenterY = h - dpF(34f)
+            val trackTop = trackCenterY - trackH / 2f
+            val trackBottom = trackCenterY + trackH / 2f
+            val trackRadius = trackH / 2f
+
+            val progFrac = (displaySec / durationSec).coerceIn(0f, 1f)
+            val bufFrac = (bufferedSec / durationSec).coerceIn(progFrac, 1f)
+            val thumbX = trackLeft + trackW * progFrac
+
+            // 1. Background track
+            trackRect.set(trackLeft, trackTop, trackRight, trackBottom)
+            canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackBgPaint)
+
+            // 2. Buffered track
+            if (bufFrac > progFrac + 0.002f) {
+                trackRect.set(trackLeft, trackTop, trackLeft + trackW * bufFrac, trackBottom)
+                canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackBufPaint)
+            }
+
+            // 3. Filled white progress track
+            if (progFrac > 0.001f) {
+                trackRect.set(trackLeft, trackTop, thumbX.coerceAtLeast(trackLeft + trackH), trackBottom)
+                canvas.drawRoundRect(trackRect, trackRadius, trackRadius, trackFillPaint)
+            }
+
+            // 4. Luminous Pearl thumb (15dp diameter + soft halo)
+            val thumbRadius = dpF(7.5f)
+            canvas.drawCircle(thumbX, trackCenterY, dpF(11.5f), thumbHaloPaint)
+            canvas.drawCircle(thumbX, trackCenterY, thumbRadius, thumbPaint)
+
+            // 5. Floating Obsidian Glass Pill anchored above the thumb
+            val timeStr = formatTimeSec(targetSec)
             val deltaSec = (targetSec - originSec).roundToInt()
-            val shownDelta = if (deltaSec == 0) lastDir * 15 else deltaSec
-            val deltaText = formatDelta(shownDelta)
+            val deltaStr = formatDeltaSec(deltaSec)
 
-            mainTimePaint.textSize = dp1 * 16.5f
-            totalTimePaint.textSize = dp1 * 12f
-            deltaTextPaint.textSize = dp1 * 11.5f
+            chevronPaint.textSize = spF(15f)
+            pillTimePaint.textSize = spF(16.5f)
+            deltaTextPaint.textSize = spF(12f)
+            pillStrokePaint.strokeWidth = max(1f, dpF(1f))
 
-            val curW = mainTimePaint.measureText(curText)
-            val totW = totalTimePaint.measureText(totalText)
-            val pillW = deltaTextPaint.measureText(deltaText) + dp1 * 16f
-            val pillH = dp1 * 20f
-            val gap1 = dp1 * 7f
-            val gap2 = dp1 * 10f
-            val totalRowW = curW + gap1 + totW + gap2 + pillW
-            var x = (w - totalRowW) * 0.5f
+            val chevronChar = if (lastDir >= 0) "›" else "‹"
+            val singleChevW = chevronPaint.measureText(chevronChar)
+            val chevGap = dpF(1.5f)
+            val chevBlockW = singleChevW * 3f + chevGap * 2f
 
-            val curFm = mainTimePaint.fontMetrics
-            val baseline = centerY - (curFm.ascent + curFm.descent) * 0.5f
-            canvas.drawText(curText, x, baseline, mainTimePaint)
-            x += curW + gap1
+            val timeW = pillTimePaint.measureText(timeStr)
+            val deltaPadH = dpF(8f)
+            val deltaH = dpF(21f)
+            val deltaTextW = if (deltaStr.isNotEmpty()) deltaTextPaint.measureText(deltaStr) else 0f
+            val deltaBoxW = if (deltaStr.isNotEmpty()) deltaTextW + deltaPadH * 2f else 0f
 
-            canvas.drawText(totalText, x, baseline, totalTimePaint)
-            x += totW + gap2
+            val pillPadH = dpF(14f)
+            val gapAfterChev = dpF(8f)
+            val gapBeforeDelta = if (deltaStr.isNotEmpty()) dpF(10f) else 0f
+            val pillW = pillPadH * 2f + chevBlockW + gapAfterChev + timeW + gapBeforeDelta + deltaBoxW
+            val pillH = dpF(36f)
+            val pillBottom = trackTop - dpF(14f)
+            val pillTop = (pillBottom - pillH).coerceAtLeast(dpF(4f))
+            val pillLeft = (thumbX - pillW / 2f).coerceIn(trackLeft, max(trackLeft, trackRight - pillW))
+            val pillRight = pillLeft + pillW
+            val pillRadius = pillH / 2f
 
-            badgeRect.set(x, centerY - pillH * 0.5f, x + pillW, centerY + pillH * 0.5f)
-            deltaPillStrokePaint.strokeWidth = dp1 * 1f
-            canvas.drawRoundRect(badgeRect, pillH * 0.5f, pillH * 0.5f, deltaPillFillPaint)
-            canvas.drawRoundRect(badgeRect, pillH * 0.5f, pillH * 0.5f, deltaPillStrokePaint)
+            pillRect.set(pillLeft, pillTop, pillRight, pillTop + pillH)
+            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillFillPaint)
+            canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillStrokePaint)
 
-            val dFm = deltaTextPaint.fontMetrics
-            val dBaseline = badgeRect.centerY() - (dFm.ascent + dFm.descent) * 0.5f
-            canvas.drawText(deltaText, badgeRect.centerX(), dBaseline, deltaTextPaint)
-        }
+            val pillMidY = pillTop + pillH / 2f
 
-        private fun drawVernierRuler(
-            canvas: Canvas,
-            w: Float,
-            topY: Float,
-            boxH: Float,
-            dp1: Float,
-        ) {
-            val radius = dp1 * 11f
-            rectTmp.set(0f, topY, w, topY + boxH)
-            canvas.drawRoundRect(rectTmp, radius, radius, boxFillPaint)
-
-            val save = canvas.save()
-            canvas.clipRect(rectTmp)
-
-            val center = w * 0.5f
-            val pxPerSec = dp1 * 4.4f
-
-            // Highlight traveled span from originSec to displaySec in Obsidian Pearl
-            val xOrig = center + (originSec - displaySec) * pxPerSec
-            val spanL = max(0f, min(xOrig, center))
-            val spanR = min(w, max(xOrig, center))
-            if (spanR - spanL > 1f) {
-                spanPaint.shader = LinearGradient(
-                    spanL, topY, spanR, topY,
-                    if (lastDir >= 0) 0x0BF5F5F7 else 0x38F5F5F7,
-                    if (lastDir >= 0) 0x38F5F5F7 else 0x0BF5F5F7,
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawRect(spanL, topY + dp1 * 3f, spanR, topY + boxH - dp1 * 4f, spanPaint)
-                spanPaint.shader = null
+            // Animated direction chevrons (gentle wave along seek direction)
+            val nowMs = SystemClock.uptimeMillis()
+            val phase = ((nowMs % 660L) / 660f)
+            val chevFm = chevronPaint.fontMetrics
+            val chevBaseY = pillMidY - (chevFm.ascent + chevFm.descent) / 2f - dpF(0.5f)
+            var cursorX = pillLeft + pillPadH
+            for (i in 0 until 3) {
+                val idx = if (lastDir >= 0) i else (2 - i)
+                val dist = abs(((phase * 3f - idx) % 3f + 3f) % 3f)
+                val wave = if (activity.reduced) 0.9f else (1f - (dist.coerceAtMost(1.5f) / 1.5f) * 0.65f)
+                chevronPaint.alpha = (wave * 255f).roundToInt().coerceIn(85, 255)
+                canvas.drawText(chevronChar, cursorX, chevBaseY, chevronPaint)
+                cursorX += singleChevW + chevGap
             }
 
-            // Rolling ticks every 5s / 10s / 30s with timestamps above 30s major ticks
-            val minSec = (floor((displaySec - center / pxPerSec) / 5f).toInt() * 5) - 5
-            val maxSec = (ceil((displaySec + center / pxPerSec) / 5f).toInt() * 5) + 5
-            val maxDurSec = durationSec.toInt()
-            tickTextPaint.textSize = dp1 * 9.5f
+            // Target tabular time
+            cursorX = pillLeft + pillPadH + chevBlockW + gapAfterChev
+            val timeFm = pillTimePaint.fontMetrics
+            val timeBaseY = pillMidY - (timeFm.ascent + timeFm.descent) / 2f
+            canvas.drawText(timeStr, cursorX, timeBaseY, pillTimePaint)
 
-            var s = minSec
-            while (s <= maxSec) {
-                if (s in 0..maxDurSec) {
-                    val x = center + (s - displaySec) * pxPerSec
-                    if (x in -dp1 * 20f..(w + dp1 * 20f)) {
-                        val major = s % 30 == 0
-                        val mid = s % 10 == 0
-                        val tickH = dp1 * (if (major) 15f else if (mid) 10f else 5f)
-                        val tickW = dp1 * (if (major) 1.8f else 1f)
-                        val near = (1f - abs(x - center) / (w * 0.46f)).coerceIn(0f, 1f)
-                        val alphaF = if (major) (0.35f + 0.58f * near) else if (mid) (0.28f * near) else (0.16f * near)
-                        tickPaint.color = 0xFFF5F5F7.toInt()
-                        tickPaint.alpha = (255 * alphaF).roundToInt()
-                        val tickBottom = topY + boxH - dp1 * 6f
-                        canvas.drawRect(x - tickW * 0.5f, tickBottom - tickH, x + tickW * 0.5f, tickBottom, tickPaint)
-
-                        if (major && near > 0.08f) {
-                            tickTextPaint.alpha = ((95 + 145 * near)).roundToInt()
-                            canvas.drawText(formatShortClock(s), x, topY + dp1 * 14f, tickTextPaint)
-                        }
-                    }
-                }
-                s += 5
+            // Delta badge pill
+            if (deltaStr.isNotEmpty()) {
+                val dLeft = cursorX + timeW + gapBeforeDelta
+                val dTop = pillMidY - deltaH / 2f
+                deltaRect.set(dLeft, dTop, dLeft + deltaBoxW, dTop + deltaH)
+                canvas.drawRoundRect(deltaRect, deltaH / 2f, deltaH / 2f, deltaBgPaint)
+                val dFm = deltaTextPaint.fontMetrics
+                val dBaseY = pillMidY - (dFm.ascent + dFm.descent) / 2f
+                canvas.drawText(deltaStr, dLeft + deltaBoxW / 2f, dBaseY, deltaTextPaint)
             }
 
-            // Origin anchor dot
-            if (xOrig > dp1 * 12f && xOrig < w - dp1 * 12f && abs(xOrig - center) > dp1 * 6f) {
-                pinPaint.alpha = 215
-                canvas.drawCircle(xOrig, topY + boxH - dp1 * 9f, dp1 * 2.5f, pinPaint)
-            }
-
-            // Fixed luminous center pin
-            pinPaint.alpha = 255
-            val pinW = dp1 * 2f
-            canvas.drawRoundRect(
-                center - pinW * 0.5f,
-                topY + dp1 * 4f,
-                center + pinW * 0.5f,
-                topY + boxH - dp1 * 6f,
-                dp1,
-                dp1,
-                pinPaint,
-            )
-
-            // Bottom integrated full-movie progress hairline
-            val railH = dp1 * 2.5f
-            val railTop = topY + boxH - railH
-            canvas.drawRect(0f, railTop, w, topY + boxH, progressTrackPaint)
-            val progressFrac = (displaySec / durationSec).coerceIn(0f, 1f)
-            canvas.drawRect(0f, railTop, w * progressFrac, topY + boxH, progressFillPaint)
-
-            canvas.restoreToCount(save)
-
-            // Outer hairline border
-            boxStrokePaint.strokeWidth = dp1 * 1f
-            canvas.drawRoundRect(rectTmp, radius, radius, boxStrokePaint)
+            // 6. Below-track elapsed (left) & total (right) tabular timestamps
+            subTimeLeftPaint.textSize = spF(13f)
+            subTimeRightPaint.textSize = spF(13f)
+            val subFm = subTimeLeftPaint.fontMetrics
+            val subBaseY = trackBottom + dpF(16f) - subFm.ascent * 0.15f
+            canvas.drawText(timeStr, trackLeft, subBaseY, subTimeLeftPaint)
+            canvas.drawText(formatTimeSec(durationSec), trackRight, subBaseY, subTimeRightPaint)
         }
 
-        private fun blendArgb(c1: Int, c2: Int, t: Float): Int {
-            val k = t.coerceIn(0f, 1f)
-            val r = (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * k).roundToInt()
-            val g = (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * k).roundToInt()
-            val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * k).roundToInt()
-            return Color.argb(255, r, g, b)
-        }
-
-        private fun formatShortClock(sec: Int): String {
-            val s = max(0, sec)
-            val h = s / 3600
-            val m = (s % 3600) / 60
-            val r = s % 60
+        private fun formatTimeSec(secF: Float): String {
+            val total = max(0, secF.roundToInt())
+            val h = total / 3600
+            val m = (total % 3600) / 60
+            val s = total % 60
             return if (h > 0) {
-                String.format(Locale.US, "%d:%02d:%02d", h, m, r)
+                String.format(Locale.US, "%d:%02d:%02d", h, m, s)
             } else {
-                String.format(Locale.US, "%02d:%02d", m, r)
+                String.format(Locale.US, "%02d:%02d", m, s)
             }
         }
 
-        private fun formatFullClock(sec: Int): String {
-            val s = max(0, sec)
-            val h = s / 3600
-            val m = (s % 3600) / 60
-            val r = s % 60
-            return if (h > 0) {
-                String.format(Locale.US, "%02d:%02d:%02d", h, m, r)
-            } else {
-                String.format(Locale.US, "%02d:%02d", m, r)
-            }
-        }
-
-        private fun formatDelta(deltaSec: Int): String {
-            val sign = if (deltaSec >= 0) "+" else "-"
+        private fun formatDeltaSec(deltaSec: Int): String {
+            if (deltaSec == 0) return ""
+            val sign = if (deltaSec > 0) "+" else "-"
             val absSec = abs(deltaSec)
-            return if (absSec >= 60) {
-                val m = absSec / 60
-                val r = absSec % 60
-                if (r == 0) "${sign}${m} 分" else "${sign}${m} 分 ${r} 秒"
-            } else {
-                "${sign}${absSec} 秒"
+            val m = absSec / 60
+            val s = absSec % 60
+            return when {
+                m > 0 && s > 0 -> "$sign${m}分${s}秒"
+                m > 0 -> "$sign${m}分"
+                else -> "$sign${s}秒"
             }
         }
+    }
+
+    companion object {
+        private const val SEEK_OVERLAY_TAG = "tv-seek-minimal-scrubber"
+        private const val LEGACY_SEEK_OVERLAY_TAG = "tv-seek-filmstrip-vernier"
     }
 }

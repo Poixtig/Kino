@@ -39,10 +39,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,6 +63,7 @@ import com.poixtig.kino.ImmersivePoster
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 internal data class ComposeHomeHistoryCard(
@@ -195,40 +198,33 @@ internal fun KinoComposeHomeScreen(
         }
     }
 
-    // Calm slow auto-carousel (every 9.5 seconds while viewing the Hero at the top)
-    LaunchedEffect(safeHeroIndex, state.heroItems.size, listState.firstVisibleItemIndex) {
-        if (state.heroItems.size > 1 && listState.firstVisibleItemIndex == 0 && !state.privateMode) {
-            delay(9500L)
-            if (listState.firstVisibleItemIndex == 0) {
-                heroIndex = (safeHeroIndex + 1) % state.heroItems.size
-            }
-        }
-    }
-
-    val approxScrollPx by remember {
-        derivedStateOf {
-            if (listState.firstVisibleItemIndex == 0) {
-                listState.firstVisibleItemScrollOffset
-            } else {
-                listState.firstVisibleItemIndex * 360 + listState.firstVisibleItemScrollOffset
-            }
-        }
-    }
-
-    LaunchedEffect(approxScrollPx) {
-        actions.onScrollChanged(approxScrollPx)
-    }
-
-    val backdropVeilAlpha by remember {
-        derivedStateOf {
-            when {
-                listState.firstVisibleItemIndex == 0 -> {
-                    val off = listState.firstVisibleItemScrollOffset
-                    if (off <= 60) 0f else ((off - 60) / 360f).coerceIn(0f, 0.92f)
+    // Calm slow auto-carousel (every 9.5 seconds while viewing the Hero at the top;
+    // reads listState inside coroutine rather than composition scope to avoid scroll recomposition)
+    LaunchedEffect(safeHeroIndex, state.heroItems.size, state.privateMode) {
+        if (state.heroItems.size > 1 && !state.privateMode) {
+            while (true) {
+                delay(9500L)
+                if (listState.firstVisibleItemIndex == 0) {
+                    heroIndex = (safeHeroIndex + 1) % state.heroItems.size
+                    break
                 }
-                else -> 0.95f
             }
         }
+    }
+
+    // Quantized scroll notifications via snapshotFlow — zero per-frame LaunchedEffect churn
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            if (listState.firstVisibleItemIndex == 0) {
+                (listState.firstVisibleItemScrollOffset / 24) * 24
+            } else {
+                360
+            }
+        }
+            .distinctUntilChanged()
+            .collect { quantizedPx ->
+                actions.onScrollChanged(quantizedPx)
+            }
     }
 
     // Initial cold-start focus: always land on full-screen Hero CTA first so Page 1 opens as pure full-screen poster
@@ -337,19 +333,23 @@ internal fun KinoComposeHomeScreen(
         }
     }
 
-    // Triple-tap Up / Down quick-jump navigation (3x Up: library grid -> library tabs -> top; 3x Down: above library -> library tabs)
-    var currentFocusKey by remember { mutableStateOf("") }
+    // Triple-tap Up / Down quick-jump navigation (stored in non-observable holder so DPAD presses never trigger root recomposition)
+    val navTracker = remember {
+        object {
+            var currentFocusKey: String = ""
+            var upTapCount: Int = 0
+            var lastUpTapMs: Long = 0L
+            var upSeqStartMs: Long = 0L
+            var downTapCount: Int = 0
+            var lastDownTapMs: Long = 0L
+            var downSeqStartMs: Long = 0L
+            var lastTripleJumpMs: Long = 0L
+        }
+    }
     val notifyFocus: (String) -> Unit = { key ->
-        currentFocusKey = key
+        navTracker.currentFocusKey = key
         actions.onFocusKeyChanged(key)
     }
-    var upTapCount by remember { mutableIntStateOf(0) }
-    var lastUpTapMs by remember { mutableStateOf(0L) }
-    var upSeqStartMs by remember { mutableStateOf(0L) }
-    var downTapCount by remember { mutableIntStateOf(0) }
-    var lastDownTapMs by remember { mutableStateOf(0L) }
-    var downSeqStartMs by remember { mutableStateOf(0L) }
-    var lastTripleJumpMs by remember { mutableStateOf(0L) }
 
     val libraryRows = remember(state.libraryVideos, state.columns) {
         val cols = state.columns.coerceIn(4, 6)
@@ -397,14 +397,23 @@ internal fun KinoComposeHomeScreen(
                         ),
                 )
 
-                // Scroll-linked veil as user scrolls down into shelves / library
-                if (backdropVeilAlpha > 0.01f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(KinoComposeTokens.BgCanvas.copy(alpha = backdropVeilAlpha)),
-                    )
-                }
+                // Draw-phase scroll-linked veil (reads listState only in drawBehind -> 0 recompositions)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val alpha = when {
+                                listState.firstVisibleItemIndex == 0 -> {
+                                    val off = listState.firstVisibleItemScrollOffset
+                                    if (off <= 60) 0f else ((off - 60) / 360f).coerceIn(0f, 0.92f)
+                                }
+                                else -> 0.95f
+                            }
+                            if (alpha > 0.01f) {
+                                drawRect(color = KinoComposeTokens.BgCanvas.copy(alpha = alpha))
+                            }
+                        },
+                )
             }
         }
 
@@ -438,37 +447,37 @@ internal fun KinoComposeHomeScreen(
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     if (ev.nativeKeyEvent.repeatCount > 0) {
-                        upTapCount = 0
-                        downTapCount = 0
+                        navTracker.upTapCount = 0
+                        navTracker.downTapCount = 0
                         return@onPreviewKeyEvent false
                     }
                     val now = android.os.SystemClock.uptimeMillis()
-                    val inLibraryHeader = currentFocusKey == "lib-source-btn" ||
-                        currentFocusKey == "lib-filter-btn" ||
-                        currentFocusKey == "lib-filter-clear" ||
-                        currentFocusKey.startsWith("cat-") ||
-                        currentFocusKey.startsWith("flt-") ||
-                        currentFocusKey.startsWith("filter-")
-                    val inLibraryGrid = currentFocusKey.startsWith("lib-") && !inLibraryHeader
+                    val inLibraryHeader = navTracker.currentFocusKey == "lib-source-btn" ||
+                        navTracker.currentFocusKey == "lib-filter-btn" ||
+                        navTracker.currentFocusKey == "lib-filter-clear" ||
+                        navTracker.currentFocusKey.startsWith("cat-") ||
+                        navTracker.currentFocusKey.startsWith("flt-") ||
+                        navTracker.currentFocusKey.startsWith("filter-")
+                    val inLibraryGrid = navTracker.currentFocusKey.startsWith("lib-") && !inLibraryHeader
                     when (ev.key) {
                         Key.DirectionUp -> {
-                            downTapCount = 0
-                            if (now - lastTripleJumpMs < 450L) {
-                                upTapCount = 0
+                            navTracker.downTapCount = 0
+                            if (now - navTracker.lastTripleJumpMs < 450L) {
+                                navTracker.upTapCount = 0
                                 return@onPreviewKeyEvent false
                             }
-                            if (upTapCount > 0 && now - lastUpTapMs <= 240L && now - upSeqStartMs <= 520L) {
-                                upTapCount++
+                            if (navTracker.upTapCount > 0 && now - navTracker.lastUpTapMs <= 240L && now - navTracker.upSeqStartMs <= 520L) {
+                                navTracker.upTapCount++
                             } else {
-                                upTapCount = 1
-                                upSeqStartMs = now
+                                navTracker.upTapCount = 1
+                                navTracker.upSeqStartMs = now
                             }
-                            lastUpTapMs = now
-                            if (upTapCount >= 3 && now - upSeqStartMs <= 520L) {
-                                upTapCount = 0
+                            navTracker.lastUpTapMs = now
+                            if (navTracker.upTapCount >= 3 && now - navTracker.upSeqStartMs <= 520L) {
+                                navTracker.upTapCount = 0
                                 val curIdx = listState.firstVisibleItemIndex
                                 if (inLibraryGrid || curIdx > libraryWorkbenchIndex) {
-                                    lastTripleJumpMs = now
+                                    navTracker.lastTripleJumpMs = now
                                     coroutineScope.launch {
                                         listState.animateScrollToItem(libraryWorkbenchIndex, 0)
                                         delay(50L)
@@ -480,7 +489,7 @@ internal fun KinoComposeHomeScreen(
                                     }
                                     true
                                 } else if (inLibraryHeader || curIdx > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                                    lastTripleJumpMs = now
+                                    navTracker.lastTripleJumpMs = now
                                     coroutineScope.launch {
                                         listState.animateScrollToItem(0, 0)
                                         delay(50L)
@@ -495,21 +504,21 @@ internal fun KinoComposeHomeScreen(
                             }
                         }
                         Key.DirectionDown -> {
-                            upTapCount = 0
-                            if (now - lastTripleJumpMs < 450L) {
-                                downTapCount = 0
+                            navTracker.upTapCount = 0
+                            if (now - navTracker.lastTripleJumpMs < 450L) {
+                                navTracker.downTapCount = 0
                                 return@onPreviewKeyEvent false
                             }
-                            if (downTapCount > 0 && now - lastDownTapMs <= 240L && now - downSeqStartMs <= 520L) {
-                                downTapCount++
+                            if (navTracker.downTapCount > 0 && now - navTracker.lastDownTapMs <= 240L && now - navTracker.downSeqStartMs <= 520L) {
+                                navTracker.downTapCount++
                             } else {
-                                downTapCount = 1
-                                downSeqStartMs = now
+                                navTracker.downTapCount = 1
+                                navTracker.downSeqStartMs = now
                             }
-                            lastDownTapMs = now
-                            if (downTapCount >= 3 && now - downSeqStartMs <= 520L && !inLibraryGrid && !inLibraryHeader) {
-                                downTapCount = 0
-                                lastTripleJumpMs = now
+                            navTracker.lastDownTapMs = now
+                            if (navTracker.downTapCount >= 3 && now - navTracker.downSeqStartMs <= 520L && !inLibraryGrid && !inLibraryHeader) {
+                                navTracker.downTapCount = 0
+                                navTracker.lastTripleJumpMs = now
                                 coroutineScope.launch {
                                     listState.animateScrollToItem(libraryWorkbenchIndex, 0)
                                     delay(50L)
@@ -525,8 +534,8 @@ internal fun KinoComposeHomeScreen(
                             }
                         }
                         else -> {
-                            upTapCount = 0
-                            downTapCount = 0
+                            navTracker.upTapCount = 0
+                            navTracker.downTapCount = 0
                             false
                         }
                     }

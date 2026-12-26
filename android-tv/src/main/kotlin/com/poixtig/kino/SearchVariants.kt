@@ -71,7 +71,7 @@ internal object SearchVariants {
     @JvmStatic
     fun normalizeUnicodeRoman(s: String?): String {
         if (s.isNullOrEmpty()) return ""
-        var out = s
+        var out: String = s
         for ((src, dst) in UNICODE_ROMAN_MAP) {
             if (out.contains(src)) out = out.replace(src, dst)
         }

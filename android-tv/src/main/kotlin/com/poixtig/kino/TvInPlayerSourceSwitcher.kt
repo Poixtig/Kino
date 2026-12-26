@@ -427,7 +427,7 @@ internal object TvInPlayerSourceSwitcher {
         val player = a.player
         a.resumeAt = if (!isLiveMode && a.prepared && player != null) player.getCurrentPosition() else 0
         PlaybackControls.markSleepTimerInPlaceSwitch()
-        if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl) && video != null) {
+        if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl) && site != null && video != null) {
             LiveController.playEmbyLiveAsync(a, site, video, resolved, nextUrl)
         } else {
             resolved.url = LocalProxy.rewrite(nextUrl)

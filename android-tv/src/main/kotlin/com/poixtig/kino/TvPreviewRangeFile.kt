@@ -291,7 +291,7 @@ internal class TvPreviewRangeFile @JvmOverloads constructor(
         reqBuilder.header("Cache-Control", "no-cache")
         budget.userAgent?.let { reqBuilder.header("User-Agent", it) }
         entityValidator?.let { reqBuilder.header("If-Range", it) }
-        val client = KinoHttpClient.withTimeouts(TIMEOUT_MS, TIMEOUT_MS, 0, false)
+        val client = KinoHttpClient.withTimeouts(TIMEOUT_MS.toInt(), TIMEOUT_MS.toInt(), 0, false)
         return client.newCall(reqBuilder.build())
     }
 

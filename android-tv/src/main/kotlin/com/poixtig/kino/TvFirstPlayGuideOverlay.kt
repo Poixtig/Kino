@@ -288,11 +288,11 @@ internal class TvFirstPlayGuideOverlay(
             alpha = 0f
             cardContainer.scaleX = 0.95f
             cardContainer.scaleY = 0.95f
-            animate().alpha(1f).setDuration(MotionTokens.DURATION_PANEL_ENTER_MS).start()
+            animate().alpha(1f).setDuration(MotionTokens.DURATION_STANDARD_MS.toLong()).start()
             cardContainer.animate()
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(MotionTokens.DURATION_PANEL_ENTER_MS)
+                .setDuration(MotionTokens.DURATION_STANDARD_MS.toLong())
                 .setInterpolator(FocusMotion.tvSpringCurve())
                 .start()
         }
@@ -322,7 +322,7 @@ internal class TvFirstPlayGuideOverlay(
             onDismissed?.run()
             return
         }
-        val exitMs = MotionTokens.DURATION_PANEL_EXIT_MS
+        val exitMs = MotionTokens.DURATION_FAST_MS.toLong()
         UiCompat.startWithEndAction(animate().alpha(0f).setDuration(exitMs), this, exitMs) {
             visibility = GONE
             onDismissed?.run()

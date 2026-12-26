@@ -227,7 +227,7 @@ internal class TvMarkerHost(
         return document ?: repo.read().also { document = it }
     }
 
-    private fun buildPlayerAdapter(player: PlayerEngine): TvMarkerTransaction.Player =
+    private fun buildPlayerAdapter(player: MoviePlayer): TvMarkerTransaction.Player =
         object : TvMarkerTransaction.Player {
             override fun position(): Long = player.getCurrentPosition().toLong()
             override fun duration(): Long = player.getDuration().toLong()

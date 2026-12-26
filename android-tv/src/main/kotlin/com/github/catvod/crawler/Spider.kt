@@ -30,6 +30,11 @@ abstract class Spider {
     @JvmField
     protected var token: String = ""
 
+    @JvmField
+    var siteKey: String = ""
+
+    open fun initApi(api: SpiderApi?) {}
+
     @Throws(Exception::class)
     open fun init(context: Context?) {}
 

@@ -226,7 +226,7 @@ internal object ImageLoaderArtworkHttpSupport {
         readMs: Int,
         maxBytes: Int,
     ): PooledAttempt {
-        val headers = LinkedHashMap<String, String>(ProxyAddress.requestHeaders(candidate, sourceHeaders))
+        val headers = LinkedHashMap<String, String>(ProxyAddress.requestHeaders(candidate, sourceHeaders ?: emptyMap()))
         headers["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
         if (!hasExplicitReferer) {
             val ref = defaultArtworkReferer(candidate)

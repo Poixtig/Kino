@@ -145,7 +145,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
     private fun promptReenableSubscription(
         store: TvMultiSourceStore,
         library: ConfigLibrary,
-        sub: TvMultiSourceStore.Subscription,
+        sub: TvMultiSourceStore.SubscriptionRecord,
         targetStableKey: String?,
         entry: Favorites.Entry,
     ) {
@@ -171,7 +171,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
     private fun promptReenableSite(
         store: TvMultiSourceStore,
         library: ConfigLibrary,
-        sub: TvMultiSourceStore.Subscription,
+        sub: TvMultiSourceStore.SubscriptionRecord,
         resolution: TvMultiSourceStore.SiteResolution,
         entry: Favorites.Entry,
     ) {
@@ -197,7 +197,7 @@ internal class FavoritesScreen(@JvmField val a: MainActivity) {
     private fun promptDisambiguateCandidates(
         store: TvMultiSourceStore,
         library: ConfigLibrary,
-        candidates: List<TvMultiSourceStore.SiteCandidate>,
+        candidates: List<TvMultiSourceStore.Candidate>,
         entry: Favorites.Entry,
     ) {
         val labels = Array(candidates.size) { idx ->

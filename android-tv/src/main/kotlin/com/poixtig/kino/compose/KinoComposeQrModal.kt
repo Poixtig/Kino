@@ -130,6 +130,7 @@ internal object KinoComposeQrModal {
         dlg.show()
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             if (a.isTvMode()) {
@@ -209,7 +210,7 @@ private fun QrModalContent(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = Color(0xFF93C5FD),
+                            color = Color(0xFFE2E8F0),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),

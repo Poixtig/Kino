@@ -411,16 +411,16 @@ private fun SettingsSplitPaneContent(
             .padding(horizontal = 42.dp, vertical = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        // Left category rail
+        // Left category rail (tvOS 26 Frosted Obsidian Glass Rail)
         Column(
             modifier = Modifier
-                .width(232.dp)
+                .width(238.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(20.dp))
-                .background(KinoComposeTokens.SurfaceGlassLow)
-                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xCC0D1118))
+                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(22.dp))
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -507,11 +507,12 @@ private fun SettingsSplitPaneContent(
                             BasicText(
                                 text = row.title,
                                 style = TextStyle(
-                                    color = Color(0xFF93C5FD),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0x94CBD5E1),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp,
                                 ),
-                                modifier = Modifier.padding(top = 10.dp, bottom = 2.dp, start = 4.dp),
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp, start = 6.dp),
                             )
                         }
                         is ComposeSettingRow.Action -> {
@@ -552,18 +553,13 @@ private fun SettingsSidebarItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
-                    isActiveFocus -> Color(0x32FFFFFF)
-                    selected -> Color(0x1EFFFFFF)
+                    isActiveFocus -> Color(0xFFF5F7FA)
+                    selected -> Color(0x1AFFFFFF)
                     else -> Color.Transparent
                 },
-            )
-            .border(
-                width = if (isActiveFocus) 2.2.dp else if (selected) 1.dp else 0.dp,
-                color = if (isActiveFocus) Color.White else if (selected) Color(0x52FFFFFF) else Color.Transparent,
-                shape = RoundedCornerShape(13.dp),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -575,7 +571,7 @@ private fun SettingsSidebarItem(
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         KinoSettingIconTile(
             glyph = categoryGlyphForIndex(categoryIndex),
@@ -589,7 +585,11 @@ private fun SettingsSidebarItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                color = if (isActiveFocus || selected) Color.White else Color(0xCCDCE3F0),
+                color = when {
+                    isActiveFocus -> Color(0xFF0A0B0F)
+                    selected -> Color.White
+                    else -> Color(0xB8DCE3F0)
+                },
                 fontSize = 15.sp,
                 fontWeight = if (isActiveFocus || selected) FontWeight.Bold else FontWeight.Medium,
             ),
@@ -608,19 +608,19 @@ private fun SettingsActionRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (focused) Color(0x32FFFFFF) else KinoComposeTokens.SurfaceGlassLow)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
             .border(
-                width = if (focused) 2.2.dp else 1.dp,
-                color = if (focused) Color.White else KinoComposeTokens.StrokeHairline,
-                shape = RoundedCornerShape(15.dp),
+                width = 1.dp,
+                color = if (focused) Color.White else Color(0x16FFFFFF),
+                shape = RoundedCornerShape(16.dp),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KinoSettingIconTile(
@@ -637,9 +637,9 @@ private fun SettingsActionRowCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color.White,
+                    color = if (focused) Color(0xFF0A0B0F) else Color(0xFFF2F5FA),
                     fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
             )
             if (subtitle.isNotBlank()) {
@@ -648,7 +648,7 @@ private fun SettingsActionRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xFFDCE5F4) else KinoComposeTokens.TextSecondary,
+                        color = if (focused) Color(0xBF1E293B) else Color(0x99CBD5E1),
                         fontSize = 12.5.sp,
                     ),
                 )
@@ -658,9 +658,9 @@ private fun SettingsActionRowCard(
         BasicText(
             text = "›",
             style = TextStyle(
-                color = if (focused) Color.White else KinoComposeTokens.TextSecondary,
+                color = if (focused) Color(0xFF0A0B0F) else Color(0x70CBD5E1),
                 fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
             ),
         )
     }
@@ -683,19 +683,19 @@ private fun SettingsToggleRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (focused) Color(0x32FFFFFF) else KinoComposeTokens.SurfaceGlassLow)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
             .border(
-                width = if (focused) 2.2.dp else 1.dp,
-                color = if (focused) Color.White else KinoComposeTokens.StrokeHairline,
-                shape = RoundedCornerShape(15.dp),
+                width = 1.dp,
+                color = if (focused) Color.White else Color(0x16FFFFFF),
+                shape = RoundedCornerShape(16.dp),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onToggle,
             )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KinoSettingIconTile(
@@ -712,9 +712,9 @@ private fun SettingsToggleRowCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color.White,
+                    color = if (focused) Color(0xFF0A0B0F) else Color(0xFFF2F5FA),
                     fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 ),
             )
             if (subtitle.isNotBlank()) {
@@ -723,7 +723,7 @@ private fun SettingsToggleRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xFFDCE5F4) else KinoComposeTokens.TextSecondary,
+                        color = if (focused) Color(0xBF1E293B) else Color(0x99CBD5E1),
                         fontSize = 12.5.sp,
                     ),
                 )

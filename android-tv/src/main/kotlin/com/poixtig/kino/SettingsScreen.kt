@@ -873,13 +873,15 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val rawText = AppLog.dump()
         val displayText = if (rawText.isEmpty()) "当前运行正常，暂无异常或告警记录。" else rawText
         val lineCount = if (rawText.isEmpty()) 0 else rawText.count { it == '\n' } + 1
-        val anchor = a.currentFocus
-
-        val dlg = TvRemoteDialog(a.asActivity())
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "settings-runtime-log")
 
         val card = android.widget.LinearLayout(a).apply {
             orientation = android.widget.LinearLayout.VERTICAL
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(0xF20D1118.toInt())
                 cornerRadius = a.dp(20f).toFloat()
@@ -1024,11 +1026,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             }
         }
         dlg.setOnDismissListener {
-            anchor?.post {
-                if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) {
-                    anchor.requestFocus()
-                }
-            }
+            TvDialogFocusCoordinator.release(focusToken)
         }
         dlg.setOnShowListener {
             exportBtn.requestFocus()

@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -35,9 +36,9 @@ internal object TvNativeDialogKit {
     const val PANEL_BG: Int = 0xF20D1118.toInt()
     const val PANEL_STROKE: Int = 0x30FFFFFF
     const val SCRIM_COLOR: Int = 0x66000000
-    const val ROW_BG_REST: Int = 0x18FFFFFF
-    const val ROW_BG_SELECTED: Int = 0x28FFFFFF
-    const val ROW_STROKE_REST: Int = 0x26FFFFFF
+    const val ROW_BG_REST: Int = 0x0BFFFFFF
+    const val ROW_BG_SELECTED: Int = 0x1EFFFFFF
+    const val ROW_STROKE_REST: Int = 0x00000000
     const val FOCUS_BG: Int = 0xFFFFFFFF.toInt()
     const val FOCUS_TEXT: Int = 0xFF0A0B0F.toInt()
     const val REST_TEXT: Int = 0xFFF2F5FA.toInt()
@@ -71,7 +72,13 @@ internal object TvNativeDialogKit {
                     else -> ROW_BG_REST
                 },
             )
-            setStroke(max(1, a.dpPx(1f)), if (primary) 0x48FFFFFF else ROW_STROKE_REST)
+            val strokeColor = when {
+                primary -> 0x40FFFFFF
+                radiusDp >= 50f -> 0x22FFFFFF
+                selected -> 0x22FFFFFF
+                else -> ROW_STROKE_REST
+            }
+            if (strokeColor != 0) setStroke(max(1, a.dpPx(1f)), strokeColor)
         }
         return StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), focused)
@@ -98,14 +105,15 @@ internal object TvNativeDialogKit {
         val ctx = a.asActivity()
         val clean = label.trimStart('●', '•', '✓', ' ')
         return Button(ctx).apply {
-            text = if (selected) "●  $clean" else clean
+            text = if (selected) "✓  $clean" else clean
             isAllCaps = false
             textSize = 15f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            id = View.generateViewId()
             isFocusable = true
-            isFocusableInTouchMode = false
+            isFocusableInTouchMode = a.isTvMode()
             stateListAnimator = null
             elevation = 0f
             UiCompat.setDefaultFocusHighlightEnabled(this, false)
@@ -139,8 +147,9 @@ internal object TvNativeDialogKit {
             gravity = Gravity.CENTER
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
+            id = View.generateViewId()
             isFocusable = true
-            isFocusableInTouchMode = false
+            isFocusableInTouchMode = a.isTvMode()
             stateListAnimator = null
             elevation = 0f
             minWidth = 0
@@ -229,7 +238,7 @@ internal object TvNativeDialogKit {
         onDismiss: (() -> Unit)? = null,
     ): Dialog {
         val ctx = a.asActivity()
-        val dlg = TvRemoteDialog(ctx).apply {
+        val dlg = TvRemoteDialog(ctx, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             this.diagName = diagName
             this.onDispatchDpadKey = null
         }
@@ -241,11 +250,17 @@ internal object TvNativeDialogKit {
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(SCRIM_COLOR)
             setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = createPanelDrawable(a, 22f)
             setPadding(a.dpPx(28f), a.dpPx(26f), a.dpPx(28f), a.dpPx(24f))
         }
@@ -317,12 +332,29 @@ internal object TvNativeDialogKit {
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val initialFocus = if (defaultPositive) posBtn else negBtn
+        var initialFocusApplied = false
+        fun ensureInitialFocus() {
+            if (!dlg.isShowing) return
+            val cur = dlg.currentFocus
+            if (!initialFocusApplied || cur == null || cur === root || cur === panel) {
+                initialFocus.requestFocus()
+                initialFocusApplied = true
+            }
+        }
         initialFocus.requestFocus()
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
-        dlg.onWindowFocusGained = {
-            if (!initialFocus.hasFocus() && dlg.currentFocus == null) {
+        dlg.onWindowFocusGained = { ensureInitialFocus() }
+        dlg.setOnShowListener { initialFocus.post { ensureInitialFocus() } }
+        dlg.onDispatchDpadKey = { event ->
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                FocusMotion.isDpadDirectionKey(event.keyCode) &&
+                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel)
+            ) {
                 initialFocus.requestFocus()
+                true
+            } else {
+                false
             }
         }
         dlg.setOnDismissListener {
@@ -347,7 +379,7 @@ internal object TvNativeDialogKit {
         onDismiss: (() -> Unit)? = null,
     ): Dialog {
         val ctx = a.asActivity()
-        val dlg = TvRemoteDialog(ctx).apply {
+        val dlg = TvRemoteDialog(ctx, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             this.diagName = diagName
             this.onDispatchDpadKey = null
         }
@@ -361,10 +393,16 @@ internal object TvNativeDialogKit {
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(0x4D000000)
             setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = createPanelDrawable(a, 20f)
             setPadding(a.dpPx(20f), a.dpPx(18f), a.dpPx(20f), a.dpPx(16f))
         }
@@ -410,6 +448,8 @@ internal object TvNativeDialogKit {
 
         val scroll = ScrollView(ctx).apply {
             isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipToPadding = false
         }
         val listCol = LinearLayout(ctx).apply {
@@ -445,24 +485,35 @@ internal object TvNativeDialogKit {
 
         // Request initial focus BEFORE show() so Android never flashes item 0 white first
         preferredFocus?.requestFocus()
-
-        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, diagName)
-        dlg.onWindowFocusGained = {
-            preferredFocus?.let { target ->
-                if (!target.hasFocus() && dlg.currentFocus == null) {
-                    target.requestFocus()
-                    scroll.requestChildFocus(target, target)
-                }
+        var initialFocusApplied = false
+        fun ensureInitialFocus() {
+            if (!dlg.isShowing) return
+            val target = preferredFocus ?: return
+            val cur = dlg.currentFocus
+            if (!initialFocusApplied || cur == null || cur === root || cur === panel || cur === scroll) {
+                target.requestFocus()
+                scroll.requestChildFocus(target, target)
+                initialFocusApplied = true
             }
         }
+
+        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, diagName)
+        dlg.onWindowFocusGained = { ensureInitialFocus() }
         dlg.setOnShowListener {
-            preferredFocus?.let { target ->
-                target.post {
-                    if (dlg.isShowing) {
-                        if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
-                        scroll.requestChildFocus(target, target)
-                    }
-                }
+            preferredFocus?.post { ensureInitialFocus() }
+        }
+        dlg.onDispatchDpadKey = { event ->
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                FocusMotion.isDpadDirectionKey(event.keyCode) &&
+                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel || dlg.currentFocus === scroll)
+            ) {
+                preferredFocus?.let { target ->
+                    target.requestFocus()
+                    scroll.requestChildFocus(target, target)
+                    true
+                } ?: false
+            } else {
+                false
             }
         }
         dlg.setOnDismissListener {
@@ -485,7 +536,7 @@ internal object TvNativeDialogKit {
         onDismiss: (() -> Unit)? = null,
     ): Dialog {
         val ctx = a.asActivity()
-        val dlg = TvRemoteDialog(ctx).apply {
+        val dlg = TvRemoteDialog(ctx, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             this.diagName = diagName
             this.onDispatchDpadKey = null
         }
@@ -499,10 +550,16 @@ internal object TvNativeDialogKit {
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(SCRIM_COLOR)
             setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             background = createPanelDrawable(a, 20f)
             setPadding(a.dpPx(24f), a.dpPx(20f), a.dpPx(24f), a.dpPx(20f))
         }
@@ -527,6 +584,8 @@ internal object TvNativeDialogKit {
 
         val scroll = ScrollView(ctx).apply {
             isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipToPadding = false
         }
         val bodyCol = LinearLayout(ctx).apply {
@@ -574,11 +633,33 @@ internal object TvNativeDialogKit {
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         preferredFocus?.requestFocus()
+        var initialFocusApplied = false
+        fun ensureInitialFocus() {
+            if (!dlg.isShowing) return
+            val target = preferredFocus ?: return
+            val cur = dlg.currentFocus
+            if (!initialFocusApplied || cur == null || cur === root || cur === panel || cur === scroll) {
+                target.requestFocus()
+                scroll.requestChildFocus(target, target)
+                initialFocusApplied = true
+            }
+        }
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
-        dlg.onWindowFocusGained = {
-            preferredFocus?.let { target ->
-                if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
+        dlg.onWindowFocusGained = { ensureInitialFocus() }
+        dlg.setOnShowListener { preferredFocus?.post { ensureInitialFocus() } }
+        dlg.onDispatchDpadKey = { event ->
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                FocusMotion.isDpadDirectionKey(event.keyCode) &&
+                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel || dlg.currentFocus === scroll)
+            ) {
+                preferredFocus?.let { target ->
+                    target.requestFocus()
+                    scroll.requestChildFocus(target, target)
+                    true
+                } ?: false
+            } else {
+                false
             }
         }
         dlg.setOnDismissListener {

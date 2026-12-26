@@ -162,6 +162,7 @@ internal object KinoComposeLiveChannelDrawer {
         )
         dlg.window?.let { w ->
             w.decorView.tag = "tv-live-channel-drawer"
+            w.setWindowAnimations(0)
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             w.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -458,7 +459,7 @@ private fun LiveChannelRow(
     )
     val bg = when {
         focused -> KinoComposeTokens.FocusFillPearl
-        isPlaying -> Color(0x2838BDF8)
+        isPlaying -> Color(0x24FFFFFF)
         else -> Color(0x12FFFFFF)
     }
     val txtColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
@@ -599,7 +600,7 @@ private fun LiveEpgDetailPane(
         Spacer(modifier = Modifier.height(4.dp))
         BasicText(
             text = "正在播出",
-            style = TextStyle(color = Color(0xFF93C5FD), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
         )
         BasicText(
             text = nowProg?.title?.ifEmpty { "暂无节目单信息" } ?: "暂无节目单信息",

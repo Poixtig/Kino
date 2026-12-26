@@ -96,6 +96,7 @@ internal object PlayerBubble {
                 var preferredFocusBtn: Button? = null
                 var firstCheckedBtn: Button? = null
                 var firstBtn: Button? = null
+                val focusableBtns = ArrayList<Button>(safeRows.size)
 
                 for (i in safeRows.indices) {
                     val row = safeRows[i]
@@ -127,12 +128,20 @@ internal object PlayerBubble {
                                 bottomMargin = a.dpPx(8f)
                             },
                         )
+                        focusableBtns.add(btn)
                         if (firstBtn == null) firstBtn = btn
                         if (row.checked && firstCheckedBtn == null) firstCheckedBtn = btn
-                        if (row.actionIndex == initialFocusActionIndex && preferredFocusBtn == null) {
+                        if (initialFocusActionIndex >= 0 && row.actionIndex == initialFocusActionIndex && preferredFocusBtn == null) {
                             preferredFocusBtn = btn
                         }
                     }
+                }
+                for (bi in focusableBtns.indices) {
+                    val b = focusableBtns[bi]
+                    b.nextFocusLeftId = b.id
+                    b.nextFocusRightId = b.id
+                    b.nextFocusUpId = if (bi > 0) focusableBtns[bi - 1].id else b.id
+                    b.nextFocusDownId = if (bi < focusableBtns.lastIndex) focusableBtns[bi + 1].id else b.id
                 }
                 preferredFocusBtn ?: firstCheckedBtn ?: firstBtn
             },

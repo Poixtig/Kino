@@ -143,64 +143,20 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
             cur.nextFocusUpId = cur.id
             cur.nextFocusDownId = if (downTargetId != View.NO_ID) downTargetId else cur.id
         }
-        if (errorCard.visibility != View.VISIBLE) {
-            errorCard.visibility = View.VISIBLE
+        // Compose PlayerHud renders the single active playback error card; keep legacy native card hidden.
+        if (errorCard.visibility != View.GONE) {
+            errorCard.visibility = View.GONE
         }
     }
 
     @JvmStatic
-    fun isErrorCardFocused(chrome: PlayerChrome, v: View?): Boolean {
-        val errorCard = chrome.errorCard
-        if (!chrome.terminalError ||
-            errorCard == null ||
-            errorCard.visibility != View.VISIBLE ||
-            v == null
-        ) {
-            return false
+    fun resolveRecommendedErrorActionKey(title: String, hasAltLines: Boolean): String =
+        when {
+            (title.contains("限速") || title.contains("超时") || title.contains("失效")) && hasAltLines -> "switch_line"
+            title.contains("不兼容") || title.contains("未就绪") -> "decoder"
+            else -> "retry"
         }
-        return v === chrome.errorRetryBtn ||
-            v === chrome.errorSwitchLineBtn ||
-            v === chrome.errorDecoderBtn ||
-            v === chrome.errorLogBtn
-    }
 
-    @JvmStatic
-    fun resolveRecommendedErrorButton(chrome: PlayerChrome): Button? {
-        val title = chrome.errorTitleView?.text?.toString() ?: ""
-        if (title.contains("限速") || title.contains("超时") || title.contains("失效")) {
-            val switchBtn = chrome.errorSwitchLineBtn
-            if (switchBtn != null && switchBtn.visibility == View.VISIBLE) {
-                return switchBtn
-            }
-        } else if (title.contains("不兼容") || title.contains("未就绪")) {
-            val decBtn = chrome.errorDecoderBtn
-            if (decBtn != null && decBtn.visibility == View.VISIBLE) {
-                return decBtn
-            }
-        }
-        return chrome.errorRetryBtn
-    }
-
-    @JvmStatic
-    fun focusPrimaryErrorAction(chrome: PlayerChrome) {
-        val errorCard = chrome.errorCard ?: return
-        val a = chrome.a
-        if (!chrome.terminalError || a.miniMode) return
-        syncErrorPanel(chrome)
-        val primary = resolveRecommendedErrorButton(chrome)
-        if (primary != null && primary.visibility == View.VISIBLE) {
-            primary.requestFocus()
-            primary.post {
-                if (chrome.terminalError &&
-                    errorCard.visibility == View.VISIBLE &&
-                    (a.playbackControls == null || !a.playbackControls!!.dialogOpen) &&
-                    !errorCard.hasFocus()
-                ) {
-                    primary.requestFocus()
-                }
-            }
-        }
-    }
 
     @JvmStatic
     fun syncLoadingPillPlacement(chrome: PlayerChrome, compactCorner: Boolean) {

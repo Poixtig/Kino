@@ -223,6 +223,7 @@ internal object KinoComposeAccountModal {
         dlg.show()
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             if (a.isTvMode()) {

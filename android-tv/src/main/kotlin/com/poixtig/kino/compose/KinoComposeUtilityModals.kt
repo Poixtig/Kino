@@ -77,9 +77,10 @@ internal object KinoComposeUtilityModals {
         onDismiss: (() -> Unit)? = null,
         content: @Composable (dismiss: () -> Unit) -> Unit,
     ): Dialog {
-        val dlg = TvRemoteDialog(a.asActivity())
+        val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
+            win.setWindowAnimations(0)
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)

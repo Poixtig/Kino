@@ -1986,6 +1986,8 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             com.poixtig.kino.compose.KinoComposeDetailBridge.onActivityWindowFocusGained(this)
             if (player != null) {
                 playerChrome?.composeHudBridge?.onActivityWindowFocusGained()
+            } else if (retainedHome?.composeBridge?.isMounted() == true) {
+                retainedHome?.composeBridge?.requestFocusOnResume()
             }
         }
         SourceController.onActivityFocusChanged(this, focus)

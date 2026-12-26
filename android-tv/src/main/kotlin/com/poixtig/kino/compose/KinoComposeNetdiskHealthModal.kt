@@ -121,6 +121,7 @@ internal object KinoComposeNetdiskHealthModal {
         )
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
+            w.setWindowAnimations(0)
             w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             w.setLayout(
                 WindowManager.LayoutParams.MATCH_PARENT,

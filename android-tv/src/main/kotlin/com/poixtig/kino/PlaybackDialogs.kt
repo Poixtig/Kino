@@ -44,10 +44,11 @@ internal object PlaybackDialogs {
         onChanged: Runnable?
     ) {
         if (a.isFinishing || a.isDestroyed) return
-        val dlg: Dialog = TvRemoteDialog(a.asActivity())
+        val dlg: Dialog = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             win.setLayout(

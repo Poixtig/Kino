@@ -45,7 +45,7 @@ internal object TvNativeEpisodeSheet {
             a.showControls(false)
         }
 
-        val dlg = TvRemoteDialog(a as android.app.Activity).apply {
+        val dlg = TvRemoteDialog(a as android.app.Activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             diagName = "tv-episode-sheet"
             onDispatchDpadKey = null
         }
@@ -68,11 +68,17 @@ internal object TvNativeEpisodeSheet {
         val root = FrameLayout(a).apply {
             setBackgroundColor(0x52000000)
             setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
 
         val sheet = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             clipChildren = false
             clipToPadding = false
             background = TvNativeDialogKit.createPanelDrawable(a, 22f)
@@ -400,19 +406,19 @@ internal object TvNativeEpisodeSheet {
 
         firstFocusTarget?.requestFocus()
 
+        var initialFocusApplied = false
+        fun ensureInitialFocus() {
+            if (!dlg.isShowing) return
+            val target = firstFocusTarget ?: return
+            val cur = dlg.currentFocus
+            if (!initialFocusApplied || cur == null || cur === root || cur === sheet) {
+                target.requestFocus()
+                initialFocusApplied = true
+            }
+        }
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "tv-episode-sheet")
-        dlg.onWindowFocusGained = {
-            firstFocusTarget?.let { target ->
-                if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
-            }
-        }
-        dlg.setOnShowListener {
-            firstFocusTarget?.let { target ->
-                target.post {
-                    if (dlg.isShowing && dlg.currentFocus == null) target.requestFocus()
-                }
-            }
-        }
+        dlg.onWindowFocusGained = { ensureInitialFocus() }
+        dlg.setOnShowListener { firstFocusTarget?.post { ensureInitialFocus() } }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
             if (hidPlayerHud && a.player != null && !a.isFinishing) {

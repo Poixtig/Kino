@@ -291,29 +291,6 @@ object KinoPlaybackToolbarController {
         }
     }
 
-    @JvmStatic
-    fun focusPrimaryAction(host: PlaybackControls) {
-        if (host.a.isTvDevice()) {
-            val last = host.lastFocusedModernButton
-            if (last != null && last.visibility == View.VISIBLE) {
-                last.requestFocus()
-                return
-            }
-            for (b in host.buttons.values) {
-                if (b is KinoModernIconButton && b.visibility == View.VISIBLE) {
-                    b.requestFocus()
-                    return
-                }
-            }
-        }
-        for (b in host.buttons.values) {
-            if (b.visibility == View.VISIBLE) {
-                b.requestFocus()
-                return
-            }
-        }
-    }
-
     private fun hasLinesCapability(host: PlaybackControls, live: Boolean): Boolean {
         if (live) return true
         val a = host.a
@@ -364,68 +341,6 @@ object KinoPlaybackToolbarController {
             }
         }
         return false
-    }
-
-    @JvmStatic
-    fun restoreToolbarFocusAfterSubmenu(host: PlaybackControls) {
-        val a = host.a
-        if (!a.controlsVisible) return
-        val anchor = host.menuAnchor
-        if (anchor is Button &&
-            anchor.isAttachedToWindow &&
-            anchor.visibility == View.VISIBLE &&
-            anchor.isFocusable
-        ) {
-            anchor.requestFocus()
-            return
-        }
-        val lastBtn = host.lastFocusedModernButton
-        if (lastBtn != null && lastBtn.isAttachedToWindow && lastBtn.visibility == View.VISIBLE) {
-            lastBtn.requestFocus()
-            return
-        }
-        val lastKey = host.lastFocusedActionKey
-        if (!lastKey.isNullOrEmpty()) {
-            val byKey = host.buttons[lastKey]
-            if (byKey != null && byKey.isAttachedToWindow && byKey.visibility == View.VISIBLE) {
-                byKey.requestFocus()
-                return
-            }
-        }
-        val allIconBtns = ArrayList<Button>()
-        var prevIdx = -1
-        var idx = 0
-        for ((k, b) in host.buttons) {
-            if (b !is KinoModernIconButton) continue
-            if (b === lastBtn || k == lastKey) {
-                prevIdx = idx
-            }
-            allIconBtns.add(b)
-            idx++
-        }
-        if (prevIdx >= 0) {
-            for (delta in 1 until allIconBtns.size) {
-                val right = prevIdx + delta
-                if (right < allIconBtns.size && allIconBtns[right].visibility == View.VISIBLE) {
-                    allIconBtns[right].requestFocus()
-                    return
-                }
-                val left = prevIdx - delta
-                if (left >= 0 && allIconBtns[left].visibility == View.VISIBLE) {
-                    allIconBtns[left].requestFocus()
-                    return
-                }
-            }
-        }
-        for (b in allIconBtns) {
-            if (b.visibility == View.VISIBLE) {
-                b.requestFocus()
-                return
-            }
-        }
-        if (host.timeline != null && host.timeline.visibility == View.VISIBLE) {
-            host.timeline.requestFocus()
-        }
     }
 
     @JvmStatic
@@ -543,7 +458,7 @@ object KinoPlaybackToolbarController {
             host.lastFocusedModernButton = vis[0]
         }
         if (prevFocused is KinoModernIconButton && prevFocused.visibility != View.VISIBLE) {
-            restoreToolbarFocusAfterSubmenu(host)
+            host.restoreToolbarFocusAfterSubmenu()
         }
         host.timeline.nextFocusUpId = SleepTimerSheet.resolveActionUpFocusId(
             sleepVisible,

@@ -59,6 +59,8 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         !a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
 
     fun style(button: Button) {
+        button.isFocusable = true
+        button.isFocusableInTouchMode = a.isTvMode()
         button.elevation = 0f
         button.stateListAnimator = null
         button.scaleX = 1.0f

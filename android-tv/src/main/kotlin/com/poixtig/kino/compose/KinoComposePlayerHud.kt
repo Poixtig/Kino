@@ -523,7 +523,7 @@ internal fun KinoComposePlayerHudOverlay(
                                                     .padding(bottom = 5.dp)
                                                     .size(4.dp)
                                                     .clip(CircleShape)
-                                                    .background(if (focused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+                                                    .background(if (focused) Color(0xFF0A0B0F) else Color(0xFFE2E8F0)),
                                             )
                                         }
                                     }
@@ -583,36 +583,34 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 5. Minimal Pause Badge (when paused with controls hidden)
+        // 5. Minimal Pause Badge (centered cinema-style pill when paused with controls hidden)
         AnimatedVisibility(
-            visible = !chrome.miniMode && chrome.showMinimalPause && !chrome.controlsVisible,
+            visible = !chrome.miniMode && chrome.showMinimalPause && !chrome.controlsVisible && !chrome.showSpinner && !chrome.showError,
             enter = fadeIn(tween(160)),
             exit = fadeOut(tween(160)),
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 36.dp, bottom = 30.dp),
+            modifier = Modifier.align(Alignment.Center),
         ) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x9E0D1016))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .background(Color(0xC80D1118))
+                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 20.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
-                            .height(11.dp)
+                            .width(3.5.dp)
+                            .height(14.dp)
                             .clip(RoundedCornerShape(1.5.dp))
                             .background(Color.White),
                     )
                     Box(
                         modifier = Modifier
-                            .width(3.dp)
-                            .height(11.dp)
+                            .width(3.5.dp)
+                            .height(14.dp)
                             .clip(RoundedCornerShape(1.5.dp))
                             .background(Color.White),
                     )
@@ -620,9 +618,9 @@ internal fun KinoComposePlayerHudOverlay(
                 BasicText(
                     text = "已暂停",
                     style = TextStyle(
-                        fontSize = 12.5.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xF0FFFFFF),
+                        color = Color(0xF5FFFFFF),
                     ),
                 )
             }
@@ -647,18 +645,12 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 7. Loading / Buffering Pill (centered initial load or compact top-right optical pill)
+        // 7. Unified Loading / Buffering Pill (always centered — never overlaps top-right clock or bottom seekbar)
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.showSpinner && !chrome.showError,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(150)),
-            modifier = if (chrome.spinnerCompactCorner) {
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 56.dp, end = 28.dp)
-            } else {
-                Modifier.align(Alignment.Center)
-            },
+            modifier = Modifier.align(Alignment.Center),
         ) {
             ComposePlayerLoadingCard(
                 compactCorner = chrome.spinnerCompactCorner,

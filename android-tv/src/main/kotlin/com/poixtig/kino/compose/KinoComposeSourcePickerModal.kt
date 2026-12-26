@@ -285,6 +285,7 @@ internal object KinoComposeSourcePickerModal {
         dlg.show()
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             if (a.isTvMode()) {
@@ -567,7 +568,7 @@ private fun SourceWorkbenchContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = if (batchMode) Color(0xFF7DD3FC) else KinoComposeTokens.TextSecondary,
+                                color = if (batchMode) Color(0xFFE2E8F0) else KinoComposeTokens.TextSecondary,
                                 fontSize = 11.5.sp,
                             ),
                         )
@@ -580,7 +581,7 @@ private fun SourceWorkbenchContent(
                         CompactModePill(
                             label = if (batchMode) "完成批量" else "批量操作",
                             active = batchMode,
-                            activeBg = Color(0x3638BDF8),
+                            activeBg = Color(0x2EFFFFFF),
                             onClick = onToggleBatchMode,
                         )
                         CompactModePill(
@@ -605,7 +606,7 @@ private fun SourceWorkbenchContent(
                             .fillMaxWidth()
                             .clip(BatchBarShape)
                             .background(Color(0x221E293B))
-                            .border(1.dp, Color(0x4438BDF8), BatchBarShape)
+                            .border(1.dp, Color(0x40FFFFFF), BatchBarShape)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -626,7 +627,7 @@ private fun SourceWorkbenchContent(
                                 CompactModePill(
                                     label = if (selectedKeys.isNotEmpty()) "批量置顶 (${selectedKeys.size})" else "批量置顶",
                                     active = false,
-                                    activeBg = Color(0x3338BDF8),
+                                    activeBg = Color(0x28FFFFFF),
                                     onClick = onBatchPin,
                                 )
                             }
@@ -877,13 +878,13 @@ private fun SourceWorkbenchCard(
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor = when {
         focused -> KinoComposeTokens.FocusFillPearl
-        checked -> Color(0x3338BDF8)
+        checked -> Color(0x28FFFFFF)
         row.current -> Color(0x28F5C451)
         else -> KinoComposeTokens.GlassLow
     }
     val borderColor = when {
         focused -> KinoComposeTokens.FocusRimWhite
-        checked -> Color(0xCC38BDF8)
+        checked -> Color(0xCCFFFFFF)
         row.current -> KinoComposeTokens.CinemaGold
         else -> KinoComposeTokens.StrokeHairline
     }

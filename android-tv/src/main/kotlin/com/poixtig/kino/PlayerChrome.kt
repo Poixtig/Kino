@@ -706,6 +706,9 @@ internal class PlayerChrome @JvmOverloads constructor(
             { _, formatted ->
                 val stage = KinoPlaybackStageTracker.currentBannerText()
                 val speedStr = formatted?.trim() ?: ""
+                if (a.prepared) {
+                    KinoPlaybackStageTracker.clearStage()
+                }
                 if (a.prepared && overlayState.buffering) {
                     var bufPrefix =
                         if (overlayState.bufferingPercent in 0 until 100) {
@@ -718,7 +721,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                     }
                     loadingSpeedText.text =
                         if (speedStr.isEmpty()) bufPrefix else "$bufPrefix · $speedStr"
-                } else if (stage.isNotEmpty()) {
+                } else if (!a.prepared && stage.isNotEmpty()) {
                     loadingSpeedText.text =
                         if (speedStr.isEmpty()) stage else "$stage · $speedStr"
                 } else {
@@ -1223,9 +1226,8 @@ internal class PlayerChrome @JvmOverloads constructor(
         syncComposeChromeState()
     }
 
-    fun isErrorCardFocused(v: View?): Boolean =
-        (terminalError && composeHudBridge.isErrorCardActive()) ||
-            KinoPlayerChromeErrorAndLoadingHelper.isErrorCardFocused(this, v)
+    fun isErrorCardFocused(@Suppress("UNUSED_PARAMETER") v: View?): Boolean =
+        terminalError && composeHudBridge.isErrorCardActive()
 
     fun focusPrimaryErrorAction() {
         syncErrorPanel()
@@ -1957,11 +1959,8 @@ internal class PlayerChrome @JvmOverloads constructor(
             }
         }.toList()
         val errTitle = runCatching { errorTitleView.text?.toString() }.getOrNull().orEmpty()
-        val recError = when {
-            errTitle.contains("限速") || errTitle.contains("超时") || errTitle.contains("失效") -> "switch_line"
-            errTitle.contains("不兼容") || errTitle.contains("未就绪") -> "decoder"
-            else -> "retry"
-        }
+        val hasAltLines = controls?.hasAlternativeLines() == true
+        val recError = KinoPlayerChromeErrorAndLoadingHelper.resolveRecommendedErrorActionKey(errTitle, hasAltLines)
 
         val toolbarItems = buildComposeToolbarItems(controls)
         val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"

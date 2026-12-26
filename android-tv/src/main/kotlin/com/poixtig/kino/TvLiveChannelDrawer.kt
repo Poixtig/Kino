@@ -642,16 +642,5 @@ class TvLiveChannelDrawer private constructor() {
         }
     }
 
-    private fun applyDrawerShadow(
-        view: TextView?,
-        radius: Float,
-        dx: Float,
-        dy: Float,
-        color: Int,
-    ) {
-        if (view != null && !TvGlassTier.isWeakTvGpu()) {
-            UiCompat.setShadowLayer(view, radius, dx, dy, color)
-        }
-    }
 }
 

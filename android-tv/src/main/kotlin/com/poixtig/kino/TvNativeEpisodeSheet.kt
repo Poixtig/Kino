@@ -45,7 +45,7 @@ internal object TvNativeEpisodeSheet {
             a.showControls(false)
         }
 
-        val dlg = TvRemoteDialog(a as KinoAppHost).apply {
+        val dlg = TvRemoteDialog(a as android.app.Activity).apply {
             diagName = "tv-episode-sheet"
             onDispatchDpadKey = null
         }

@@ -229,6 +229,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val loadingSpeedMonitor: NetworkSpeedMonitor
     @JvmField var hudLogoSerial: Int = 0
     @JvmField var resolvedClearLogoUrl: String = ""
+    private var chromeInitComplete: Boolean = false
     @JvmField internal val composeHudBridge: com.poixtig.kino.compose.KinoComposePlayerHudBridge =
         com.poixtig.kino.compose.KinoComposePlayerHudBridge(host)
 
@@ -952,6 +953,8 @@ internal class PlayerChrome @JvmOverloads constructor(
             )
         )
         composeHudBridge.mount(a.playbackLayer!!)
+        chromeInitComplete = true
+        syncComposeChromeState()
 
         persistentClockTicker = object : Runnable {
             override fun run() {
@@ -1844,6 +1847,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     }
 
     fun syncComposeChromeState(displayPosMs: Int = -1, durationMs: Int = -1) {
+        if (!chromeInitComplete) return
         val player = a.player
         val controls = a.playbackControls
         val pos = if (displayPosMs >= 0) {
@@ -1952,7 +1956,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 }
             }
         }.toList()
-        val errTitle = errorTitleView.text?.toString().orEmpty()
+        val errTitle = runCatching { errorTitleView.text?.toString() }.getOrNull().orEmpty()
         val recError = when {
             errTitle.contains("限速") || errTitle.contains("超时") || errTitle.contains("失效") -> "switch_line"
             errTitle.contains("不兼容") || errTitle.contains("未就绪") -> "decoder"
@@ -1974,7 +1978,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 clearLogoUrl = resolvedClearLogoUrl,
                 episodeTag = epTag,
                 siteLineCaption = siteLineCaption,
-                resolutionLabel = resolution.text?.toString().orEmpty(),
+                resolutionLabel = runCatching { resolution.text?.toString() }.getOrNull().orEmpty(),
                 badges = badges,
                 wallClock = lastWallClock.ifBlank { formatWallTime() },
                 showTopRightHud = showTopRightHud,
@@ -1989,12 +1993,12 @@ internal class PlayerChrome @JvmOverloads constructor(
                 showMinimalPause = showMinimalPause,
                 showSpinner = showSpinner,
                 spinnerCompactCorner = loadingPillCompactCornerMode,
-                loadingHeadline = loadingTitleText.text?.toString().orEmpty(),
-                loadingSubtitle = loadingSubText.text?.toString().orEmpty(),
-                loadingSpeedText = loadingSpeedText.text?.toString().orEmpty(),
+                loadingHeadline = runCatching { loadingTitleText.text?.toString() }.getOrNull().orEmpty(),
+                loadingSubtitle = runCatching { loadingSubText.text?.toString() }.getOrNull().orEmpty(),
+                loadingSpeedText = runCatching { loadingSpeedText.text?.toString() }.getOrNull().orEmpty(),
                 showError = showError,
                 errorTitle = errTitle,
-                errorDetail = errorDetailView.text?.toString().orEmpty(),
+                errorDetail = runCatching { errorDetailView.text?.toString() }.getOrNull().orEmpty(),
                 hasAltLines = controls?.hasAlternativeLines() == true,
                 showLogQr = true,
                 recommendedErrorAction = recError,

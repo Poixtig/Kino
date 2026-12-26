@@ -357,9 +357,9 @@ private fun DeterministicModalPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (focused) Color(0xFFFFFFFF) else Color(0x18FFFFFF)
-    val border = if (focused) Color(0xFFFFFFFF) else Color(0x2BFFFFFF)
-    val textColor = if (focused) Color(0xFF090C12) else Color(0xB8DCE3F0)
+    val bg = if (focused) Color(0x36FFFFFF) else Color(0x14FFFFFF)
+    val border = if (focused) Color(0xFFFFFFFF) else Color(0x28FFFFFF)
+    val textColor = if (focused) Color.White else Color(0xC2DCE3F0)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))

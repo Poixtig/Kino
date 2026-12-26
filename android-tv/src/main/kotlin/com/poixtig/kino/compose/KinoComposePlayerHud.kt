@@ -495,10 +495,11 @@ internal fun KinoComposePlayerHudOverlay(
                                 },
                                 focusRequester = if (idx == 0) primaryToolbarFocusRequester else null,
                                 forceFocusedVisual = isActivePill,
+                                invertOnFocus = false,
                                 cornerRadius = 999.dp,
-                                restColor = if (item.active) Color(0x34FFFFFF) else Color(0x1EFFFFFF),
-                                restStroke = if (item.active) Color(0x66FFFFFF) else Color(0x2EFFFFFF),
-                                focusScale = 1.055f,
+                                restColor = if (item.active) Color(0x28FFFFFF) else Color(0x18FFFFFF),
+                                restStroke = if (item.active) Color(0x58FFFFFF) else Color(0x28FFFFFF),
+                                focusScale = 1.045f,
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 onFocused = chromeCallbacks.onUserInteraction,
                             ) { focused ->
@@ -506,7 +507,7 @@ internal fun KinoComposePlayerHudOverlay(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    if (item.active && !focused) {
+                                    if (item.active) {
                                         Box(
                                             modifier = Modifier
                                                 .size(5.5.dp)
@@ -520,7 +521,7 @@ internal fun KinoComposePlayerHudOverlay(
                                         style = TextStyle(
                                             fontSize = 13.5.sp,
                                             fontWeight = if (focused || item.active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (focused) Color(0xFF0A0D14) else Color(0xEEF2F5FA),
+                                            color = if (focused) Color.White else Color(0xDDEEF4FF),
                                             fontFeatureSettings = "tnum",
                                         ),
                                     )
@@ -715,9 +716,10 @@ internal fun KinoComposePlayerHudOverlay(
                             },
                             focusRequester = req,
                             forceFocusedVisual = isErrFocused,
+                            invertOnFocus = false,
                             cornerRadius = 999.dp,
-                            restColor = Color(0x22FFFFFF),
-                            focusScale = 1.055f,
+                            restColor = Color(0x1CFFFFFF),
+                            focusScale = 1.045f,
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         ) { focused ->
                             BasicText(
@@ -725,7 +727,7 @@ internal fun KinoComposePlayerHudOverlay(
                                 style = TextStyle(
                                     fontSize = 13.5.sp,
                                     fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (focused) Color(0xFF0A0D14) else KinoComposeTokens.TextPrimary,
+                                    color = if (focused) Color.White else Color(0xDDEEF4FF),
                                 ),
                             )
                         }

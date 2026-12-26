@@ -341,15 +341,15 @@ private fun PlayerBubbleOptionRow(
     onClick: () -> Unit,
 ) {
     val bg = when {
-        isActive -> KinoComposeTokens.FocusFillPearl
-        checked -> Color(0x28FFFFFF)
-        else -> Color(0x14FFFFFF)
+        isActive -> Color(0x32FFFFFF)
+        checked -> Color(0x22FFFFFF)
+        else -> Color(0x12FFFFFF)
     }
-    val textColor = if (isActive) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
+    val textColor = if (isActive) Color.White else Color(0xE6EEF4FF)
     val borderColor = when {
         isActive -> Color.White
-        checked -> Color(0x66FFFFFF)
-        else -> Color(0x18FFFFFF)
+        checked -> Color(0x60FFFFFF)
+        else -> Color(0x22FFFFFF)
     }
 
     Row(
@@ -357,7 +357,7 @@ private fun PlayerBubbleOptionRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(if (isActive) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .border(if (isActive) 2.2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -385,7 +385,7 @@ private fun PlayerBubbleOptionRow(
             BasicText(
                 text = "✓",
                 style = TextStyle(
-                    color = if (isActive) KinoComposeTokens.TextOnFocus else Color(0xFF93C5FD),
+                    color = if (isActive) Color.White else Color(0xFF93C5FD),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

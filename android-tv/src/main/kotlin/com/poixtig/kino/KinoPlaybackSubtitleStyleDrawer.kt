@@ -38,7 +38,7 @@ internal object KinoPlaybackSubtitleStyleDrawer {
                         label = labels[idx],
                         selected = isCur,
                     ) {
-                        onSelect.run(idx)
+                        onSelect.accept(idx)
                         if (dlg.isShowing) dlg.dismiss()
                     }
                     container.addView(

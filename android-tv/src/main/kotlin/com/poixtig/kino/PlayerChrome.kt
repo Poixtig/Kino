@@ -941,7 +941,51 @@ internal class PlayerChrome @JvmOverloads constructor(
                     }
                 },
                 onToolbarAction = { key ->
-                    a.playbackControls?.buttons?.get(key)?.performClick()
+                    val controls = a.playbackControls
+                    if (controls != null) {
+                        val btn = controls.buttons[key]
+                        if (btn != null && btn.callOnClick()) {
+                            // Handled directly via registered toolbar action listener
+                        } else {
+                            when (key) {
+                                TvPlayerToolbarOrder.KEY_PLAY_PAUSE -> {
+                                    val wasVisible = a.controlsVisible
+                                    a.togglePlayback()
+                                    if (PlaybackController.shouldShowHudOnPauseToggle(a.isTvDevice(), wasVisible, a.playing)) {
+                                        a.showControls(true)
+                                    } else if (wasVisible && !a.playing) {
+                                        a.showControls(false)
+                                    } else {
+                                        update()
+                                    }
+                                }
+                                TvPlayerToolbarOrder.KEY_NEXT_EPISODE -> {
+                                    if (isLiveStream) a.liveStep(1) else controls.step(1)
+                                }
+                                TvPlayerToolbarOrder.KEY_EPISODES -> {
+                                    if (isLiveStream) {
+                                        if (a.controlsVisible) a.showControls(false)
+                                        a.chooseLiveChannel()
+                                    } else {
+                                        controls.chooseEpisodes()
+                                    }
+                                }
+                                TvPlayerToolbarOrder.KEY_LINES -> {
+                                    if (isLiveStream) a.chooseLiveStream() else controls.chooseLine()
+                                }
+                                TvPlayerToolbarOrder.KEY_AUDIO_TRACKS -> controls.tracks(1)
+                                TvPlayerToolbarOrder.KEY_SUBTITLES -> controls.subtitleQuickMenu()
+                                TvPlayerToolbarOrder.KEY_SPEED -> controls.speed()
+                                TvPlayerToolbarOrder.KEY_DANMAKU -> controls.danmaku()
+                                TvPlayerToolbarOrder.KEY_ASPECT -> controls.aspect()
+                                TvPlayerToolbarOrder.KEY_EPG -> LiveController.showEpgAndCatchupDialog(a)
+                                TvPlayerToolbarOrder.KEY_DECODER -> controls.decoderMenu()
+                                TvPlayerToolbarOrder.KEY_SLEEP_TIMER -> controls.sleepTimerMenu()
+                                TvPlayerToolbarOrder.KEY_SKIP_INTRO, TvPlayerToolbarOrder.KEY_SKIP_OUTRO -> controls.openMergedSkipPanel()
+                                TvPlayerToolbarOrder.KEY_MORE -> controls.more()
+                            }
+                        }
+                    }
                     syncComposeChromeState()
                 },
                 onErrorRetry = { errorRetryBtn.performClick() },

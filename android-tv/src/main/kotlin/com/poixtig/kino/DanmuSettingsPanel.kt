@@ -427,7 +427,7 @@ object DanmuSettingsPanel {
                         refreshAll()
                     }
                     refreshCallbacks.add {
-                        toggleBtn.text = if (cfg.enabled) "●  弹幕开关：已开启" else "弹幕开关：已关闭"
+                        toggleBtn.text = if (cfg.enabled) "✓  弹幕开关：已开启" else "弹幕开关：已关闭"
                         toggleBtn.background = TvNativeDialogKit.createFocusDrawable(ma, 14f, selected = cfg.enabled)
                     }
                     container.addView(

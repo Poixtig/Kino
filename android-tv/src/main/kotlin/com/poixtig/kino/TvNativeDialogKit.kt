@@ -81,6 +81,7 @@ internal object TvNativeDialogKit {
             if (strokeColor != 0) setStroke(max(1, a.dpPx(1f)), strokeColor)
         }
         return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), focused)
             addState(intArrayOf(android.R.attr.state_focused), focused)
             addState(intArrayOf(android.R.attr.state_pressed), focused)
             addState(intArrayOf(), rest)
@@ -89,12 +90,210 @@ internal object TvNativeDialogKit {
 
     fun createFocusTextColors(): ColorStateList = ColorStateList(
         arrayOf(
+            intArrayOf(android.R.attr.state_selected),
             intArrayOf(android.R.attr.state_focused),
             intArrayOf(android.R.attr.state_pressed),
             intArrayOf(),
         ),
-        intArrayOf(FOCUS_TEXT, FOCUS_TEXT, REST_TEXT),
+        intArrayOf(FOCUS_TEXT, FOCUS_TEXT, FOCUS_TEXT, REST_TEXT),
     )
+
+    private fun collectFocusGrid(vararg containers: ViewGroup): List<List<Button>> {
+        val grid = ArrayList<List<Button>>()
+        fun collectRowButtons(container: ViewGroup, out: MutableList<Button>) {
+            for (j in 0 until container.childCount) {
+                val c = container.getChildAt(j) ?: continue
+                if (c.visibility != View.VISIBLE) continue
+                if (c is Button && c.isEnabled) {
+                    out.add(c)
+                } else if (c is ViewGroup) {
+                    collectRowButtons(c, out)
+                }
+            }
+        }
+        fun walk(vg: ViewGroup) {
+            for (i in 0 until vg.childCount) {
+                val child = vg.getChildAt(i) ?: continue
+                if (child.visibility != View.VISIBLE) continue
+                when {
+                    child is Button && child.isEnabled -> grid.add(listOf(child))
+                    child is LinearLayout && child.orientation == LinearLayout.HORIZONTAL -> {
+                        val rowBtns = ArrayList<Button>()
+                        collectRowButtons(child, rowBtns)
+                        if (rowBtns.isNotEmpty()) grid.add(rowBtns)
+                    }
+                    child is ViewGroup -> walk(child)
+                }
+            }
+        }
+        for (c in containers) {
+            if (c.visibility == View.VISIBLE) walk(c)
+        }
+        return grid
+    }
+
+    /**
+     * Installs a 100% deterministic 2D DPAD + OK controller on [dlg], bypassing Android's fragile
+     * native ScrollView/FocusFinder/touch-mode focus traversal so Up/Down/Left/Right/OK never stall.
+     */
+    private fun installDeterministicDpadController(
+        dlg: TvRemoteDialog,
+        scroll: ScrollView?,
+        initialTarget: View?,
+        vararg containers: ViewGroup,
+    ): () -> Unit {
+        var activeBtn: Button? = initialTarget as? Button
+        var lastCol = 0
+
+        fun scrollIntoView(target: Button) {
+            if (scroll == null) return
+            val rect = android.graphics.Rect(0, 0, target.width, target.height)
+            runCatching {
+                scroll.offsetDescendantRectToMyCoords(target, rect)
+                val pad = (target.resources.displayMetrics.density * 24f).toInt()
+                val topBound = max(0, rect.top - pad)
+                val bottomBound = rect.bottom + pad
+                val visTop = scroll.scrollY
+                val visBottom = visTop + scroll.height
+                if (scroll.height > 0) {
+                    if (topBound < visTop) {
+                        scroll.smoothScrollTo(0, topBound)
+                    } else if (bottomBound > visBottom) {
+                        scroll.smoothScrollTo(0, max(0, bottomBound - scroll.height))
+                    }
+                }
+            }
+        }
+
+        fun applyVisualSelection(grid: List<List<Button>>, target: Button?) {
+            activeBtn = target
+            for (r in grid.indices) {
+                val row = grid[r]
+                for (c in row.indices) {
+                    val b = row[c]
+                    val isAct = b === target
+                    if (b.isSelected != isAct) {
+                        b.isSelected = isAct
+                    }
+                    if (isAct) {
+                        lastCol = c
+                        b.setTypeface(null, Typeface.BOLD)
+                    } else {
+                        if (b.hasFocus()) b.clearFocus()
+                        val checked = b.text?.toString()?.startsWith("✓") == true
+                        b.setTypeface(null, if (checked) Typeface.BOLD else Typeface.NORMAL)
+                    }
+                }
+            }
+            if (target != null) {
+                target.requestFocus()
+                scrollIntoView(target)
+                target.invalidate()
+            }
+        }
+
+        fun ensureSelected(): Button? {
+            val grid = collectFocusGrid(*containers)
+            if (grid.isEmpty()) {
+                activeBtn = null
+                return null
+            }
+            val cur = activeBtn
+            val found = if (cur != null && grid.any { row -> row.any { it === cur } }) {
+                cur
+            } else {
+                val pref = initialTarget as? Button
+                if (pref != null && grid.any { row -> row.any { it === pref } }) pref else grid[0][0]
+            }
+            applyVisualSelection(grid, found)
+            return found
+        }
+
+        dlg.onDispatchDpadKey = { event ->
+            val key = event.keyCode
+            val isConfirm = key == KeyEvent.KEYCODE_DPAD_CENTER ||
+                key == KeyEvent.KEYCODE_ENTER ||
+                key == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                key == KeyEvent.KEYCODE_BUTTON_A
+            val isNav = key == KeyEvent.KEYCODE_DPAD_UP ||
+                key == KeyEvent.KEYCODE_DPAD_DOWN ||
+                key == KeyEvent.KEYCODE_DPAD_LEFT ||
+                key == KeyEvent.KEYCODE_DPAD_RIGHT
+            if (!isNav && !isConfirm) {
+                false
+            } else {
+                val down = event.action == KeyEvent.ACTION_DOWN
+                if (down) {
+                    val grid = collectFocusGrid(*containers)
+                    if (grid.isNotEmpty()) {
+                        var curRow = -1
+                        var curCol = -1
+                        val cur = activeBtn
+                        if (cur != null) {
+                            outer@ for (r in grid.indices) {
+                                for (c in grid[r].indices) {
+                                    if (grid[r][c] === cur) {
+                                        curRow = r
+                                        curCol = c
+                                        break@outer
+                                    }
+                                }
+                            }
+                        }
+                        if (curRow < 0) {
+                            val pref = initialTarget as? Button
+                            if (pref != null) {
+                                outer2@ for (r in grid.indices) {
+                                    for (c in grid[r].indices) {
+                                        if (grid[r][c] === pref) {
+                                            curRow = r
+                                            curCol = c
+                                            break@outer2
+                                        }
+                                    }
+                                }
+                            }
+                            if (curRow < 0) {
+                                curRow = 0
+                                curCol = 0
+                            }
+                        }
+                        when {
+                            key == KeyEvent.KEYCODE_DPAD_UP -> {
+                                val nr = max(0, curRow - 1)
+                                val nc = min(lastCol, grid[nr].lastIndex)
+                                applyVisualSelection(grid, grid[nr][nc])
+                            }
+                            key == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                val nr = min(grid.lastIndex, curRow + 1)
+                                val nc = min(lastCol, grid[nr].lastIndex)
+                                applyVisualSelection(grid, grid[nr][nc])
+                            }
+                            key == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                val nc = max(0, curCol - 1)
+                                applyVisualSelection(grid, grid[curRow][nc])
+                            }
+                            key == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                val nc = min(grid[curRow].lastIndex, curCol + 1)
+                                applyVisualSelection(grid, grid[curRow][nc])
+                            }
+                            isConfirm && event.repeatCount == 0 -> {
+                                val target = grid[curRow][curCol]
+                                applyVisualSelection(grid, target)
+                                target.callOnClick()
+                                if (dlg.isShowing) {
+                                    target.refreshDrawableState()
+                                    target.invalidate()
+                                }
+                            }
+                        }
+                    }
+                }
+                true
+            }
+        }
+        return { ensureSelected() }
+    }
 
     fun createRowButton(
         a: KinoAppHost,
@@ -332,31 +531,12 @@ internal object TvNativeDialogKit {
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val initialFocus = if (defaultPositive) posBtn else negBtn
-        var initialFocusApplied = false
-        fun ensureInitialFocus() {
-            if (!dlg.isShowing) return
-            val cur = dlg.currentFocus
-            if (!initialFocusApplied || cur == null || cur === root || cur === panel) {
-                initialFocus.requestFocus()
-                initialFocusApplied = true
-            }
-        }
-        initialFocus.requestFocus()
+        val ensureSelection = installDeterministicDpadController(dlg, null, initialFocus, btnRow)
+        ensureSelection()
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
-        dlg.onWindowFocusGained = { ensureInitialFocus() }
-        dlg.setOnShowListener { initialFocus.post { ensureInitialFocus() } }
-        dlg.onDispatchDpadKey = { event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                FocusMotion.isDpadDirectionKey(event.keyCode) &&
-                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel)
-            ) {
-                initialFocus.requestFocus()
-                true
-            } else {
-                false
-            }
-        }
+        dlg.onWindowFocusGained = { if (dlg.isShowing) ensureSelection() }
+        dlg.setOnShowListener { initialFocus.post { if (dlg.isShowing) ensureSelection() } }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
             onDismiss?.invoke()
@@ -483,38 +663,14 @@ internal object TvNativeDialogKit {
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // Request initial focus BEFORE show() so Android never flashes item 0 white first
-        preferredFocus?.requestFocus()
-        var initialFocusApplied = false
-        fun ensureInitialFocus() {
-            if (!dlg.isShowing) return
-            val target = preferredFocus ?: return
-            val cur = dlg.currentFocus
-            if (!initialFocusApplied || cur == null || cur === root || cur === panel || cur === scroll) {
-                target.requestFocus()
-                scroll.requestChildFocus(target, target)
-                initialFocusApplied = true
-            }
-        }
+        // Apply deterministic selection BEFORE show() so Android never flashes item 0 white first
+        val ensureSelection = installDeterministicDpadController(dlg, scroll, preferredFocus, listCol)
+        ensureSelection()
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, diagName)
-        dlg.onWindowFocusGained = { ensureInitialFocus() }
+        dlg.onWindowFocusGained = { if (dlg.isShowing) ensureSelection() }
         dlg.setOnShowListener {
-            preferredFocus?.post { ensureInitialFocus() }
-        }
-        dlg.onDispatchDpadKey = { event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                FocusMotion.isDpadDirectionKey(event.keyCode) &&
-                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel || dlg.currentFocus === scroll)
-            ) {
-                preferredFocus?.let { target ->
-                    target.requestFocus()
-                    scroll.requestChildFocus(target, target)
-                    true
-                } ?: false
-            } else {
-                false
-            }
+            listCol.post { if (dlg.isShowing) ensureSelection() }
         }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
@@ -632,36 +788,12 @@ internal object TvNativeDialogKit {
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        preferredFocus?.requestFocus()
-        var initialFocusApplied = false
-        fun ensureInitialFocus() {
-            if (!dlg.isShowing) return
-            val target = preferredFocus ?: return
-            val cur = dlg.currentFocus
-            if (!initialFocusApplied || cur == null || cur === root || cur === panel || cur === scroll) {
-                target.requestFocus()
-                scroll.requestChildFocus(target, target)
-                initialFocusApplied = true
-            }
-        }
+        val ensureSelection = installDeterministicDpadController(dlg, scroll, preferredFocus, bodyCol, footerRow)
+        ensureSelection()
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
-        dlg.onWindowFocusGained = { ensureInitialFocus() }
-        dlg.setOnShowListener { preferredFocus?.post { ensureInitialFocus() } }
-        dlg.onDispatchDpadKey = { event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                FocusMotion.isDpadDirectionKey(event.keyCode) &&
-                (dlg.currentFocus == null || dlg.currentFocus === root || dlg.currentFocus === panel || dlg.currentFocus === scroll)
-            ) {
-                preferredFocus?.let { target ->
-                    target.requestFocus()
-                    scroll.requestChildFocus(target, target)
-                    true
-                } ?: false
-            } else {
-                false
-            }
-        }
+        dlg.onWindowFocusGained = { if (dlg.isShowing) ensureSelection() }
+        dlg.setOnShowListener { bodyCol.post { if (dlg.isShowing) ensureSelection() } }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
             onDismiss?.invoke()

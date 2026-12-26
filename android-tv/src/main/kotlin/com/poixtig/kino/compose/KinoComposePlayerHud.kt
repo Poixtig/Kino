@@ -1727,7 +1727,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
 
     fun isInteractiveHudActive(): Boolean {
         val c = _chromeState.value
-        if (c.miniMode) return false
+        if (c.miniMode || c.dialogOpen) return false
         return c.showError || (c.controlsVisible && !c.progressOnlyMode)
     }
 
@@ -1804,6 +1804,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
                                 activeToolbarIndex = it.activeToolbarIndex.coerceIn(0, items.lastIndex),
                             )
                         }
+                        composeView?.postInvalidateOnAnimation()
                     }
                 }
                 true
@@ -1878,7 +1879,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     private fun syncFocusability() {
         val cv = composeView ?: return
         val c = chromeState.value
-        val interactive = !c.miniMode &&
+        val interactive = !c.miniMode && !c.dialogOpen &&
             (_telemetryState.value.drawerVisible || c.showError || (c.controlsVisible && !c.progressOnlyMode))
         val desiredDesc = if (interactive) {
             ViewGroup.FOCUS_AFTER_DESCENDANTS

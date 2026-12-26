@@ -1134,6 +1134,7 @@ public class PlaybackControls internal constructor(
                     if (activeDialog === holder[0]) {
                         activeDialog = null
                         dialogOpen = false
+                        a.playerChrome?.syncComposeChromeState()
                         a.scheduleHide()
                         a.ui.post {
                             if (a.playbackControls === this && !dialogOpen) {

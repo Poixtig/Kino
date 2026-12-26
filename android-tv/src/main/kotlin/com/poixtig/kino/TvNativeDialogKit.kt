@@ -26,14 +26,15 @@ import kotlin.math.min
 /**
  * Unified 100% Native Android View TV Dialog Kit (Obsidian Glass + Zero-Allocation StateListDrawable).
  *
- * Uses native Android hardware FocusFinder, zero focus scale-up clipping, zero Compose-in-Dialog
+ * Uses native Android hardware FocusFinder, StateListDrawable (mathematically guarantees at most 1
+ * focused white button at any instant), zero focus scale-up clipping, zero Compose-in-Dialog
  * WindowRecomposer overhead, and pre-applied window bounds with zero resize jump.
  */
 internal object TvNativeDialogKit {
 
     const val PANEL_BG: Int = 0xF20D1118.toInt()
     const val PANEL_STROKE: Int = 0x30FFFFFF
-    const val SCRIM_COLOR: Int = 0x5A000000
+    const val SCRIM_COLOR: Int = 0x66000000
     const val ROW_BG_REST: Int = 0x18FFFFFF
     const val ROW_BG_SELECTED: Int = 0x28FFFFFF
     const val ROW_STROKE_REST: Int = 0x26FFFFFF
@@ -144,10 +145,10 @@ internal object TvNativeDialogKit {
             elevation = 0f
             minWidth = 0
             minimumWidth = 0
-            minHeight = a.dpPx(40f)
-            minimumHeight = a.dpPx(40f)
+            minHeight = a.dpPx(42f)
+            minimumHeight = a.dpPx(42f)
             UiCompat.setDefaultFocusHighlightEnabled(this, false)
-            setPadding(a.dpPx(16f), a.dpPx(8f), a.dpPx(16f), a.dpPx(8f))
+            setPadding(a.dpPx(16f), a.dpPx(9f), a.dpPx(16f), a.dpPx(9f))
             background = createFocusDrawable(a, radiusDp = 99f, selected = selected, primary = primary)
             setTextColor(createFocusTextColors())
             setTypeface(null, if (selected || primary) Typeface.BOLD else Typeface.NORMAL)
@@ -173,13 +174,15 @@ internal object TvNativeDialogKit {
             addView(
                 TextView(ctx).apply {
                     text = title
-                    textSize = 19f
+                    textSize = 18.5f
                     setTextColor(0xFFFFFFFF.toInt())
                     setTypeface(null, Typeface.BOLD)
                     isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.END
                 },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (rightHint.isNotBlank()) rightMargin = a.dpPx(14f)
+                },
             )
             if (rightHint.isNotBlank()) {
                 addView(
@@ -187,6 +190,7 @@ internal object TvNativeDialogKit {
                         text = rightHint
                         textSize = 12f
                         setTextColor(MUTED_TEXT)
+                        isSingleLine = true
                     },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
                 )
@@ -194,13 +198,151 @@ internal object TvNativeDialogKit {
         }
     }
 
+    private fun prepareFullscreenWindow(a: KinoAppHost, dlg: Dialog) {
+        dlg.window?.let { w ->
+            w.setWindowAnimations(0)
+            w.decorView.tag = "app-dialog"
+            w.setBackgroundDrawable(ColorDrawable(0x00000000))
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (a.isTvMode()) {
+                @Suppress("DEPRECATION")
+                w.decorView.systemUiVisibility = 5894
+            }
+        }
+    }
+
+    /**
+     * Compact, perfectly symmetrical centered confirmation dialog (e.g., exit app confirmation).
+     * Centered title, centered message, and two equal-width pill buttons side-by-side.
+     */
+    fun showCompactConfirm(
+        a: KinoAppHost,
+        diagName: String,
+        title: String,
+        message: String,
+        negativeLabel: String,
+        positiveLabel: String,
+        defaultPositive: Boolean = true,
+        onNegative: (() -> Unit)? = null,
+        onPositive: () -> Unit,
+        onDismiss: (() -> Unit)? = null,
+    ): Dialog {
+        val ctx = a.asActivity()
+        val dlg = TvRemoteDialog(ctx).apply {
+            this.diagName = diagName
+            this.onDispatchDpadKey = null
+        }
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setCancelable(true)
+        dlg.setCanceledOnTouchOutside(true)
+
+        val panelW = min(a.dpPx(380f), max(a.dpPx(300f), (a.hostWindowWidth() * 0.42f).toInt()))
+        val root = FrameLayout(ctx).apply {
+            setBackgroundColor(SCRIM_COLOR)
+            setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+        }
+        val panel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            background = createPanelDrawable(a, 22f)
+            setPadding(a.dpPx(28f), a.dpPx(26f), a.dpPx(28f), a.dpPx(24f))
+        }
+
+        panel.addView(
+            TextView(ctx).apply {
+                text = title
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                setTypeface(null, Typeface.BOLD)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = a.dpPx(10f)
+            },
+        )
+        if (message.isNotBlank()) {
+            panel.addView(
+                TextView(ctx).apply {
+                    text = message
+                    textSize = 14.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(MUTED_TEXT)
+                    setLineSpacing(a.dpPx(3f).toFloat(), 1f)
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = a.dpPx(22f)
+                },
+            )
+        }
+
+        val negBtn = createPillButton(a, negativeLabel, selected = false, primary = false, textSizeSp = 15f) {
+            if (dlg.isShowing) dlg.dismiss()
+            onNegative?.invoke()
+        }.apply { id = View.generateViewId() }
+
+        val posBtn = createPillButton(a, positiveLabel, selected = false, primary = true, textSizeSp = 15f) {
+            if (dlg.isShowing) dlg.dismiss()
+            onPositive()
+        }.apply { id = View.generateViewId() }
+
+        negBtn.nextFocusRightId = posBtn.id
+        posBtn.nextFocusLeftId = negBtn.id
+
+        val btnRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                negBtn,
+                LinearLayout.LayoutParams(0, a.dpPx(44f), 1f).apply {
+                    rightMargin = a.dpPx(12f)
+                },
+            )
+            addView(
+                posBtn,
+                LinearLayout.LayoutParams(0, a.dpPx(44f), 1f),
+            )
+        }
+        panel.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        root.addView(
+            panel,
+            FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER
+            },
+        )
+        dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val initialFocus = if (defaultPositive) posBtn else negBtn
+        initialFocus.requestFocus()
+
+        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
+        dlg.onWindowFocusGained = {
+            if (!initialFocus.hasFocus() && dlg.currentFocus == null) {
+                initialFocus.requestFocus()
+            }
+        }
+        dlg.setOnDismissListener {
+            TvDialogFocusCoordinator.release(focusToken)
+            onDismiss?.invoke()
+        }
+        prepareFullscreenWindow(a, dlg)
+        dlg.show()
+        return dlg
+    }
+
     fun showRightDrawer(
         a: KinoAppHost,
         diagName: String,
         title: String,
         subtitle: String = "",
+        banner: String = "",
+        anchor: View? = null,
         widthDp: Float = 430f,
-        maxScrollFraction: Float = 0.56f,
+        maxScrollFraction: Float = 0.66f,
         contentBuilder: (dlg: TvRemoteDialog, container: LinearLayout) -> View?,
         onDismiss: (() -> Unit)? = null,
     ): Dialog {
@@ -214,7 +356,7 @@ internal object TvNativeDialogKit {
         dlg.setCanceledOnTouchOutside(true)
 
         val panelW = min(a.dpPx(widthDp), max(a.dpPx(320f), (a.hostWindowWidth() * 0.42f).toInt()))
-        val scrollMaxH = max(a.dpPx(200f), (a.hostWindowHeight() * maxScrollFraction).toInt())
+        val scrollMaxH = max(a.dpPx(220f), (a.hostWindowHeight() * maxScrollFraction).toInt())
 
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(0x4D000000)
@@ -229,15 +371,36 @@ internal object TvNativeDialogKit {
         panel.addView(
             createHeader(a, title),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dpPx(if (subtitle.isNotBlank()) 6f else 12f)
+                bottomMargin = a.dpPx(if (banner.isNotBlank() || subtitle.isNotBlank()) 8f else 12f)
             },
         )
+        if (banner.isNotBlank()) {
+            panel.addView(
+                TextView(ctx).apply {
+                    text = banner
+                    textSize = 12.5f
+                    setTextColor(0xFFD8E4F8.toInt())
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    background = GradientDrawable().apply {
+                        setColor(0x20FFFFFF)
+                        cornerRadius = a.dpPx(10f).toFloat()
+                    }
+                    setPadding(a.dpPx(12f), a.dpPx(8f), a.dpPx(12f), a.dpPx(8f))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = a.dpPx(8f)
+                },
+            )
+        }
         if (subtitle.isNotBlank()) {
             panel.addView(
                 TextView(ctx).apply {
                     text = subtitle
                     textSize = 12.5f
                     setTextColor(MUTED_TEXT)
+                    maxLines = 3
+                    ellipsize = TextUtils.TruncateAt.END
                 },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = a.dpPx(10f)
@@ -246,7 +409,6 @@ internal object TvNativeDialogKit {
         }
 
         val scroll = ScrollView(ctx).apply {
-            isVerticalScrollBarEnabled = false
             isFocusable = false
             clipToPadding = false
         }
@@ -254,7 +416,7 @@ internal object TvNativeDialogKit {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dpPx(2f), a.dpPx(4f), a.dpPx(2f), a.dpPx(6f))
+            setPadding(a.dpPx(2f), a.dpPx(4f), a.dpPx(2f), a.dpPx(10f))
         }
         val preferredFocus = contentBuilder(dlg, listCol)
         scroll.addView(listCol, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -262,7 +424,12 @@ internal object TvNativeDialogKit {
             View.MeasureSpec.makeMeasureSpec(panelW - a.dpPx(40f), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
-        val desiredScrollH = min(listCol.measuredHeight + a.dpPx(6f), scrollMaxH)
+        val scrollable = listCol.measuredHeight > scrollMaxH
+        scroll.isVerticalScrollBarEnabled = scrollable
+        if (scrollable) {
+            scroll.isScrollbarFadingEnabled = false
+        }
+        val desiredScrollH = min(listCol.measuredHeight + a.dpPx(4f), scrollMaxH)
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 
         root.addView(
@@ -276,17 +443,25 @@ internal object TvNativeDialogKit {
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
+        // Request initial focus BEFORE show() so Android never flashes item 0 white first
+        preferredFocus?.requestFocus()
+
+        val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, diagName)
         dlg.onWindowFocusGained = {
             preferredFocus?.let { target ->
-                if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
+                if (!target.hasFocus() && dlg.currentFocus == null) {
+                    target.requestFocus()
+                    scroll.requestChildFocus(target, target)
+                }
             }
         }
         dlg.setOnShowListener {
             preferredFocus?.let { target ->
                 target.post {
-                    target.requestFocus()
-                    scroll.requestChildFocus(target, target)
+                    if (dlg.isShowing) {
+                        if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
+                        scroll.requestChildFocus(target, target)
+                    }
                 }
             }
         }
@@ -294,17 +469,7 @@ internal object TvNativeDialogKit {
             TvDialogFocusCoordinator.release(focusToken)
             onDismiss?.invoke()
         }
-        dlg.window?.let { w ->
-            w.setWindowAnimations(0)
-            w.decorView.tag = "app-dialog"
-            w.setBackgroundDrawable(ColorDrawable(0x00000000))
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            if (a.isTvMode()) {
-                @Suppress("DEPRECATION")
-                w.decorView.systemUiVisibility = 5894
-            }
-        }
+        prepareFullscreenWindow(a, dlg)
         dlg.show()
         return dlg
     }
@@ -315,7 +480,7 @@ internal object TvNativeDialogKit {
         title: String,
         subtitle: String = "",
         widthDp: Float = 640f,
-        maxScrollFraction: Float = 0.58f,
+        maxScrollFraction: Float = 0.62f,
         bodyBuilder: (dlg: TvRemoteDialog, body: LinearLayout, footer: LinearLayout) -> View?,
         onDismiss: (() -> Unit)? = null,
     ): Dialog {
@@ -361,7 +526,6 @@ internal object TvNativeDialogKit {
         }
 
         val scroll = ScrollView(ctx).apply {
-            isVerticalScrollBarEnabled = false
             isFocusable = false
             clipToPadding = false
         }
@@ -369,7 +533,7 @@ internal object TvNativeDialogKit {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dpPx(2f), a.dpPx(2f), a.dpPx(2f), a.dpPx(6f))
+            setPadding(a.dpPx(2f), a.dpPx(2f), a.dpPx(2f), a.dpPx(8f))
         }
         val footerRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -384,6 +548,11 @@ internal object TvNativeDialogKit {
             View.MeasureSpec.makeMeasureSpec(panelW - a.dpPx(48f), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
+        val scrollable = bodyCol.measuredHeight > scrollMaxH
+        scroll.isVerticalScrollBarEnabled = scrollable
+        if (scrollable) {
+            scroll.isScrollbarFadingEnabled = false
+        }
         val desiredScrollH = min(bodyCol.measuredHeight + a.dpPx(6f), scrollMaxH)
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 
@@ -404,32 +573,19 @@ internal object TvNativeDialogKit {
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
+        preferredFocus?.requestFocus()
+
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, diagName)
         dlg.onWindowFocusGained = {
             preferredFocus?.let { target ->
                 if (!target.hasFocus() && dlg.currentFocus == null) target.requestFocus()
             }
         }
-        dlg.setOnShowListener {
-            preferredFocus?.let { target ->
-                target.post { target.requestFocus() }
-            }
-        }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
             onDismiss?.invoke()
         }
-        dlg.window?.let { w ->
-            w.setWindowAnimations(0)
-            w.decorView.tag = "app-dialog"
-            w.setBackgroundDrawable(ColorDrawable(0x00000000))
-            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            if (a.isTvMode()) {
-                @Suppress("DEPRECATION")
-                w.decorView.systemUiVisibility = 5894
-            }
-        }
+        prepareFullscreenWindow(a, dlg)
         dlg.show()
         return dlg
     }

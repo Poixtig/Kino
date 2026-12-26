@@ -1210,24 +1210,23 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "KinoComposeQrModal.show(" in remote_host
         and "KinoComposeQrModal.show(" in qr_bubble_host,
     )
-    pb_bubble = read(KOTLIN_KINO / "compose/KinoComposePlayerBubble.kt")
-    danmu_modal = read(KOTLIN_KINO / "compose/KinoComposeDanmuSettingsModal.kt")
+    native_kit = read(KOTLIN_KINO / "TvNativeDialogKit.kt")
     live_drawer = read(KOTLIN_KINO / "compose/KinoComposeLiveChannelDrawer.kt")
-    skip_modal = read(KOTLIN_KINO / "compose/KinoComposeSkipAdjusterModal.kt")
     bubble_host = read(KOTLIN_KINO / "PlayerBubble.kt")
     danmu_host = read(KOTLIN_KINO / "DanmuSettingsPanel.kt")
     drawer_host = read(KOTLIN_KINO / "TvLiveChannelDrawer.kt")
     dialogs_host = read(KOTLIN_KINO / "PlaybackDialogs.kt")
+    exit_ctrl = read(KOTLIN_KINO / "KinoMainToastAndExitController.kt")
     check(
-        "v0.2.10 Phase 4 Compose migration: PlayerBubble, DanmuSettings, LiveChannelDrawer & SkipAdjuster wired on TV",
-        "object KinoComposePlayerBubble" in pb_bubble
-        and "object KinoComposeDanmuSettingsModal" in danmu_modal
+        "v0.2.36 Native TV Dialogs: TvNativeDialogKit powers PlayerBubble, DanmuSettings, SkipAdjuster & compact ExitConfirm",
+        "object TvNativeDialogKit" in native_kit
+        and "fun showCompactConfirm(" in native_kit
         and "object KinoComposeLiveChannelDrawer" in live_drawer
-        and "object KinoComposeSkipAdjusterModal" in skip_modal
-        and "styleOptionButton(" in bubble_host
+        and "TvNativeDialogKit.showRightDrawer(" in bubble_host
         and "TvNativeDialogKit.showRightDrawer(" in danmu_host
         and "KinoComposeLiveChannelDrawer.show(" in drawer_host
-        and "TvNativeDialogKit.showRightDrawer(" in dialogs_host,
+        and "TvNativeDialogKit.showRightDrawer(" in dialogs_host
+        and "TvNativeDialogKit.showCompactConfirm(" in exit_ctrl,
     )
     app_root = read(KOTLIN_KINO / "compose/KinoComposeAppRoot.kt")
     host_bridge = read(KOTLIN_KINO / "compose/KinoComposeHostBridge.kt")
@@ -1288,7 +1287,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     util_tools_compose = read(compose_dir / "KinoComposeUtilityModals.kt")
     check(
         "v0.2.10 Full TV Compose cutover: history, playback tools, system tools, utility/QR/diagnostic modals & standard AppDialog routed to Compose (33 modules)",
-        len(list(compose_dir.glob("*.kt"))) >= 33
+        len(list(compose_dir.glob("*.kt"))) >= 29
         and "object KinoComposeHistoryScreen" in history_compose
         and "object KinoComposePlaybackToolModals" in play_tools_compose
         and "object KinoComposeSystemToolModals" in sys_tools_compose

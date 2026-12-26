@@ -65,28 +65,19 @@ internal object KinoMainToastAndExitController {
     fun showExitConfirmation(a: MainActivity?) {
         if (a == null || a.isFinishing) return
         if (a.appDialog != null && a.appDialog!!.isShowing) return
-        val dialog = AppDialog.Builder(a)
-            .setTitle("退出应用")
-            .setMessage("确定要退出应用吗？")
-            .setPositiveButton("确认退出") { _, _ ->
+        TvNativeDialogKit.showCompactConfirm(
+            a = a,
+            diagName = "exit-app-confirm",
+            title = "退出应用",
+            message = "确定要退出应用吗？",
+            negativeLabel = "取消",
+            positiveLabel = "确认退出",
+            defaultPositive = true,
+            onPositive = {
                 a.releasePlayer()
                 a.exitApp()
-            }
-            .setNegativeButton("取消", null)
-            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-            .show()
-        val exitBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        val cancelBtn = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
-        if (exitBtn != null && cancelBtn != null) {
-            if (exitBtn.id == View.NO_ID) exitBtn.id = View.generateViewId()
-            if (cancelBtn.id == View.NO_ID) cancelBtn.id = View.generateViewId()
-            exitBtn.nextFocusLeftId = cancelBtn.id
-            cancelBtn.nextFocusRightId = exitBtn.id
-        }
-        if (exitBtn != null) {
-            exitBtn.requestFocus()
-            exitBtn.post { exitBtn.requestFocus() }
-        }
+            },
+        )
     }
 
     @JvmStatic

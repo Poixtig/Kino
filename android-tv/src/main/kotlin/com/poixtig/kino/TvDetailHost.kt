@@ -625,6 +625,10 @@ object TvDetailHost {
                     "episode:${targetLine.name}:${a.current!!.episodeFocus}"
                 else -> null
             }
+        val hidPlayerHud = a.player != null && a.controlsVisible
+        if (hidPlayerHud) {
+            a.showControls(false)
+        }
         val dialog =
             AppDialog.Builder(a)
                 .setTitle("选线路与选集")
@@ -633,7 +637,12 @@ object TvDetailHost {
                 .setView(picker)
                 .setNegativeButton("关闭", null)
                 .create()
-        dialog.setOnDismissListener { onDismiss?.run() }
+        dialog.setOnDismissListener {
+            if (hidPlayerHud && a.player != null && !a.isFinishing) {
+                a.showControls(true)
+            }
+            onDismiss?.run()
+        }
         dialog.show()
         picker.whenGridMeasured {
             DetailScreen.renderEpisodes(a, site, video, safeLine, safePage, host, savedEpisodeTag)

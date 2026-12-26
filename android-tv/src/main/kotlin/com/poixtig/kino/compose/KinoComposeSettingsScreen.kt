@@ -578,7 +578,7 @@ private fun SettingsSidebarItem(
             focused = isActiveFocus,
             tileSize = 30.dp,
             iconSize = 16.dp,
-            onLightFocus = false,
+            onLightFocus = true,
         )
         BasicText(
             text = title,
@@ -624,7 +624,7 @@ private fun SettingsActionRowCard(
             focused = focused,
             tileSize = 36.dp,
             iconSize = 19.dp,
-            onLightFocus = false,
+            onLightFocus = true,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -699,7 +699,7 @@ private fun SettingsToggleRowCard(
             focused = focused,
             tileSize = 36.dp,
             iconSize = 19.dp,
-            onLightFocus = false,
+            onLightFocus = true,
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

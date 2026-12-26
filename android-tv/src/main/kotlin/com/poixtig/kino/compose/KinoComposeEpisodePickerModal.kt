@@ -37,11 +37,13 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,7 +127,7 @@ internal object KinoComposeEpisodePickerModal {
             .ifEmpty { storedOverride?.posterUrl?.trim().orEmpty() }
             .ifEmpty { video.poster?.trim().orEmpty() }
 
-        val activeIdx = mutableIntStateOf(safeInitial)
+        val activeIdxFlow = MutableStateFlow(safeInitial)
 
         val dlg = TvRemoteDialog(a.asActivity(), android.R.style.Theme_Translucent_NoTitleBar_Fullscreen).apply {
             diagName = "compose-episode-picker"
@@ -155,43 +157,60 @@ internal object KinoComposeEpisodePickerModal {
             when (ev.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
-                        val idx = activeIdx.intValue
-                        if (idx % columns > 0) activeIdx.intValue = idx - 1
+                        val idx = activeIdxFlow.value
+                        if (idx % columns > 0) {
+                            activeIdxFlow.value = idx - 1
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
+                        }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
-                        val idx = activeIdx.intValue
+                        val idx = activeIdxFlow.value
                         if (idx % columns < columns - 1 && idx + 1 < total) {
-                            activeIdx.intValue = idx + 1
+                            activeIdxFlow.value = idx + 1
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
                         }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
-                        val idx = activeIdx.intValue
-                        if (idx >= columns) activeIdx.intValue = idx - columns
+                        val idx = activeIdxFlow.value
+                        if (idx >= columns) {
+                            activeIdxFlow.value = idx - columns
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
+                        }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && total > 0) {
-                        val idx = activeIdx.intValue
+                        val idx = activeIdxFlow.value
                         val next = idx + columns
                         if (next < total) {
-                            activeIdx.intValue = next
+                            activeIdxFlow.value = next
+                            Snapshot.sendApplyNotifications()
                         } else if (idx / columns < (total - 1) / columns) {
-                            activeIdx.intValue = total - 1
+                            activeIdxFlow.value = total - 1
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
                         }
                     }
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (ev.action == KeyEvent.ACTION_UP && total > 0) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0 && total > 0) {
                         TvFocusSound.onConfirmKey(a)
-                        selectEpisode(activeIdx.intValue)
+                        selectEpisode(activeIdxFlow.value)
                     }
                     true
                 }
@@ -209,6 +228,7 @@ internal object KinoComposeEpisodePickerModal {
         val isPlaybackActive = a.isAnyPlaybackActive()
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
+            val curFocusedIdx by activeIdxFlow.collectAsState()
             EpisodePickerModalContent(
                 activity = a,
                 site = site,
@@ -221,10 +241,10 @@ internal object KinoComposeEpisodePickerModal {
                 storedOverride = storedOverride,
                 fallbackStillUrl = fallbackStill,
                 currentIndex = safeInitial,
-                focusedIndex = activeIdx.intValue,
+                focusedIndex = curFocusedIdx,
                 isPlaybackActive = isPlaybackActive,
                 onSelectEpisode = { idx ->
-                    activeIdx.intValue = idx
+                    activeIdxFlow.value = idx
                     selectEpisode(idx)
                 },
             )
@@ -285,7 +305,7 @@ private fun EpisodePickerModalContent(
             val visible = gridState.layoutInfo.visibleItemsInfo
             val isVisible = visible.any { it.index == focusedIndex }
             if (!isVisible) {
-                runCatching { gridState.animateScrollToItem(focusedIndex) }
+                runCatching { gridState.scrollToItem(focusedIndex) }
             }
         }
     }
@@ -419,25 +439,12 @@ private fun EpisodePickerStillCard(
     isPlaybackActive: Boolean,
     onClick: () -> Unit,
 ) {
-    val scale by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(130, easing = FastOutSlowInEasing),
-        label = "epPickerCardScale",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            focused -> KinoComposeTokens.FocusRimWhite
-            isCurrent -> KinoComposeTokens.StrokeSpecular
-            else -> KinoComposeTokens.StrokeHairline
-        },
-        animationSpec = tween(130),
-        label = "epPickerCardBorder",
-    )
-    val cardBg by animateColorAsState(
-        targetValue = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow,
-        animationSpec = tween(130),
-        label = "epPickerCardBg",
-    )
+    val borderColor = if (focused) Color.White else Color(0x18FFFFFF)
+    val cardBg = when {
+        focused -> Color.White
+        isCurrent -> Color(0x22FFFFFF)
+        else -> Color(0x14FFFFFF)
+    }
     val cardShape = RoundedCornerShape(12.dp)
 
     val metaKey = "${site?.key.orEmpty()}|${video.id.orEmpty()}|$lineName|${episode.name}|$episodeNumber"
@@ -487,10 +494,6 @@ private fun EpisodePickerStillCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(cardShape)
             .background(cardBg, cardShape)
             .border(
@@ -516,8 +519,8 @@ private fun EpisodePickerStillCard(
                 KinoPosterImage(
                     activity = activity,
                     url = resolvedStillUrl,
-                    targetWidthPx = if (isPlaybackActive) 280 else 420,
-                    targetHeightPx = if (isPlaybackActive) 158 else 236,
+                    targetWidthPx = if (isPlaybackActive) 240 else 360,
+                    targetHeightPx = if (isPlaybackActive) 135 else 202,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -587,7 +590,7 @@ private fun EpisodePickerStillCard(
                 style = TextStyle(
                     fontSize = 13.sp,
                     fontWeight = if (focused || isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    color = Color.White,
+                    color = if (focused) Color(0xFF0A0B0F) else Color.White,
                 ),
             )
             if (resolvedOverview.isNotBlank()) {
@@ -598,7 +601,7 @@ private fun EpisodePickerStillCard(
                     style = TextStyle(
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
-                        color = KinoComposeTokens.TextSecondary,
+                        color = if (focused) Color(0xFF334155) else KinoComposeTokens.TextSecondary,
                     ),
                 )
             }

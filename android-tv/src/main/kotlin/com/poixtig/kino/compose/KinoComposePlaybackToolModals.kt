@@ -1306,51 +1306,50 @@ internal object KinoComposePlaybackToolModals {
         selected: Boolean = false,
         danger: Boolean = false,
         forceFocusedVisual: Boolean = false,
+        deterministicFocus: Boolean? = null,
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
-        val showFocused = focused || forceFocusedVisual
+        val showFocused = deterministicFocus ?: (focused || forceFocusedVisual)
         val shape = RoundedCornerShape(999.dp)
-        val scale by animateFloatAsState(
-            targetValue = if (showFocused) 1.04f else 1f,
-            animationSpec = spring(dampingRatio = 0.80f, stiffness = 440f),
-            label = "modalPillScale",
-        )
         val bg = when {
-            showFocused && danger -> Color(0x52E5484D)
-            showFocused -> Color(0x36FFFFFF)
-            selected -> Color(0x26FFFFFF)
+            showFocused && danger -> Color(0xFFE5484D)
+            showFocused -> Color.White
+            selected -> Color(0x24FFFFFF)
             danger -> Color(0x22D84A4A)
             primary -> Color(0x1CFFFFFF)
             else -> Color(0x14FFFFFF)
         }
         val fg = when {
-            showFocused && danger -> Color(0xFFFFD6D6)
-            showFocused -> Color.White
+            showFocused && danger -> Color.White
+            showFocused -> Color(0xFF0A0B0F)
             danger -> Color(0xFFFFB4B4)
-            primary -> Color(0xE0FFFFFF)
-            else -> Color(0xC2DCE3F0)
+            primary -> Color(0xE8FFFFFF)
+            else -> Color(0xCCDCE3F0)
+        }
+        val borderColor = when {
+            showFocused && danger -> Color(0xFFFF8085)
+            showFocused -> Color.White
+            else -> Color(0x16FFFFFF)
         }
         Box(
             modifier = modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .clip(shape)
                 .background(bg)
                 .border(
-                    width = if (showFocused) 2.2.dp else if (selected) 1.3.dp else 1.dp,
-                    color = when {
-                        showFocused && danger -> Color(0xFFFF6B6B)
-                        showFocused -> Color.White
-                        selected -> Color(0x66FFFFFF)
-                        else -> Color(0x28FFFFFF)
-                    },
+                    width = if (showFocused) 2.dp else 1.dp,
+                    color = borderColor,
                     shape = shape,
                 )
-                .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                .tvConfirmKey(onClick = onClick)
+                .then(
+                    if (deterministicFocus == null) {
+                        Modifier
+                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
+                            .tvConfirmKey(onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1379,11 +1378,12 @@ internal object KinoComposePlaybackToolModals {
         modifier: Modifier = Modifier,
         selected: Boolean = false,
         forceFocusedVisual: Boolean = false,
+        deterministicFocus: Boolean? = null,
         onFocused: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
-        val showFocused = focused || forceFocusedVisual
+        val showFocused = deterministicFocus ?: (focused || forceFocusedVisual)
         val shape = RoundedCornerShape(14.dp)
         Row(
             modifier = modifier
@@ -1391,22 +1391,29 @@ internal object KinoComposePlaybackToolModals {
                 .clip(shape)
                 .background(
                     when {
-                        showFocused -> Color(0x32FFFFFF)
-                        selected -> Color(0x22FFFFFF)
+                        showFocused -> Color.White
+                        selected -> Color(0x1EFFFFFF)
                         else -> Color(0x12FFFFFF)
                     },
                 )
                 .border(
-                    width = if (showFocused) 2.2.dp else 1.dp,
-                    color = if (showFocused) Color.White else if (selected) Color(0x60FFFFFF) else Color(0x24FFFFFF),
+                    width = if (showFocused) 2.dp else 1.dp,
+                    color = if (showFocused) Color.White else Color(0x14FFFFFF),
                     shape = shape,
                 )
-                .onFocusChanged {
-                    val now = it.isFocused || it.hasFocus
-                    focused = now
-                    if (now) onFocused?.invoke()
-                }
-                .tvConfirmKey(onClick = onClick)
+                .then(
+                    if (deterministicFocus == null) {
+                        Modifier
+                            .onFocusChanged {
+                                val now = it.isFocused || it.hasFocus
+                                focused = now
+                                if (now) onFocused?.invoke()
+                            }
+                            .tvConfirmKey(onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1414,15 +1421,23 @@ internal object KinoComposePlaybackToolModals {
                 )
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(if (showFocused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 BasicText(
                     text = title,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (showFocused) Color.White else Color(0xE8EEF4FF),
+                        color = if (showFocused) Color(0xFF0A0B0F) else Color(0xE8EEF4FF),
                         fontSize = 14.5.sp,
                         fontWeight = if (showFocused || selected) FontWeight.Bold else FontWeight.Medium,
                     ),
@@ -1433,7 +1448,7 @@ internal object KinoComposePlaybackToolModals {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = if (showFocused) Color(0xFFDDE6F5) else Color(0xFF9AA8C0),
+                            color = if (showFocused) Color(0xFF334155) else Color(0xFF9AA8C0),
                             fontSize = 12.sp,
                         ),
                     )

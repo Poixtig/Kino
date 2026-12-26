@@ -40,7 +40,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -172,66 +175,78 @@ internal object KinoComposeSystemToolModals {
             if (it >= 0) it else (orderedCodes.lastIndex.coerceAtLeast(0))
         }
 
-        val activeItemIdx = mutableIntStateOf(initialItemIdx)
-        val activeBtnIdx = mutableIntStateOf(initialBtnIdx)
-        val inButtonZone = mutableStateOf(itemsList.isEmpty() && orderedCodes.isNotEmpty())
-        val msgScrollTick = mutableIntStateOf(0)
-        val msgScrollDir = mutableIntStateOf(0)
+        val activeItemFlow = MutableStateFlow(initialItemIdx)
+        val activeBtnFlow = MutableStateFlow(initialBtnIdx)
+        val inButtonZoneFlow = MutableStateFlow(itemsList.isEmpty() && orderedCodes.isNotEmpty())
+        val msgScrollTickFlow = MutableStateFlow(0)
+        val msgScrollDirFlow = MutableStateFlow(0)
 
         dialog.diagName = "app-dialog:${spec.title?.trim().orEmpty().take(24)}"
         dialog.onDispatchDpadKey = { ev ->
             when (ev.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (ev.action == KeyEvent.ACTION_DOWN) {
-                        if (inButtonZone.value && itemsList.isNotEmpty()) {
-                            inButtonZone.value = false
-                            activeItemIdx.intValue = itemsList.lastIndex
-                        } else if (!inButtonZone.value && itemsList.isNotEmpty()) {
-                            if (activeItemIdx.intValue > 0) {
-                                activeItemIdx.intValue -= 1
+                        if (inButtonZoneFlow.value && itemsList.isNotEmpty()) {
+                            inButtonZoneFlow.value = false
+                            activeItemFlow.value = itemsList.lastIndex
+                            Snapshot.sendApplyNotifications()
+                        } else if (!inButtonZoneFlow.value && itemsList.isNotEmpty()) {
+                            if (activeItemFlow.value > 0) {
+                                activeItemFlow.value -= 1
+                                Snapshot.sendApplyNotifications()
+                            } else {
+                                TvFocusSound.onBoundaryHit(a)
                             }
                         } else if (!spec.message.isNullOrBlank()) {
-                            msgScrollDir.intValue = -1
-                            msgScrollTick.intValue++
+                            msgScrollDirFlow.value = -1
+                            msgScrollTickFlow.value += 1
+                            Snapshot.sendApplyNotifications()
                         }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (ev.action == KeyEvent.ACTION_DOWN) {
-                        if (!inButtonZone.value && itemsList.isNotEmpty()) {
-                            if (activeItemIdx.intValue < itemsList.lastIndex) {
-                                activeItemIdx.intValue += 1
+                        if (!inButtonZoneFlow.value && itemsList.isNotEmpty()) {
+                            if (activeItemFlow.value < itemsList.lastIndex) {
+                                activeItemFlow.value += 1
+                                Snapshot.sendApplyNotifications()
                             } else if (orderedCodes.isNotEmpty()) {
-                                inButtonZone.value = true
+                                inButtonZoneFlow.value = true
+                                Snapshot.sendApplyNotifications()
+                            } else {
+                                TvFocusSound.onBoundaryHit(a)
                             }
                         } else if (!spec.message.isNullOrBlank()) {
-                            msgScrollDir.intValue = 1
-                            msgScrollTick.intValue++
+                            msgScrollDirFlow.value = 1
+                            msgScrollTickFlow.value += 1
+                            Snapshot.sendApplyNotifications()
                         }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
-                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZone.value && activeBtnIdx.intValue > 0) {
-                        activeBtnIdx.intValue -= 1
+                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZoneFlow.value && activeBtnFlow.value > 0) {
+                        activeBtnFlow.value -= 1
+                        Snapshot.sendApplyNotifications()
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZone.value && activeBtnIdx.intValue < orderedCodes.lastIndex) {
-                        activeBtnIdx.intValue += 1
+                    if (ev.action == KeyEvent.ACTION_DOWN && inButtonZoneFlow.value && activeBtnFlow.value < orderedCodes.lastIndex) {
+                        activeBtnFlow.value += 1
+                        Snapshot.sendApplyNotifications()
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                        if (!inButtonZone.value && itemsList.isNotEmpty()) {
-                            val idx = activeItemIdx.intValue.coerceIn(0, itemsList.lastIndex)
+                        if (!inButtonZoneFlow.value && itemsList.isNotEmpty()) {
+                            val idx = activeItemFlow.value.coerceIn(0, itemsList.lastIndex)
                             if (dialog.isShowing) dialog.dismiss()
                             spec.pick?.onClick(dialog, idx)
                         } else if (orderedCodes.isNotEmpty()) {
-                            val code = orderedCodes[activeBtnIdx.intValue.coerceIn(0, orderedCodes.lastIndex)]
+                            val code = orderedCodes[activeBtnFlow.value.coerceIn(0, orderedCodes.lastIndex)]
                             if (dialog.isShowing) dialog.dismiss()
                             spec.callbacks[code]?.onClick(dialog, code)
                         }
@@ -254,10 +269,10 @@ internal object KinoComposeSystemToolModals {
                 initialFirstVisibleItemIndex = (initialItemIdx - 2).coerceAtLeast(0),
             )
             val msgScrollState = rememberScrollState()
-            val curItemIdx = activeItemIdx.intValue
-            val curBtnIdx = activeBtnIdx.intValue
-            val curInButtons = inButtonZone.value
-            val curMsgTick = msgScrollTick.intValue
+            val curItemIdx by activeItemFlow.collectAsState()
+            val curBtnIdx by activeBtnFlow.collectAsState()
+            val curInButtons by inButtonZoneFlow.collectAsState()
+            val curMsgTick by msgScrollTickFlow.collectAsState()
 
             LaunchedEffect(curItemIdx, itemsList.size) {
                 if (itemsList.isEmpty() || curItemIdx !in itemsList.indices) return@LaunchedEffect
@@ -274,13 +289,13 @@ internal object KinoComposeSystemToolModals {
                     } else {
                         (curItemIdx - 3).coerceAtLeast(0)
                     }
-                    runCatching { listState.animateScrollToItem(target) }
+                    runCatching { listState.scrollToItem(target) }
                 }
             }
 
             LaunchedEffect(curMsgTick) {
                 if (curMsgTick > 0) {
-                    val delta = msgScrollDir.intValue * 180
+                    val delta = msgScrollDirFlow.value * 180
                     val next = (msgScrollState.value + delta).coerceIn(0, msgScrollState.maxValue)
                     runCatching { msgScrollState.animateScrollTo(next) }
                 }
@@ -357,9 +372,9 @@ internal object KinoComposeSystemToolModals {
                                     title = label,
                                     subtitle = if (idx == spec.selected) "当前已选" else "",
                                     selected = idx == spec.selected,
-                                    forceFocusedVisual = !curInButtons && idx == curItemIdx,
+                                    deterministicFocus = !curInButtons && idx == curItemIdx,
                                     onClick = {
-                                        activeItemIdx.intValue = idx
+                                        activeItemFlow.value = idx
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.pick?.onClick(dialog, idx)
                                     },
@@ -383,10 +398,10 @@ internal object KinoComposeSystemToolModals {
                                 KinoComposePlaybackToolModals.ModalPillButton(
                                     text = label,
                                     primary = code == -1,
-                                    forceFocusedVisual = curInButtons && idx == curBtnIdx,
+                                    deterministicFocus = curInButtons && idx == curBtnIdx,
                                     modifier = baseBtnMod,
                                     onClick = {
-                                        activeBtnIdx.intValue = idx
+                                        activeBtnFlow.value = idx
                                         if (dialog.isShowing) dialog.dismiss()
                                         spec.callbacks[code]?.onClick(dialog, code)
                                     },
@@ -819,9 +834,9 @@ internal object KinoComposeSystemToolModals {
         onClear: () -> Unit,
     ) {
         if (!a.isHostAlive()) return
-        val activeBtnIdx = mutableIntStateOf(0)
-        val logScrollTick = mutableIntStateOf(0)
-        val logScrollDir = mutableIntStateOf(0)
+        val activeBtnFlow = MutableStateFlow(0)
+        val logScrollTickFlow = MutableStateFlow(0)
+        val logScrollDirFlow = MutableStateFlow(0)
 
         createOverlayDialog(
             a = a,
@@ -831,33 +846,37 @@ internal object KinoComposeSystemToolModals {
                     when (ev.keyCode) {
                         KeyEvent.KEYCODE_DPAD_UP -> {
                             if (ev.action == KeyEvent.ACTION_DOWN) {
-                                logScrollDir.intValue = -1
-                                logScrollTick.intValue++
+                                logScrollDirFlow.value = -1
+                                logScrollTickFlow.value += 1
+                                Snapshot.sendApplyNotifications()
                             }
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
                             if (ev.action == KeyEvent.ACTION_DOWN) {
-                                logScrollDir.intValue = 1
-                                logScrollTick.intValue++
+                                logScrollDirFlow.value = 1
+                                logScrollTickFlow.value += 1
+                                Snapshot.sendApplyNotifications()
                             }
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnIdx.intValue > 0) {
-                                activeBtnIdx.intValue -= 1
+                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnFlow.value > 0) {
+                                activeBtnFlow.value -= 1
+                                Snapshot.sendApplyNotifications()
                             }
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnIdx.intValue < 2) {
-                                activeBtnIdx.intValue += 1
+                            if (ev.action == KeyEvent.ACTION_DOWN && activeBtnFlow.value < 2) {
+                                activeBtnFlow.value += 1
+                                Snapshot.sendApplyNotifications()
                             }
                             true
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
                             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                                when (activeBtnIdx.intValue) {
+                                when (activeBtnFlow.value) {
                                     0 -> {
                                         if (dlg.isShowing) dlg.dismiss()
                                         onExportQr()
@@ -885,12 +904,12 @@ internal object KinoComposeSystemToolModals {
             },
         ) { dismiss ->
             val scrollState = rememberScrollState()
-            val curBtn = activeBtnIdx.intValue
-            val curScrollTick = logScrollTick.intValue
+            val curBtn by activeBtnFlow.collectAsState()
+            val curScrollTick by logScrollTickFlow.collectAsState()
 
             LaunchedEffect(curScrollTick) {
                 if (curScrollTick > 0) {
-                    val delta = logScrollDir.intValue * 260
+                    val delta = logScrollDirFlow.value * 260
                     val next = (scrollState.value + delta).coerceIn(0, scrollState.maxValue)
                     runCatching { scrollState.animateScrollTo(next) }
                 }
@@ -962,36 +981,36 @@ internal object KinoComposeSystemToolModals {
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "扫码导出",
                             primary = true,
-                            forceFocusedVisual = curBtn == 0,
+                            deterministicFocus = curBtn == 0,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
                             onClick = {
-                                activeBtnIdx.intValue = 0
+                                activeBtnFlow.value = 0
                                 dismiss()
                                 onExportQr()
                             },
                         )
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "清空记录",
-                            forceFocusedVisual = curBtn == 1,
+                            deterministicFocus = curBtn == 1,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
                             onClick = {
-                                activeBtnIdx.intValue = 1
+                                activeBtnFlow.value = 1
                                 onClear()
                                 dismiss()
                             },
                         )
                         KinoComposePlaybackToolModals.ModalPillButton(
                             text = "关闭",
-                            forceFocusedVisual = curBtn == 2,
+                            deterministicFocus = curBtn == 2,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp),
                             onClick = {
-                                activeBtnIdx.intValue = 2
+                                activeBtnFlow.value = 2
                                 dismiss()
                             },
                         )

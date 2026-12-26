@@ -327,7 +327,7 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 3. Top Header Bar (Artistic ClearLogo + Episode Tag + Official Cinema Spec Badges + Wall Clock)
+        // 3. Minimal Top Header Bar (Clean ClearLogo Left + Wall Clock Right)
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode,
             enter = fadeIn(tween(150)),
@@ -339,87 +339,18 @@ internal fun KinoComposePlayerHudOverlay(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        KinoClearLogoTitle(
-                            activity = activity,
-                            logoUrl = chrome.clearLogoUrl,
-                            fallbackTitle = chrome.title.ifBlank { "正在播放" },
-                            compact = false,
-                            maxLogoHeight = 52.dp,
-                            maxLogoWidth = 340.dp,
-                            modifier = Modifier.widthIn(max = 460.dp),
-                        )
-                        if (chrome.episodeTag.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0x2EFFFFFF))
-                                    .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 11.dp, vertical = 4.dp),
-                            ) {
-                                BasicText(
-                                    text = chrome.episodeTag,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        chrome.badges.take(7).forEach { badgeToken ->
-                            KinoComposeOfficialSpecBadge(
-                                activity = activity,
-                                token = badgeToken,
-                                heightDp = 21.dp,
-                            )
-                        }
-                        if (chrome.resolutionLabel.isNotBlank() && chrome.badges.isEmpty()) {
-                            BasicText(
-                                text = chrome.resolutionLabel,
-                                style = KinoComposeTokens.TabularCaption,
-                            )
-                        }
-                        if (chrome.siteLineCaption.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .height(21.dp)
-                                    .padding(start = if (chrome.badges.isNotEmpty()) 4.dp else 0.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                BasicText(
-                                    text = chrome.siteLineCaption,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = Color(0xC8DCE3F0),
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                }
+                KinoClearLogoTitle(
+                    activity = activity,
+                    logoUrl = chrome.clearLogoUrl,
+                    fallbackTitle = chrome.title.ifBlank { "正在播放" },
+                    compact = false,
+                    maxLogoHeight = 48.dp,
+                    maxLogoWidth = 320.dp,
+                    modifier = Modifier.widthIn(max = 440.dp),
+                )
 
                 Column(
                     horizontalAlignment = Alignment.End,
@@ -451,7 +382,7 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 4. Bottom Control Dock (Cinema Progress Bar + Deterministic Obsidian Pill Toolbar)
+        // 4. Bottom Control Dock: (1) Episode Left + Video/Audio Badges Right -> (2) Seekbar -> (3) Action Pills
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.controlsVisible && !chrome.showError,
             enter = fadeIn(tween(140)),
@@ -459,13 +390,72 @@ internal fun KinoComposePlayerHudOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 44.dp, vertical = 26.dp),
+                .padding(horizontal = 44.dp, vertical = 24.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Timeline + Tabular Time Row
+                // Row 1 (right above progress bar): Left = Current Episode, Right = Official Video & Audio Spec Badges
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val leftLabel = chrome.episodeTag.ifBlank { chrome.title }
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (leftLabel.isNotBlank()) {
+                            BasicText(
+                                text = leftLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                        }
+                        if (chrome.siteLineCaption.isNotBlank() && !chrome.progressOnlyMode) {
+                            BasicText(
+                                text = "· ${chrome.siteLineCaption}",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xB8DCE3F0),
+                                ),
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        chrome.badges.take(6).forEach { badgeToken ->
+                            KinoComposeOfficialSpecBadge(
+                                activity = activity,
+                                token = badgeToken,
+                                heightDp = 20.dp,
+                            )
+                        }
+                        if (chrome.resolutionLabel.isNotBlank() && chrome.badges.isEmpty()) {
+                            BasicText(
+                                text = chrome.resolutionLabel,
+                                style = KinoComposeTokens.TabularCaption,
+                            )
+                        }
+                    }
+                }
+
+                // Row 2: Cinema Timeline + Tabular Time Row
                 ComposePlayerTimelineRow(
                     chrome = chrome,
                     timelineFocusRequester = timelineFocusRequester,
@@ -475,7 +465,7 @@ internal fun KinoComposePlayerHudOverlay(
                     onUserInteraction = chromeCallbacks.onUserInteraction,
                 )
 
-                // Action Toolbar Pills (hidden in progress-only quick-seek mode)
+                // Row 3: Action Toolbar Pills (Deterministic Solid White Fill Focus)
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
                     LazyRow(
                         state = toolbarListState,
@@ -493,12 +483,11 @@ internal fun KinoComposePlayerHudOverlay(
                                     chromeCallbacks.onUserInteraction()
                                     chromeCallbacks.onToolbarAction(item.key)
                                 },
-                                focusRequester = if (idx == 0) primaryToolbarFocusRequester else null,
-                                forceFocusedVisual = isActivePill,
-                                invertOnFocus = false,
+                                deterministicFocus = isActivePill,
+                                invertOnFocus = true,
                                 cornerRadius = 999.dp,
-                                restColor = if (item.active) Color(0x28FFFFFF) else Color(0x18FFFFFF),
-                                restStroke = if (item.active) Color(0x58FFFFFF) else Color(0x28FFFFFF),
+                                restColor = if (item.active) Color(0x22FFFFFF) else Color(0x14FFFFFF),
+                                restStroke = Color(0x16FFFFFF),
                                 focusScale = 1.045f,
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 onFocused = chromeCallbacks.onUserInteraction,
@@ -512,7 +501,7 @@ internal fun KinoComposePlayerHudOverlay(
                                             modifier = Modifier
                                                 .size(5.5.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White),
+                                                .background(if (focused) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
                                         )
                                     }
                                     BasicText(
@@ -521,7 +510,7 @@ internal fun KinoComposePlayerHudOverlay(
                                         style = TextStyle(
                                             fontSize = 13.5.sp,
                                             fontWeight = if (focused || item.active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (focused) Color.White else Color(0xDDEEF4FF),
+                                            color = if (focused) Color(0xFF0A0B0F) else Color(0xDDEEF4FF),
                                             fontFeatureSettings = "tnum",
                                         ),
                                     )
@@ -714,11 +703,11 @@ internal fun KinoComposePlayerHudOverlay(
                                     "log_qr" -> chromeCallbacks.onErrorLogQr()
                                 }
                             },
-                            focusRequester = req,
-                            forceFocusedVisual = isErrFocused,
-                            invertOnFocus = false,
+                            deterministicFocus = isErrFocused,
+                            invertOnFocus = true,
                             cornerRadius = 999.dp,
-                            restColor = Color(0x1CFFFFFF),
+                            restColor = Color(0x18FFFFFF),
+                            restStroke = Color(0x16FFFFFF),
                             focusScale = 1.045f,
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         ) { focused ->
@@ -727,7 +716,7 @@ internal fun KinoComposePlayerHudOverlay(
                                 style = TextStyle(
                                     fontSize = 13.5.sp,
                                     fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (focused) Color.White else Color(0xDDEEF4FF),
+                                    color = if (focused) Color(0xFF0A0B0F) else Color(0xDDEEF4FF),
                                 ),
                             )
                         }

@@ -22,16 +22,21 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,7 +95,7 @@ internal object KinoComposePlayerBubble {
                 if (checkedIdx >= 0) checkedIdx else selectableIndices.firstOrNull() ?: 0
             }
         }
-        val activeRowIdx = mutableIntStateOf(initialRowIdx)
+        val activeRowFlow = MutableStateFlow(initialRowIdx)
 
         fun triggerRow(rowIdx: Int) {
             val target = rows.getOrNull(rowIdx) ?: return
@@ -109,26 +114,32 @@ internal object KinoComposePlayerBubble {
             when (ev.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
-                        val pos = selectableIndices.indexOf(activeRowIdx.intValue).let { if (it < 0) 0 else it }
+                        val pos = selectableIndices.indexOf(activeRowFlow.value).let { if (it < 0) 0 else it }
                         if (pos > 0) {
-                            activeRowIdx.intValue = selectableIndices[pos - 1]
+                            activeRowFlow.value = selectableIndices[pos - 1]
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
                         }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && selectableIndices.isNotEmpty()) {
-                        val pos = selectableIndices.indexOf(activeRowIdx.intValue).let { if (it < 0) 0 else it }
+                        val pos = selectableIndices.indexOf(activeRowFlow.value).let { if (it < 0) 0 else it }
                         if (pos < selectableIndices.lastIndex) {
-                            activeRowIdx.intValue = selectableIndices[pos + 1]
+                            activeRowFlow.value = selectableIndices[pos + 1]
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            TvFocusSound.onBoundaryHit(a)
                         }
                     }
                     true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
-                        triggerRow(activeRowIdx.intValue)
+                        triggerRow(activeRowFlow.value)
                     }
                     true
                 }
@@ -143,15 +154,16 @@ internal object KinoComposePlayerBubble {
         }
 
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
+            val curActiveRow by activeRowFlow.collectAsState()
             PlayerBubbleOverlayContent(
                 activity = a,
                 title = resolvedTitle,
                 statusBanner = statusBanner?.trim().orEmpty(),
                 message = message?.trim().orEmpty(),
                 rows = rows,
-                activeRowIdx = activeRowIdx.intValue,
+                activeRowIdx = curActiveRow,
                 onSelectRow = { idx ->
-                    activeRowIdx.intValue = idx
+                    activeRowFlow.value = idx
                     triggerRow(idx)
                 },
             )
@@ -218,7 +230,7 @@ private fun PlayerBubbleOverlayContent(
             } else {
                 (activeRowIdx - 3).coerceAtLeast(0)
             }
-            runCatching { listState.animateScrollToItem(target) }
+            runCatching { listState.scrollToItem(target) }
         }
     }
 
@@ -341,23 +353,19 @@ private fun PlayerBubbleOptionRow(
     onClick: () -> Unit,
 ) {
     val bg = when {
-        isActive -> Color(0x32FFFFFF)
-        checked -> Color(0x22FFFFFF)
+        isActive -> Color.White
+        checked -> Color(0x1EFFFFFF)
         else -> Color(0x12FFFFFF)
     }
-    val textColor = if (isActive) Color.White else Color(0xE6EEF4FF)
-    val borderColor = when {
-        isActive -> Color.White
-        checked -> Color(0x60FFFFFF)
-        else -> Color(0x22FFFFFF)
-    }
+    val textColor = if (isActive) Color(0xFF0A0B0F) else Color(0xE6EEF4FF)
+    val borderColor = if (isActive) Color.White else Color(0x14FFFFFF)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .border(if (isActive) 2.2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
+            .border(if (isActive) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -366,9 +374,17 @@ private fun PlayerBubbleOptionRow(
                 onClick()
             }
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (checked) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (isActive) Color(0xFF0A0B0F) else Color(0xFF93C5FD)),
+            )
+        }
         BasicText(
             text = label,
             maxLines = 2,
@@ -376,7 +392,7 @@ private fun PlayerBubbleOptionRow(
             style = TextStyle(
                 color = textColor,
                 fontSize = 15.sp,
-                fontWeight = if (checked || isActive) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isActive || checked) FontWeight.Bold else FontWeight.Normal,
                 lineHeight = 20.sp,
             ),
             modifier = Modifier.weight(1f),
@@ -385,11 +401,11 @@ private fun PlayerBubbleOptionRow(
             BasicText(
                 text = "✓",
                 style = TextStyle(
-                    color = if (isActive) Color.White else Color(0xFF93C5FD),
+                    color = if (isActive) Color(0xFF0A0B0F) else Color(0xFF93C5FD),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),
-                modifier = Modifier.padding(start = 10.dp),
+                modifier = Modifier.padding(start = 6.dp),
             )
         }
     }

@@ -58,39 +58,35 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     private fun useLiquidGlassButtons(): Boolean =
         !a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
 
-    private fun liquidButtonBg(focused: Boolean, selected: Boolean): GradientDrawable {
-        if (!focused && selected) {
-            return TvSurface.selectedUnfocusedPill(a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat())
-        }
-        return GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            if (focused) {
-                intArrayOf(TvDesignTokens.FOCUS_GRADIENT_TOP, TvDesignTokens.FOCUS_GRADIENT_BOTTOM)
-            } else {
-                intArrayOf(0xCC161922.toInt(), TvDesignTokens.SURFACE_GLASS_LOW)
-            }
-        ).apply {
-            cornerRadius = a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat()
+    private fun liquidButtonBg(focused: Boolean, selected: Boolean, isListRow: Boolean = false): GradientDrawable {
+        val radius = a.dpPx(if (isListRow) 14f else 99f).toFloat()
+        return GradientDrawable().apply {
+            cornerRadius = radius
+            setColor(
+                when {
+                    focused -> 0xFFFFFFFF.toInt()
+                    selected -> 0x28FFFFFF
+                    else -> 0x18FFFFFF
+                }
+            )
             setStroke(
                 max(1, a.dpPx(if (focused) 2f else 1f)),
-                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE
+                if (focused) 0xFFFFFFFF.toInt() else 0x26FFFFFF
             )
         }
     }
 
     private fun applyLiquidButtonState(button: Button, focused: Boolean) {
         val selected = button.isSelected
+        val isListRow = (button.tag as? String)?.startsWith("dialog-option:") == true
         button.elevation = 0f
-        button.background = liquidButtonBg(focused, selected)
-        button.setTextColor(if (focused) TvDesignTokens.TEXT_ON_FOCUS else TvDesignTokens.TEXT_PRIMARY)
-        val targetScale = if (focused) (if (a.isReducedMotion) 1.0f else 1.045f) else 1.0f
+        button.stateListAnimator = null
+        button.background = liquidButtonBg(focused, selected, isListRow)
+        button.setTextColor(if (focused) 0xFF0A0B0F.toInt() else 0xFFF2F5FA.toInt())
+        button.setTypeface(null, if (focused || selected) Typeface.BOLD else Typeface.NORMAL)
         button.animate().cancel()
-        if (a.isReducedMotion || !button.isAttachedToWindow) {
-            button.scaleX = targetScale
-            button.scaleY = targetScale
-        } else {
-            button.animate().scaleX(targetScale).scaleY(targetScale).setDuration(120).start()
-        }
+        button.scaleX = 1.0f
+        button.scaleY = 1.0f
     }
 
     fun style(button: Button) {
@@ -210,8 +206,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val padTop = a.dpPx(20f)
         val padBottom = a.dpPx(16f)
         panel.setPadding(padH, padTop, padH, padBottom)
-        val glassTier = TvGlassTier.currentTier(a)
-        panel.background = TvGlassTier.createLiquidPanel(a, a.dpPx(TvTheme.RADIUS_MODAL_DP.toFloat()).toFloat(), glassTier)
+        panel.background = GradientDrawable().apply {
+            setColor(0xF20D1118.toInt())
+            cornerRadius = a.dpPx(20f).toFloat()
+            setStroke(max(1, a.dpPx(1.2f)), 0x30FFFFFF)
+        }
 
         var titleView: TextView? = null
         if (spec.title != null) {
@@ -265,6 +264,8 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     spec.pick?.onClick(this, index)
                 }
                 item.isSelected = checked
+                item.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                item.setPadding(a.dpPx(18f), 0, a.dpPx(18f), 0)
                 if (checked) item.setTypeface(null, Typeface.BOLD)
                 item.textSize = 15f
                 item.isSingleLine = !spec.wrapChoices

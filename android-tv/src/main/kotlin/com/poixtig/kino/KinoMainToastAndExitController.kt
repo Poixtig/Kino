@@ -76,13 +76,14 @@ internal object KinoMainToastAndExitController {
             .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
             .show()
         val exitBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        if (exitBtn != null) {
+        val cancelBtn = dialog.getButton(DialogInterface.BUTTON_NEGATIVE)
+        if (exitBtn != null && cancelBtn != null) {
             if (exitBtn.id == View.NO_ID) exitBtn.id = View.generateViewId()
-            val id = exitBtn.id
-            exitBtn.nextFocusLeftId = id
-            exitBtn.nextFocusRightId = id
-            exitBtn.nextFocusUpId = id
-            exitBtn.nextFocusDownId = id
+            if (cancelBtn.id == View.NO_ID) cancelBtn.id = View.generateViewId()
+            exitBtn.nextFocusLeftId = cancelBtn.id
+            cancelBtn.nextFocusRightId = exitBtn.id
+        }
+        if (exitBtn != null) {
             exitBtn.requestFocus()
             exitBtn.post { exitBtn.requestFocus() }
         }

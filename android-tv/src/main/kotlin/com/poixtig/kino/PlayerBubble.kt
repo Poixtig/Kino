@@ -55,13 +55,13 @@ internal object PlayerBubble {
             setColor(
                 when {
                     focused -> 0xFFFFFFFF.toInt()
-                    checked -> 0x26FFFFFF
-                    else -> 0x16FFFFFF
+                    checked -> 0x28FFFFFF
+                    else -> 0x18FFFFFF
                 }
             )
             setStroke(
                 max(1, a.dpPx(if (focused) 2f else 1f)),
-                if (focused) 0xFFFFFFFF.toInt() else 0x22FFFFFF
+                if (focused) 0xFFFFFFFF.toInt() else 0x26FFFFFF
             )
         }
     }
@@ -73,8 +73,8 @@ internal object PlayerBubble {
         focused: Boolean,
     ) {
         btn.background = rowBackground(a, focused, checked)
-        btn.setTextColor(if (focused) 0xFF0A0B0F.toInt() else 0xF0EEF4FF.toInt())
-        btn.typeface = if (focused || checked) TV_MEDIUM_TYPEFACE else TV_REGULAR_TYPEFACE
+        btn.setTextColor(if (focused) 0xFF0A0B0F.toInt() else 0xFFF2F5FA.toInt())
+        btn.setTypeface(null, if (focused || checked) Typeface.BOLD else Typeface.NORMAL)
         btn.elevation = 0f
     }
 
@@ -131,11 +131,11 @@ internal object PlayerBubble {
         var actionInvoked = false
         var focusToken: TvDialogFocusCoordinator.Token? = null
 
-        val panelW = min(a.dpPx(440f), max(a.dpPx(320f), (a.hostWindowWidth() * 0.42f).toInt()))
-        val panelMaxH = max(a.dpPx(260f), (a.hostWindowHeight() * 0.84f).toInt())
+        val panelW = min(a.dpPx(430f), max(a.dpPx(320f), (a.hostWindowWidth() * 0.40f).toInt()))
+        val scrollMaxH = max(a.dpPx(200f), (a.hostWindowHeight() * 0.56f).toInt())
 
         val root = FrameLayout(ctx).apply {
-            setBackgroundColor(0x66000000)
+            setBackgroundColor(0x4D000000)
             setOnClickListener {
                 if (dlg.isShowing) dlg.dismiss()
             }
@@ -145,11 +145,11 @@ internal object PlayerBubble {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             background = GradientDrawable().apply {
-                setColor(0xF010141D.toInt())
-                cornerRadius = a.dpPx(22f).toFloat()
-                setStroke(max(1, a.dpPx(1.2f)), 0x38FFFFFF)
+                setColor(0xF20D1118.toInt())
+                cornerRadius = a.dpPx(20f).toFloat()
+                setStroke(max(1, a.dpPx(1.2f)), 0x30FFFFFF)
             }
-            setPadding(a.dpPx(20f), a.dpPx(18f), a.dpPx(20f), a.dpPx(18f))
+            setPadding(a.dpPx(20f), a.dpPx(18f), a.dpPx(20f), a.dpPx(16f))
         }
 
         val headerRow = LinearLayout(ctx).apply {
@@ -277,13 +277,18 @@ internal object PlayerBubble {
         }
 
         scroll.addView(listCol, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        listCol.measure(
+            View.MeasureSpec.makeMeasureSpec(panelW - a.dpPx(40f), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        val desiredScrollH = min(listCol.measuredHeight + a.dpPx(6f), scrollMaxH)
+        panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 
-        val panelLp = FrameLayout.LayoutParams(panelW, panelMaxH).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            rightMargin = a.dpPx(32f)
+        val panelLp = FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.END or Gravity.BOTTOM
+            rightMargin = a.dpPx(36f)
             topMargin = a.dpPx(24f)
-            bottomMargin = a.dpPx(24f)
+            bottomMargin = a.dpPx(96f)
         }
         root.addView(panel, panelLp)
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -313,8 +318,8 @@ internal object PlayerBubble {
         }
 
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, anchor, "player-bubble")
-        dlg.show()
         dlg.window?.let { w ->
+            w.setWindowAnimations(0)
             w.decorView.tag = "app-dialog"
             w.setBackgroundDrawable(ColorDrawable(0x00000000))
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
@@ -324,6 +329,7 @@ internal object PlayerBubble {
                 w.decorView.systemUiVisibility = 5894
             }
         }
+        dlg.show()
         return dlg
     }
 }

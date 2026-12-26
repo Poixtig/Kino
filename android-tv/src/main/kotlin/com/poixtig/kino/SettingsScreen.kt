@@ -881,9 +881,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         val card = android.widget.LinearLayout(a).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xF70D121B.toInt())
+                setColor(0xF20D1118.toInt())
                 cornerRadius = a.dp(20f).toFloat()
-                setStroke(kotlin.math.max(1, a.dp(1.2f)), 0x38FFFFFF)
+                setStroke(kotlin.math.max(1, a.dp(1.2f)), 0x30FFFFFF)
             }
             setPadding(a.dp(28f), a.dp(22f), a.dp(28f), a.dp(22f))
         }
@@ -1025,7 +1025,24 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         btnRow.addView(closeBtn)
         card.addView(btnRow)
 
-        dlg.setContentView(card)
+        val dlgW = (a.windowWidth() * 0.80f).toInt().coerceIn(a.dp(560f), a.dp(920f))
+        val dlgH = (a.windowHeight() * 0.78f).toInt().coerceIn(a.dp(380f), a.dp(620f))
+        dlg.setContentView(card, android.view.ViewGroup.LayoutParams(dlgW, dlgH))
+        dlg.window?.let { w ->
+            w.setWindowAnimations(0)
+            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            val lp = w.attributes
+            lp.dimAmount = 0.72f
+            lp.width = dlgW
+            lp.height = dlgH
+            lp.gravity = android.view.Gravity.CENTER
+            w.attributes = lp
+            if (a.isTvMode()) {
+                @Suppress("DEPRECATION")
+                w.decorView.systemUiVisibility = 5894
+            }
+        }
         dlg.setOnDismissListener {
             anchor?.post {
                 if (anchor.isAttachedToWindow && anchor.isShown && anchor.isFocusable) {
@@ -1033,18 +1050,10 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 }
             }
         }
-        dlg.show()
-        dlg.window?.let { w ->
-            w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
-            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            val lp = w.attributes
-            lp.dimAmount = 0.78f
-            lp.width = (a.windowWidth() * 0.80f).toInt().coerceIn(a.dp(560f), a.dp(920f))
-            lp.height = (a.windowHeight() * 0.78f).toInt().coerceIn(a.dp(380f), a.dp(620f))
-            lp.gravity = android.view.Gravity.CENTER
-            w.attributes = lp
+        dlg.setOnShowListener {
+            exportBtn.requestFocus()
         }
-        exportBtn.post { exportBtn.requestFocus() }
+        dlg.show()
     }
 
     fun toggle(title: String, key: String, defaultValue: Boolean, after: Runnable?) {

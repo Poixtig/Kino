@@ -1971,7 +1971,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         val epTag = PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
             .ifEmpty { modernEpisodeLabel?.text?.toString()?.trim().orEmpty() }
         val lineName = a.activeLine?.name?.trim().orEmpty()
-        val siteLineCaption = 
+        val siteLineCaption = ""
         val rawBadges = if (player != null && a.prepared) {
             try {
                 buildHudBadgeLabels(

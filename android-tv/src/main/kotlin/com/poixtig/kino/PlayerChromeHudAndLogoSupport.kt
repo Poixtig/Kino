@@ -40,20 +40,18 @@ internal object PlayerChromeHudAndLogoSupport {
         return base.ifEmpty { ep }
     }
 
-    private val SIZE_PREFIX_RE = Regex("^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*", RegexOption.IGNORE_CASE)
-    private val FILE_EXT_RE = Regex("\.(?:mkv|mp4|ts|m2ts|avi|mov|flv|iso|rmvb|webm)$", RegexOption.IGNORE_CASE)
+    private val SIZE_PREFIX_RE = Regex("""^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*""", RegexOption.IGNORE_CASE)
+    private val FILE_EXT_RE = Regex("""\.(?:mkv|mp4|ts|m2ts|avi|mov|flv|iso|rmvb|webm)$""", RegexOption.IGNORE_CASE)
     private val TECH_NOISE_RE = Regex(
-        "(?:\[[^\]]*(?:1080p|2160p|4k|720p|remux|bluray|bdrip|web-dl|x265|x264|hevc|10bit|hdr|dts|aac|flac|jp|chs|cht|gb|mb)[^\]]*]|" +
-            "\b(?:2160p|1080p|720p|4k|uhd|hdr10\+?|hdr|dv|dolby|vision|remux|bluray|blu-ray|bdrip|web-dl|webrip|x265|x264|h265|h264|hevc|avc|10bit|8bit|dts-hd|dts|atmos|truehd|ac3|eac3|aac|flac|ma\.?5\.1|5\.1|7\.1|jp\.bd|gbr|theatrical|proper|repack)\b)",
+        """(?:\[[^\]]*(?:1080p|2160p|4k|720p|remux|bluray|bdrip|web-dl|x265|x264|hevc|10bit|hdr|dts|aac|flac|jp|chs|cht|gb|mb)[^\]]*]|\b(?:2160p|1080p|720p|4k|uhd|hdr10\+?|hdr|dv|dolby|vision|remux|bluray|blu-ray|bdrip|web-dl|webrip|x265|x264|h265|h264|hevc|avc|10bit|8bit|dts-hd|dts|atmos|truehd|ac3|eac3|aac|flac|ma\.?5\.1|5\.1|7\.1|jp\.bd|gbr|theatrical|proper|repack)\b)""",
         RegexOption.IGNORE_CASE,
     )
-    private val EP_NUM_RE = Regex("(?:S\d{1,2}E(\d{1,4})|第\s*(\d{1,4})\s*[集话話回期]|\bEP?(\d{1,4})\b)", RegexOption.IGNORE_CASE)
-
-    private val DOT_UNDERSCORE_RE = Regex("[._]+")
-    private val TRAILING_DASH_RE = Regex("\\s*-\\s*$")
-    private val MULTI_SPACE_RE = Regex("\\s{2,}")
-    private val PURE_EP_ZH_RE = Regex("^第?\\s*\\d+\\s*[集话話]?$")
-    private val PURE_EP_SE_RE = Regex("^S\\d{1,2}E\\d{1,4}$", RegexOption.IGNORE_CASE)
+    private val EP_NUM_RE = Regex("""(?:S\d{1,2}E(\d{1,4})|第\s*(\d{1,4})\s*[集话話回期]|\bEP?(\d{1,4})\b)""", RegexOption.IGNORE_CASE)
+    private val DOT_UNDERSCORE_RE = Regex("""[._]+""")
+    private val TRAILING_DASH_RE = Regex("""\s*-\s*$""")
+    private val MULTI_SPACE_RE = Regex("""\s{2,}""")
+    private val PURE_EP_ZH_RE = Regex("""^第?\s*\d+\s*[集话話]?$""")
+    private val PURE_EP_SE_RE = Regex("""^S\d{1,2}E\d{1,4}$""", RegexOption.IGNORE_CASE)
 
     @JvmStatic
     fun formatEpisodeTagOnly(c: PlayerChrome, video: Cms.Video?, episode: Cms.Episode?): String {

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -23,24 +23,29 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 
 /**
- * Loopback HLS proxy with real-time 64 KiB MPEG-TS sync detection (strips fake PNG/GIF/JPEG
- * disguise headers without full-segment buffering), nested playlist/key URI rewriting, and opt-in
- * heuristic discontinuity ad-block stripping.
+ * Kino loopback HLS proxy.
  *
- * Pure playlist parsing, URI resolution, MPEG-TS sync probing, and VOD ad-block stripping live in
- * [KinoHlsPlaylistRewriter].
+ * Rewrites master/media playlists and encryption keys through the local loopback server, strips
+ * disguised image headers before MPEG-TS sync bytes (`0x47`), prefetches upcoming segments, and
+ * coalesces concurrent identical segment fetches via an API-23-safe [CountDownLatch] single-flight
+ * map.
  */
 object HlsStreamProxy {
-    private val QUERY_OR_HASH_PAT = Pattern.compile("[?#]")
+    private val QUERY_FRAGMENT_SPLIT = Pattern.compile("[?#]")
 
     @JvmField val PROBE_LIMIT: Int = 256 * 1024
     @JvmField val TS_PACKET_SIZE: Int = 188
 
     private const val MAX_SESSIONS = 64
     private const val MAX_SESSION_URLS = 4096
-    private const val SINGLE_FLIGHT_MAX_BYTES = 6 * 1024 * 1024
-    private val CRLF = byteArrayOf(13, 10)
-    private val CHUNKED_EOF = "0\r\n\r\n".toByteArray(StandardCharsets.US_ASCII)
+    private const val MAX_PLAYLIST_BYTES = 8 * 1024 * 1024
+    private const val MAX_PREFETCH_BYTES = 4 * 1024 * 1024
+    private const val SINGLE_FLIGHT_CAP_BYTES = 6 * 1024 * 1024
+    private const val STREAM_CHUNK_BYTES = 64 * 1024
+    private const val FLIGHT_AWAIT_SECONDS = 12L
+
+    private val CRLF_BYTES = byteArrayOf('\r'.code.toByte(), '\n'.code.toByte())
+    private val CHUNKED_TERMINATOR = "0\r\n\r\n".toByteArray(StandardCharsets.US_ASCII)
 
     class Session(
         @JvmField val id: String,
@@ -50,44 +55,33 @@ object HlsStreamProxy {
         @JvmField val headers: Map<String, String> =
             if (headers == null) Collections.emptyMap()
             else Collections.unmodifiableMap(LinkedHashMap(headers))
+
         @JvmField val idToUrl = ConcurrentHashMap<Int, String>()
         @JvmField val urlToId = ConcurrentHashMap<String, Int>()
         @JvmField val nextId = AtomicInteger(0)
 
         fun registerUrl(url: String): Int {
-            val existing = urlToId[url]
-            if (existing != null) return existing
-            val assigned = nextId.getAndIncrement()
-            val raced = urlToId.putIfAbsent(url, assigned)
-            if (raced != null) return raced
-            idToUrl[assigned] = url
-            // Bound Live HLS segment URL maps so 24/7 IPTV sessions never leak memory.
-            if (idToUrl.size > MAX_SESSION_URLS) {
-                val cutoff = assigned - (MAX_SESSION_URLS / 2)
-                for ((key, value) in idToUrl.entries) {
-                    if (key < cutoff) {
-                        if (idToUrl.remove(key, value)) {
-                            urlToId.remove(value, key)
-                        }
-                    }
-                }
-            }
-            return assigned
+            urlToId[url]?.let { return it }
+            val candidateId = nextId.getAndIncrement()
+            val winner = urlToId.putIfAbsent(url, candidateId)
+            if (winner != null) return winner
+            idToUrl[candidateId] = url
+            evictOldUrlsIfNeeded(candidateId)
+            return candidateId
         }
 
         fun resolveId(index: Int): String? = idToUrl[index]
-    }
 
-    private val SESSIONS: MutableMap<String, Session> =
-        Collections.synchronizedMap(
-            object : LinkedHashMap<String, Session>(32, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Session>): Boolean {
-                    return size > MAX_SESSIONS
+        private fun evictOldUrlsIfNeeded(latestId: Int) {
+            if (idToUrl.size <= MAX_SESSION_URLS) return
+            val threshold = latestId - (MAX_SESSION_URLS / 2)
+            for ((idx, storedUrl) in idToUrl.entries) {
+                if (idx < threshold && idToUrl.remove(idx, storedUrl)) {
+                    urlToId.remove(storedUrl, idx)
                 }
-            },
-        )
-
-    private val IN_FLIGHT_SEGMENTS = ConcurrentHashMap<String, SegmentFlight>()
+            }
+        }
+    }
 
     private class SegmentFlight {
         val done = CountDownLatch(1)
@@ -101,6 +95,17 @@ object HlsStreamProxy {
         fun rewrite(resolvedUrl: String, playlist: Boolean, raw: Boolean): String
     }
 
+    private val SESSIONS: MutableMap<String, Session> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, Session>(32, 0.75f, true) {
+                override fun removeEldestEntry(
+                    eldest: MutableMap.MutableEntry<String, Session>,
+                ): Boolean = size > MAX_SESSIONS
+            },
+        )
+
+    private val IN_FLIGHT_SEGMENTS = ConcurrentHashMap<String, SegmentFlight>()
+
     @JvmStatic
     fun looksLikeHls(url: String?, declaredMime: String?): Boolean {
         if (declaredMime != null && declaredMime.lowercase(Locale.ROOT).contains("mpegurl")) {
@@ -108,24 +113,16 @@ object HlsStreamProxy {
         }
         if (url == null || !Cms.isHttp(url)) return false
         val lower = url.lowercase(Locale.ROOT)
-        if (ProxyAddress.isLoopbackHost(safeHost(url)) &&
+        if (ProxyAddress.isLoopbackHost(extractHost(url)) &&
             (lower.contains("/hls?") || lower.contains("/seg?"))
         ) {
             return false
         }
-        val path = QUERY_OR_HASH_PAT.split(lower, 2)[0]
-        return path.endsWith(".m3u8") ||
-            path.endsWith(".m3u") ||
+        val cleanPath = stripQueryAndFragment(lower)
+        return cleanPath.endsWith(".m3u8") ||
+            cleanPath.endsWith(".m3u") ||
             lower.contains(".m3u8?") ||
             lower.contains(".m3u8&")
-    }
-
-    private fun safeHost(url: String): String {
-        return try {
-            URI(url).host ?: ""
-        } catch (_: Exception) {
-            ""
-        }
     }
 
     @JvmStatic
@@ -136,42 +133,33 @@ object HlsStreamProxy {
             }
         val sid = UUID.randomUUID().toString().replace("-", "").substring(0, 16)
         val session = Session(sid, headers, stripAds)
-        val rootId = session.registerUrl(playlistUrl)
+        val entryId = session.registerUrl(playlistUrl)
         SESSIONS[sid] = session
-        return buildLocalUrl("/hls", sid, rootId, false)
+        return buildLocalUrl("/hls", sid, entryId, false)
     }
 
     @JvmStatic
     fun buildLocalUrl(route: String, sid: String, targetId: Int, raw: Boolean): String {
-        val sb =
-            StringBuilder(ProxyAddress.base())
-                .append(route)
-                .append("?sid=")
-                .append(sid)
-                .append("&t=")
-                .append(targetId)
-        if (raw) sb.append("&raw=1")
-        val tok = ProxyAddress.token
-        if (!tok.isNullOrEmpty()) {
-            sb.append("&_mm_token=").append(tok)
+        return buildString {
+            append(ProxyAddress.base())
+            append(route)
+            append("?sid=").append(sid)
+            append("&t=").append(targetId)
+            if (raw) append("&raw=1")
+            val tok = ProxyAddress.token
+            if (!tok.isNullOrEmpty()) {
+                append("&_kino_token=").append(tok)
+            }
         }
-        return sb.toString()
-    }
-
-    /**
-     * Locates the first MPEG-TS sync byte (`0x47`) aligned on a 188-byte packet stride. Returns `0`
-     * if the buffer already begins with TS packets or if no valid TS sync stride is present (e.g.,
-     * fMP4 / AAC / WebVTT segments).
-     */
-    @JvmStatic
-    fun findTsSyncOffset(buf: ByteArray, length: Int): Int {
-        return KinoHlsPlaylistRewriter.findTsSyncOffset(buf, length)
     }
 
     @JvmStatic
-    fun resolveUrl(baseUrl: String?, relative: String?): String {
-        return KinoHlsPlaylistRewriter.resolveUrl(baseUrl, relative)
-    }
+    fun findTsSyncOffset(buf: ByteArray, length: Int): Int =
+        KinoHlsPlaylistRewriter.findTsSyncOffset(buf, length)
+
+    @JvmStatic
+    fun resolveUrl(baseUrl: String?, relative: String?): String =
+        KinoHlsPlaylistRewriter.resolveUrl(baseUrl, relative)
 
     @JvmStatic
     fun rewritePlaylist(
@@ -179,19 +167,15 @@ object HlsStreamProxy {
         baseUrl: String,
         stripAds: Boolean,
         rewriter: LinkRewriter,
-    ): String {
-        return KinoHlsPlaylistRewriter.rewritePlaylist(content, baseUrl, stripAds, rewriter)
-    }
+    ): String = KinoHlsPlaylistRewriter.rewritePlaylist(content, baseUrl, stripAds, rewriter)
 
     @JvmStatic
-    fun stripDiscontinuityAds(lines: List<String>, baseUrl: String): List<String> {
-        return KinoHlsPlaylistRewriter.stripDiscontinuityAds(lines, baseUrl)
-    }
+    fun stripDiscontinuityAds(lines: List<String>, baseUrl: String): List<String> =
+        KinoHlsPlaylistRewriter.stripDiscontinuityAds(lines, baseUrl)
 
     @JvmStatic
-    fun stripMinorityClusterAds(lines: List<String>, baseUrl: String): List<String> {
-        return KinoHlsPlaylistRewriter.stripMinorityClusterAds(lines, baseUrl)
-    }
+    fun stripMinorityClusterAds(lines: List<String>, baseUrl: String): List<String> =
+        KinoHlsPlaylistRewriter.stripMinorityClusterAds(lines, baseUrl)
 
     @JvmStatic
     @Throws(IOException::class)
@@ -203,8 +187,8 @@ object HlsStreamProxy {
         out: OutputStream,
     ): Boolean {
         val sid = queryParams["sid"]
-        val targetStr = queryParams["t"]
-        if (sid == null || targetStr == null) {
+        val targetParam = queryParams["t"]
+        if (sid == null || targetParam == null) {
             LocalProxy.simple(out, 400, "Missing HLS session parameters")
             return false
         }
@@ -213,89 +197,112 @@ object HlsStreamProxy {
             LocalProxy.simple(out, 404, "HLS session expired")
             return false
         }
-        val targetId =
-            try {
-                targetStr.toInt()
-            } catch (_: NumberFormatException) {
-                LocalProxy.simple(out, 400, "Invalid HLS target")
-                return false
-            }
+        val targetId = targetParam.toIntOrNull()
+        if (targetId == null) {
+            LocalProxy.simple(out, 400, "Invalid HLS target")
+            return false
+        }
         val targetUrl = session.resolveId(targetId)
         if (targetUrl == null || !Cms.isHttp(targetUrl)) {
             LocalProxy.simple(out, 404, "HLS target not found")
             return false
         }
-        if ("/hls" == path) {
+        if (path == "/hls") {
             return servePlaylist(session, targetUrl, method, out)
         }
-        val raw = "1" == queryParams["raw"]
+        val raw = queryParams["raw"] == "1"
         val rangeHdr = requestHeaders?.get("range")
-        if (!raw && "HEAD" != method && rangeHdr.isNullOrEmpty()) {
-            scheduleNextSegmentPrefetch(session, targetId + 1)
-            scheduleNextSegmentPrefetch(session, targetId + 2)
-            scheduleNextSegmentPrefetch(session, targetId + 3)
+        if (!raw && method != "HEAD" && rangeHdr.isNullOrEmpty()) {
+            enqueuePrefetch(session, targetId + 1)
+            enqueuePrefetch(session, targetId + 2)
+            enqueuePrefetch(session, targetId + 3)
             val cached = KinoHlsPrefetcher.take(session.id, targetId)
             if (cached != null) {
-                val hdr =
-                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: ${cached.contentType}" +
-                        "\r\nContent-Length: ${cached.bytes.size}\r\n\r\n"
-                out.write(hdr.toByteArray(StandardCharsets.ISO_8859_1))
-                out.write(cached.bytes)
-                out.flush()
+                writeFixedResponse(out, cached.contentType, cached.bytes)
                 return false
             }
         }
         return serveSegment(session, targetUrl, method, raw, requestHeaders, out)
     }
 
-    private fun scheduleNextSegmentPrefetch(session: Session, nextId: Int) {
-        val nextUrl = session.resolveId(nextId)
+    private fun extractHost(url: String): String =
+        try {
+            URI(url).host ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+
+    private fun stripQueryAndFragment(url: String): String =
+        QUERY_FRAGMENT_SPLIT.split(url, 2)[0]
+
+    private fun isNonTsExtension(lowerPath: String): Boolean =
+        lowerPath.endsWith(".m4s") ||
+            lowerPath.endsWith(".mp4") ||
+            lowerPath.endsWith(".key") ||
+            lowerPath.endsWith(".vtt")
+
+    private fun sanitizeMime(mime: String?, fallback: String = "video/mp2t"): String =
+        if (mime != null && LocalProxy.safe(mime)) mime else fallback
+
+    @Throws(IOException::class)
+    private fun writeFixedResponse(out: OutputStream, mime: String, payload: ByteArray) {
+        val header =
+            "HTTP/1.1 200 OK\r\n" +
+                "Connection: close\r\n" +
+                "Content-Type: $mime\r\n" +
+                "Content-Length: ${payload.size}\r\n\r\n"
+        out.write(header.toByteArray(StandardCharsets.ISO_8859_1))
+        out.write(payload)
+        out.flush()
+    }
+
+    private fun enqueuePrefetch(session: Session, segmentId: Int) {
+        val nextUrl = session.resolveId(segmentId)
         if (nextUrl == null || !Cms.isHttp(nextUrl)) return
-        val lower = QUERY_OR_HASH_PAT.split(nextUrl, 2)[0].lowercase(Locale.ROOT)
-        if (lower.endsWith(".m3u8") || lower.endsWith(".key") || lower.endsWith(".vtt")) return
+        val lowerPath = stripQueryAndFragment(nextUrl).lowercase(Locale.ROOT)
+        if (lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".key") || lowerPath.endsWith(".vtt")) {
+            return
+        }
         KinoHlsPrefetcher.prefetch(
             session.id,
-            nextId,
+            segmentId,
             nextUrl,
             object : KinoHlsPrefetcher.SegmentFetcher {
-                override fun fetch(url: String): KinoHlsPrefetcher.CachedSegment? {
-                    return try {
-                        MediaDiskCache.openUpstreamCall(url, session.headers, null).use { up ->
-                            val resp = up.response
-                            val body = resp.body
-                            if (resp.code >= 400 || body == null) return null
-                            val ct = resp.header("Content-Type")
-                            var safeCt = if (ct != null && LocalProxy.safe(ct)) ct else "video/mp2t"
-                            val expectedLen = parseOkHttpContentLength(resp)
-                            var bytes = readAllBounded(body.byteStream(), 4 * 1024 * 1024)
-                            if (bytes.isEmpty() || (expectedLen > 0 && bytes.size < expectedLen)) {
-                                return null
-                            }
-                    val finalPath =
-                        QUERY_OR_HASH_PAT.split(resp.request.url.toString(), 2)[0]
-                            .lowercase(Locale.ROOT)
-                    val skipProbe =
-                        finalPath.endsWith(".m4s") ||
-                            finalPath.endsWith(".mp4") ||
-                            finalPath.endsWith(".key") ||
-                            finalPath.endsWith(".vtt")
-                    if (!skipProbe) {
-                        val syncOff = findTsSyncOffset(bytes, bytes.size)
-                        if (syncOff > 0 && syncOff < bytes.size) {
-                            val stripped = ByteArray(bytes.size - syncOff)
-                            System.arraycopy(bytes, syncOff, stripped, 0, stripped.size)
-                            bytes = stripped
-                            safeCt = "video/mp2t"
-                        }
-                    }
-                            KinoHlsPrefetcher.CachedSegment(bytes, safeCt)
-                        }
-                    } catch (_: Throwable) {
-                        null
-                    }
-                }
+                override fun fetch(url: String): KinoHlsPrefetcher.CachedSegment? =
+                    fetchSegmentForPrefetch(session, url)
             },
         )
+    }
+
+    private fun fetchSegmentForPrefetch(
+        session: Session,
+        url: String,
+    ): KinoHlsPrefetcher.CachedSegment? {
+        return try {
+            MediaDiskCache.openUpstreamCall(url, session.headers, null).use { upstream ->
+                val resp = upstream.response
+                val body = resp.body
+                if (resp.code >= 400 || body == null) return null
+                var mime = sanitizeMime(resp.header("Content-Type"))
+                val expectedLen = resolveContentLength(resp)
+                var data = readBounded(body.byteStream(), MAX_PREFETCH_BYTES)
+                if (data.isEmpty() || (expectedLen > 0L && data.size < expectedLen)) {
+                    return null
+                }
+                val resolvedPath =
+                    stripQueryAndFragment(resp.request.url.toString()).lowercase(Locale.ROOT)
+                if (!isNonTsExtension(resolvedPath)) {
+                    val offset = findTsSyncOffset(data, data.size)
+                    if (offset > 0 && offset < data.size) {
+                        data = data.copyOfRange(offset, data.size)
+                        mime = "video/mp2t"
+                    }
+                }
+                KinoHlsPrefetcher.CachedSegment(data, mime)
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     @Throws(IOException::class)
@@ -305,44 +312,42 @@ object HlsStreamProxy {
         method: String,
         out: OutputStream,
     ): Boolean {
-        MediaDiskCache.openUpstreamCall(targetUrl, session.headers, null).use { up ->
-            val resp = up.response
-            val code = resp.code
-            val finalUrl = resp.request.url.toString()
-            if (code >= 400) {
-                LocalProxy.simple(out, code, "Upstream playlist HTTP $code")
+        MediaDiskCache.openUpstreamCall(targetUrl, session.headers, null).use { upstream ->
+            val resp = upstream.response
+            if (resp.code >= 400) {
+                LocalProxy.simple(out, resp.code, "Upstream playlist HTTP ${resp.code}")
                 return false
             }
-            val body = resp.body
+            val finalUrl = resp.request.url.toString()
             val rawBytes =
-                if (body != null) readAllBounded(body.byteStream(), 8 * 1024 * 1024)
-                else ByteArray(0)
-            val text = String(rawBytes, StandardCharsets.UTF_8)
-            val warmSegIds = intArrayOf(-1, -1)
+                resp.body?.let { readBounded(it.byteStream(), MAX_PLAYLIST_BYTES) } ?: ByteArray(0)
+            val rawText = String(rawBytes, StandardCharsets.UTF_8)
+            var warmFirst = -1
+            var warmSecond = -1
             val rewritten =
-                rewritePlaylist(text, finalUrl, session.stripAds) { resolved, isPlaylist, isRaw ->
-                    val id = session.registerUrl(resolved)
+                rewritePlaylist(rawText, finalUrl, session.stripAds) { resolved, isPlaylist, isRaw ->
+                    val assignedId = session.registerUrl(resolved)
                     if (!isPlaylist && !isRaw) {
-                        if (warmSegIds[0] < 0) warmSegIds[0] = id
-                        else if (warmSegIds[1] < 0) warmSegIds[1] = id
+                        if (warmFirst < 0) warmFirst = assignedId
+                        else if (warmSecond < 0) warmSecond = assignedId
                     }
-                    buildLocalUrl(if (isPlaylist) "/hls" else "/seg", session.id, id, isRaw)
+                    buildLocalUrl(if (isPlaylist) "/hls" else "/seg", session.id, assignedId, isRaw)
                 }
-            val payload = rewritten.toByteArray(StandardCharsets.UTF_8)
+            val bodyBytes = rewritten.toByteArray(StandardCharsets.UTF_8)
             val headers =
                 "HTTP/1.1 200 OK\r\n" +
                     "Content-Type: application/vnd.apple.mpegurl; charset=utf-8\r\n" +
                     "Cache-Control: no-store\r\n" +
                     "Connection: close\r\n" +
-                    "Content-Length: ${payload.size}\r\n\r\n"
+                    "Content-Length: ${bodyBytes.size}\r\n\r\n"
             out.write(headers.toByteArray(StandardCharsets.ISO_8859_1))
-            if ("HEAD" != method) {
-                out.write(payload)
+            if (method != "HEAD") {
+                out.write(bodyBytes)
             }
             out.flush()
-            if ("HEAD" != method) {
-                if (warmSegIds[0] >= 0) scheduleNextSegmentPrefetch(session, warmSegIds[0])
-                if (warmSegIds[1] >= 0) scheduleNextSegmentPrefetch(session, warmSegIds[1])
+            if (method != "HEAD") {
+                if (warmFirst >= 0) enqueuePrefetch(session, warmFirst)
+                if (warmSecond >= 0) enqueuePrefetch(session, warmSecond)
             }
             return false
         }
@@ -358,200 +363,28 @@ object HlsStreamProxy {
         out: OutputStream,
     ): Boolean {
         val range = requestHeaders?.get("range")
-        val canCoalesce = "GET" == method && range == null && !raw
-        val flightKey = if (canCoalesce) "${session.id}|$targetUrl" else null
+        val coalesce = method == "GET" && range == null && !raw
+        val flightKey = if (coalesce) "${session.id}|$targetUrl" else null
         var joinedFlight: SegmentFlight? = null
         var ownFlight: SegmentFlight? = null
+
         if (flightKey != null) {
-            val candidate = SegmentFlight()
-            val existing = IN_FLIGHT_SEGMENTS.putIfAbsent(flightKey, candidate)
+            val fresh = SegmentFlight()
+            val existing = IN_FLIGHT_SEGMENTS.putIfAbsent(flightKey, fresh)
             if (existing != null) {
                 existing.waiters.incrementAndGet()
                 joinedFlight = existing
             } else {
-                ownFlight = candidate
+                ownFlight = fresh
             }
         }
-        if (joinedFlight != null) {
-            try {
-                if (joinedFlight.done.await(12, TimeUnit.SECONDS)) {
-                    val data = joinedFlight.payload
-                    if (data != null && joinedFlight.statusCode in 200..299) {
-                        val mime = joinedFlight.contentType ?: "video/mp2t"
-                        val head =
-                            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: $mime" +
-                                "\r\nContent-Length: ${data.size}\r\n\r\n"
-                        out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
-                        out.write(data)
-                        out.flush()
-                        return false
-                    }
-                }
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-            }
+
+        if (joinedFlight != null && tryServeCoalescedFlight(joinedFlight, out)) {
+            return false
         }
+
         try {
-            MediaDiskCache.openUpstreamCall(targetUrl, session.headers, range).use { up ->
-                val resp = up.response
-                val code = resp.code
-                if (code >= 400) {
-                    LocalProxy.simple(out, code, "Upstream segment HTTP $code")
-                    return false
-                }
-                val contentType = resp.header("Content-Type")
-                val upstreamLength = parseOkHttpContentLength(resp)
-                val contentRange = resp.header("Content-Range")
-                if ("HEAD" == method) {
-                    val head =
-                        StringBuilder("HTTP/1.1 ")
-                            .append(code)
-                            .append(if (code == 206) " Partial Content" else " OK")
-                            .append("\r\nConnection: close\r\nContent-Type: ")
-                            .append(
-                                if (contentType != null && LocalProxy.safe(contentType)) contentType
-                                else "video/mp2t",
-                            )
-                            .append("\r\n")
-                    if (upstreamLength >= 0) {
-                        head.append("Content-Length: ").append(upstreamLength).append("\r\n")
-                    }
-                    head.append("\r\n")
-                    out.write(head.toString().toByteArray(StandardCharsets.ISO_8859_1))
-                    out.flush()
-                    return false
-                }
-
-                val finalUrl = resp.request.url.toString()
-                val lowerPath = QUERY_OR_HASH_PAT.split(finalUrl, 2)[0].lowercase(Locale.ROOT)
-                val nonZeroRange = range != null && !range.trim().startsWith("bytes=0-", ignoreCase = true)
-                val skipProbe =
-                    raw ||
-                        nonZeroRange ||
-                        lowerPath.endsWith(".m4s") ||
-                        lowerPath.endsWith(".mp4") ||
-                        lowerPath.endsWith(".key") ||
-                        lowerPath.endsWith(".vtt")
-
-                val body = resp.body
-                val baseStream: InputStream =
-                    body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
-                baseStream.use { upstream ->
-                    var bodyStream: InputStream = upstream
-                    var strippedOffset = 0
-                    if (!skipProbe) {
-                        val probe = ByteArray(PROBE_LIMIT)
-                        val filled = readFullyUpTo(upstream, probe, probe.size)
-                        strippedOffset = findTsSyncOffset(probe, filled)
-                        val prefixStream =
-                            ByteArrayInputStream(
-                                probe,
-                                strippedOffset,
-                                maxOf(0, filled - strippedOffset),
-                            )
-                        bodyStream = SequenceInputStream(prefixStream, upstream)
-                    }
-
-                    val responseMime =
-                        if (strippedOffset > 0) {
-                            "video/mp2t"
-                        } else if (contentType != null && LocalProxy.safe(contentType)) {
-                            contentType
-                        } else {
-                            "video/mp2t"
-                        }
-                    val finalLength =
-                        if (upstreamLength >= 0) maxOf(0L, upstreamLength - strippedOffset)
-                        else -1L
-                    val head =
-                        StringBuilder("HTTP/1.1 ")
-                            .append(code)
-                            .append(if (code == 206) " Partial Content" else " OK")
-                            .append("\r\nConnection: close\r\nContent-Type: ")
-                            .append(responseMime)
-                            .append("\r\n")
-                    if (contentRange != null && strippedOffset == 0 && LocalProxy.safe(contentRange)) {
-                        head.append("Content-Range: ").append(contentRange).append("\r\n")
-                    }
-                    if (finalLength >= 0) {
-                        head.append("Content-Length: ").append(finalLength).append("\r\n\r\n")
-                    } else {
-                        head.append("Transfer-Encoding: chunked\r\n\r\n")
-                    }
-                    out.write(head.toString().toByteArray(StandardCharsets.ISO_8859_1))
-
-                    var flightCapture: ByteArrayOutputStream? =
-                        if (ownFlight != null &&
-                            (finalLength < 0 || finalLength <= SINGLE_FLIGHT_MAX_BYTES)
-                        ) {
-                            ByteArrayOutputStream(
-                                if (finalLength > 0) minOf(finalLength, 256L * 1024L).toInt()
-                                else 64 * 1024,
-                            )
-                        } else {
-                            null
-                        }
-                    val buf = ByteArray(64 * 1024)
-                    var completedFullBody = true
-                    if (finalLength >= 0) {
-                        var remaining = finalLength
-                        while (remaining > 0) {
-                            val n =
-                                bodyStream.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-                            if (n == -1) break
-                            if (n > 0) {
-                                MediaDiskCache.recordUpstreamBytes(n)
-                                out.write(buf, 0, n)
-                                val cap = flightCapture
-                                if (cap != null) {
-                                    if (cap.size() + n <= SINGLE_FLIGHT_MAX_BYTES) {
-                                        cap.write(buf, 0, n)
-                                    } else {
-                                        flightCapture = null
-                                    }
-                                }
-                                remaining -= n
-                            }
-                        }
-                        if (remaining > 0) {
-                            completedFullBody = false
-                        }
-                    } else {
-                        while (true) {
-                            val n = bodyStream.read(buf)
-                            if (n == -1) break
-                            if (n == 0) continue
-                            MediaDiskCache.recordUpstreamBytes(n)
-                            out.write(
-                                "${Integer.toHexString(n)}\r\n".toByteArray(StandardCharsets.US_ASCII),
-                            )
-                            out.write(buf, 0, n)
-                            out.write(CRLF)
-                            val cap = flightCapture
-                            if (cap != null) {
-                                if (cap.size() + n <= SINGLE_FLIGHT_MAX_BYTES) {
-                                    cap.write(buf, 0, n)
-                                } else {
-                                    flightCapture = null
-                                }
-                            }
-                        }
-                        out.write(CHUNKED_EOF)
-                    }
-                    out.flush()
-                    val cap = flightCapture
-                    if (ownFlight != null &&
-                        cap != null &&
-                        completedFullBody &&
-                        ownFlight.waiters.get() > 0
-                    ) {
-                        ownFlight.statusCode = code
-                        ownFlight.contentType = responseMime
-                        ownFlight.payload = cap.toByteArray()
-                    }
-                    return false
-                }
-            }
+            return streamUpstreamSegment(session, targetUrl, method, raw, range, ownFlight, out)
         } finally {
             if (ownFlight != null && flightKey != null) {
                 IN_FLIGHT_SEGMENTS.remove(flightKey, ownFlight)
@@ -560,40 +393,200 @@ object HlsStreamProxy {
         }
     }
 
-    private fun parseOkHttpContentLength(resp: Response): Long {
-        val header = resp.header("Content-Length")
-        if (header != null) {
-            try {
-                return header.trim().toLong()
-            } catch (_: NumberFormatException) {
+    @Throws(IOException::class)
+    private fun tryServeCoalescedFlight(flight: SegmentFlight, out: OutputStream): Boolean {
+        try {
+            if (flight.done.await(FLIGHT_AWAIT_SECONDS, TimeUnit.SECONDS)) {
+                val data = flight.payload
+                if (data != null && flight.statusCode in 200..299) {
+                    writeFixedResponse(out, flight.contentType ?: "video/mp2t", data)
+                    return true
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        return false
+    }
+
+    @Throws(IOException::class)
+    private fun streamUpstreamSegment(
+        session: Session,
+        targetUrl: String,
+        method: String,
+        raw: Boolean,
+        range: String?,
+        ownFlight: SegmentFlight?,
+        out: OutputStream,
+    ): Boolean {
+        MediaDiskCache.openUpstreamCall(targetUrl, session.headers, range).use { upstream ->
+            val resp = upstream.response
+            val code = resp.code
+            if (code >= 400) {
+                LocalProxy.simple(out, code, "Upstream segment HTTP $code")
+                return false
+            }
+            val rawMime = resp.header("Content-Type")
+            val upstreamLen = resolveContentLength(resp)
+            val contentRange = resp.header("Content-Range")
+            val statusPhrase = if (code == 206) "Partial Content" else "OK"
+
+            if (method == "HEAD") {
+                val head = buildString {
+                    append("HTTP/1.1 ").append(code).append(' ').append(statusPhrase).append("\r\n")
+                    append("Connection: close\r\n")
+                    append("Content-Type: ").append(sanitizeMime(rawMime)).append("\r\n")
+                    if (upstreamLen >= 0L) {
+                        append("Content-Length: ").append(upstreamLen).append("\r\n")
+                    }
+                    append("\r\n")
+                }
+                out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
+                out.flush()
+                return false
+            }
+
+            val lowerPath =
+                stripQueryAndFragment(resp.request.url.toString()).lowercase(Locale.ROOT)
+            val nonZeroRange =
+                range != null && !range.trim().startsWith("bytes=0-", ignoreCase = true)
+            val skipProbe = raw || nonZeroRange || isNonTsExtension(lowerPath)
+
+            val rawStream: InputStream =
+                resp.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+            rawStream.use { source ->
+                var streamToCopy: InputStream = source
+                var strippedOffset = 0
+                if (!skipProbe) {
+                    val probeBuf = ByteArray(PROBE_LIMIT)
+                    val filled = readAtMost(source, probeBuf, probeBuf.size)
+                    strippedOffset = findTsSyncOffset(probeBuf, filled)
+                    val prefix =
+                        ByteArrayInputStream(
+                            probeBuf,
+                            strippedOffset,
+                            maxOf(0, filled - strippedOffset),
+                        )
+                    streamToCopy = SequenceInputStream(prefix, source)
+                }
+
+                val responseMime =
+                    if (strippedOffset > 0) "video/mp2t" else sanitizeMime(rawMime)
+                val finalLen =
+                    if (upstreamLen >= 0L) maxOf(0L, upstreamLen - strippedOffset) else -1L
+
+                val head = buildString {
+                    append("HTTP/1.1 ").append(code).append(' ').append(statusPhrase).append("\r\n")
+                    append("Connection: close\r\n")
+                    append("Content-Type: ").append(responseMime).append("\r\n")
+                    if (contentRange != null && strippedOffset == 0 && LocalProxy.safe(contentRange)) {
+                        append("Content-Range: ").append(contentRange).append("\r\n")
+                    }
+                    if (finalLen >= 0L) {
+                        append("Content-Length: ").append(finalLen).append("\r\n\r\n")
+                    } else {
+                        append("Transfer-Encoding: chunked\r\n\r\n")
+                    }
+                }
+                out.write(head.toByteArray(StandardCharsets.ISO_8859_1))
+
+                var capture: ByteArrayOutputStream? =
+                    if (ownFlight != null && (finalLen < 0L || finalLen <= SINGLE_FLIGHT_CAP_BYTES)) {
+                        val initCap =
+                            if (finalLen > 0L) minOf(finalLen, 256L * 1024L).toInt() else 64 * 1024
+                        ByteArrayOutputStream(initCap)
+                    } else {
+                        null
+                    }
+
+                val copyBuf = ByteArray(STREAM_CHUNK_BYTES)
+                var complete = true
+                if (finalLen >= 0L) {
+                    var remaining = finalLen
+                    while (remaining > 0L) {
+                        val readSize = minOf(copyBuf.size.toLong(), remaining).toInt()
+                        val n = streamToCopy.read(copyBuf, 0, readSize)
+                        if (n == -1) break
+                        if (n > 0) {
+                            MediaDiskCache.recordUpstreamBytes(n)
+                            out.write(copyBuf, 0, n)
+                            capture = appendToCapture(capture, copyBuf, n)
+                            remaining -= n
+                        }
+                    }
+                    if (remaining > 0L) complete = false
+                } else {
+                    while (true) {
+                        val n = streamToCopy.read(copyBuf)
+                        if (n == -1) break
+                        if (n == 0) continue
+                        MediaDiskCache.recordUpstreamBytes(n)
+                        out.write("${Integer.toHexString(n)}\r\n".toByteArray(StandardCharsets.US_ASCII))
+                        out.write(copyBuf, 0, n)
+                        out.write(CRLF_BYTES)
+                        capture = appendToCapture(capture, copyBuf, n)
+                    }
+                    out.write(CHUNKED_TERMINATOR)
+                }
+                out.flush()
+
+                if (ownFlight != null &&
+                    capture != null &&
+                    complete &&
+                    ownFlight.waiters.get() > 0
+                ) {
+                    ownFlight.statusCode = code
+                    ownFlight.contentType = responseMime
+                    ownFlight.payload = capture.toByteArray()
+                }
+                return false
             }
         }
+    }
+
+    private fun appendToCapture(
+        capture: ByteArrayOutputStream?,
+        buf: ByteArray,
+        length: Int,
+    ): ByteArrayOutputStream? {
+        if (capture == null) return null
+        return if (capture.size() + length <= SINGLE_FLIGHT_CAP_BYTES) {
+            capture.write(buf, 0, length)
+            capture
+        } else {
+            null
+        }
+    }
+
+    private fun resolveContentLength(resp: Response): Long {
+        val headerVal = resp.header("Content-Length")?.trim()?.toLongOrNull()
+        if (headerVal != null) return headerVal
         return resp.body?.contentLength() ?: -1L
     }
 
     @Throws(IOException::class)
-    private fun readFullyUpTo(input: InputStream, dst: ByteArray, maxBytes: Int): Int {
-        var total = 0
-        while (total < maxBytes) {
-            val n = input.read(dst, total, maxBytes - total)
+    private fun readAtMost(input: InputStream, target: ByteArray, limit: Int): Int {
+        var offset = 0
+        while (offset < limit) {
+            val n = input.read(target, offset, limit - offset)
             if (n < 0) break
-            total += n
+            offset += n
         }
-        return total
+        return offset
     }
 
     @Throws(IOException::class)
-    private fun readAllBounded(input: InputStream, maxBytes: Int): ByteArray {
-        val out = ByteArrayOutputStream(8192)
-        val buf = ByteArray(8192)
+    private fun readBounded(input: InputStream, limit: Int): ByteArray {
+        val sink = ByteArrayOutputStream(8192)
+        val scratch = ByteArray(8192)
         var total = 0
         while (true) {
-            val n = input.read(buf)
+            val n = input.read(scratch)
             if (n == -1) break
             total += n
-            if (total > maxBytes) throw IOException("HLS response too large")
-            out.write(buf, 0, n)
+            if (total > limit) throw IOException("HLS response too large")
+            sink.write(scratch, 0, n)
         }
-        return out.toByteArray()
+        return sink.toByteArray()
     }
 }

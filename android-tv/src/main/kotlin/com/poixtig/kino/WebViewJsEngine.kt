@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -41,8 +41,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLException
 
 /**
- * Off-screen Chromium WebView JavaScript fallback engine for async Promise/ES2022+/DOMParser
- * spiders that fail inside the lightweight QuickJS sandbox.
+ * Off-screen Android WebView JavaScript fallback engine for async Promise/ES2022+/DOMParser
+ * spiders that cannot execute inside QuickJS.
+ *
+ * Enforces SSRF blocking on loopback/LAN targets, isolated per-site SharedPreferences storage,
+ * and API-23-safe [CountDownLatch] call bridging.
  */
 class WebViewJsEngine @Throws(Exception::class) constructor(
     private val app: Application,
@@ -50,114 +53,125 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     private val site: Cms.Site,
 ) : SourceEngine {
 
-    private class PendingSlot {
+    private class CallFuture {
         private val latch = CountDownLatch(1)
-        @Volatile private var value: String? = null
-        @Volatile private var failure: Throwable? = null
+        @Volatile private var result: String? = null
+        @Volatile private var error: Throwable? = null
 
         fun isDone(): Boolean = latch.count == 0L
 
-        fun complete(result: String?) {
+        fun resolve(value: String?) {
             if (latch.count == 0L) return
-            value = result
+            result = value
             latch.countDown()
         }
 
-        fun completeExceptionally(error: Throwable) {
+        fun reject(cause: Throwable) {
             if (latch.count == 0L) return
-            failure = error
+            error = cause
             latch.countDown()
         }
 
         @Throws(Exception::class)
-        fun get(timeoutMs: Long): String {
+        fun await(timeoutMs: Long): String {
             if (!latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 throw TimeoutException("timed out after ${timeoutMs}ms")
             }
-            val err = failure
-            if (err != null) {
+            error?.let { err ->
                 if (err is Exception) throw err
                 throw IOException(err.message, err)
             }
-            return value ?: ""
+            return result ?: ""
         }
     }
 
-    private val approvedNetdiskCredentials: Map<String, String> =
+    private val credentials: Map<String, String> =
         NetdiskCookieSync.approvedCredentials(app, config, site)
     private val storage: SharedPreferences =
-        app.getSharedPreferences("wvjs-source-${sha16(site.key)}", 0)
-    private val main = Handler(Looper.getMainLooper())
-    private val proxyKey = UUID.randomUUID().toString().replace("-", "")
-    private val pending = ConcurrentHashMap<String, PendingSlot>()
-    private val callIds = AtomicInteger(1)
+        app.getSharedPreferences("wvjs-source-${shortSha256(site.key)}", 0)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val proxyKey: String = UUID.randomUUID().toString().replace("-", "")
+    private val inflight = ConcurrentHashMap<String, CallFuture>()
+    private val seq = AtomicInteger(1)
     private var webView: WebView? = null
     @Volatile private var closed = false
 
     init {
-        val sourceCode = loadSourceScript(site)
-        if (sourceCode.trim().isEmpty()) {
+        val scriptText = resolveScriptSource(site)
+        if (scriptText.isBlank()) {
             throw IOException("WebView JS 引擎未能读取脚本源码")
         }
-        if (JsEngine.isQuickJsBytecode(sourceCode)) {
+        if (JsEngine.isQuickJsBytecode(scriptText)) {
             throw IOException("QuickJS 字节码脚本无法在 WebView 引擎执行")
         }
         try {
-            initWebView()
-            val cfg = JSONObject()
-            cfg.put("skey", site.key)
-            cfg.put("stype", site.type)
-            val ext = NetdiskCookieSync.approvedExt(app, config, site)
-            cfg.put("ext", ext ?: "")
-            cfg.put("proxyUrl", "${LocalProxy.address()}/proxy?do=js&site=$proxyKey")
+            bootWebView()
+            val cfg = JSONObject().apply {
+                put("skey", site.key)
+                put("stype", site.type)
+                put("ext", NetdiskCookieSync.approvedExt(app, config, site) ?: "")
+                put("proxyUrl", "${LocalProxy.address()}/proxy?do=js&site=$proxyKey")
+            }
             val callId = nextCallId()
-            val future = registerFuture(callId)
-            val js =
+            val future = registerCall(callId)
+            val loadJs =
                 "window.__mmHost.load(" +
-                    JSONObject.quote(callId) + "," +
-                    JSONObject.quote(sourceCode) + "," +
-                    JSONObject.quote(cfg.toString()) + ");"
-            evalOnMain(js)
-            awaitFuture(callId, future, DEFAULT_TIMEOUT_MS)
-            LocalProxy.webViewJsProxy = LocalProxy.ScriptResolver { params -> proxyFor(params)?.let { arr -> arrayOfNulls<Any>(arr.size).also { System.arraycopy(arr, 0, it, 0, arr.size) } } }
-            ACTIVE[proxyKey] = this
-        } catch (error: Exception) {
+                    "${JSONObject.quote(callId)}," +
+                    "${JSONObject.quote(scriptText)}," +
+                    "${JSONObject.quote(cfg.toString())});"
+            dispatchJs(loadJs)
+            awaitCall(callId, future, DEFAULT_TIMEOUT_MS)
+
+            LocalProxy.webViewJsProxy = LocalProxy.ScriptResolver { params ->
+                proxyFor(params)?.let { src ->
+                    arrayOfNulls<Any>(src.size).also { dst -> System.arraycopy(src, 0, dst, 0, src.size) }
+                }
+            }
+            ACTIVE_ENGINES[proxyKey] = this
+        } catch (err: Exception) {
             close()
-            throw error
+            throw err
         }
     }
 
     @Throws(Exception::class)
-    private fun loadSourceScript(s: Cms.Site): String {
-        val ext = s.ext
-        if (ext is JSONObject) {
-            val embedded = Cms.optSafeString(ext, "_mm_entrySource", "")
+    private fun resolveScriptSource(targetSite: Cms.Site): String {
+        val extObj = targetSite.ext as? JSONObject
+        if (extObj != null) {
+            val embedded = Cms.optSafeString(extObj, "_mm_entrySource", "")
             if (embedded.isNotEmpty()) return embedded
         }
-        if (Cms.isHttp(s.api)) {
-            return Cms.fetch(s.api, s.headers)
+        if (Cms.isHttp(targetSite.api)) {
+            return Cms.fetch(targetSite.api, targetSite.headers)
         }
         throw IOException("不支持的 WebView JS 地址")
     }
 
     @Throws(Exception::class)
-    private fun initWebView() {
-        val cryptoJs = readAssetCached(app, "js-host/crypto-js.js")
-        val hostJs = readAssetCached(app, "js-host/webview-drpy-host.js")
-        val ready = PendingSlot()
-        main.post {
+    private fun bootWebView() {
+        val cryptoAsset = loadAssetCached(app, "js-host/crypto-js.js")
+        val hostAsset = loadAssetCached(app, "js-host/webview-drpy-host.js")
+        val bootFuture = CallFuture()
+
+        mainHandler.post {
             try {
                 val wv = WebView(app)
-                val settings = wv.settings
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                if (Build.VERSION.SDK_INT >= 21) {
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                wv.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    if (Build.VERSION.SDK_INT >= 21) {
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    }
                 }
-                wv.addJavascriptInterface(HostBridge(), "__mmBridge")
-                wv.webViewClient = createWebViewClient(ready, cryptoJs, hostJs)
+                wv.addJavascriptInterface(JsHostBridge(), "__mmBridge")
+                wv.webViewClient =
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        Api26SandboxClient(bootFuture, cryptoAsset, hostAsset)
+                    } else {
+                        SandboxWebViewClient(bootFuture, cryptoAsset, hostAsset)
+                    }
                 webView = wv
                 wv.loadDataWithBaseURL(
                     "https://localhost/",
@@ -166,44 +180,32 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                     "utf-8",
                     null,
                 )
-            } catch (error: Throwable) {
-                ready.completeExceptionally(error)
+            } catch (err: Throwable) {
+                bootFuture.reject(err)
             }
         }
+
         try {
-            ready.get(10000L)
-        } catch (e: Exception) {
-            throw IOException("WebView JS 环境初始化失败：${e.message}", e)
+            bootFuture.await(10_000L)
+        } catch (err: Exception) {
+            throw IOException("WebView JS 环境初始化失败：${err.message}", err)
         }
     }
 
-    private fun createWebViewClient(
-        ready: PendingSlot,
-        cryptoJs: String,
-        hostJs: String,
-    ): WebViewClient {
-        return if (Build.VERSION.SDK_INT >= 26) {
-            Api26WebViewClient(ready, cryptoJs, hostJs)
-        } else {
-            BaseWebViewClient(ready, cryptoJs, hostJs)
-        }
-    }
-
-    private open inner class BaseWebViewClient(
-        private val ready: PendingSlot,
+    private open inner class SandboxWebViewClient(
+        private val ready: CallFuture,
         private val cryptoJs: String,
         private val hostJs: String,
     ) : WebViewClient() {
-
         override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?,
         ): WebResourceResponse? {
             val reqUrl = request?.url?.toString() ?: ""
-            if (reqUrl.startsWith("https://localhost/__lib/")) {
-                val name = reqUrl.substring("https://localhost/__lib/".length)
+            if (reqUrl.startsWith(VIRTUAL_LIB_PREFIX)) {
+                val libName = reqUrl.substring(VIRTUAL_LIB_PREFIX.length)
                 val assetPath =
-                    when (name) {
+                    when (libName) {
                         "cat-lib.mjs", "cat.js" -> "js-host/cat-lib.mjs"
                         "catvod.mjs" -> "js-host/catvod.mjs"
                         "cheerio-bridge.mjs" -> "js-host/cheerio-bridge.mjs"
@@ -212,10 +214,9 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                     }
                 if (assetPath != null) {
                     try {
-                        val input = app.assets.open(assetPath)
-                        val hdrs = HashMap<String, String>()
-                        hdrs["Access-Control-Allow-Origin"] = "*"
-                        return WebResourceResponse("text/javascript", "utf-8", 200, "OK", hdrs, input)
+                        val stream = app.assets.open(assetPath)
+                        val headers = hashMapOf("Access-Control-Allow-Origin" to "*")
+                        return WebResourceResponse("text/javascript", "utf-8", 200, "OK", headers, stream)
                     } catch (_: IOException) {
                     }
                 }
@@ -227,35 +228,35 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
             if (ready.isDone()) return
             if (Build.VERSION.SDK_INT >= 19 && view != null) {
                 view.evaluateJavascript("$cryptoJs\n;$hostJs\n;'ready';") {
-                    ready.complete("ok")
+                    ready.resolve("ok")
                 }
             } else {
-                ready.completeExceptionally(IOException("WebView API 版本过低"))
+                ready.reject(IOException("WebView API 版本过低"))
             }
         }
     }
 
-    private inner class Api26WebViewClient(
-        ready: PendingSlot,
+    private inner class Api26SandboxClient(
+        ready: CallFuture,
         cryptoJs: String,
         hostJs: String,
-    ) : BaseWebViewClient(ready, cryptoJs, hostJs) {
+    ) : SandboxWebViewClient(ready, cryptoJs, hostJs) {
         override fun onRenderProcessGone(
             view: WebView?,
             detail: RenderProcessGoneDetail?,
         ): Boolean {
-            failAllPending("WebView JS 渲染进程已异常退出")
+            rejectAllPending("WebView JS 渲染进程已异常退出")
             close()
             return true
         }
     }
 
-    private inner class HostBridge {
-        private fun isBlockedLocalTarget(targetUrl: String): Boolean {
+    private inner class JsHostBridge {
+        private fun isBlockedHost(targetUrl: String): Boolean {
             return try {
-                val h = URI(targetUrl).host
-                if (h.isNullOrEmpty()) return true
-                val lower = h.lowercase(Locale.ROOT)
+                val host = URI(targetUrl).host
+                if (host.isNullOrEmpty()) return true
+                val lower = host.lowercase(Locale.ROOT)
                 if (lower == "localhost" ||
                     lower.endsWith(".localhost") ||
                     lower == "0.0.0.0" ||
@@ -264,8 +265,7 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                 ) {
                     return true
                 }
-                val addrs = InetAddress.getAllByName(h)
-                for (addr in addrs) {
+                for (addr in InetAddress.getAllByName(host)) {
                     if (addr.isLoopbackAddress ||
                         addr.isAnyLocalAddress ||
                         addr.isLinkLocalAddress ||
@@ -285,191 +285,186 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
         fun req(url: String?, optJson: String?): String {
             val out = JSONObject()
             try {
-                if (url == null || !Cms.isHttp(url) || isBlockedLocalTarget(url)) {
+                if (url == null || !Cms.isHttp(url) || isBlockedHost(url)) {
                     return out.put("code", 0).put("content", "").toString()
                 }
-                val opt = if (optJson.isNullOrEmpty()) JSONObject() else JSONObject(optJson)
-                val method = opt.optString("method", "GET").uppercase(Locale.ROOT)
-                val bufferMode = opt.optInt("buffer", 0)
-                val redirect = opt.optInt("redirect", 1)
-                val timeoutMs = maxOf(2000, minOf(20000, opt.optInt("timeout", 15000)))
-                val baseClient = if (redirect != 0) followClient() else noFollowClient()
+                val opts = if (optJson.isNullOrEmpty()) JSONObject() else JSONObject(optJson)
+                val method = opts.optString("method", "GET").uppercase(Locale.ROOT)
+                val bufferMode = opts.optInt("buffer", 0)
+                val followRedirect = opts.optInt("redirect", 1) != 0
+                val timeoutMs = opts.optInt("timeout", 15_000).coerceIn(2_000, 20_000).toLong()
+
+                val baseClient = if (followRedirect) followHttpClient() else noFollowHttpClient()
                 val client =
-                    baseClient
-                        .newBuilder()
-                        .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                        .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    baseClient.newBuilder()
+                        .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                        .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                         .build()
+
                 val reqBuilder = Request.Builder().url(url)
-                val hdrs = opt.optJSONObject("headers")
                 var contentType: String? = null
-                var hasUa = false
-                if (hdrs != null) {
-                    val keys = hdrs.keys()
+                var hasUserAgent = false
+                opts.optJSONObject("headers")?.let { hdrObj ->
+                    val keys = hdrObj.keys()
                     while (keys.hasNext()) {
                         val k = keys.next()
-                        val v = hdrs.optString(k, "")
-                        if (k.equals("User-Agent", ignoreCase = true)) hasUa = true
+                        val v = hdrObj.optString(k, "")
+                        if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
                         if (k.equals("Content-Type", ignoreCase = true)) contentType = v
                         if (v.isNotEmpty()) reqBuilder.header(k, v)
                     }
                 }
-                if (!hasUa) reqBuilder.header("User-Agent", Cms.MOBILE_USER_AGENT)
+                if (!hasUserAgent) reqBuilder.header("User-Agent", Cms.MOBILE_USER_AGENT)
+
                 when (method) {
                     "POST", "PUT", "PATCH" -> {
-                        val rawData = if (opt.has("data")) opt.opt("data") else opt.opt("body")
-                        val bodyStr = rawData?.toString() ?: ""
-                        val postType = opt.optString("postType", "")
-                        val mediaType =
-                            (contentType
-                                ?: if ("form".equals(postType, ignoreCase = true)) {
-                                    "application/x-www-form-urlencoded; charset=utf-8"
-                                } else {
-                                    "application/json; charset=utf-8"
-                                })
-                                .toMediaTypeOrNull()
-                        reqBuilder.method(method, bodyStr.toRequestBody(mediaType))
+                        val rawBody = if (opts.has("data")) opts.opt("data") else opts.opt("body")
+                        val bodyText = rawBody?.toString() ?: ""
+                        val postType = opts.optString("postType", "")
+                        val resolvedMime =
+                            contentType ?: if (postType.equals("form", ignoreCase = true)) {
+                                "application/x-www-form-urlencoded; charset=utf-8"
+                            } else {
+                                "application/json; charset=utf-8"
+                            }
+                        reqBuilder.method(method, bodyText.toRequestBody(resolvedMime.toMediaTypeOrNull()))
                     }
                     "HEAD" -> reqBuilder.head()
                     else -> reqBuilder.get()
                 }
+
                 client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (isBlockedLocalTarget(resp.request.url.toString())) {
+                    if (isBlockedHost(resp.request.url.toString())) {
                         return out.put("code", 0).put("content", "").toString()
                     }
                     out.put("code", resp.code)
-                    val respHeaders = JSONObject()
+                    val respHdrs = JSONObject()
                     for (name in resp.headers.names()) {
-                        respHeaders.put(name.lowercase(Locale.ROOT), resp.header(name))
+                        respHdrs.put(name.lowercase(Locale.ROOT), resp.header(name))
                     }
-                    out.put("headers", respHeaders)
-                    val body = resp.body
-                    val raw = if (body == null) ByteArray(0) else readBounded(body.byteStream())
+                    out.put("headers", respHdrs)
+                    val bytes = resp.body?.let { readCappedBytes(it.byteStream()) } ?: ByteArray(0)
                     when (bufferMode) {
-                        2 -> out.put("content", Base64.encodeToString(raw, Base64.NO_WRAP))
+                        2 -> out.put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
                         1 -> {
-                            if (raw.size > 1024 * 1024) {
-                                throw java.io.IOException("Binary array response exceeds 1 MiB limit; use buffer=2")
+                            if (bytes.size > 1024 * 1024) {
+                                throw IOException("Binary array response exceeds 1 MiB limit; use buffer=2")
                             }
                             val arr = JSONArray()
-                            for (b in raw) arr.put(b.toInt() and 0xFF)
+                            for (b in bytes) arr.put(b.toInt() and 0xFF)
                             out.put("content", arr)
                         }
-                        else -> out.put("content", String(raw, StandardCharsets.UTF_8))
+                        else -> out.put("content", String(bytes, StandardCharsets.UTF_8))
                     }
                 }
-            } catch (error: Exception) {
+            } catch (err: Exception) {
                 try {
-                    out.put("code", 0).put("content", "").put("error", error.message)
+                    out.put("code", 0).put("content", "").put("error", err.message)
                 } catch (_: Exception) {
                 }
             }
             return out.toString()
         }
 
+        private fun isProtectedCredentialKey(key: String): Boolean =
+            NetdiskCookieSync.readScriptCredential(credentials, key, ':', "\u0000") != "\u0000"
+
         @JavascriptInterface
-        fun localGet(key: String?): String {
-            return NetdiskCookieSync.readScriptCredential(
-                approvedNetdiskCredentials,
+        fun localGet(key: String?): String =
+            NetdiskCookieSync.readScriptCredential(
+                credentials,
                 key ?: "",
                 ':',
                 storage.getString(key, "") ?: "",
             )
-        }
-
-        private fun isReservedKey(key: String): Boolean =
-            NetdiskCookieSync.readScriptCredential(approvedNetdiskCredentials, key, ':', "\u0000") != "\u0000"
 
         @JavascriptInterface
         fun localSet(key: String?, value: String?) {
             val k = key ?: return
             val v = value ?: ""
-            if (k.isEmpty() || k.length > 256 || v.length > 65536 || isReservedKey(k)) return
+            if (k.isEmpty() || k.length > 256 || v.length > 65_536 || isProtectedCredentialKey(k)) {
+                return
+            }
             storage.edit().putString(k, v).apply()
         }
 
         @JavascriptInterface
         fun localDelete(key: String?) {
             val k = key ?: return
-            if (k.isEmpty() || k.length > 256 || isReservedKey(k)) return
+            if (k.isEmpty() || k.length > 256 || isProtectedCredentialKey(k)) return
             storage.edit().remove(k).apply()
         }
 
         @JavascriptInterface
         fun resolve(callId: String, result: String?) {
-            pending.remove(callId)?.complete(result ?: "")
+            inflight.remove(callId)?.resolve(result ?: "")
         }
 
         @JavascriptInterface
         fun reject(callId: String, message: String?) {
-            pending.remove(callId)?.completeExceptionally(
-                IOException(message ?: "WebView JS 执行异常"),
-            )
+            inflight.remove(callId)?.reject(IOException(message ?: "WebView JS 执行异常"))
         }
     }
 
-    private fun nextCallId(): String = "c${callIds.getAndIncrement()}"
+    private fun nextCallId(): String = "c${seq.getAndIncrement()}"
 
-    private fun registerFuture(callId: String): PendingSlot {
-        val future = PendingSlot()
-        pending[callId] = future
-        return future
-    }
+    private fun registerCall(callId: String): CallFuture =
+        CallFuture().also { inflight[callId] = it }
 
     @Throws(IOException::class)
-    private fun evalOnMain(js: String) {
+    private fun dispatchJs(script: String) {
         if (closed) throw IOException("WebView JS 引擎已关闭")
-        main.post {
+        mainHandler.post {
             val wv = webView
             if (!closed && wv != null) {
-                wv.evaluateJavascript(js, null)
+                wv.evaluateJavascript(script, null)
             }
         }
     }
 
     @Throws(Exception::class)
-    private fun awaitFuture(callId: String, future: PendingSlot, timeoutMs: Long): String {
+    private fun awaitCall(callId: String, future: CallFuture, timeoutMs: Long): String {
         return try {
-            future.get(timeoutMs)
-        } catch (e: Exception) {
-            pending.remove(callId)
-            val cause = e.cause
+            future.await(timeoutMs)
+        } catch (err: Exception) {
+            inflight.remove(callId)
+            val cause = err.cause
             if (cause is Exception) throw cause
-            if (e is IOException) throw e
-            throw IOException("WebView JS 调用超时或失败：${e.message}", e)
+            if (err is IOException) throw err
+            throw IOException("WebView JS 调用超时或失败：${err.message}", err)
         }
     }
 
     @Synchronized
     @Throws(Exception::class)
-    private fun invoke(method: String, vararg args: Any?): String {
+    private fun invokeHost(method: String, vararg args: Any?): String {
         if (closed) throw IOException("WebView JS 引擎已关闭")
-        val arr = JSONArray()
-        for (arg in args) arr.put(arg ?: JSONObject.NULL)
+        val payload = JSONArray()
+        for (arg in args) payload.put(arg ?: JSONObject.NULL)
         val callId = nextCallId()
-        val future = registerFuture(callId)
-        val js =
+        val future = registerCall(callId)
+        val script =
             "window.__mmHost.call(" +
-                JSONObject.quote(callId) + "," +
-                JSONObject.quote(method) + "," +
-                JSONObject.quote(arr.toString()) + ");"
-        evalOnMain(js)
-        return awaitFuture(callId, future, DEFAULT_TIMEOUT_MS)
+                "${JSONObject.quote(callId)}," +
+                "${JSONObject.quote(method)}," +
+                "${JSONObject.quote(payload.toString())});"
+        dispatchJs(script)
+        return awaitCall(callId, future, DEFAULT_TIMEOUT_MS)
     }
 
-    private fun failAllPending(reason: String) {
-        val error = IOException(reason)
-        for ((_, slot) in pending.entries) {
-            slot.completeExceptionally(error)
+    private fun rejectAllPending(reason: String) {
+        val err = IOException(reason)
+        for ((_, future) in inflight.entries) {
+            future.reject(err)
         }
-        pending.clear()
+        inflight.clear()
     }
 
     @Throws(Exception::class)
-    override fun home(): String = invoke("home", true)
+    override fun home(): String = invokeHost("home", true)
 
     @Throws(Exception::class)
-    override fun homeVideos(): String = invoke("homeVod")
+    override fun homeVideos(): String = invokeHost("homeVod")
 
     @Throws(Exception::class)
     override fun category(categoryId: String?, page: Int): String = category(categoryId, page, null)
@@ -481,7 +476,7 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
         filters: Map<String, String>?,
     ): String {
         val ext = if (filters == null) JSONObject() else JSONObject(filters)
-        return invoke(
+        return invokeHost(
             "category",
             categoryId ?: "",
             page.toString(),
@@ -491,43 +486,41 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     }
 
     @Throws(Exception::class)
-    override fun detail(videoId: String?): String = invoke("detail", videoId ?: "")
+    override fun detail(videoId: String?): String = invokeHost("detail", videoId ?: "")
 
     @Throws(Exception::class)
     override fun search(keyword: String?, page: Int): String =
-        invoke("search", keyword ?: "", false, page.toString())
+        invokeHost("search", keyword ?: "", false, page.toString())
 
     @Throws(Exception::class)
     override fun player(flag: String?, id: String?): String =
-        invoke("play", flag ?: "", id ?: "", JSONArray())
+        invokeHost("play", flag ?: "", id ?: "", JSONArray())
 
     @Throws(Exception::class)
-    override fun action(action: String?): String = invoke("action", action ?: "")
+    override fun action(action: String?): String = invokeHost("action", action ?: "")
 
     @Throws(Exception::class)
     fun proxy(params: Map<String, String>): Array<Any> {
-        val map = JSONObject(params)
-        val raw = invoke("proxy", map)
+        val raw = invokeHost("proxy", JSONObject(params))
         val arr = JSONArray(raw)
-        val code = arr.optInt(0, 200)
-        val mime = arr.optString(1, "application/octet-stream")
-        val body = arr.opt(2)
-        val headers = LinkedHashMap<String, String>()
-        val hdrs = arr.optJSONObject(3)
-        if (hdrs != null) {
+        val statusCode = arr.optInt(0, 200)
+        val mimeType = arr.optString(1, "application/octet-stream")
+        val bodyObj = arr.opt(2)
+        val headersOut = LinkedHashMap<String, String>()
+        arr.optJSONObject(3)?.let { hdrs ->
             val keys = hdrs.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
-                headers[k] = hdrs.optString(k, "")
+                headersOut[k] = hdrs.optString(k, "")
             }
         }
-        val payload: ByteArray =
-            if (body is String && arr.optInt(4, 0) == 1) {
-                Base64.decode(body, Base64.DEFAULT)
+        val bytes: ByteArray =
+            if (bodyObj is String && arr.optInt(4, 0) == 1) {
+                Base64.decode(bodyObj, Base64.DEFAULT)
             } else {
-                body?.toString()?.toByteArray(StandardCharsets.UTF_8) ?: ByteArray(0)
+                bodyObj?.toString()?.toByteArray(StandardCharsets.UTF_8) ?: ByteArray(0)
             }
-        return arrayOf(code, mime, payload, headers)
+        return arrayOf(statusCode, mimeType, bytes, headersOut)
     }
 
     override fun requiresExternalRuntime(): Boolean = false
@@ -538,9 +531,9 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     override fun close() {
         if (closed) return
         closed = true
-        ACTIVE.remove(proxyKey)
-        failAllPending("WebView JS 引擎已关闭")
-        main.post {
+        ACTIVE_ENGINES.remove(proxyKey)
+        rejectAllPending("WebView JS 引擎已关闭")
+        mainHandler.post {
             val wv = webView
             webView = null
             if (wv != null) {
@@ -556,53 +549,61 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
     }
 
     companion object {
-        private const val DEFAULT_TIMEOUT_MS = 25000L
+        private const val VIRTUAL_LIB_PREFIX = "https://localhost/__lib/"
+        private const val DEFAULT_TIMEOUT_MS = 25_000L
         private const val MAX_RESPONSE_BYTES = 12 * 1024 * 1024
-        private val ACTIVE = ConcurrentHashMap<String, WebViewJsEngine>()
-        @Volatile private var cachedFollowClient: OkHttpClient? = null
-        @Volatile private var cachedNoFollowClient: OkHttpClient? = null
-        private val ASSET_CACHE = ConcurrentHashMap<String, String>()
 
-        private fun followClient(): OkHttpClient {
-            cachedFollowClient?.let { return it }
+        private val ACTIVE_ENGINES = ConcurrentHashMap<String, WebViewJsEngine>()
+        private val ASSET_TEXT_CACHE = ConcurrentHashMap<String, String>()
+        @Volatile private var followClientRef: OkHttpClient? = null
+        @Volatile private var noFollowClientRef: OkHttpClient? = null
+
+        private val FALLBACK_ERROR_HINTS = arrayOf(
+            "syntaxerror", "referenceerror", "typeerror", "promise", "settimeout",
+            "domparser", "window", "document", "unexpected", "quickjs",
+            "not a function", "not defined", "async", "es module",
+        )
+
+        private fun followHttpClient(): OkHttpClient {
+            followClientRef?.let { return it }
             return synchronized(this) {
-                cachedFollowClient ?: MoviePlayer.mediaHttpClient()
+                followClientRef ?: MoviePlayer.mediaHttpClient()
                     .newBuilder()
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .build()
-                    .also { cachedFollowClient = it }
+                    .also { followClientRef = it }
             }
         }
 
-        private fun noFollowClient(): OkHttpClient {
-            cachedNoFollowClient?.let { return it }
+        private fun noFollowHttpClient(): OkHttpClient {
+            noFollowClientRef?.let { return it }
             return synchronized(this) {
-                cachedNoFollowClient ?: MoviePlayer.mediaHttpClient()
+                noFollowClientRef ?: MoviePlayer.mediaHttpClient()
                     .newBuilder()
                     .followRedirects(false)
                     .followSslRedirects(false)
                     .build()
-                    .also { cachedNoFollowClient = it }
+                    .also { noFollowClientRef = it }
             }
         }
 
         @Throws(IOException::class)
-        private fun readAssetCached(app: Application, path: String): String {
-            ASSET_CACHE[path]?.let { return it }
-            val loaded =
+        private fun loadAssetCached(app: Application, path: String): String {
+            ASSET_TEXT_CACHE[path]?.let { return it }
+            val content =
                 app.assets.open(path).use { input ->
-                    val out = ByteArrayOutputStream(8192)
+                    val sink = ByteArrayOutputStream(8192)
                     val buf = ByteArray(8192)
                     while (true) {
                         val n = input.read(buf)
                         if (n == -1) break
-                        out.write(buf, 0, n)
+                        sink.write(buf, 0, n)
                     }
-                    String(out.toByteArray(), StandardCharsets.UTF_8)
+                    String(sink.toByteArray(), StandardCharsets.UTF_8)
                 }
-            ASSET_CACHE.putIfAbsent(path, loaded)
-            return loaded
+            ASSET_TEXT_CACHE.putIfAbsent(path, content)
+            return content
         }
 
         @JvmStatic
@@ -625,34 +626,21 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
             ) {
                 return false
             }
-            return lower.contains("syntaxerror") ||
-                lower.contains("referenceerror") ||
-                lower.contains("typeerror") ||
-                lower.contains("promise") ||
-                lower.contains("settimeout") ||
-                lower.contains("domparser") ||
-                lower.contains("window") ||
-                lower.contains("document") ||
-                lower.contains("unexpected") ||
-                lower.contains("quickjs") ||
-                lower.contains("not a function") ||
-                lower.contains("not defined") ||
-                lower.contains("async") ||
-                lower.contains("es module")
+            return FALLBACK_ERROR_HINTS.any { lower.contains(it) }
         }
 
         @JvmStatic
         @Throws(Exception::class)
         fun proxyFor(params: Map<String, String>): Array<Any>? {
             val key = params["site"] ?: return null
-            val engine = ACTIVE[key]
+            val engine = ACTIVE_ENGINES[key]
             if (engine == null || engine.closed) return null
             return engine.proxy(params)
         }
 
         @Throws(IOException::class)
-        private fun readBounded(input: InputStream): ByteArray {
-            val out = ByteArrayOutputStream(8192)
+        private fun readCappedBytes(input: InputStream): ByteArray {
+            val sink = ByteArrayOutputStream(8192)
             val buf = ByteArray(8192)
             var total = 0
             while (true) {
@@ -660,23 +648,23 @@ class WebViewJsEngine @Throws(Exception::class) constructor(
                 if (n == -1) break
                 total += n
                 if (total > MAX_RESPONSE_BYTES) break
-                out.write(buf, 0, n)
+                sink.write(buf, 0, n)
             }
-            return out.toByteArray()
+            return sink.toByteArray()
         }
 
-        private fun sha16(input: String?): String {
-            return try {
-                val md = MessageDigest.getInstance("SHA-256")
-                val digest = md.digest(input.toString().toByteArray(StandardCharsets.UTF_8))
-                val sb = StringBuilder()
-                for (i in 0 until 8) {
-                    sb.append(String.format(Locale.ROOT, "%02x", digest[i].toInt() and 0xFF))
+        private fun shortSha256(input: String?): String =
+            try {
+                val digest =
+                    MessageDigest.getInstance("SHA-256")
+                        .digest(input.toString().toByteArray(StandardCharsets.UTF_8))
+                buildString(16) {
+                    for (i in 0 until 8) {
+                        append(String.format(Locale.ROOT, "%02x", digest[i].toInt() and 0xFF))
+                    }
                 }
-                sb.toString()
             } catch (_: Exception) {
                 Integer.toHexString(input.toString().hashCode())
             }
-        }
     }
 }

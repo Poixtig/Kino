@@ -113,9 +113,16 @@ internal object KinoPlaybackHudController {
             } catch (_: Exception) {
             }
         }
-        a.playerChrome?.setProgressOnlyMode(visible && progressOnly)
-        a.playbackControls?.visible(visible)
-        a.playerChrome?.update()
+        val chromeForBatch = a.playerChrome
+        if (chromeForBatch != null) {
+            chromeForBatch.runBatchedComposeSync {
+                chromeForBatch.setProgressOnlyMode(visible && progressOnly)
+                a.playbackControls?.visible(visible)
+                chromeForBatch.update()
+            }
+        } else {
+            a.playbackControls?.visible(visible)
+        }
         // Single-track pure Compose PlayerChrome renders the control bar; keep legacy overlay hidden.
         a.playerOverlay?.let { overlay ->
             overlay.animate().cancel()

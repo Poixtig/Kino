@@ -1,35 +1,29 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.app.Dialog
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Build
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import com.poixtig.kino.compose.KinoComposeUtilityModals
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
- * TV & Mobile crash-log review, selective submission, and hybrid GitHub Issue + QR fallback UI.
- *
- * On cold launch (outside Privacy Space), if unsubmitted crash logs exist, shows a concise D-pad
- * friendly review dialog. Submitting attempts automatic HTTPS upload to the GitHub Issue relay
- * first, and seamlessly falls back to a 5-minute LAN QR share page (or direct GitHub Issue QR when
- * offline) on failure.
+ * Coordinates TV crash-report review, automatic GitHub Issue submission, and
+ * 5-minute ephemeral LAN QR fallback / runtime diagnostic log export.
  */
 internal object CrashReportDialog {
-    private var promptedThisSession = false
+    private const val STARTUP_PROMPT_DELAY_MS: Long = 1_500L
+    private const val SHARE_TTL_MINUTES: Long = 5L
+
+    private var promptedThisSession: Boolean = false
     private var activeShareServer: CrashReportShareServer? = null
-    private var activeShareCompanionToken = ""
-    private var activeShareDialog: android.app.Dialog? = null
+    private var activeShareCompanionToken: String = ""
+    private var activeShareDialog: Dialog? = null
 
     @JvmStatic
     fun closeActiveShareSession() {
@@ -37,20 +31,19 @@ internal object CrashReportDialog {
             KinoCompanionServer.clearActiveRoute(activeShareCompanionToken)
             activeShareCompanionToken = ""
         }
-        val srv = activeShareServer
+        activeShareServer?.close()
         activeShareServer = null
-        srv?.close()
-        val dlg = activeShareDialog
+
+        val dialog = activeShareDialog
         activeShareDialog = null
-        if (dlg != null && dlg.isShowing) {
+        if (dialog != null && dialog.isShowing) {
             try {
-                dlg.dismiss()
+                dialog.dismiss()
             } catch (_: Throwable) {
             }
         }
     }
 
-    /** Schedules a non-blocking crash-review prompt once per cold launch outside Privacy Space. */
     @JvmStatic
     fun maybePromptOnStartup(a: MainActivity?) {
         if (a == null || a.privateMode || promptedThisSession) return
@@ -60,15 +53,13 @@ internal object CrashReportDialog {
             if (pending.isEmpty()) return@execute
             a.ui.postDelayed(
                 {
-                    if (a.isFinishing || a.isDestroyed || a.privateMode || promptedThisSession) {
-                        return@postDelayed
-                    }
-                    if (a.appDialog != null && a.appDialog!!.isShowing) return@postDelayed
-                    if (a.current != null && a.current!!.player) return@postDelayed
+                    if (a.isFinishing || a.isDestroyed || a.privateMode || promptedThisSession) return@postDelayed
+                    if (a.appDialog?.isShowing == true) return@postDelayed
+                    if (a.current?.player == true) return@postDelayed
                     promptedThisSession = true
                     show(a, false)
                 },
-                1500L,
+                STARTUP_PROMPT_DELAY_MS,
             )
         }
     }
@@ -85,12 +76,95 @@ internal object CrashReportDialog {
             val reports = CrashReportStore.loadReports(a.filesDir)
             a.ui.post {
                 if (a.isFinishing || a.isDestroyed) return@post
-                renderReviewDialog(a, reports, manual)
+                presentReviewModal(a, reports, manual)
             }
         }
     }
 
-    private fun renderReviewDialog(
+    @JvmStatic
+    fun showRuntimeLogQrDialog(a: MainActivity?) {
+        if (a == null || a.isFinishing) return
+        closeActiveShareSession()
+
+        val sanitized = CrashReportStore.sanitize(AppLog.dump())
+            .ifEmpty { "当前运行正常，暂无异常或告警记录。" }
+        val version = UpdateManager.installedVersion(a)
+        AppLog.setAppVersion(version)
+        val payload = buildString {
+            append("# Kino 运行日志（已脱敏）\n")
+            append("- Version: ").append(version).append('\n')
+            append("- Android: ").append(Build.VERSION.RELEASE)
+                .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n\n")
+            append(sanitized)
+        }
+
+        if (openCompanionToolsIfAvailable(a)) return
+
+        val lanIp = PhoneConfigDialog.lanAddress()?.takeIf { it.isNotEmpty() && it != "127.0.0.1" }
+        var server: CrashReportShareServer? = null
+        val targetUrl =
+            if (lanIp != null) {
+                try {
+                    server = CrashReportShareServer(
+                        "运行日志（已脱敏）",
+                        "版本 $version · 完整运行日志",
+                        payload,
+                        "Kino-runtime-log.txt",
+                        "",
+                    )
+                    activeShareServer = server
+                    server.address(lanIp)
+                } catch (_: Exception) {
+                    server?.close()
+                    activeShareServer = null
+                    null
+                }
+            } else {
+                null
+            }
+
+        if (targetUrl == null) {
+            a.toast("未检测到局域网 IP，请确认电视已连接 Wi-Fi 或网线")
+            return
+        }
+
+        if (!a.isTvDevice()) return
+        val qrBitmap = renderQrBitmap(targetUrl, computeQrSizePx(a))
+        val expiryTask = Runnable { closeActiveShareSession() }
+        var shownDialog: Dialog? = null
+        shownDialog = KinoComposeUtilityModals.showQrCard(
+            a = a,
+            title = "扫码导出运行日志",
+            subtitle = "请确保手机与电视处于同一局域网，使用手机扫码即可查看或下载脱敏运行诊断日志。",
+            qrBitmap = qrBitmap,
+            urlDisplay = targetUrl,
+            footerTip = "局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务",
+            negativeLabel = "完成",
+            onDismiss = { cleanupShareResources(a, expiryTask, shownDialog, "runtime") },
+        )
+        activeShareDialog = shownDialog
+        a.ui.postDelayed(expiryTask, TimeUnit.MINUTES.toMillis(SHARE_TTL_MINUTES))
+    }
+
+    @JvmStatic
+    fun renderQrBitmap(content: String?, sizePx: Int): Bitmap? {
+        if (content.isNullOrEmpty() || sizePx <= 0) return null
+        return try {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+            val pixels = IntArray(sizePx * sizePx)
+            for (y in 0 until sizePx) {
+                val offset = y * sizePx
+                for (x in 0 until sizePx) {
+                    pixels[offset + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
+                }
+            }
+            Bitmap.createBitmap(pixels, sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun presentReviewModal(
         a: MainActivity,
         reports: List<CrashReportStore.CrashReport>,
         manual: Boolean,
@@ -104,288 +178,144 @@ internal object CrashReportDialog {
                 )
                 .setPositiveButton("扫码导出诊断") { _, _ -> showRuntimeLogQrDialog(a) }
                 .setNeutralButton("提交 GitHub") { _, _ ->
-                    val single = arrayListOf(CrashReportStore.buildManualDiagnostic(a))
-                    startHybridSubmit(a, single, false)
+                    submitReports(a, arrayListOf(CrashReportStore.buildManualDiagnostic(a)), persistFlag = false)
                 }
                 .setNegativeButton("关闭", null)
                 .show()
             return
         }
 
-        if (a.isTvDevice()) {
-            com.poixtig.kino.compose.KinoComposeUtilityModals.showCrashReportReview(
-                a = a,
-                reports = reports,
-                manual = manual,
-                onQrExport = { chosen -> showQrFallbackDialog(a, chosen, "") },
-                onSubmitGithub = { chosen -> startHybridSubmit(a, chosen, true) },
-                onClearAll = {
-                    CrashReportStore.clearAll(a.filesDir)
-                    a.toast("已清空本地崩溃日志")
-                },
-            )
-            return
-        }
+        if (!a.isTvDevice()) return
+        KinoComposeUtilityModals.showCrashReportReview(
+            a = a,
+            reports = reports,
+            manual = manual,
+            onQrExport = { chosen -> showQrFallback(a, chosen, "") },
+            onSubmitGithub = { chosen -> submitReports(a, chosen, persistFlag = true) },
+            onClearAll = {
+                CrashReportStore.clearAll(a.filesDir)
+                a.toast("已清空本地崩溃日志")
+            },
+        )
     }
 
-    private fun startHybridSubmit(
+    private fun submitReports(
         a: MainActivity,
         chosen: List<CrashReportStore.CrashReport>,
-        persistSubmittedFlag: Boolean,
+        persistFlag: Boolean,
     ) {
         a.toast("正在自动提交崩溃日志至 GitHub Issue…")
         a.worker.execute {
-            val res = CrashReportUploader.submit(chosen)
-            if (res.ok && persistSubmittedFlag) {
-                CrashReportStore.markSubmitted(a.filesDir, chosen, res.issueNumber, res.issueUrl)
+            val result = CrashReportUploader.submit(chosen)
+            if (result.ok && persistFlag) {
+                CrashReportStore.markSubmitted(a.filesDir, chosen, result.issueNumber, result.issueUrl)
             }
             a.ui.post {
                 if (a.isFinishing || a.isDestroyed) return@post
-                if (res.ok) {
-                    val tag = if (res.issueNumber > 0) "#${res.issueNumber}" else "成功"
-                    val urlSuffix = if (res.issueUrl.isEmpty()) "" else "\n\n地址：${res.issueUrl}"
+                if (result.ok) {
+                    val issueTag = if (result.issueNumber > 0) "#${result.issueNumber}" else "成功"
+                    val urlBlock = if (result.issueUrl.isEmpty()) "" else "\n\n地址：${result.issueUrl}"
                     AppDialog.Builder(a)
                         .setTitle("崩溃日志提交成功")
-                        .setMessage(
-                            "已自动提交脱敏日志至 GitHub Issue $tag。\n\n感谢你的反馈，我们会尽快跟进修复。$urlSuffix",
-                        )
+                        .setMessage("已自动提交脱敏日志至 GitHub Issue $issueTag。\n\n感谢你的反馈，我们会尽快跟进修复。$urlBlock")
                         .setPositiveButton("知道了", null)
                         .show()
                 } else {
-                    showQrFallbackDialog(a, chosen, res.errorMessage)
+                    showQrFallback(a, chosen, result.errorMessage)
                 }
             }
         }
     }
 
-    @JvmStatic
-    fun showRuntimeLogQrDialog(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
-        closeActiveShareSession()
-        val rawDump = AppLog.dump()
-        val sanitizedLogs =
-            CrashReportStore.sanitize(rawDump).ifEmpty { "当前运行正常，暂无异常或告警记录。" }
-        val version = UpdateManager.installedVersion(a)
-        AppLog.setAppVersion(version)
-        val body =
-            "# Kino 运行日志（已脱敏）\n" +
-                "- Version: $version\n" +
-                "- Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n\n" +
-                sanitizedLogs
-        if (!KinoCompanionServer.isRunning()) {
-            KinoCompanionServer.start(a)
-        }
-        if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
-            KinoCompanionServer.showQrDialog(a, "tools")
-            return
-        }
-        var server: CrashReportShareServer? = null
-        var qrTargetUrl = ""
-        var lanMode = false
-        try {
-            val ip = PhoneConfigDialog.lanAddress()
-            if (!ip.isNullOrEmpty() && "127.0.0.1" != ip) {
-                server =
-                    CrashReportShareServer(
-                        "运行日志（已脱敏）",
-                        "版本 $version · 完整运行日志",
-                        body,
-                        "Kino-runtime-log.txt",
-                        "",
-                    )
-                qrTargetUrl = server.address(ip)
-                lanMode = true
-                activeShareServer = server
-            }
-        } catch (_: Exception) {
-            server?.close()
-        }
-        if (!lanMode) {
-            a.toast("未检测到局域网 IP，请确认电视已连接 Wi-Fi 或网线")
-            return
-        }
-        val panel = a.vertical()
-        panel.gravity = Gravity.CENTER_HORIZONTAL
-        val note =
-            a.text(
-                "请用手机连接同一局域网并扫码，打开后可一键复制或下载完整脱敏运行日志（.txt）：",
-                13f,
-                0xbce2e8f0.toInt(),
-            )
-        note.setLineSpacing(a.dp(2.5f).toFloat(), 1f)
-        panel.addView(note, LinearLayout.LayoutParams(-1, -2))
-        a.gap(panel, 10)
-
-        val qrSize = minOf(a.dp(172f), maxOf(a.dp(132f), (a.windowHeight() * 0.28f).roundToInt()))
-        val qrBmp = renderQrBitmap(qrTargetUrl, qrSize)
-        if (a.isTvDevice()) {
-            val expiry = Runnable { closeActiveShareSession() }
-            var composeDlg: android.app.Dialog? = null
-            composeDlg = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
-                a = a,
-                title = "扫码导出运行日志",
-                subtitle = "请确保手机与电视处于同一局域网，使用手机扫码即可查看或下载脱敏运行诊断日志。",
-                qrBitmap = qrBmp,
-                urlDisplay = qrTargetUrl,
-                footerTip = "局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务",
-                negativeLabel = "完成",
-                onDismiss = {
-                    a.ui.removeCallbacks(expiry)
-                    if (activeShareDialog === composeDlg) activeShareDialog = null
-                    if (activeShareCompanionToken.isNotEmpty()) {
-                        KinoCompanionServer.clearActiveRoute(activeShareCompanionToken)
-                        activeShareCompanionToken = ""
-                    }
-                    KinoCompanionServer.clearExportRoute("runtime")
-                    val s = activeShareServer
-                    activeShareServer = null
-                    s?.close()
-                },
-            )
-            activeShareDialog = composeDlg
-            a.ui.postDelayed(expiry, TimeUnit.MINUTES.toMillis(5))
-            return
-        }
-    }
-
-    private fun showQrFallbackDialog(
+    private fun showQrFallback(
         a: MainActivity,
         chosen: List<CrashReportStore.CrashReport>,
         failureReason: String?,
     ) {
         closeActiveShareSession()
+        if (openCompanionToolsIfAvailable(a)) return
+
+        var server: CrashReportShareServer? = null
+        var lanActive = false
+        val targetUrl: String = try {
+            val lanIp = PhoneConfigDialog.lanAddress()
+            if (!lanIp.isNullOrEmpty() && lanIp != "127.0.0.1") {
+                server = CrashReportShareServer(chosen)
+                activeShareServer = server
+                lanActive = true
+                server.address(lanIp)
+            } else {
+                CrashReportStore.buildGithubNewIssueUrl(chosen)
+            }
+        } catch (_: Exception) {
+            server?.close()
+            activeShareServer = null
+            CrashReportStore.buildGithubNewIssueUrl(chosen)
+        }
+
+        if (!a.isTvDevice()) return
+        val qrBitmap = renderQrBitmap(targetUrl, computeQrSizePx(a))
+        val expiryTask = Runnable { closeActiveShareSession() }
+        val subtitle =
+            if (!failureReason.isNullOrBlank()) {
+                "自动提交失败（$failureReason），请使用手机扫码导出脱敏日志或直达 GitHub Issue。"
+            } else {
+                "请使用手机扫码查看并导出脱敏崩溃日志。"
+            }
+        val footer =
+            if (lanActive) "局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务"
+            else "扫码将携带脱敏摘要直达 GitHub Issue"
+
+        var shownDialog: Dialog? = null
+        shownDialog = KinoComposeUtilityModals.showQrCard(
+            a = a,
+            title = "扫码提交崩溃日志",
+            subtitle = subtitle,
+            qrBitmap = qrBitmap,
+            urlDisplay = targetUrl,
+            footerTip = footer,
+            neutralLabel = "重试自动提交",
+            onNeutral = {
+                closeActiveShareSession()
+                submitReports(a, chosen, persistFlag = true)
+            },
+            negativeLabel = "完成",
+            onDismiss = { cleanupShareResources(a, expiryTask, shownDialog, "crash") },
+        )
+        activeShareDialog = shownDialog
+        if (lanActive) {
+            a.ui.postDelayed(expiryTask, TimeUnit.MINUTES.toMillis(SHARE_TTL_MINUTES))
+        }
+    }
+
+    private fun openCompanionToolsIfAvailable(a: MainActivity): Boolean {
         if (!KinoCompanionServer.isRunning()) {
             KinoCompanionServer.start(a)
         }
         if (KinoCompanionServer.isRunning() && KinoCompanionServer.listeningPort() > 0) {
             KinoCompanionServer.showQrDialog(a, "tools")
-            return
+            return true
         }
-        var qrTargetUrl: String
-        var lanMode = false
-        var server: CrashReportShareServer? = null
-        try {
-            val ip = PhoneConfigDialog.lanAddress()
-            if (!ip.isNullOrEmpty() && "127.0.0.1" != ip) {
-                server = CrashReportShareServer(chosen)
-                qrTargetUrl = server.address(ip)
-                lanMode = true
-                activeShareServer = server
-            } else {
-                qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen)
-            }
-        } catch (_: Exception) {
-            server?.close()
-            qrTargetUrl = CrashReportStore.buildGithubNewIssueUrl(chosen)
-        }
-
-        val panel = a.vertical()
-        panel.gravity = Gravity.CENTER_HORIZONTAL
-        val prefix = if (!failureReason.isNullOrEmpty()) "自动提交 GitHub 失败（$failureReason）。\n" else ""
-        val note =
-            a.text(
-                if (lanMode) {
-                    "${prefix}请用手机连接同一局域网并扫码，打开后可一键复制、下载 .txt 完整脱敏日志或前往 GitHub 提交 Issue："
-                } else {
-                    "${prefix}未检测到局域网地址，请直接用手机扫码打开预填好的 GitHub Issue 提交页："
-                },
-                13f,
-                0xbce2e8f0.toInt(),
-            )
-        note.setLineSpacing(a.dp(2.5f).toFloat(), 1f)
-        panel.addView(note, LinearLayout.LayoutParams(-1, -2))
-        a.gap(panel, 10)
-
-        val qrSize = minOf(a.dp(172f), maxOf(a.dp(132f), (a.windowHeight() * 0.28f).roundToInt()))
-        val qrBmp = renderQrBitmap(qrTargetUrl, qrSize)
-        if (qrBmp != null) {
-            val qr = ImageView(a)
-            qr.tag = "crash-fallback-qr"
-            qr.contentDescription = "崩溃日志扫码反馈二维码"
-            qr.setImageBitmap(qrBmp)
-            panel.addView(qr, LinearLayout.LayoutParams(qrSize, qrSize))
-        }
-
-        val urlTv =
-            a.text(
-                if (lanMode) qrTargetUrl else CrashReportStore.GITHUB_ISSUES_NEW_URL,
-                13f,
-                0xFFE8ECF2.toInt(),
-            )
-        urlTv.typeface = Typeface.MONOSPACE
-        urlTv.gravity = Gravity.CENTER
-        urlTv.isSingleLine = false
-        urlTv.maxLines = 3
-        urlTv.setPadding(0, a.dp(8f), 0, 0)
-        panel.addView(urlTv, LinearLayout.LayoutParams(-1, -2))
-
-        val expireTv =
-            a.text(
-                if (lanMode) "局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务"
-                else "扫码将携带脱敏摘要直达 GitHub Issue",
-                11.5f,
-                MainActivity.MUTED,
-            )
-        expireTv.gravity = Gravity.CENTER
-        expireTv.setPadding(0, a.dp(4f), 0, 0)
-        panel.addView(expireTv, LinearLayout.LayoutParams(-1, -2))
-
-        val expiry = Runnable { closeActiveShareSession() }
-        if (a.isTvDevice()) {
-            var composeDlg: android.app.Dialog? = null
-            composeDlg = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
-                a = a,
-                title = "扫码提交崩溃日志",
-                subtitle = if (!failureReason.isNullOrBlank()) {
-                    "自动提交失败（$failureReason），请使用手机扫码导出脱敏日志或直达 GitHub Issue。"
-                } else {
-                    "请使用手机扫码查看并导出脱敏崩溃日志。"
-                },
-                qrBitmap = qrBmp,
-                urlDisplay = qrTargetUrl,
-                footerTip = if (lanMode) "局域网扫码页有效 5 分钟 · 关闭弹窗立即停止服务" else "扫码将携带脱敏摘要直达 GitHub Issue",
-                neutralLabel = "重试自动提交",
-                onNeutral = {
-                    closeActiveShareSession()
-                    startHybridSubmit(a, chosen, true)
-                },
-                negativeLabel = "完成",
-                onDismiss = {
-                    a.ui.removeCallbacks(expiry)
-                    if (activeShareDialog === composeDlg) activeShareDialog = null
-                    if (activeShareCompanionToken.isNotEmpty()) {
-                        KinoCompanionServer.clearActiveRoute(activeShareCompanionToken)
-                        activeShareCompanionToken = ""
-                    }
-                    KinoCompanionServer.clearExportRoute("crash")
-                    val s = activeShareServer
-                    activeShareServer = null
-                    s?.close()
-                },
-            )
-            activeShareDialog = composeDlg
-            if (lanMode) {
-                a.ui.postDelayed(expiry, TimeUnit.MINUTES.toMillis(5))
-            }
-            return
-        }
+        return false
     }
 
-    @JvmStatic
-    fun renderQrBitmap(content: String?, sizePx: Int): Bitmap? {
-        if (content.isNullOrEmpty() || sizePx <= 0) return null
-        return try {
-            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
-            val pixels = IntArray(sizePx * sizePx)
-            for (y in 0 until sizePx) {
-                val rowOff = y * sizePx
-                for (x in 0 until sizePx) {
-                    pixels[rowOff + x] = if (matrix.get(x, y)) Color.BLACK else Color.WHITE
-                }
-            }
-            Bitmap.createBitmap(pixels, sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        } catch (_: Exception) {
-            null
+    private fun computeQrSizePx(a: MainActivity): Int =
+        minOf(a.dp(172f), maxOf(a.dp(132f), (a.windowHeight() * 0.28f).roundToInt()))
+
+    private fun cleanupShareResources(
+        a: MainActivity,
+        expiryTask: Runnable,
+        dialog: Dialog?,
+        exportRoute: String,
+    ) {
+        a.ui.removeCallbacks(expiryTask)
+        if (activeShareDialog === dialog) activeShareDialog = null
+        if (activeShareCompanionToken.isNotEmpty()) {
+            KinoCompanionServer.clearActiveRoute(activeShareCompanionToken)
+            activeShareCompanionToken = ""
         }
+        KinoCompanionServer.clearExportRoute(exportRoute)
+        activeShareServer?.close()
+        activeShareServer = null
     }
 }

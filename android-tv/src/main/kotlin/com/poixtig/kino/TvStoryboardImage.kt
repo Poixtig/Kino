@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -7,42 +7,60 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 
-/** Decode only the declared image cue with the same size limits in the timeline and episode cards. */
+/**
+ * Bounded sprite-sheet cue region decoder for seek storyboard previews and episode thumbnails.
+ */
 internal object TvStoryboardImage {
+
+    private const val MAX_SHEET_EDGE = 8192
+    private const val MAX_SHEET_PIXELS = 8_388_608L
+    private const val MAX_DECODED_WIDTH = 512
+    private const val MAX_DECODED_HEIGHT = 288
+
     @JvmStatic
     fun decode(
         storyboard: TvSeekStoryboard,
         cue: TvSeekStoryboard.Cue,
         currentBudget: TvPreviewRangeFile.Budget,
     ): Bitmap? {
-        var decoder: BitmapRegionDecoder? = null
+        var regionDecoder: BitmapRegionDecoder? = null
         return try {
-            val bytes = storyboard.sheet(cue, currentBudget)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            val w = bounds.outWidth
-            val h = bounds.outHeight
-            if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || w.toLong() * h.toLong() > 8_388_608L) {
-                return null
+            val payload = storyboard.sheet(cue, currentBudget)
+            val probe = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(payload, 0, payload.size, probe)
+            val sheetW = probe.outWidth
+            val sheetH = probe.outHeight
+            if (!isSafeSheetSize(sheetW, sheetH)) return null
+
+            val cropRight = if (cue.w == 0) sheetW else cue.x + cue.w
+            val cropBottom = if (cue.h == 0) sheetH else cue.y + cue.h
+            if (cue.x < 0 || cue.y < 0 || cropRight > sheetW || cropBottom > sheetH) return null
+
+            val region = Rect(cue.x, cue.y, cropRight, cropBottom)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(region.width(), region.height())
             }
-            val right = if (cue.w == 0) w else cue.x + cue.w
-            val bottom = if (cue.h == 0) h else cue.y + cue.h
-            if (right > w || bottom > h) return null
-            val crop = Rect(cue.x, cue.y, right, bottom)
-            val sample = BitmapFactory.Options().apply { inSampleSize = 1 }
-            while (crop.width() / sample.inSampleSize > 512 ||
-                crop.height() / sample.inSampleSize > 288
-            ) {
-                sample.inSampleSize *= 2
-            }
-            decoder = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
-            decoder?.decodeRegion(crop, sample)
+            regionDecoder = BitmapRegionDecoder.newInstance(payload, 0, payload.size, false)
+            regionDecoder?.decodeRegion(region, decodeOpts)
         } catch (_: Exception) {
             null
         } catch (_: OutOfMemoryError) {
             null
         } finally {
-            decoder?.recycle()
+            regionDecoder?.recycle()
         }
+    }
+
+    private fun isSafeSheetSize(width: Int, height: Int): Boolean =
+        width in 1..MAX_SHEET_EDGE &&
+            height in 1..MAX_SHEET_EDGE &&
+            width.toLong() * height.toLong() <= MAX_SHEET_PIXELS
+
+    private fun computeSampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (width / sample > MAX_DECODED_WIDTH || height / sample > MAX_DECODED_HEIGHT) {
+            sample = sample shl 1
+        }
+        return sample
     }
 }

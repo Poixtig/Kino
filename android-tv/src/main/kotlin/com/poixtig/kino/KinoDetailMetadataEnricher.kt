@@ -29,6 +29,18 @@ internal object KinoDetailMetadataEnricher {
         val hasTmdbKey = TvTmdbArtworkClient.hasValidApiKey(host)
         if (!hasMdbKey && !hasTmdbKey) return
         val mdbTicket = host.generation
+        val enrichKey = (mdbTicket shl 16) xor screen.scrapeRevision
+        if (explicitOv == null && screen.mdbEnrichInFlight && screen.mdbEnrichTicket == enrichKey) {
+            if (anchorDetails != null) {
+                screen.pendingMdbAnchorDetails = anchorDetails
+            }
+            return
+        }
+        screen.mdbEnrichInFlight = true
+        screen.mdbEnrichTicket = enrichKey
+        if (anchorDetails != null) {
+            screen.pendingMdbAnchorDetails = null
+        }
         val mdbTitle = videoSnap.title
         val mdbYear = videoSnap.year
         val siteK = screen.site?.key ?: ""
@@ -79,14 +91,20 @@ internal object KinoDetailMetadataEnricher {
                         } else {
                             null
                         }
-                    val art = TvTmdbArtworkClient.resolveArtwork(
-                        host,
-                        videoSnap,
-                        cleanT,
-                        cleanY,
-                        mdbIsTv,
-                        alts
-                    )
+                    val existingArt = if (explicitOv == null) screen.resolvedTmdbArtwork else null
+                    val art =
+                        if (existingArt != null && !existingArt.tmdbId.isNullOrBlank()) {
+                            existingArt
+                        } else {
+                            TvTmdbArtworkClient.resolveArtwork(
+                                host,
+                                videoSnap,
+                                cleanT,
+                                cleanY,
+                                mdbIsTv,
+                                alts
+                            )
+                        }
                     if (art != null) {
                         screen.resolvedTmdbArtwork = art
                         if ((targetSeason > 0 || art.seasonNumber > 0) &&
@@ -134,11 +152,25 @@ internal object KinoDetailMetadataEnricher {
                 val finalSeasonTmdb = seasonTmdbScoreSnap
                 val hasSeasonUpdates = finalSeasonYear.isNotEmpty() || finalSeasonTmdb >= 1.0
                 val hasArtworkSync = screen.resolvedTmdbArtwork != null
-                if ((mdb == null || !mdb.hasAnyScore()) && !hasSeasonUpdates && !hasArtworkSync) {
-                    return@execute
-                }
+                val hasAnyUpdate =
+                    (mdb != null && mdb.hasAnyScore()) || hasSeasonUpdates || hasArtworkSync
                 host.ui.post {
+                    if (screen.mdbEnrichTicket == enrichKey) {
+                        screen.mdbEnrichInFlight = false
+                    }
                     if (host.isFinishing || host.isDestroyed || host.generation != mdbTicket) return@post
+                    if (!hasAnyUpdate) {
+                        val queuedAnchor = screen.pendingMdbAnchorDetails
+                        screen.pendingMdbAnchorDetails = null
+                        if (queuedAnchor != null &&
+                            screen.resolvedImdb < 1.0 &&
+                            screen.resolvedTmdb < 1.0 &&
+                            screen.resolvedMetacritic <= 0
+                        ) {
+                            fetchMdbListRatings(screen, null, queuedAnchor)
+                        }
+                        return@post
+                    }
                     if (finalSeasonYear.isNotEmpty() && finalSeasonYear != screen.resolvedSeasonYear) {
                         screen.resolvedSeasonYear = finalSeasonYear
                         if (screen.video != null) screen.video.year = finalSeasonYear
@@ -191,8 +223,22 @@ internal object KinoDetailMetadataEnricher {
                     screen.composeBridge.sync()
                     prefetchVisibleTmdbEpisodeTitles(screen)
                     probeCloudSkipSupportBadge(screen)
+                    val queuedAnchor = screen.pendingMdbAnchorDetails
+                    screen.pendingMdbAnchorDetails = null
+                    if (queuedAnchor != null &&
+                        screen.resolvedImdb < 1.0 &&
+                        screen.resolvedTmdb < 1.0 &&
+                        screen.resolvedMetacritic <= 0
+                    ) {
+                        fetchMdbListRatings(screen, null, queuedAnchor)
+                    }
                 }
             } catch (_: Throwable) {
+                host.ui.post {
+                    if (screen.mdbEnrichTicket == enrichKey) {
+                        screen.mdbEnrichInFlight = false
+                    }
+                }
             }
         }
     }

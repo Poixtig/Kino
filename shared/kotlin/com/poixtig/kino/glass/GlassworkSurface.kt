@@ -1,4 +1,5 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.glass
 
 import android.graphics.Bitmap
@@ -28,7 +29,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Bounded backdrop capture for API 14+. Unreadable video/hardware surfaces use the tint fallback. */
+/**
+ * Asynchronous backdrop-capturing Drawable that synthesizes a bounded liquid-glass
+ * surface behind TV overlays, crossfading updates and falling back to solid tinting
+ * when transparency reduction is enabled or hardware surfaces are unreadable.
+ */
 class GlassworkSurface private constructor(
     private val target: View,
     private val backdrop: View,
@@ -43,72 +48,88 @@ class GlassworkSurface private constructor(
         fun reduceTransparency(): Boolean
     }
 
-    /** Implemented by a native video view; older clients need no PixelCopy API reference. */
+    /** Optional hook implemented by video surfaces to stage a readable backdrop frame. */
     interface FrameSource {
         fun prepareGlassFrame(ready: Runnable)
         fun glassFrameAdvancing(): Boolean
     }
 
-    private object MainHolder {
-        val INSTANCE = Handler(Looper.getMainLooper())
+    private object MainLooperHandler {
+        val instance = Handler(Looper.getMainLooper())
     }
 
     companion object {
-        private const val CROSSFADE_DURATION_MS = 120L
-        private val CAPTURING = ThreadLocal<Boolean>()
-        private val SURFACES = ArrayList<WeakReference<GlassworkSurface>>()
-        private val WORK = ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS, ArrayBlockingQueue(4))
+        private const val CROSSFADE_MS = 120L
+        private const val SCROLL_DEBOUNCE_MS = 180L
+        private const val BACKDROP_DEBOUNCE_MS = 160L
+        private const val MIN_CAPTURE_INTERVAL_MS = 100L
+        private const val BLOCKED_RETRY_DELAY_MS = 32L
+        private const val MAX_BLOCKED_RETRIES = 24
+        private const val MAX_CAPTURE_DIM = 384.0
+        private const val MAX_CAPTURE_PIXELS = 24_576.0
 
-        private fun mainHandler(): Handler = MainHolder.INSTANCE
+        private val CAPTURING_FLAG = ThreadLocal<Boolean>()
+        private val ACTIVE_SURFACES = ArrayList<WeakReference<GlassworkSurface>>()
+        private val RENDER_EXECUTOR = ThreadPoolExecutor(
+            0,
+            1,
+            15L,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(4),
+        )
+
+        private fun uiHandler(): Handler = MainLooperHandler.instance
 
         @JvmStatic
-        fun isCapturingBackdrop(): Boolean = CAPTURING.get() == true
+        fun isCapturingBackdrop(): Boolean = CAPTURING_FLAG.get() == true
 
         @Suppress("DEPRECATION")
         @JvmStatic
         fun attach(target: View?, backdrop: View?, radius: Float, options: Options) {
             if (target == null || backdrop == null) return
-            val existingBg = target.background
-            if (existingBg is GlassworkSurface) {
-                existingBg.onViewDetachedFromWindow(target)
-                target.removeOnAttachStateChangeListener(existingBg)
+            (target.background as? GlassworkSurface)?.let { old ->
+                old.onViewDetachedFromWindow(target)
+                target.removeOnAttachStateChangeListener(old)
             }
-            val l = target.paddingLeft
-            val t = target.paddingTop
-            val r = target.paddingRight
-            val b = target.paddingBottom
-            val surface = GlassworkSurface(target, backdrop, radius, options)
-            target.setBackgroundDrawable(surface)
-            target.setPadding(l, t, r, b)
-            target.addOnAttachStateChangeListener(surface)
-            if (target.windowToken != null) surface.onViewAttachedToWindow(target)
+            val padLeft = target.paddingLeft
+            val padTop = target.paddingTop
+            val padRight = target.paddingRight
+            val padBottom = target.paddingBottom
+
+            val glass = GlassworkSurface(target, backdrop, radius, options)
+            target.setBackgroundDrawable(glass)
+            target.setPadding(padLeft, padTop, padRight, padBottom)
+            target.addOnAttachStateChangeListener(glass)
+            if (target.windowToken != null) {
+                glass.onViewAttachedToWindow(target)
+            }
         }
 
-        /** Call when an asynchronously loaded image or ambient background changes. UI thread only. */
+        /** Notifies attached glass surfaces sharing [root] that backdrop visuals changed. */
         @JvmStatic
         fun invalidateBackdrop(root: View?) {
             if (root == null) return
-            for (i in SURFACES.size - 1 downTo 0) {
-                val s = SURFACES[i].get()
-                if (s == null || !s.attached) {
-                    SURFACES.removeAt(i)
-                } else if (root === s.backdrop || root.rootView === s.backdrop.rootView) {
-                    s.backdropChanged()
+            for (idx in ACTIVE_SURFACES.size - 1 downTo 0) {
+                val surface = ACTIVE_SURFACES[idx].get()
+                if (surface == null || !surface.attached) {
+                    ACTIVE_SURFACES.removeAt(idx)
+                } else if (root === surface.backdrop || root.rootView === surface.backdrop.rootView) {
+                    surface.onBackdropInvalidated()
                 }
             }
         }
 
-        /** Forces an immediate recapture for a specific glass view (e.g. after dialog entrance). */
+        /** Triggers an immediate recapture cycle for [target] if it uses a [GlassworkSurface]. */
         @JvmStatic
         fun forceRecapture(target: View?) {
             val surface = target?.background as? GlassworkSurface ?: return
-            surface.retryCount = 0
+            surface.blockedRetries = 0
             surface.dirty = true
-            surface.lastCapture = 0L
-            surface.changed()
+            surface.lastCaptureUptimeMs = 0L
+            surface.markDirtyAndSchedule()
         }
 
-        /** Pure-JVM helper determining whether capture should retry instead of abandoning silently. */
+        /** Pure-JVM decision rule for retrying capture while a view is still laying out or fading in. */
         @JvmStatic
         fun shouldRetryBlockedCapture(
             attached: Boolean,
@@ -122,48 +143,50 @@ class GlassworkSurface private constructor(
             retryCount: Int,
         ): Boolean {
             if (!attached || pending || !dirty || reduceTransparency) return false
-            val ready = shown && alpha >= 0.01f && width > 0 && height > 0
-            return !ready && retryCount < 24
+            val isVisibleAndMeasured = shown && alpha >= 0.01f && width > 0 && height > 0
+            return !isVisibleAndMeasured && retryCount < MAX_BLOCKED_RETRIES
         }
 
-        private fun findFrameSource(view: View): FrameSource? {
-            if (view.visibility != View.VISIBLE) return null
-            if (view is FrameSource) return view
-            if (view is ViewGroup) {
-                for (i in 0 until view.childCount) {
-                    val found = findFrameSource(view.getChildAt(i))
-                    if (found != null) return found
+        private fun locateFrameSource(node: View): FrameSource? {
+            if (node.visibility != View.VISIBLE) return null
+            if (node is FrameSource) return node
+            if (node is ViewGroup) {
+                for (i in 0 until node.childCount) {
+                    locateFrameSource(node.getChildAt(i))?.let { return it }
                 }
             }
             return null
         }
 
-        private fun contains(parent: View, child: View): Boolean {
-            var at: View? = child
-            while (at != null) {
-                if (at === parent) return true
-                at = at.parent as? View
+        private fun isAncestorOrSame(ancestor: View, descendant: View): Boolean {
+            var cursor: View? = descendant
+            while (cursor != null) {
+                if (cursor === ancestor) return true
+                cursor = cursor.parent as? View
             }
             return false
         }
 
-        /** Ancestor backgrounds and earlier siblings only: never rasterize the target's text into glass. */
+        /** Rasterizes only ancestor backgrounds and preceding siblings so [stopView] never self-captures. */
         @Suppress("DEPRECATION")
-        private fun drawBehind(canvas: Canvas, view: View, stop: View) {
-            if (view === stop || view.visibility != View.VISIBLE || view.alpha <= 0f) return
-            if (!contains(view, stop)) {
-                if (view.background !is GlassworkSurface) view.draw(canvas)
+        private fun drawBackdropLayers(canvas: Canvas, node: View, stopView: View) {
+            if (node === stopView || node.visibility != View.VISIBLE || node.alpha <= 0f) return
+            if (!isAncestorOrSame(node, stopView)) {
+                if (node.background !is GlassworkSurface) {
+                    node.draw(canvas)
+                }
                 return
             }
-            view.background?.draw(canvas)
-            if (view !is ViewGroup) return
-            for (i in 0 until view.childCount) {
-                val child = view.getChildAt(i)
-                if (child === stop) break
-                val save = canvas.save()
+            node.background?.draw(canvas)
+            if (node !is ViewGroup) return
+
+            for (i in 0 until node.childCount) {
+                val child = node.getChildAt(i)
+                if (child === stopView) break
+                val checkpoint = canvas.save()
                 canvas.translate(
-                    (child.left - view.scrollX).toFloat(),
-                    (child.top - view.scrollY).toFloat(),
+                    (child.left - node.scrollX).toFloat(),
+                    (child.top - node.scrollY).toFloat(),
                 )
                 canvas.concat(child.matrix)
                 if (child.alpha < 1f) {
@@ -176,105 +199,119 @@ class GlassworkSurface private constructor(
                         Canvas.ALL_SAVE_FLAG,
                     )
                 }
-                drawBehind(canvas, child, stop)
-                canvas.restoreToCount(save)
-                if (contains(child, stop)) break
+                drawBackdropLayers(canvas, child, stopView)
+                canvas.restoreToCount(checkpoint)
+                if (isAncestorOrSame(child, stopView)) break
             }
         }
     }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val rect = RectF()
-    private val srcRect = RectF()
-    private val shaderMatrix = Matrix()
-    private val screen = IntArray(2)
-    private val base = IntArray(2)
-    private var material: Bitmap? = null
-    private var prevMaterial: Bitmap? = null
-    private var shaderBitmap: Bitmap? = null
-    private var prevShaderBitmap: Bitmap? = null
-    private var materialShader: BitmapShader? = null
-    private var prevMaterialShader: BitmapShader? = null
-    private var crossfadeStartMs = 0L
-    private var bevelShader: LinearGradient? = null
-    private var bevelTop = Float.NaN
-    private var bevelBottom = Float.NaN
-    private var observer: ViewTreeObserver? = null
+    private val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val boundsRect = RectF()
+    private val bitmapSrcRect = RectF()
+    private val shaderTransform = Matrix()
+    private val targetLoc = IntArray(2)
+    private val backdropLoc = IntArray(2)
+
+    private var currentBitmap: Bitmap? = null
+    private var previousBitmap: Bitmap? = null
+    private var cachedShaderBitmap: Bitmap? = null
+    private var cachedPrevShaderBitmap: Bitmap? = null
+    private var currentShader: BitmapShader? = null
+    private var previousShader: BitmapShader? = null
+    private var crossfadeOriginMs = 0L
+
+    private var rimGradient: LinearGradient? = null
+    private var rimTop = Float.NaN
+    private var rimBottom = Float.NaN
+
+    private var backdropObserver: ViewTreeObserver? = null
     private var targetObserver: ViewTreeObserver? = null
+
     private var attached = false
     private var pending = false
     private var dirty = true
     private var scheduled = false
-    private var generation = 0
-    private var retryCount = 0
-    private var opacity = 255
-    private var lastW = -1
-    private var lastH = -1
-    private var lastL = Int.MIN_VALUE
-    private var lastT = Int.MIN_VALUE
-    private var lastCapture = 0L
+    private var captureGeneration = 0
+    private var blockedRetries = 0
+    private var drawableAlpha = 255
 
-    private val refresh = Runnable {
+    private var prevWidth = -1
+    private var prevHeight = -1
+    private var prevLeft = Int.MIN_VALUE
+    private var prevTop = Int.MIN_VALUE
+    private var lastCaptureUptimeMs = 0L
+
+    private val recaptureTask = Runnable {
         scheduled = false
-        capture(false)
+        performCapture(frameReady = false)
     }
 
     override fun onViewAttachedToWindow(view: View) {
         if (attached) return
         attached = true
-        retryCount = 0
-        val vto = backdrop.viewTreeObserver
-        observer = vto
-        vto.addOnScrollChangedListener(this)
-        vto.addOnGlobalLayoutListener(this)
-        val tvto = target.viewTreeObserver
-        if (tvto != null && tvto !== vto) {
-            targetObserver = tvto
-            tvto.addOnGlobalLayoutListener(this)
+        blockedRetries = 0
+
+        val backdropVto = backdrop.viewTreeObserver
+        backdropObserver = backdropVto
+        backdropVto.addOnScrollChangedListener(this)
+        backdropVto.addOnGlobalLayoutListener(this)
+
+        val targetVto = target.viewTreeObserver
+        if (targetVto != null && targetVto !== backdropVto) {
+            targetObserver = targetVto
+            targetVto.addOnGlobalLayoutListener(this)
         }
-        SURFACES.add(WeakReference(this))
-        changed()
+        ACTIVE_SURFACES.add(WeakReference(this))
+        markDirtyAndSchedule()
     }
 
     @Suppress("DEPRECATION")
     override fun onViewDetachedFromWindow(view: View) {
         attached = false
-        generation++
-        retryCount = 0
+        captureGeneration++
+        blockedRetries = 0
         pending = false
-        material = null
-        prevMaterial = null
-        shaderBitmap = null
-        prevShaderBitmap = null
-        materialShader = null
-        prevMaterialShader = null
-        mainHandler().removeCallbacks(refresh)
+
+        currentBitmap = null
+        previousBitmap = null
+        cachedShaderBitmap = null
+        cachedPrevShaderBitmap = null
+        currentShader = null
+        previousShader = null
+
+        uiHandler().removeCallbacks(recaptureTask)
         scheduled = false
-        observer?.let { obs ->
-            if (obs.isAlive) {
-                obs.removeOnScrollChangedListener(this)
-                obs.removeGlobalOnLayoutListener(this)
+
+        backdropObserver?.let { vto ->
+            if (vto.isAlive) {
+                vto.removeOnScrollChangedListener(this)
+                vto.removeGlobalOnLayoutListener(this)
             }
         }
-        observer = null
-        targetObserver?.let { obs ->
-            if (obs.isAlive) {
-                obs.removeGlobalOnLayoutListener(this)
+        backdropObserver = null
+
+        targetObserver?.let { vto ->
+            if (vto.isAlive) {
+                vto.removeGlobalOnLayoutListener(this)
             }
         }
         targetObserver = null
-        for (i in SURFACES.size - 1 downTo 0) {
-            val s = SURFACES[i].get()
-            if (s == null || s === this) SURFACES.removeAt(i)
+
+        for (idx in ACTIVE_SURFACES.size - 1 downTo 0) {
+            val ref = ACTIVE_SURFACES[idx].get()
+            if (ref == null || ref === this) {
+                ACTIVE_SURFACES.removeAt(idx)
+            }
         }
     }
 
     override fun onScrollChanged() {
         dirty = true
         if (!attached || options.reduceTransparency()) return
-        mainHandler().removeCallbacks(refresh)
+        uiHandler().removeCallbacks(recaptureTask)
         scheduled = true
-        mainHandler().postDelayed(refresh, 180L)
+        uiHandler().postDelayed(recaptureTask, SCROLL_DEBOUNCE_MS)
     }
 
     override fun onGlobalLayout() {
@@ -282,239 +319,285 @@ class GlassworkSurface private constructor(
         val h = target.height
         val l = target.left
         val t = target.top
-        if (w == lastW && h == lastH && l == lastL && t == lastT && material != null) return
-        lastW = w
-        lastH = h
-        lastL = l
-        lastT = t
-        changed()
+        if (w == prevWidth && h == prevHeight && l == prevLeft && t == prevTop && currentBitmap != null) {
+            return
+        }
+        prevWidth = w
+        prevHeight = h
+        prevLeft = l
+        prevTop = t
+        markDirtyAndSchedule()
     }
 
-    private fun changed() {
+    override fun draw(canvas: Canvas) {
+        if (CAPTURING_FLAG.get() == true) return
+        boundsRect.set(bounds)
+        if (boundsRect.width() <= 0f || boundsRect.height() <= 0f) return
+
+        val cornerRadius = min(radius, min(boundsRect.width(), boundsRect.height()) * 0.5f)
+        drawPaint.style = Paint.Style.FILL
+
+        val activeBmp = currentBitmap
+        if (!options.reduceTransparency() && activeBmp != null && !activeBmp.isRecycled) {
+            val elapsedMs = SystemClock.uptimeMillis() - crossfadeOriginMs
+            val blend = if (crossfadeOriginMs > 0L && elapsedMs < CROSSFADE_MS) {
+                max(0f, min(1f, elapsedMs / CROSSFADE_MS.toFloat()))
+            } else {
+                1f
+            }
+
+            if (blend < 1f) {
+                drawPreviousLayer(canvas, cornerRadius)
+            } else {
+                previousBitmap = null
+                cachedPrevShaderBitmap = null
+                previousShader = null
+            }
+
+            if (cachedShaderBitmap !== activeBmp || currentShader == null) {
+                cachedShaderBitmap = activeBmp
+                currentShader = BitmapShader(activeBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            bitmapSrcRect.set(0f, 0f, activeBmp.width.toFloat(), activeBmp.height.toFloat())
+            shaderTransform.setRectToRect(bitmapSrcRect, boundsRect, Matrix.ScaleToFit.FILL)
+            currentShader?.setLocalMatrix(shaderTransform)
+            drawPaint.shader = currentShader
+            drawPaint.alpha = (drawableAlpha * blend).roundToInt()
+            canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, drawPaint)
+            drawPaint.shader = null
+
+            if (blend < 1f) invalidateSelf()
+        } else {
+            drawPaint.shader = null
+            drawPaint.color = GlassworkMaterial.DARK_TINT
+            drawPaint.alpha = drawableAlpha
+            canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, drawPaint)
+        }
+
+        drawSpecularRim(canvas, cornerRadius)
+        scheduleCapture()
+    }
+
+    override fun setAlpha(alpha: Int) {
+        drawableAlpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(filter: ColorFilter?) {
+        drawPaint.colorFilter = filter
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Android Drawable")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    private fun drawPreviousLayer(canvas: Canvas, cornerRadius: Float) {
+        val prevBmp = previousBitmap
+        if (prevBmp != null && !prevBmp.isRecycled) {
+            if (cachedPrevShaderBitmap !== prevBmp || previousShader == null) {
+                cachedPrevShaderBitmap = prevBmp
+                previousShader = BitmapShader(prevBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+            bitmapSrcRect.set(0f, 0f, prevBmp.width.toFloat(), prevBmp.height.toFloat())
+            shaderTransform.setRectToRect(bitmapSrcRect, boundsRect, Matrix.ScaleToFit.FILL)
+            previousShader?.setLocalMatrix(shaderTransform)
+            drawPaint.shader = previousShader
+        } else {
+            drawPaint.shader = null
+            drawPaint.color = GlassworkMaterial.DARK_TINT
+        }
+        drawPaint.alpha = drawableAlpha
+        canvas.drawRoundRect(boundsRect, cornerRadius, cornerRadius, drawPaint)
+    }
+
+    private fun drawSpecularRim(canvas: Canvas, cornerRadius: Float) {
+        val density = target.resources.displayMetrics.density
+        if (rimGradient == null || rimTop != boundsRect.top || rimBottom != boundsRect.bottom) {
+            rimTop = boundsRect.top
+            rimBottom = boundsRect.bottom
+            rimGradient = LinearGradient(
+                0f,
+                boundsRect.top,
+                0f,
+                boundsRect.bottom,
+                intArrayOf(0x75ffffff, 0x12ffffff, 0x2effffff),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        drawPaint.shader = rimGradient
+        drawPaint.alpha = drawableAlpha
+        drawPaint.style = Paint.Style.STROKE
+        drawPaint.strokeWidth = max(1f, density)
+        val halfStroke = density * 0.5f
+        boundsRect.inset(halfStroke, halfStroke)
+        val insetRadius = max(0f, cornerRadius - halfStroke)
+        canvas.drawRoundRect(boundsRect, insetRadius, insetRadius, drawPaint)
+        drawPaint.shader = null
+    }
+
+    private fun markDirtyAndSchedule() {
         dirty = true
         invalidateSelf()
-        schedule()
+        scheduleCapture()
     }
 
-    private fun backdropChanged() {
+    private fun onBackdropInvalidated() {
         dirty = true
-        if (material == null) {
-            changed()
+        if (currentBitmap == null) {
+            markDirtyAndSchedule()
             return
         }
         if (!attached || options.reduceTransparency()) {
             invalidateSelf()
             return
         }
-        mainHandler().removeCallbacks(refresh)
+        uiHandler().removeCallbacks(recaptureTask)
         scheduled = true
-        mainHandler().postDelayed(refresh, 160L)
+        uiHandler().postDelayed(recaptureTask, BACKDROP_DEBOUNCE_MS)
     }
 
-    private fun schedule() {
+    private fun scheduleCapture() {
         if (!attached || pending || scheduled || !dirty || options.reduceTransparency()) return
         scheduled = true
-        val delayMs = if (material == null) {
+        val delayMs = if (currentBitmap == null) {
             0L
         } else {
-            max(0L, 100L - (SystemClock.uptimeMillis() - lastCapture))
+            max(0L, MIN_CAPTURE_INTERVAL_MS - (SystemClock.uptimeMillis() - lastCaptureUptimeMs))
         }
         if (delayMs == 0L) {
-            mainHandler().post(refresh)
+            uiHandler().post(recaptureTask)
         } else {
-            mainHandler().postDelayed(refresh, delayMs)
+            uiHandler().postDelayed(recaptureTask, delayMs)
         }
     }
 
-    private fun capture(framePrepared: Boolean) {
+    private fun performCapture(frameReady: Boolean) {
         if (!attached || pending || !dirty || options.reduceTransparency()) return
-        val w = target.width
-        val h = target.height
-        if (!target.isShown || target.alpha < 0.01f || w <= 0 || h <= 0) {
+
+        val viewW = target.width
+        val viewH = target.height
+        if (!target.isShown || target.alpha < 0.01f || viewW <= 0 || viewH <= 0) {
             if (shouldRetryBlockedCapture(
-                    attached,
-                    pending,
-                    dirty,
-                    false,
-                    target.isShown,
-                    target.alpha,
-                    w,
-                    h,
-                    retryCount,
+                    attached = attached,
+                    pending = pending,
+                    dirty = dirty,
+                    reduceTransparency = false,
+                    shown = target.isShown,
+                    alpha = target.alpha,
+                    width = viewW,
+                    height = viewH,
+                    retryCount = blockedRetries,
                 ) && !scheduled
             ) {
-                retryCount++
+                blockedRetries++
                 scheduled = true
-                mainHandler().postDelayed(refresh, 32L)
+                uiHandler().postDelayed(recaptureTask, BLOCKED_RETRY_DELAY_MS)
             }
             return
         }
-        retryCount = 0
-        val frames = findFrameSource(backdrop)
-        if (!framePrepared && frames != null) {
-            val token = generation
+        blockedRetries = 0
+
+        val frameSource = locateFrameSource(backdrop)
+        if (!frameReady && frameSource != null) {
+            val token = captureGeneration
             pending = true
             try {
-                frames.prepareGlassFrame {
-                    if (!attached || generation != token) return@prepareGlassFrame
+                frameSource.prepareGlassFrame {
+                    if (!attached || captureGeneration != token) return@prepareGlassFrame
                     pending = false
-                    capture(true)
+                    performCapture(frameReady = true)
                 }
             } catch (_: RuntimeException) {
                 pending = false
-                capture(true)
+                performCapture(frameReady = true)
             }
             return
         }
-        val scale = min(1.0, min(384.0 / max(w, h), sqrt(24576.0 / (w.toDouble() * h))))
-        val width = max(1, (w * scale).toInt())
-        val height = max(1, (h * scale).toInt())
-        val sx = width.toFloat() / w
-        var scene: Bitmap? = null
+
+        val scale = min(
+            1.0,
+            min(
+                MAX_CAPTURE_DIM / max(viewW, viewH),
+                sqrt(MAX_CAPTURE_PIXELS / (viewW.toDouble() * viewH.toDouble())),
+            ),
+        )
+        val capW = max(1, (viewW * scale).toInt())
+        val capH = max(1, (viewH * scale).toInt())
+        val scaleX = capW.toFloat() / viewW
+        val scaleY = capH.toFloat() / viewH
+
+        var capturedBitmap: Bitmap? = null
         try {
-            scene = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(scene)
+            capturedBitmap = Bitmap.createBitmap(capW, capH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(capturedBitmap)
             canvas.drawColor(GlassworkMaterial.DARK_TINT)
-            target.getLocationOnScreen(screen)
-            backdrop.getLocationOnScreen(base)
-            canvas.scale(sx, height.toFloat() / h)
-            canvas.translate((base[0] - screen[0]).toFloat(), (base[1] - screen[1]).toFloat())
-            CAPTURING.set(true)
-            drawBehind(canvas, backdrop, target)
-            val pixels = IntArray(width * height)
-            scene.getPixels(pixels, 0, width, 0, 0, width, height)
-            val token = generation
-            val density = target.resources.displayMetrics.density * sx
+            target.getLocationOnScreen(targetLoc)
+            backdrop.getLocationOnScreen(backdropLoc)
+            canvas.scale(scaleX, scaleY)
+            canvas.translate(
+                (backdropLoc[0] - targetLoc[0]).toFloat(),
+                (backdropLoc[1] - targetLoc[1]).toFloat(),
+            )
+
+            CAPTURING_FLAG.set(true)
+            drawBackdropLayers(canvas, backdrop, target)
+
+            val pixels = IntArray(capW * capH)
+            capturedBitmap.getPixels(pixels, 0, capW, 0, 0, capW, capH)
+
+            val token = captureGeneration
+            val scaledDensity = target.resources.displayMetrics.density * scaleX
             pending = true
             dirty = false
-            lastCapture = SystemClock.uptimeMillis()
-            WORK.execute {
-                var result: Bitmap? = null
+            lastCaptureUptimeMs = SystemClock.uptimeMillis()
+
+            RENDER_EXECUTOR.execute {
+                var synthesized: Bitmap? = null
                 try {
-                    val rendered = GlassworkMaterial.render(pixels, width, height, radius * sx, density, true)
-                    result = Bitmap.createBitmap(rendered, width, height, Bitmap.Config.ARGB_8888)
+                    val outputPixels = GlassworkMaterial.render(
+                        scene = pixels,
+                        width = capW,
+                        height = capH,
+                        radius = radius * scaleX,
+                        pixelsPerDp = scaledDensity,
+                        dark = true,
+                    )
+                    synthesized = Bitmap.createBitmap(outputPixels, capW, capH, Bitmap.Config.ARGB_8888)
                 } catch (_: Throwable) {
+                    // Fallback to solid tint on OOM or kernel failure.
                 } finally {
-                    val ready = result
-                    mainHandler().post {
-                        if (generation != token || !attached) return@post
+                    val finished = synthesized
+                    uiHandler().post {
+                        if (captureGeneration != token || !attached) return@post
                         pending = false
-                        if (ready != null && ready !== material) {
-                            prevMaterial = material
-                            prevShaderBitmap = null
-                            prevMaterialShader = null
-                            crossfadeStartMs = SystemClock.uptimeMillis()
+                        if (finished != null && finished !== currentBitmap) {
+                            previousBitmap = currentBitmap
+                            cachedPrevShaderBitmap = null
+                            previousShader = null
+                            crossfadeOriginMs = SystemClock.uptimeMillis()
                         }
-                        material = ready
-                        if (frames != null && frames.glassFrameAdvancing()) dirty = true
+                        currentBitmap = finished
+                        if (frameSource != null && frameSource.glassFrameAdvancing()) {
+                            dirty = true
+                        }
                         invalidateSelf()
-                        schedule()
+                        scheduleCapture()
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
             pending = false
             dirty = true
-            lastCapture = SystemClock.uptimeMillis()
-            schedule()
+            lastCaptureUptimeMs = SystemClock.uptimeMillis()
+            scheduleCapture()
         } catch (_: RuntimeException) {
             pending = false
             dirty = false
-            material = null
+            currentBitmap = null
         } finally {
-            CAPTURING.remove()
-            scene?.recycle()
+            CAPTURING_FLAG.remove()
+            capturedBitmap?.recycle()
         }
     }
-
-    override fun draw(canvas: Canvas) {
-        if (CAPTURING.get() == true) return
-        rect.set(bounds)
-        if (rect.width() <= 0f || rect.height() <= 0f) return
-        val corner = min(radius, min(rect.width(), rect.height()) / 2f)
-        paint.style = Paint.Style.FILL
-        val curMaterial = material
-        if (!options.reduceTransparency() && curMaterial != null && !curMaterial.isRecycled) {
-            val elapsed = SystemClock.uptimeMillis() - crossfadeStartMs
-            val fade = if (crossfadeStartMs > 0L && elapsed < CROSSFADE_DURATION_MS) {
-                max(0f, min(1f, elapsed / CROSSFADE_DURATION_MS.toFloat()))
-            } else {
-                1f
-            }
-            if (fade < 1f) {
-                val prev = prevMaterial
-                if (prev != null && !prev.isRecycled) {
-                    if (prevShaderBitmap !== prev || prevMaterialShader == null) {
-                        prevShaderBitmap = prev
-                        prevMaterialShader = BitmapShader(prev, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                    }
-                    srcRect.set(0f, 0f, prev.width.toFloat(), prev.height.toFloat())
-                    shaderMatrix.setRectToRect(srcRect, rect, Matrix.ScaleToFit.FILL)
-                    prevMaterialShader?.setLocalMatrix(shaderMatrix)
-                    paint.shader = prevMaterialShader
-                } else {
-                    paint.shader = null
-                    paint.color = GlassworkMaterial.DARK_TINT
-                }
-                paint.alpha = opacity
-                canvas.drawRoundRect(rect, corner, corner, paint)
-            } else {
-                prevMaterial = null
-                prevShaderBitmap = null
-                prevMaterialShader = null
-            }
-            if (shaderBitmap !== curMaterial || materialShader == null) {
-                shaderBitmap = curMaterial
-                materialShader = BitmapShader(curMaterial, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            }
-            srcRect.set(0f, 0f, curMaterial.width.toFloat(), curMaterial.height.toFloat())
-            shaderMatrix.setRectToRect(srcRect, rect, Matrix.ScaleToFit.FILL)
-            materialShader?.setLocalMatrix(shaderMatrix)
-            paint.shader = materialShader
-            paint.alpha = (opacity * fade).roundToInt()
-            canvas.drawRoundRect(rect, corner, corner, paint)
-            paint.shader = null
-            if (fade < 1f) invalidateSelf()
-        } else {
-            paint.shader = null
-            paint.color = GlassworkMaterial.DARK_TINT
-            paint.alpha = opacity
-            canvas.drawRoundRect(rect, corner, corner, paint)
-        }
-        val px = target.resources.displayMetrics.density
-        if (bevelShader == null || bevelTop != rect.top || bevelBottom != rect.bottom) {
-            bevelTop = rect.top
-            bevelBottom = rect.bottom
-            bevelShader = LinearGradient(
-                0f,
-                rect.top,
-                0f,
-                rect.bottom,
-                intArrayOf(0x75ffffff, 0x12ffffff, 0x2effffff),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        paint.shader = bevelShader
-        paint.alpha = opacity
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = max(1f, px)
-        rect.inset(px / 2f, px / 2f)
-        canvas.drawRoundRect(rect, max(0f, corner - px / 2f), max(0f, corner - px / 2f), paint)
-        paint.shader = null
-        schedule()
-    }
-
-    override fun setAlpha(alpha: Int) {
-        opacity = alpha
-        invalidateSelf()
-    }
-
-    override fun setColorFilter(filter: ColorFilter?) {
-        paint.colorFilter = filter
-        invalidateSelf()
-    }
-
-    @Deprecated("Deprecated in Android Drawable")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

@@ -1,7 +1,7 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.source
 
-import java.io.UnsupportedEncodingException
 import java.net.URI
 import java.net.URLDecoder
 import java.security.GeneralSecurityException
@@ -15,22 +15,24 @@ import org.json.JSONObject
 import kotlin.math.min
 
 /**
- * Pure HMAC-SHA256 authenticated encryption (`kino-bind-box-v1`) and QR URI codecs for
- * direct LAN WebDAV binding between mobile, TV, and desktop Kino clients.
- *
- * Compatible with Android API 14+, standard JVM unit runners, Dart `package:crypto`, and
- * Swift `CryptoKit`.
+ * Authenticated encryption (`kino-bind-box-v1`) and QR URI codecs for LAN WebDAV
+ * pairing between Kino clients. Uses pure HMAC-SHA256 subkey derivation, CTR-mode
+ * keystream XOR, and Encrypt-then-MAC verification with constant-time tag checks.
  */
 object WebdavBindCrypto {
     const val BIND_SCHEME_FRAGMENT: String = "kino-bind=v1"
     const val ALG: String = "kino-bind-box-v1"
     const val KEY_BYTES: Int = 32
     const val NONCE_BYTES: Int = 16
-    private const val ENC_INFO = "kino-bind-v1-enc"
-    private const val MAC_INFO = "kino-bind-v1-mac"
-    private const val MAC_LABEL = "kino-bind-box-v1"
-    private val RNG = SecureRandom()
-    private val B64URL_ALPHABET =
+
+    private const val HMAC_ALGORITHM = "HmacSHA256"
+    private const val TAG_BYTES = 32
+    private const val ENC_DOMAIN = "kino-bind-v1-enc"
+    private const val MAC_DOMAIN = "kino-bind-v1-mac"
+    private const val MAC_PREFIX = "kino-bind-box-v1"
+
+    private val SECURE_RNG = SecureRandom()
+    private val BASE64URL_CHARS =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".toCharArray()
 
     class ParsedBindTarget internal constructor(
@@ -41,139 +43,84 @@ object WebdavBindCrypto {
     )
 
     @JvmStatic
-    fun generateKey(): ByteArray {
-        val k = ByteArray(KEY_BYTES)
-        RNG.nextBytes(k)
-        return k
-    }
+    fun generateKey(): ByteArray = ByteArray(KEY_BYTES).also { SECURE_RNG.nextBytes(it) }
 
     @JvmStatic
     fun buildBindQrUrl(baseEndpointUrl: String?, key: ByteArray?): String {
-        if (baseEndpointUrl == null || baseEndpointUrl.trim().isEmpty()) {
-            throw IllegalArgumentException("Missing baseEndpointUrl")
-        }
-        if (key == null || key.size != KEY_BYTES) {
-            throw IllegalArgumentException("Expected 32-byte key")
-        }
-        var cleanBase = baseEndpointUrl.trim()
-        val hashIdx = cleanBase.indexOf('#')
-        if (hashIdx >= 0) {
-            cleanBase = cleanBase.substring(0, hashIdx)
-        }
-        return "$cleanBase#$BIND_SCHEME_FRAGMENT&k=${encodeBase64UrlNoPad(key)}"
+        val base = baseEndpointUrl?.trim().orEmpty()
+        require(base.isNotEmpty()) { "Missing baseEndpointUrl" }
+        require(key != null && key.size == KEY_BYTES) { "Expected 32-byte key" }
+        val withoutFragment = base.substringBefore('#')
+        return "$withoutFragment#$BIND_SCHEME_FRAGMENT&k=${encodeBase64UrlNoPad(key)}"
     }
 
     @JvmStatic
     fun parseBindQrInput(rawInput: String?): ParsedBindTarget? {
-        if (rawInput == null) return null
-        val trimmed = rawInput.trim()
+        val trimmed = rawInput?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
 
-        var endpoint = ""
-        var keyB64 = ""
-
-        if (trimmed.lowercase(Locale.ROOT).startsWith("kino://bind")) {
-            val qIdx = trimmed.indexOf('?')
-            if (qIdx < 0) return null
-            var query = trimmed.substring(qIdx + 1)
-            val hashIdx = query.indexOf('#')
-            if (hashIdx >= 0) query = query.substring(0, hashIdx)
-            for (part in query.split('&')) {
-                val kv = part.split('=', limit = 2)
-                if (kv.size != 2) continue
-                val name = urlDecode(kv[0])
-                val value = urlDecode(kv[1])
-                if ("u" == name) endpoint = value.trim()
-                else if ("k" == name) keyB64 = value.trim()
-            }
+        val extracted = if (trimmed.lowercase(Locale.ROOT).startsWith("kino://bind")) {
+            parseCustomSchemeBind(trimmed)
         } else {
-            val hashIdx = trimmed.indexOf('#')
-            if (hashIdx < 0) return null
-            endpoint = trimmed.substring(0, hashIdx).trim()
-            val frag = trimmed.substring(hashIdx + 1).trim()
-            for (part in frag.split('&')) {
-                val kv = part.split('=', limit = 2)
-                if (kv.size == 2 && "k" == kv[0]) {
-                    keyB64 = urlDecode(kv[1]).trim()
-                }
-            }
-        }
+            parseFragmentBind(trimmed)
+        } ?: return null
 
-        if (endpoint.isEmpty() || keyB64.isEmpty()) return null
-        val key = try {
-            decodeBase64Url(keyB64)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
-        if (key.size != KEY_BYTES) return null
+        val (rawEndpoint, encodedKey) = extracted
+        if (rawEndpoint.isEmpty() || encodedKey.isEmpty()) return null
 
-        try {
-            val uri = URI.create(endpoint)
-            val scheme = uri.scheme
-            if (scheme == null ||
-                (!scheme.equals("http", ignoreCase = true) && !scheme.equals("https", ignoreCase = true))
-            ) {
-                return null
-            }
-            if (uri.host == null || uri.host.trim().isEmpty()) {
-                return null
-            }
-        } catch (_: Exception) {
-            return null
-        }
+        val decodedKey = runCatching { decodeBase64Url(encodedKey) }.getOrNull() ?: return null
+        if (decodedKey.size != KEY_BYTES) return null
 
-        var base = endpoint
-        while (base.endsWith("/")) {
-            base = base.substring(0, base.length - 1)
+        if (!isValidHttpEndpoint(rawEndpoint)) return null
+
+        var cleanBase = rawEndpoint.trimEnd('/')
+        cleanBase = when {
+            cleanBase.endsWith("/bind") -> cleanBase.removeSuffix("/bind")
+            cleanBase.endsWith("/sync") -> cleanBase.removeSuffix("/sync")
+            else -> cleanBase
         }
-        if (base.endsWith("/bind")) {
-            base = base.substring(0, base.length - "/bind".length)
-        } else if (base.endsWith("/sync")) {
-            base = base.substring(0, base.length - "/sync".length)
-        }
-        return ParsedBindTarget(base, "$base/bind", "$base/sync", key)
+        return ParsedBindTarget(
+            baseEndpointUrl = cleanBase,
+            bindUrl = "$cleanBase/bind",
+            syncUrl = "$cleanBase/sync",
+            key = decodedKey,
+        )
     }
 
     @JvmStatic
     @Throws(GeneralSecurityException::class, JSONException::class)
     fun sealJson(key: ByteArray?, payload: JSONObject?): String {
-        if (payload == null) throw IllegalArgumentException("Missing payload")
-        val nonce = ByteArray(NONCE_BYTES)
-        RNG.nextBytes(nonce)
+        requireNotNull(payload) { "Missing payload" }
+        val nonce = ByteArray(NONCE_BYTES).also { SECURE_RNG.nextBytes(it) }
         return sealPlaintextWithNonce(key, nonce, payload.toString())
     }
 
     @JvmStatic
     @Throws(GeneralSecurityException::class, JSONException::class)
     fun sealPlaintextWithNonce(key: ByteArray?, nonce: ByteArray?, plaintextJson: String?): String {
-        if (key == null || key.size != KEY_BYTES) {
-            throw IllegalArgumentException("Expected 32-byte key")
-        }
-        if (nonce == null || nonce.size != NONCE_BYTES) {
-            throw IllegalArgumentException("Expected 16-byte nonce")
-        }
-        if (plaintextJson == null) throw IllegalArgumentException("Missing plaintext")
-        val pt = utf8(plaintextJson)
-        val encKey = hmacSha256(key, utf8(ENC_INFO))
-        val macKey = hmacSha256(key, utf8(MAC_INFO))
-        val ct = xorCtr(encKey, nonce, pt)
-        val tag = computeTag(macKey, nonce, ct)
+        require(key != null && key.size == KEY_BYTES) { "Expected 32-byte key" }
+        require(nonce != null && nonce.size == NONCE_BYTES) { "Expected 16-byte nonce" }
+        requireNotNull(plaintextJson) { "Missing plaintext" }
 
-        val env = JSONObject()
-        env.put("v", 1)
-        env.put("alg", ALG)
-        env.put("n", encodeBase64UrlNoPad(nonce))
-        env.put("c", encodeBase64UrlNoPad(ct))
-        env.put("t", encodeBase64UrlNoPad(tag))
-        return env.toString()
+        val plaintextBytes = plaintextJson.toByteArray(Charsets.UTF_8)
+        val encKey = hmacSha256(key, ENC_DOMAIN.toByteArray(Charsets.UTF_8))
+        val macKey = hmacSha256(key, MAC_DOMAIN.toByteArray(Charsets.UTF_8))
+        val ciphertext = applyHmacCtr(encKey, nonce, plaintextBytes)
+        val macTag = computeEnvelopeMac(macKey, nonce, ciphertext)
+
+        return JSONObject()
+            .put("v", 1)
+            .put("alg", ALG)
+            .put("n", encodeBase64UrlNoPad(nonce))
+            .put("c", encodeBase64UrlNoPad(ciphertext))
+            .put("t", encodeBase64UrlNoPad(macTag))
+            .toString()
     }
 
     @JvmStatic
     @Throws(GeneralSecurityException::class, JSONException::class)
-    fun openJson(key: ByteArray?, envelopeJson: String?): JSONObject {
-        val raw = openPlaintext(key, envelopeJson)
-        return JSONObject(raw)
-    }
+    fun openJson(key: ByteArray?, envelopeJson: String?): JSONObject =
+        JSONObject(openPlaintext(key, envelopeJson))
 
     @JvmStatic
     @Throws(GeneralSecurityException::class, JSONException::class)
@@ -181,81 +128,46 @@ object WebdavBindCrypto {
         if (key == null || key.size != KEY_BYTES) {
             throw GeneralSecurityException("Invalid bind key length")
         }
-        if (envelopeJson == null || envelopeJson.trim().isEmpty()) {
+        if (envelopeJson.isNullOrBlank()) {
             throw GeneralSecurityException("Empty envelope")
         }
-        val env = JSONObject(envelopeJson)
-        if (env.optInt("v", 0) != 1 || ALG != env.optString("alg", "")) {
+
+        val envelope = JSONObject(envelopeJson)
+        if (envelope.optInt("v", 0) != 1 || envelope.optString("alg", "") != ALG) {
             throw GeneralSecurityException("Unsupported bind envelope version or algorithm")
         }
-        val nonce = decodeBase64Url(env.optString("n", ""))
-        val ct = decodeBase64Url(env.optString("c", ""))
-        val tag = decodeBase64Url(env.optString("t", ""))
-        if (nonce.size != NONCE_BYTES || tag.size != 32) {
+
+        val nonce = decodeBase64Url(envelope.optString("n", ""))
+        val ciphertext = decodeBase64Url(envelope.optString("c", ""))
+        val providedTag = decodeBase64Url(envelope.optString("t", ""))
+        if (nonce.size != NONCE_BYTES || providedTag.size != TAG_BYTES) {
             throw GeneralSecurityException("Malformed bind envelope sizes")
         }
-        val macKey = hmacSha256(key, utf8(MAC_INFO))
-        val expectedTag = computeTag(macKey, nonce, ct)
-        if (!MessageDigest.isEqual(expectedTag, tag)) {
+
+        val macKey = hmacSha256(key, MAC_DOMAIN.toByteArray(Charsets.UTF_8))
+        val expectedTag = computeEnvelopeMac(macKey, nonce, ciphertext)
+        if (!MessageDigest.isEqual(expectedTag, providedTag)) {
             throw GeneralSecurityException("Bind MAC verification failed")
         }
-        val encKey = hmacSha256(key, utf8(ENC_INFO))
-        val pt = xorCtr(encKey, nonce, ct)
-        return try {
-            String(pt, charset("UTF-8"))
-        } catch (impossible: UnsupportedEncodingException) {
-            throw IllegalStateException(impossible)
-        }
-    }
 
-    @Throws(GeneralSecurityException::class)
-    private fun computeTag(macKey: ByteArray, nonce: ByteArray, ct: ByteArray): ByteArray {
-        val label = utf8(MAC_LABEL)
-        val input = ByteArray(label.size + nonce.size + ct.size)
-        System.arraycopy(label, 0, input, 0, label.size)
-        System.arraycopy(nonce, 0, input, label.size, nonce.size)
-        System.arraycopy(ct, 0, input, label.size + nonce.size, ct.size)
-        return hmacSha256(macKey, input)
-    }
-
-    @Throws(GeneralSecurityException::class)
-    private fun xorCtr(encKey: ByteArray, nonce: ByteArray, data: ByteArray): ByteArray {
-        val out = ByteArray(data.size)
-        val blockInput = ByteArray(nonce.size + 4)
-        System.arraycopy(nonce, 0, blockInput, 0, nonce.size)
-        var offset = 0
-        var counter = 0
-        while (offset < data.size) {
-            blockInput[nonce.size] = ((counter ushr 24) and 0xff).toByte()
-            blockInput[nonce.size + 1] = ((counter ushr 16) and 0xff).toByte()
-            blockInput[nonce.size + 2] = ((counter ushr 8) and 0xff).toByte()
-            blockInput[nonce.size + 3] = (counter and 0xff).toByte()
-            val ks = hmacSha256(encKey, blockInput)
-            val take = min(ks.size, data.size - offset)
-            for (i in 0 until take) {
-                out[offset + i] = (data[offset + i].toInt() xor ks[i].toInt()).toByte()
-            }
-            offset += take
-            counter++
-        }
-        return out
+        val encKey = hmacSha256(key, ENC_DOMAIN.toByteArray(Charsets.UTF_8))
+        val plaintext = applyHmacCtr(encKey, nonce, ciphertext)
+        return String(plaintext, Charsets.UTF_8)
     }
 
     @JvmStatic
     @Throws(GeneralSecurityException::class)
     fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        val mac = Mac.getInstance(HMAC_ALGORITHM)
+        mac.init(SecretKeySpec(key, HMAC_ALGORITHM))
         return mac.doFinal(message)
     }
 
     @JvmStatic
     fun decodeKey(b64Url: String?): ByteArray {
-        val raw = decodeBase64Url(b64Url)
-        if (raw.size != KEY_BYTES) {
-            throw IllegalArgumentException("Expected 32-byte key")
-        }
-        return raw
+        val bytes = decodeBase64Url(b64Url)
+        require(bytes.size == KEY_BYTES) { "Expected 32-byte key" }
+        return bytes
     }
 
     @JvmStatic
@@ -263,73 +175,143 @@ object WebdavBindCrypto {
 
     @JvmStatic
     fun encodeBase64UrlNoPad(data: ByteArray?): String {
-        if (data == null) return ""
-        val sb = StringBuilder((data.size * 4 + 2) / 3)
-        var i = 0
-        while (i < data.size) {
-            val b0 = data[i++].toInt() and 0xff
-            val b1 = if (i < data.size) (data[i++].toInt() and 0xff) else -1
-            val b2 = if (i < data.size) (data[i++].toInt() and 0xff) else -1
-            sb.append(B64URL_ALPHABET[b0 ushr 2])
-            sb.append(B64URL_ALPHABET[((b0 and 0x03) shl 4) or (if (b1 >= 0) (b1 ushr 4) else 0)])
-            if (b1 >= 0) {
-                sb.append(B64URL_ALPHABET[((b1 and 0x0f) shl 2) or (if (b2 >= 0) (b2 ushr 6) else 0)])
+        if (data == null || data.isEmpty()) return ""
+        val out = StringBuilder((data.size * 4 + 2) / 3)
+        var offset = 0
+        while (offset < data.size) {
+            val b0 = data[offset++].toInt() and 0xff
+            val hasB1 = offset < data.size
+            val b1 = if (hasB1) data[offset++].toInt() and 0xff else 0
+            val hasB2 = offset < data.size
+            val b2 = if (hasB2) data[offset++].toInt() and 0xff else 0
+
+            out.append(BASE64URL_CHARS[b0 ushr 2])
+            out.append(BASE64URL_CHARS[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+            if (hasB1) {
+                out.append(BASE64URL_CHARS[((b1 and 0x0f) shl 2) or (b2 ushr 6)])
             }
-            if (b2 >= 0) {
-                sb.append(B64URL_ALPHABET[b2 and 0x3f])
+            if (hasB2) {
+                out.append(BASE64URL_CHARS[b2 and 0x3f])
             }
         }
-        return sb.toString()
+        return out.toString()
     }
 
     @JvmStatic
     fun decodeBase64Url(text: String?): ByteArray {
-        if (text == null) throw IllegalArgumentException("null base64url")
-        var s = text.trim()
-        while (s.endsWith("=")) {
-            s = s.substring(0, s.length - 1)
-        }
-        val len = s.length
-        if (len == 0) return ByteArray(0)
-        if ((len and 3) == 1) throw IllegalArgumentException("Invalid base64url length")
-        val outLen = (len * 3) / 4
-        val out = ByteArray(outLen)
-        var i = 0
-        var j = 0
-        while (i < len) {
-            val c0 = b64Val(s[i++])
-            val c1 = b64Val(s[i++])
-            val c2 = if (i < len) b64Val(s[i++]) else -1
-            val c3 = if (i < len) b64Val(s[i++]) else -1
-            out[j++] = ((c0 shl 2) or (c1 ushr 4)).toByte()
-            if (c2 >= 0) {
-                out[j++] = (((c1 and 0x0f) shl 4) or (c2 ushr 2)).toByte()
-                if (c3 >= 0) {
-                    out[j++] = (((c2 and 0x03) shl 6) or c3).toByte()
+        requireNotNull(text) { "null base64url" }
+        val clean = text.trim().trimEnd('=')
+        if (clean.isEmpty()) return ByteArray(0)
+        require((clean.length and 3) != 1) { "Invalid base64url length" }
+
+        val output = ByteArray((clean.length * 3) / 4)
+        var readIdx = 0
+        var writeIdx = 0
+        while (readIdx < clean.length) {
+            val v0 = decodeBase64Char(clean[readIdx++])
+            val v1 = decodeBase64Char(clean[readIdx++])
+            val v2 = if (readIdx < clean.length) decodeBase64Char(clean[readIdx++]) else -1
+            val v3 = if (readIdx < clean.length) decodeBase64Char(clean[readIdx++]) else -1
+
+            output[writeIdx++] = ((v0 shl 2) or (v1 ushr 4)).toByte()
+            if (v2 >= 0) {
+                output[writeIdx++] = (((v1 and 0x0f) shl 4) or (v2 ushr 2)).toByte()
+                if (v3 >= 0) {
+                    output[writeIdx++] = (((v2 and 0x03) shl 6) or v3).toByte()
                 }
             }
         }
-        return out
+        return output
     }
 
-    private fun b64Val(c: Char): Int = when (c) {
-        in 'A'..'Z' -> c - 'A'
-        in 'a'..'z' -> c - 'a' + 26
-        in '0'..'9' -> c - '0' + 52
+    private fun parseCustomSchemeBind(uriText: String): Pair<String, String>? {
+        val queryStart = uriText.indexOf('?')
+        if (queryStart < 0) return null
+        val query = uriText.substring(queryStart + 1).substringBefore('#')
+        var endpoint = ""
+        var key = ""
+        for (segment in query.split('&')) {
+            val pair = segment.split('=', limit = 2)
+            if (pair.size != 2) continue
+            when (safeUrlDecode(pair[0])) {
+                "u" -> endpoint = safeUrlDecode(pair[1]).trim()
+                "k" -> key = safeUrlDecode(pair[1]).trim()
+            }
+        }
+        return endpoint to key
+    }
+
+    private fun parseFragmentBind(uriText: String): Pair<String, String>? {
+        val hashIdx = uriText.indexOf('#')
+        if (hashIdx < 0) return null
+        val endpoint = uriText.substring(0, hashIdx).trim()
+        val fragment = uriText.substring(hashIdx + 1).trim()
+        var key = ""
+        for (segment in fragment.split('&')) {
+            val pair = segment.split('=', limit = 2)
+            if (pair.size == 2 && pair[0] == "k") {
+                key = safeUrlDecode(pair[1]).trim()
+            }
+        }
+        return endpoint to key
+    }
+
+    private fun isValidHttpEndpoint(url: String): Boolean {
+        return try {
+            val uri = URI.create(url)
+            val scheme = uri.scheme
+            val validScheme = "http".equals(scheme, ignoreCase = true) ||
+                "https".equals(scheme, ignoreCase = true)
+            validScheme && !uri.host.isNullOrBlank()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Throws(GeneralSecurityException::class)
+    private fun computeEnvelopeMac(macKey: ByteArray, nonce: ByteArray, ciphertext: ByteArray): ByteArray {
+        val prefix = MAC_PREFIX.toByteArray(Charsets.UTF_8)
+        val macInput = ByteArray(prefix.size + nonce.size + ciphertext.size)
+        System.arraycopy(prefix, 0, macInput, 0, prefix.size)
+        System.arraycopy(nonce, 0, macInput, prefix.size, nonce.size)
+        System.arraycopy(ciphertext, 0, macInput, prefix.size + nonce.size, ciphertext.size)
+        return hmacSha256(macKey, macInput)
+    }
+
+    @Throws(GeneralSecurityException::class)
+    private fun applyHmacCtr(encKey: ByteArray, nonce: ByteArray, input: ByteArray): ByteArray {
+        val output = ByteArray(input.size)
+        val counterBlock = ByteArray(nonce.size + 4)
+        System.arraycopy(nonce, 0, counterBlock, 0, nonce.size)
+
+        var pos = 0
+        var blockIndex = 0
+        while (pos < input.size) {
+            counterBlock[nonce.size] = ((blockIndex ushr 24) and 0xff).toByte()
+            counterBlock[nonce.size + 1] = ((blockIndex ushr 16) and 0xff).toByte()
+            counterBlock[nonce.size + 2] = ((blockIndex ushr 8) and 0xff).toByte()
+            counterBlock[nonce.size + 3] = (blockIndex and 0xff).toByte()
+
+            val keystream = hmacSha256(encKey, counterBlock)
+            val chunk = min(keystream.size, input.size - pos)
+            for (i in 0 until chunk) {
+                output[pos + i] = (input[pos + i].toInt() xor keystream[i].toInt()).toByte()
+            }
+            pos += chunk
+            blockIndex++
+        }
+        return output
+    }
+
+    private fun decodeBase64Char(ch: Char): Int = when (ch) {
+        in 'A'..'Z' -> ch - 'A'
+        in 'a'..'z' -> ch - 'a' + 26
+        in '0'..'9' -> ch - '0' + 52
         '-', '+' -> 62
         '_', '/' -> 63
-        else -> throw IllegalArgumentException("Invalid base64url char: $c")
+        else -> throw IllegalArgumentException("Invalid base64url char: $ch")
     }
 
-    private fun urlDecode(s: String): String = try {
-        URLDecoder.decode(s, "UTF-8")
-    } catch (_: UnsupportedEncodingException) {
-        s
-    }
-
-    private fun utf8(s: String): ByteArray = try {
-        s.toByteArray(charset("UTF-8"))
-    } catch (impossible: UnsupportedEncodingException) {
-        throw IllegalStateException(impossible)
-    }
+    private fun safeUrlDecode(value: String): String =
+        runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
 }

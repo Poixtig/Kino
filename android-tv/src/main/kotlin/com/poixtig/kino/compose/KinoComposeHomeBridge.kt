@@ -17,6 +17,8 @@ import com.poixtig.kino.HomeScreen
 internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     val stateController: KinoHomeStateController = KinoHomeStateController(host)
     private var composeView: ComposeView? = null
+    private var syncBatchDepth: Int = 0
+    private var syncPendingInBatch: Boolean = false
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -67,8 +69,27 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
         }
     }
 
+    fun runBatchedSync(block: () -> Unit) {
+        syncBatchDepth++
+        try {
+            block()
+        } finally {
+            syncBatchDepth--
+            if (syncBatchDepth == 0 && syncPendingInBatch) {
+                syncPendingInBatch = false
+                if (composeView != null) {
+                    stateController.refreshState()
+                }
+            }
+        }
+    }
+
     fun sync() {
         if (composeView == null) return
+        if (syncBatchDepth > 0) {
+            syncPendingInBatch = true
+            return
+        }
         stateController.refreshState()
     }
 

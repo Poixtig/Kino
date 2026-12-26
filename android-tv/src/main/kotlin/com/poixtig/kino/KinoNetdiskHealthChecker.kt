@@ -31,25 +31,35 @@ object KinoNetdiskHealthChecker {
     @JvmStatic
     fun probeAll(ctx: Context): List<DriveReport> {
         val vault = NetdiskCookieSync.readVaultMap(ctx)
-        val pool = com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-netdisk-probe", 3, 10L)
+        val pool = com.poixtig.kino.core.KinoExecutors.racePool()
+        val futures = listOf(
+            pool.submit(Callable { probeQuark(vault["quark"].orEmpty()) }),
+            pool.submit(Callable { probeUc(vault["uc"].orEmpty(), NetdiskResolveCache.isUcDualChannelAvailable(vault)) }),
+            pool.submit(Callable { probeBaidu(vault["baidu"].orEmpty()) }),
+        )
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(8L)
         return try {
-            val tasks = listOf(
-                Callable { probeQuark(vault["quark"].orEmpty()) },
-                Callable { probeUc(vault["uc"].orEmpty(), NetdiskResolveCache.isUcDualChannelAvailable(vault)) },
-                Callable { probeBaidu(vault["baidu"].orEmpty()) },
-            )
-            val futures = pool.invokeAll(tasks, 8, TimeUnit.SECONDS)
             listOf("quark", "uc", "baidu").mapIndexed { idx, key ->
                 try {
                     val f = futures[idx]
-                    if (f.isDone && !f.isCancelled) f.get()
-                    else DriveReport(key, labelFor(key), !vault[key].isNullOrBlank(), false, "超时", -1L, "节点响应超时（>8s）")
+                    val remNs = deadlineNs - System.nanoTime()
+                    if (remNs > 0L) {
+                        f.get(remNs, TimeUnit.NANOSECONDS)
+                    } else if (f.isDone && !f.isCancelled) {
+                        f.get(1L, TimeUnit.MILLISECONDS)
+                    } else {
+                        DriveReport(key, labelFor(key), !vault[key].isNullOrBlank(), false, "超时", -1L, "节点响应超时（>8s）")
+                    }
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    DriveReport(key, labelFor(key), !vault[key].isNullOrBlank(), false, "超时", -1L, "节点响应超时（>8s）")
                 } catch (_: Throwable) {
                     DriveReport(key, labelFor(key), !vault[key].isNullOrBlank(), false, "异常", -1L, "检测失败，请检查网络")
                 }
             }
         } finally {
-            pool.shutdownNow()
+            for (f in futures) {
+                f.cancel(true)
+            }
         }
     }
 

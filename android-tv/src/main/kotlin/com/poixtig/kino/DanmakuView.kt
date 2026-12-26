@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -15,31 +15,28 @@ import com.poixtig.kino.DanmuSegmentCache.FramePacingMonitor
 import com.poixtig.kino.DanmuSegmentCache.LayoutEngine
 import com.poixtig.kino.DanmuSegmentCache.SmoothClock
 import com.poixtig.kino.DanmuSegmentCache.TextWidthMeasurer
+import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoHttpClient
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
-import com.poixtig.kino.core.KinoHttpClient
-import java.io.ByteArrayInputStream
 import java.net.URL
 import java.net.URLDecoder
 import java.util.ArrayList
 import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /**
- * Bounded danmu overlay supporting both legacy full-episode [DanmakuData] loading and segmented
- * [DanmuSegmentCache] playback with collision-free linear kinematics lane allocation and Android TV
- * P90 adaptive row degradation. Zero allocations on [onDraw].
+ * Android TV danmaku overlay supporting both full-episode payloads and segmented [DanmuSegmentCache]
+ * playback with collision-free lane scheduling, adaptive frame pacing, and zero allocations in [onDraw].
  */
 internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     View(context), AutoCloseable {
@@ -61,11 +58,13 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     }
 
     companion object {
-        private val DANMAKU_TYPEFACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        private const val MIN_BOTTOM_SAFE_INSET_DP: Float = 44f
+        private const val MIN_BOTTOM_SAFE_INSET_DP = 44f
+        private const val MAX_REDIRECT_HOPS = 5
+        private const val MAX_PAYLOAD_BYTES = 16 * 1024 * 1024
+        private val FALLBACK_TYPEFACE: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
-        private fun createLoaderExecutor(): ExecutorService =
-            com.poixtig.kino.core.KinoExecutors.newBoundedPool("danmaku-loader", 1, 15L)
+        private fun newLoaderPool(): ExecutorService =
+            KinoExecutors.newBoundedPool("danmaku-loader", 1, 15L)
 
         @JvmStatic
         @Throws(IOException::class)
@@ -76,27 +75,20 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         fun sanitizeDanmakuHeaders(
             danmakuUrl: String?,
             videoUrl: String?,
-            videoHeaders: Map<String, String>?
+            videoHeaders: Map<String, String>?,
         ): Map<String, String> =
-            KinoDanmakuNetAndHeaderSupport.sanitizeDanmakuHeaders(
-                danmakuUrl,
-                videoUrl,
-                videoHeaders
-            )
+            KinoDanmakuNetAndHeaderSupport.sanitizeDanmakuHeaders(danmakuUrl, videoUrl, videoHeaders)
 
         @JvmStatic
         fun encodeDanmakuUrl(raw: String?): String = LocalProxy.encodeDanmakuUrl(raw)
 
-        private fun describeUrlForLog(url: String?): String =
-            KinoDanmakuNetAndHeaderSupport.describeUrlForLog(url)
-
-        private fun localDanmakuRoots(context: Context): List<File> {
-            val roots = ArrayList<File>(6)
-            for (base in listOfNotNull(context.cacheDir, context.filesDir, context.externalCacheDir)) {
-                roots.add(File(base, "danmaku"))
-                roots.add(File(base, "danmu"))
+        private fun allowedLocalRoots(context: Context): List<File> {
+            val out = ArrayList<File>(6)
+            for (dir in listOfNotNull(context.cacheDir, context.filesDir, context.externalCacheDir)) {
+                out.add(File(dir, "danmaku"))
+                out.add(File(dir, "danmu"))
             }
-            return roots
+            return out
         }
 
         @JvmStatic
@@ -109,183 +101,144 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         fun fetchDanmaku(
             candidate: String?,
             headers: Map<String, String>?,
-            allowedRoots: Collection<File>
+            allowedRoots: Collection<File>,
         ): String {
-            var input = candidate?.trim() ?: ""
-            if (input.startsWith("[") || input.startsWith("{")) {
+            var target = candidate?.trim() ?: ""
+            if (target.startsWith("[") || target.startsWith("{")) {
                 try {
-                    val wrapper = JSONObject().put("danmaku", input)
-                    input = MediaOptions.extractDanmakuUrl(wrapper)
+                    target = MediaOptions.extractDanmakuUrl(JSONObject().put("danmaku", target))
                 } catch (_: Exception) {
                 }
             }
-            // Support local XML/JSON danmaku files strictly under app-owned danmaku directories.
-            if (input.startsWith("file://") || input.startsWith("/")) {
-                if (allowedRoots.isEmpty()) {
-                    throw IOException("本地弹幕路径未授权")
-                }
-                val filePath =
-                    if (input.startsWith("file://")) {
-                        URLDecoder.decode(input.substring(7), "UTF-8")
-                    } else {
-                        input
-                    }
-                if (filePath.indexOf('\u0000') >= 0) {
-                    throw IOException("非法本地弹幕路径")
-                }
-                val file = File(filePath).canonicalFile
-                val allowed = allowedRoots.any { root ->
-                    val prefix = root.canonicalFile.path.trimEnd(File.separatorChar) + File.separator
-                    file.path.startsWith(prefix)
-                }
-                if (!allowed) {
-                    throw IOException("本地弹幕路径超出允许目录")
-                }
-                if (!file.isFile || !file.canRead()) {
-                    throw IOException("本地弹幕文件不可读: ${file.name}")
-                }
-                FileInputStream(file).use { fis ->
-                    return decodeResponseStream(fis, "")
-                }
+            if (target.startsWith("file://") || target.startsWith("/")) {
+                return readAuthorizedLocalFile(target, allowedRoots)
             }
-            val address = LocalProxy.rewrite(input)
-            if (!Cms.isHttp(address)) {
+            val rewritten = LocalProxy.rewrite(target)
+            if (!Cms.isHttp(rewritten)) {
                 throw IOException("来源没有提供有效弹幕地址")
             }
-            val encodedAddress = encodeDanmakuUrl(address)
-            var body = fetchDanmakuOnce(encodedAddress, headers, true)
-            if (body.isNullOrBlank()) {
-                // Retry once cleanly with identity encoding and empty headers after brief wait
-                // (handles async plugin cache warm-up and servers sensitive to gzip/extra headers).
+            val encoded = encodeDanmakuUrl(rewritten)
+            var payload = downloadHttpDanmaku(encoded, headers, allowCompressed = true)
+            if (payload.isNullOrBlank()) {
                 try {
-                    Thread.sleep(650)
+                    Thread.sleep(650L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
-                body = fetchDanmakuOnce(encodedAddress, Collections.emptyMap(), false)
+                payload = downloadHttpDanmaku(encoded, Collections.emptyMap(), allowCompressed = false)
             }
-            return body ?: ""
+            return payload ?: ""
+        }
+
+        @Throws(IOException::class)
+        private fun readAuthorizedLocalFile(rawPath: String, allowedRoots: Collection<File>): String {
+            if (allowedRoots.isEmpty()) throw IOException("本地弹幕路径未授权")
+            val decodedPath = if (rawPath.startsWith("file://")) {
+                URLDecoder.decode(rawPath.substring(7), "UTF-8")
+            } else {
+                rawPath
+            }
+            if (decodedPath.indexOf('\u0000') >= 0) throw IOException("非法本地弹幕路径")
+            val canonicalTarget = File(decodedPath).canonicalFile
+            val withinRoot = allowedRoots.any { root ->
+                val prefix = root.canonicalFile.path.trimEnd(File.separatorChar) + File.separator
+                canonicalTarget.path.startsWith(prefix)
+            }
+            if (!withinRoot) throw IOException("本地弹幕路径超出允许目录")
+            if (!canonicalTarget.isFile || !canonicalTarget.canRead()) {
+                throw IOException("本地弹幕文件不可读: ${canonicalTarget.name}")
+            }
+            return FileInputStream(canonicalTarget).use { decodeResponseStream(it, "") }
         }
 
         @Throws(Exception::class)
-        private fun fetchDanmakuOnce(
+        private fun downloadHttpDanmaku(
             address: String,
             headers: Map<String, String>?,
-            allowCompressed: Boolean
+            allowCompressed: Boolean,
         ): String? {
-            var reqHeaders =
-                ProxyAddress.requestHeaders(address, headers ?: Collections.emptyMap())
+            var activeHeaders = ProxyAddress.requestHeaders(address, headers ?: Collections.emptyMap())
             var currentUrl = URL(Cms.normalizeHttp(address))
-            val redirectCookies = LinkedHashMap<String, Cms.RedirectCookie>()
+            val cookieJar = LinkedHashMap<String, Cms.RedirectCookie>()
 
-            for (redirect in 0 until 5) {
-                val isLoopback = LocalProxy.loopbackHost(currentUrl.host)
-                val outHeaders = LinkedHashMap<String, String>()
-                outHeaders["User-Agent"] = Cms.USER_AGENT
-                outHeaders["Accept"] = "*/*"
-                outHeaders["Accept-Encoding"] =
-                    if (allowCompressed) "gzip, deflate" else "identity"
-                for ((k, v) in reqHeaders) {
-                    if (k == null) continue
-                    if (isLoopback &&
-                        ("Origin".equals(k, ignoreCase = true) ||
-                            "Host".equals(k, ignoreCase = true))
-                    ) {
-                        continue
-                    }
-                    outHeaders[k] = v
+            for (hop in 0 until MAX_REDIRECT_HOPS) {
+                val loopback = LocalProxy.loopbackHost(currentUrl.host)
+                val reqHeaders = LinkedHashMap<String, String>()
+                reqHeaders["User-Agent"] = Cms.USER_AGENT
+                reqHeaders["Accept"] = "*/*"
+                reqHeaders["Accept-Encoding"] = if (allowCompressed) "gzip, deflate" else "identity"
+                for ((key, value) in activeHeaders) {
+                    if (key == null) continue
+                    if (loopback && (key.equals("Origin", true) || key.equals("Host", true))) continue
+                    reqHeaders[key] = value
                 }
+
                 val resp = KinoHttpClient.get(
                     url = currentUrl.toString(),
-                    headers = outHeaders,
-                    connectMs = 12000,
-                    readMs = 25000,
-                    maxBytes = 16 * 1024 * 1024,
+                    headers = reqHeaders,
+                    connectMs = 12_000,
+                    readMs = 25_000,
+                    maxBytes = MAX_PAYLOAD_BYTES,
                     followRedirects = false,
                     includeErrorBody = false,
                 )
-                val status = resp.code
 
-                // Track Set-Cookie headers
-                val setCookies = resp.headers("Set-Cookie")
-                val newCookies = Cms.parseSetCookies(setCookies.ifEmpty { null }, currentUrl)
-                for (cookie in newCookies) {
-                    redirectCookies[
-                        "${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"
-                    ] = cookie
+                val parsedCookies = Cms.parseSetCookies(resp.headers("Set-Cookie").ifEmpty { null }, currentUrl)
+                for (cookie in parsedCookies) {
+                    cookieJar["${cookie.domain}|${cookie.hostOnly}|${cookie.path}|${cookie.name}"] = cookie
                 }
 
-                if (status == 301 ||
-                    status == 302 ||
-                    status == 303 ||
-                    status == 307 ||
-                    status == 308
-                ) {
-                    val loc = resp.location
-                    if (loc.isBlank()) {
-                        throw IOException("弹幕重定向缺少地址")
+                val code = resp.code
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    val location = resp.location.trim()
+                    if (location.isEmpty()) throw IOException("弹幕重定向缺少地址")
+                    val nextUrl = URL(currentUrl, encodeDanmakuUrl(location))
+                    if (!Cms.isHttp(nextUrl.toString())) {
+                        throw IOException("不支持此弹幕重定向协议: ${nextUrl.protocol}")
                     }
-                    val targetUrl = URL(currentUrl, encodeDanmakuUrl(loc.trim()))
-                    if (!Cms.isHttp(targetUrl.toString())) {
-                        throw IOException("不支持此弹幕重定向协议: ${targetUrl.protocol}")
-                    }
-                    if (targetUrl.userInfo != null) {
+                    if (nextUrl.userInfo != null) {
                         throw IOException("弹幕重定向不能注入登录凭据")
                     }
-                    reqHeaders =
-                        Cms.inheritedHeaders(
-                            currentUrl.toString(),
-                            targetUrl.toString(),
-                            reqHeaders
-                        )
-                    Cms.mergeRedirectCookies(reqHeaders, redirectCookies.values, targetUrl)
-                    currentUrl = targetUrl
+                    activeHeaders = Cms.inheritedHeaders(currentUrl.toString(), nextUrl.toString(), activeHeaders)
+                    Cms.mergeRedirectCookies(activeHeaders, cookieJar.values, nextUrl)
+                    currentUrl = nextUrl
                     continue
                 }
 
-                if (status == 429) {
-                    val retryAfterMs =
-                        DandanplayProvider.parseRetryAfterMs(
-                            resp.header("Retry-After")
-                        )
-                    throw DanmuProvider.HttpStatusException(
-                        429,
-                        "弹幕请求被限流 (HTTP 429)",
-                        retryAfterMs
-                    )
+                if (code == 429) {
+                    val retryAfterMs = DandanplayProvider.parseRetryAfterMs(resp.header("Retry-After"))
+                    throw DanmuProvider.HttpStatusException(429, "弹幕请求被限流 (HTTP 429)", retryAfterMs)
                 }
-                if (status !in 200..299) {
-                    throw DanmuProvider.HttpStatusException(status, "弹幕服务器返回 HTTP $status")
+                if (code !in 200..299) {
+                    throw DanmuProvider.HttpStatusException(code, "弹幕服务器返回 HTTP $code")
                 }
 
                 val encoding = resp.header("Content-Encoding")
                 val contentType = resp.header("Content-Type")
-                ByteArrayInputStream(resp.body).use { input ->
-                    val text = decodeResponseStream(input, encoding)
-                    if (text.isNullOrBlank()) {
-                        AppLog.w(
-                            "DanmakuView",
-                            "Empty danmaku body from ${describeUrlForLog(currentUrl.toString())} status=$status ct=$contentType enc=$encoding",
-                            null
-                        )
+                return ByteArrayInputStream(resp.body).use { stream ->
+                    val decoded = decodeResponseStream(stream, encoding)
+                    if (decoded.isBlank()) {
+                        val safeUrl = KinoDanmakuNetAndHeaderSupport.describeUrlForLog(currentUrl.toString())
+                        AppLog.w("DanmakuView", "Empty danmaku body from $safeUrl status=$code ct=$contentType enc=$encoding", null)
                     }
-                    return text
+                    decoded
                 }
             }
             throw IOException("弹幕重定向次数过多")
         }
 
-        private fun convertLegacyComments(values: List<Comment>?): List<DanmuItem> =
+        private fun convertLegacy(values: List<Comment>?): List<DanmuItem> =
             KinoDanmakuNetAndHeaderSupport.convertLegacyComments(values)
     }
 
     @JvmField val paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     @JvmField val strokePaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
-    @JvmField val loader: ExecutorService = createLoaderExecutor()
+    @JvmField val loader: ExecutorService = newLoaderPool()
 
     @JvmField val layoutEngine: LayoutEngine = LayoutEngine()
     @JvmField val tvPacingMonitor: FramePacingMonitor = FramePacingMonitor()
     @JvmField val smoothClock: SmoothClock = SmoothClock()
+
     private val frameItems = ArrayList<DanmuItem>(128)
     private val widthMeasurer = TextWidthMeasurer { text ->
         if (text == null) 0f else paint.measureText(text)
@@ -313,15 +266,17 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     @JvmField var configuredMaxRows: Int = 14
     @JvmField var subtitleBottomClearanceDp: Float = MIN_BOTTOM_SAFE_INSET_DP
 
-    private var lastDrawNanos: Long = 0L
+    private var lastFrameNanos: Long = 0L
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        val cinemaTf = KinoSubtitleTypeface.get(context)
-        paint.typeface = cinemaTf
-        paint.setShadowLayer(2.4f * resources.displayMetrics.density, 0f, 1.0f * resources.displayMetrics.density, 0x88000000.toInt())
+        val tf = KinoSubtitleTypeface.get(context) ?: FALLBACK_TYPEFACE
+        val density = resources.displayMetrics.density
+        paint.typeface = tf
         paint.style = Paint.Style.FILL
-        strokePaint.typeface = cinemaTf
+        paint.setShadowLayer(2.4f * density, 0f, 1.0f * density, 0x88000000.toInt())
+
+        strokePaint.typeface = tf
         strokePaint.style = Paint.Style.STROKE
         strokePaint.strokeJoin = Paint.Join.ROUND
         strokePaint.strokeCap = Paint.Cap.ROUND
@@ -331,17 +286,17 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     fun enabled(value: Boolean) {
         enabled = value
         visibility = if (value) VISIBLE else GONE
-        if (!value) {
-            lastDrawNanos = 0L
-        } else {
+        if (value) {
             invalidate()
+        } else {
+            lastFrameNanos = 0L
         }
     }
 
     fun setTvMode(isTv: Boolean) {
         tvMode = isTv
         if (isTv) {
-            configuredMaxRows = max(2, min(8, configuredMaxRows))
+            configuredMaxRows = configuredMaxRows.coerceIn(2, 8)
             tvPacingMonitor.setCeilingRows(configuredMaxRows)
         }
         layoutEngine.reset()
@@ -349,20 +304,15 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     }
 
     fun setPlaySpeed(speed: Float) {
-        playSpeed = max(0.5f, min(2.0f, speed))
-        smoothClock.setPlaySpeed(
-            playSpeed,
-            clock.position(),
-            clock.playing(),
-            SystemClock.elapsedRealtime()
-        )
+        playSpeed = speed.coerceIn(0.5f, 2.0f)
+        smoothClock.setPlaySpeed(playSpeed, clock.position(), clock.playing(), SystemClock.elapsedRealtime())
     }
 
     fun setTimeOffsetMs(offsetMs: Long) {
-        timeOffsetMs = max(-30000L, min(30000L, offsetMs))
-        segmentCache?.let {
-            it.setTimeOffsetMs(timeOffsetMs)
-            it.onPlaybackTick(clock.position().toLong(), clock.playing())
+        timeOffsetMs = offsetMs.coerceIn(-30_000L, 30_000L)
+        segmentCache?.let { cache ->
+            cache.setTimeOffsetMs(timeOffsetMs)
+            cache.onPlaybackTick(clock.position().toLong(), clock.playing())
         }
         layoutEngine.reset()
         invalidate()
@@ -374,13 +324,13 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         invalidate()
     }
 
-    private fun rebuildFilteredLegacyItems() {
+    private fun refreshFilteredLegacy() {
         filteredLegacyItems = DanmuSegmentCache.filterItems(legacyItems, blockFilter)
     }
 
     fun setLegacyItems(items: List<DanmuItem>?) {
         legacyItems = items ?: Collections.emptyList()
-        rebuildFilteredLegacyItems()
+        refreshFilteredLegacy()
         layoutEngine.reset()
     }
 
@@ -390,10 +340,10 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         val next = filter ?: BlockFilter.EMPTY
         val changed = !blockFilter.sameRules(next)
         blockFilter = next
-        segmentCache?.setBlockFilter(blockFilter)
+        segmentCache?.setBlockFilter(next)
         if (changed) {
-            rebuildFilteredLegacyItems()
-            layoutEngine.onBlockFilterChanged(blockFilter)
+            refreshFilteredLegacy()
+            layoutEngine.onBlockFilterChanged(next)
         }
         invalidate()
     }
@@ -411,26 +361,20 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         showTop = config.showTop
         showBottom = config.showBottom
         configuredMaxRows = config.maxRows
-        if (tvMode) {
-            tvPacingMonitor.setCeilingRows(configuredMaxRows)
-        }
+        if (tvMode) tvPacingMonitor.setCeilingRows(configuredMaxRows)
+
         val nextFilter = config.createBlockFilter()
         val filterChanged = !blockFilter.sameRules(nextFilter)
         blockFilter = nextFilter
-        segmentCache?.let {
-            it.setTimeOffsetMs(timeOffsetMs)
-            it.setBlockFilter(blockFilter)
-            if (offsetChanged) {
-                it.onPlaybackTick(clock.position().toLong(), clock.playing())
-            }
+        segmentCache?.let { cache ->
+            cache.setTimeOffsetMs(timeOffsetMs)
+            cache.setBlockFilter(nextFilter)
+            if (offsetChanged) cache.onPlaybackTick(clock.position().toLong(), clock.playing())
         }
-        if (filterChanged) {
-            rebuildFilteredLegacyItems()
-        }
-        if (offsetChanged) {
-            layoutEngine.reset()
-        } else if (filterChanged) {
-            layoutEngine.onBlockFilterChanged(blockFilter)
+        if (filterChanged) refreshFilteredLegacy()
+        when {
+            offsetChanged -> layoutEngine.reset()
+            filterChanged -> layoutEngine.onBlockFilterChanged(nextFilter)
         }
         enabled(config.enabled)
     }
@@ -449,6 +393,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         filteredLegacyItems = Collections.emptyList()
         frameItems.clear()
         layoutEngine.reset()
+
         if (cache != null) {
             cache.setTimeOffsetMs(timeOffsetMs)
             cache.setBlockFilter(blockFilter)
@@ -469,38 +414,29 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
                     override fun onError(message: String?) {
                         if (closed || segmentCache !== cache) return
                         val err = cache.getLastError()
-                        val fi = DanmuProvider.FailureInfo.classify(err)
-                        val stage =
-                            if (cache.getCurrentSession() == null) "open_session" else "fetch_window"
+                        val failure = DanmuProvider.FailureInfo.classify(err)
+                        val stage = if (cache.getCurrentSession() == null) "open_session" else "fetch_window"
                         AppLog.w(
                             "DanmakuView",
-                            DanmuProvider.FailureInfo.sanitizedDiagnostic(
-                                stage,
-                                fi.httpStatus,
-                                "seg",
-                                0
-                            ),
-                            null
+                            DanmuProvider.FailureInfo.sanitizedDiagnostic(stage, failure.httpStatus, "seg", 0),
+                            null,
                         )
                         hostListener?.onError(stage, err, message)
                     }
-                }
+                },
             )
             invalidate()
         }
     }
 
     fun detachSegmentCache() {
-        segmentCache?.let {
-            it.setListener(null)
-            segmentCache = null
-        }
+        segmentCache?.setListener(null)
+        segmentCache = null
         layoutEngine.reset()
     }
 
-    /** Immediately invalidates in-flight loads and wipes all displayed danmu text. */
     fun clearAll() {
-        request++
+        request += 1
         detachSegmentCache()
         comments = Collections.emptyList()
         legacyItems = Collections.emptyList()
@@ -531,50 +467,22 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         try {
             loader.execute {
                 try {
-                    val body = fetchDanmaku(url, headers, localDanmakuRoots(context))
-                    val values = DanmakuData.parse(body)
-                    val filterSnap = blockFilter
-                    val converted = convertLegacyComments(values)
-                    val prefiltered = DanmuSegmentCache.filterItems(converted, filterSnap)
-                    post {
-                        if (!closed && ticket == request) {
-                            detachSegmentCache()
-                            comments = values
-                            legacyItems = converted
-                            filteredLegacyItems =
-                                if (blockFilter.sameRules(filterSnap)) {
-                                    prefiltered
-                                } else {
-                                    DanmuSegmentCache.filterItems(converted, blockFilter)
-                                }
-                            layoutEngine.reset()
-                            listener.loaded(values.size)
-                            invalidate()
-                        }
-                    }
-                } catch (error: Exception) {
-                    val fi = DanmuProvider.FailureInfo.classify(error)
+                    val rawBody = fetchDanmaku(url, headers, allowedLocalRoots(context))
+                    dispatchParsedComments(ticket, rawBody, listener)
+                } catch (err: Exception) {
+                    val failure = DanmuProvider.FailureInfo.classify(err)
                     AppLog.w(
                         "DanmakuView",
-                        DanmuProvider.FailureInfo.sanitizedDiagnostic(
-                            "direct_load",
-                            fi.httpStatus,
-                            "t$ticket",
-                            0
-                        ),
-                        null
+                        DanmuProvider.FailureInfo.sanitizedDiagnostic("direct_load", failure.httpStatus, "t$ticket", 0),
+                        null,
                     )
-                    val errMsg =
-                        if (fi.httpStatus > 0) fi.shortReason else "弹幕暂时不可用，可导入本地 XML / JSON 文件。"
+                    val userMessage = if (failure.httpStatus > 0) failure.shortReason else "弹幕暂时不可用，可导入本地 XML / JSON 文件。"
                     post {
-                        if (!closed && ticket == request) {
-                            listener.error(errMsg)
-                        }
+                        if (!closed && ticket == request) listener.error(userMessage)
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            // View was closed concurrently during teardown.
         }
     }
 
@@ -584,26 +492,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         try {
             loader.execute {
                 try {
-                    val values = DanmakuData.parse(text)
-                    val filterSnap = blockFilter
-                    val converted = convertLegacyComments(values)
-                    val prefiltered = DanmuSegmentCache.filterItems(converted, filterSnap)
-                    post {
-                        if (!closed && ticket == request) {
-                            detachSegmentCache()
-                            comments = values
-                            legacyItems = converted
-                            filteredLegacyItems =
-                                if (blockFilter.sameRules(filterSnap)) {
-                                    prefiltered
-                                } else {
-                                    DanmuSegmentCache.filterItems(converted, blockFilter)
-                                }
-                            layoutEngine.reset()
-                            listener.loaded(values.size)
-                            invalidate()
-                        }
-                    }
+                    dispatchParsedComments(ticket, text, listener)
                 } catch (_: Exception) {
                     post {
                         if (!closed && ticket == request) listener.error("无法识别弹幕文件。")
@@ -611,32 +500,48 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
                 }
             }
         } catch (_: RejectedExecutionException) {
-            // View was closed concurrently during teardown.
         }
     }
 
-    private fun smoothNow(): Long =
-        smoothClock.sample(
-            clock.position(),
-            clock.playing(),
-            SystemClock.elapsedRealtime()
-        )
+    private fun dispatchParsedComments(ticket: Int, rawText: String?, listener: Listener) {
+        val parsed = DanmakuData.parse(rawText)
+        val filterSnapshot = blockFilter
+        val converted = convertLegacy(parsed)
+        val prefiltered = DanmuSegmentCache.filterItems(converted, filterSnapshot)
+        post {
+            if (closed || ticket != request) return@post
+            detachSegmentCache()
+            comments = parsed
+            legacyItems = converted
+            filteredLegacyItems = if (blockFilter.sameRules(filterSnapshot)) {
+                prefiltered
+            } else {
+                DanmuSegmentCache.filterItems(converted, blockFilter)
+            }
+            layoutEngine.reset()
+            listener.loaded(parsed.size)
+            invalidate()
+        }
+    }
+
+    private fun sampleNowMs(): Long =
+        smoothClock.sample(clock.position(), clock.playing(), SystemClock.elapsedRealtime())
 
     fun populateLegacyFrameItems(effectiveMs: Long) {
         frameItems.clear()
-        if (effectiveMs < 0L || filteredLegacyItems.isEmpty()) return
-        val minTimeMs = effectiveMs - DanmuSegmentCache.MAX_COMMENT_LIFETIME_MS
+        val source = filteredLegacyItems
+        if (effectiveMs < 0L || source.isEmpty()) return
+        val windowStartMs = effectiveMs - DanmuSegmentCache.MAX_COMMENT_LIFETIME_MS
         var lo = 0
-        var hi = filteredLegacyItems.size
+        var hi = source.size
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
-            if (filteredLegacyItems[mid].timeMs < minTimeMs) lo = mid + 1 else hi = mid
+            if (source[mid].timeMs < windowStartMs) lo = mid + 1 else hi = mid
         }
-        for (i in lo until filteredLegacyItems.size) {
-            val item = filteredLegacyItems[i]
+        for (i in lo until source.size) {
+            val item = source[i]
             if (item.timeMs > effectiveMs) break
-            if (item.timeMs < minTimeMs) continue
-            frameItems.add(item)
+            if (item.timeMs >= windowStartMs) frameItems.add(item)
         }
     }
 
@@ -647,99 +552,94 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         val playing = clock.playing()
         if (tvMode && playing) {
             val nowNanos = SystemClock.elapsedRealtimeNanos()
-            if (lastDrawNanos > 0L) {
-                val dtMs = (nowNanos - lastDrawNanos) / 1_000_000.0
-                tvPacingMonitor.recordFrameIntervalMs(dtMs)
+            if (lastFrameNanos > 0L) {
+                tvPacingMonitor.recordFrameIntervalMs((nowNanos - lastFrameNanos) / 1_000_000.0)
             }
-            lastDrawNanos = nowNanos
+            lastFrameNanos = nowNanos
         } else {
-            lastDrawNanos = 0L
+            lastFrameNanos = 0L
         }
 
-        val rawNow = smoothNow()
-        val cache = segmentCache
-        if (cache != null) {
-            cache.onPlaybackTick(rawNow, playing)
-            cache.fillVisibleWindowSnapshot(rawNow, frameItems)
+        val rawNow = sampleNowMs()
+        val activeCache = segmentCache
+        val effectiveMs: Long
+        if (activeCache != null) {
+            activeCache.onPlaybackTick(rawNow, playing)
+            activeCache.fillVisibleWindowSnapshot(rawNow, frameItems)
+            effectiveMs = DanmuSegmentCache.computeEffectiveMs(rawNow, activeCache.getTimeOffsetMs())
         } else {
             if (legacyItems.isEmpty()) return
-            populateLegacyFrameItems(DanmuSegmentCache.computeEffectiveMs(rawNow, timeOffsetMs))
+            effectiveMs = DanmuSegmentCache.computeEffectiveMs(rawNow, timeOffsetMs)
+            populateLegacyFrameItems(effectiveMs)
         }
 
-        val effectiveMs =
-            if (cache != null) {
-                DanmuSegmentCache.computeEffectiveMs(rawNow, cache.getTimeOffsetMs())
-            } else {
-                DanmuSegmentCache.computeEffectiveMs(rawNow, timeOffsetMs)
-            }
         if (effectiveMs < 0L) {
             if (playing) postInvalidateOnAnimation()
             return
         }
 
-        val viewW = width
-        val viewH = height
-        if (viewW <= 0 || viewH <= 0) return
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0) return
 
-        val dm = resources.displayMetrics
-        val density = dm.density
-        val scaledDensity = dm.scaledDensity
-        val pxSize = textSize * if (scaledDensity > 0f) scaledDensity else density
-        paint.textSize = pxSize
-        strokePaint.textSize = pxSize
+        val metrics = resources.displayMetrics
+        val density = metrics.density
+        val fontScale = if (metrics.scaledDensity > 0f) metrics.scaledDensity else density
+        val textPx = textSize * fontScale
+        paint.textSize = textPx
+        strokePaint.textSize = textPx
         strokePaint.strokeWidth = max(1.1f, 1.05f * density)
 
-        val alpha = max(0, min(255, (opacity * 255f).roundToInt()))
+        val alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
         strokePaint.alpha = min(255, (alpha * 0.72f).roundToInt())
 
-        val rowCap = configuredMaxRows
-        val itemCap = if (tvMode) tvPacingMonitor.getEffectiveMaxItems() else 120
-        val scrollDurationMs = LayoutEngine.computeScrollDurationMs(tvMode, speedMultiplier)
-        val bottomSafeInsetPx = max(MIN_BOTTOM_SAFE_INSET_DP, subtitleBottomClearanceDp) * density
+        val maxItems = if (tvMode) tvPacingMonitor.getEffectiveMaxItems() else 120
+        val scrollMs = LayoutEngine.computeScrollDurationMs(tvMode, speedMultiplier)
+        val bottomInsetPx = max(MIN_BOTTOM_SAFE_INSET_DP, subtitleBottomClearanceDp) * density
 
         layoutEngine.step(
             effectiveMs,
             frameItems,
-            viewW,
-            viewH,
-            pxSize,
+            w,
+            h,
+            textPx,
             paddingTop.toFloat(),
-            bottomSafeInsetPx,
+            bottomInsetPx,
             area,
-            rowCap,
-            itemCap,
-            scrollDurationMs,
+            configuredMaxRows,
+            maxItems,
+            scrollMs,
             showScroll,
             showTop,
             showBottom,
-            widthMeasurer
+            widthMeasurer,
         )
 
         val slots = layoutEngine.getSlots()
         for (i in slots.indices) {
             val slot = slots[i]
-            val slotText = slot.text
-            if (!slot.active || slotText == null) continue
-            canvas.drawText(slotText, slot.x, slot.y, strokePaint)
-            val rawRgb = slot.rgbColor and 0xffffff
-            paint.color = if (rawRgb == 0xffffff) 0xfff2f2f5.toInt() else (0xff000000.toInt() or rawRgb)
+            val text = slot.text
+            if (!slot.active || text == null) continue
+            canvas.drawText(text, slot.x, slot.y, strokePaint)
+            val rgb = slot.rgbColor and 0xffffff
+            paint.color = if (rgb == 0xffffff) 0xfff2f2f5.toInt() else (0xff000000.toInt() or rgb)
             paint.alpha = alpha
-            canvas.drawText(slotText, slot.x, slot.y, paint)
+            canvas.drawText(text, slot.x, slot.y, paint)
         }
 
         if (playing) postInvalidateOnAnimation()
     }
 
     override fun onDetachedFromWindow() {
-        lastDrawNanos = 0L
+        lastFrameNanos = 0L
         smoothClock.reset()
         super.onDetachedFromWindow()
     }
 
     override fun close() {
         closed = true
-        request++
-        lastDrawNanos = 0L
+        request += 1
+        lastFrameNanos = 0L
         smoothClock.reset()
         detachSegmentCache()
         loader.shutdownNow()

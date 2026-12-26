@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -13,9 +13,11 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.concurrent.TimeoutException
-import java.util.regex.Pattern
 
-/** Search-only decisions, scoped by the current profile and source definition. */
+/**
+ * Tracks per-profile search health checks, site identity digests, duplicate-route elimination,
+ * and rolling search latency prioritization for TV multi-source search.
+ */
 internal class TvSourceCheck {
     enum class State(@JvmField val label: String) {
         UNTESTED("未测"),
@@ -39,7 +41,7 @@ internal class TvSourceCheck {
         @JvmField val pass: String,
         evidence: String?,
     ) {
-        @JvmField val evidence: String = evidence ?: ""
+        @JvmField val evidence: String = evidence.orEmpty()
 
         constructor(state: State, ms: Long) : this(state, ms, "", "")
 
@@ -55,41 +57,31 @@ internal class TvSourceCheck {
             @JvmStatic
             fun read(saved: String?): Result {
                 if (saved != null) {
-                    val parts = saved.split(":")
+                    val parts = saved.split(':')
                     if (parts.size == 2 || parts.size == 4) {
                         try {
                             return Result(
-                                State.valueOf(parts[0]),
-                                parts[1].toLong(),
-                                if (parts.size == 4) parts[2] else "",
-                                if (parts.size == 4) parts[3] else "",
+                                state = State.valueOf(parts[0]),
+                                ms = parts[1].toLong(),
+                                pass = if (parts.size == 4) parts[2] else "",
+                                evidence = if (parts.size == 4) parts[3] else "",
                             )
                         } catch (_: IllegalArgumentException) {
-                            // A stale or incomplete result may be checked again.
+                            // Fall through to UNTESTED on malformed or legacy state values.
                         }
                     }
                 }
-                return Result(State.UNTESTED, 0)
+                return Result(State.UNTESTED, 0L)
             }
         }
     }
 
-    // This cache belongs to the activity's UI thread. A new effective config drops old keys.
-    private val searchTimings = HashMap<String, SearchTiming>()
-    private var timingContext: TvSearchContext? = null
+    private data class TimingSample(val observedAtMs: Long, val costMs: Long)
 
-    private class SearchTiming(
-        val observedAtMs: Long,
-        val costMs: Long,
-    )
-
-    private fun ensureTimingContext(config: Cms.Config, privateMode: Boolean, epoch: Int) {
-        val ctx = timingContext
-        if (ctx == null || !ctx.matches(config, privateMode, epoch)) {
-            timingContext = TvSearchContext(config, privateMode, epoch)
-            searchTimings.clear()
-        }
-    }
+    private val timingBySiteKey = HashMap<String, TimingSample>()
+    private var activeTimingContext: TvSearchContext? = null
+    private var cachedConfig: Cms.Config? = null
+    private val siteIdCache = IdentityHashMap<Cms.Site, String>()
 
     fun recordSearchTiming(
         site: Cms.Site,
@@ -97,14 +89,16 @@ internal class TvSourceCheck {
         latencyMs: Long,
         now: Long,
     ) {
-        if (outcome == SearchCoordinator.Outcome.RESULT ||
-            outcome == SearchCoordinator.Outcome.EMPTY
-        ) {
-            if (latencyMs > 0) searchTimings[site.key] = SearchTiming(now, latencyMs)
-        } else if (outcome == SearchCoordinator.Outcome.FAILED ||
-            outcome == SearchCoordinator.Outcome.TIMEOUT
-        ) {
-            searchTimings[site.key] = SearchTiming(now, 12_000L)
+        when (outcome) {
+            SearchCoordinator.Outcome.RESULT,
+            SearchCoordinator.Outcome.EMPTY,
+            -> if (latencyMs > 0L) timingBySiteKey[site.key] = TimingSample(now, latencyMs)
+
+            SearchCoordinator.Outcome.FAILED,
+            SearchCoordinator.Outcome.TIMEOUT,
+            -> timingBySiteKey[site.key] = TimingSample(now, PENALTY_COST_MS)
+
+            else -> Unit
         }
     }
 
@@ -116,55 +110,43 @@ internal class TvSourceCheck {
         preferredKey: String?,
         now: Long,
     ): List<Cms.Site> {
-        ensureTimingContext(config, privateMode, epoch)
-        val ordered = ArrayList(sites)
-        ordered.sortWith { left, right ->
-            val leftPreferred = left.key == preferredKey
-            val rightPreferred = right.key == preferredKey
-            if (leftPreferred != rightPreferred) {
-                if (leftPreferred) -1 else 1
+        val ctx = activeTimingContext
+        if (ctx == null || !ctx.matches(config, privateMode, epoch)) {
+            activeTimingContext = TvSearchContext(config, privateMode, epoch)
+            timingBySiteKey.clear()
+        }
+        return sites.sortedWith { left, right ->
+            val leftPref = left.key == preferredKey
+            val rightPref = right.key == preferredKey
+            if (leftPref != rightPref) {
+                if (leftPref) -1 else 1
             } else {
-                searchCost(left, now).compareTo(searchCost(right, now))
+                estimatedCost(left, now).compareTo(estimatedCost(right, now))
             }
         }
-        return ordered
     }
-
-    private fun searchCost(site: Cms.Site, now: Long): Long {
-        val timing = searchTimings[site.key]
-        return if (timing == null || now - timing.observedAtMs >= SEARCH_TIMING_TTL_MS) {
-            UNKNOWN_SEARCH_COST_MS
-        } else {
-            timing.costMs
-        }
-    }
-
-    private var config: Cms.Config? = null
-    private val ids = IdentityHashMap<Cms.Site, String>()
 
     fun id(current: Cms.Config, site: Cms.Site): String {
-        if (current !== config) {
-            ids.clear()
-            config = current
+        if (current !== cachedConfig) {
+            siteIdCache.clear()
+            cachedConfig = current
         }
-        ids[site]?.let { return it }
-        val digest = digest()
-        add(digest, current.origin)
-        add(digest, site.key)
-        add(digest, site.type.toString())
-        add(digest, site.api)
-        add(digest, if (site.jar.isNullOrEmpty()) current.spider else site.jar)
-        add(digest, site.ext?.toString() ?: "")
-        // Header order is immaterial to source identity.
-        val names = ArrayList(site.headers.keys)
-        names.sort()
-        for (name in names) {
-            add(digest, name)
-            add(digest, site.headers[name])
+        siteIdCache[site]?.let { return it }
+
+        val md = newSha256()
+        feedField(md, current.origin)
+        feedField(md, site.key)
+        feedField(md, site.type.toString())
+        feedField(md, site.api)
+        feedField(md, if (site.jar.isNullOrEmpty()) current.spider else site.jar)
+        feedField(md, site.ext?.toString().orEmpty())
+        for (headerName in site.headers.keys.sorted()) {
+            feedField(md, headerName)
+            feedField(md, site.headers[headerName])
         }
-        val value = hex(digest)
-        ids[site] = value
-        return value
+        val digestHex = toHex(md)
+        siteIdCache[site] = digestHex
+        return digestHex
     }
 
     fun included(
@@ -173,11 +155,12 @@ internal class TvSourceCheck {
         skipped: Set<String>?,
     ): List<Cms.Site> {
         if (skipped.isNullOrEmpty()) return sites
-        val kept = ArrayList<Cms.Site>(sites.size)
-        for (site in sites) {
-            if (!skipped.contains(id(current, site))) kept.add(site)
-        }
-        return kept
+        return sites.filter { id(current, it) !in skipped }
+    }
+
+    private fun estimatedCost(site: Cms.Site, now: Long): Long {
+        val sample = timingBySiteKey[site.key] ?: return UNKNOWN_COST_MS
+        return if (now - sample.observedAtMs >= TIMING_TTL_MS) UNKNOWN_COST_MS else sample.costMs
     }
 
     companion object {
@@ -185,89 +168,37 @@ internal class TvSourceCheck {
         const val RESULT: String = "tv_search_check_result_v1_"
         const val PASS: String = "tv_search_check_pass_v2"
         const val TERM: String = "西游记"
-        private val XML_LIST = Pattern.compile("<list\\b", Pattern.CASE_INSENSITIVE)
-        private const val SEARCH_TIMING_TTL_MS: Long = 5 * 60_000L
-        private const val UNKNOWN_SEARCH_COST_MS: Long = 2000L
 
-        private fun digest(): MessageDigest =
-            try {
-                MessageDigest.getInstance("SHA-256")
-            } catch (impossible: NoSuchAlgorithmException) {
-                throw AssertionError(impossible)
-            }
-
-        private fun hex(digest: MessageDigest): String {
-            val out = StringBuilder(64)
-            for (b in digest.digest()) {
-                val v = b.toInt()
-                out.append(Character.forDigit((v and 255) ushr 4, 16))
-                out.append(Character.forDigit(v and 15, 16))
-            }
-            return out.toString()
-        }
+        private const val TIMING_TTL_MS: Long = 5 * 60_000L
+        private const val UNKNOWN_COST_MS: Long = 2_000L
+        private const val PENALTY_COST_MS: Long = 12_000L
+        private val XML_LIST_RX = Regex("<list\\b", RegexOption.IGNORE_CASE)
+        private val AUTH_KEYWORDS = listOf(
+            "未登录", "请登录", "先登录", "需要登录", "验证码",
+            "登录过期", "unauthorized", "login required", "http 401",
+        )
 
         @JvmStatic
         fun scope(ids: Collection<String>): String {
-            val sorted = ArrayList(ids)
-            sorted.sort()
-            val digest = digest()
-            for (id in sorted) add(digest, id)
-            return hex(digest)
+            val md = newSha256()
+            for (item in ids.sorted()) feedField(md, item)
+            return toHex(md)
         }
 
-        /** For independently configured script instances, require matching non-empty search records too. */
         @JvmStatic
         fun evidence(videos: List<Cms.Video>): String {
-            val digest = digest()
-            var records = 0
+            val md = newSha256()
+            var count = 0
             for (video in videos) {
-                if (video == null ||
-                    video.id.isNullOrEmpty() ||
-                    video.id.startsWith("msearch:")
-                ) {
-                    continue
-                }
-                add(digest, video.id)
-                add(digest, video.title)
-                records++
+                val vid = video.id
+                if (vid.isNullOrEmpty() || vid.startsWith("msearch:")) continue
+                feedField(md, vid)
+                feedField(md, video.title)
+                count += 1
             }
-            return if (records == 0) "" else hex(digest)
+            return if (count == 0) "" else toHex(md)
         }
 
-        private fun route(config: Cms.Config, site: Cms.Site, result: Result): String {
-            val direct = site.supported() || HttpT4Engine.eligible(site)
-            if (!direct &&
-                (site.type != 3 ||
-                    result.state != State.HIT ||
-                    result.evidence.isEmpty() ||
-                    site.api.isNullOrEmpty() ||
-                    site.api.startsWith("emby://") ||
-                    site.api.startsWith("alist://"))
-            ) {
-                return ""
-            }
-            val digest = digest()
-            add(digest, site.type.toString())
-            add(digest, site.api)
-            add(
-                digest,
-                if (site.jar.isNullOrEmpty()) (if (direct) "" else config.spider) else site.jar,
-            )
-            add(digest, site.playUrl)
-            add(digest, site.requiresParser.toString())
-            add(digest, site.ext?.javaClass?.name ?: "")
-            add(digest, site.ext?.toString() ?: "")
-            val headers = ArrayList(site.headers.keys)
-            headers.sort()
-            for (header in headers) {
-                add(digest, header)
-                add(digest, site.headers[header])
-            }
-            if (!direct) add(digest, result.evidence)
-            return hex(digest)
-        }
-
-        /** Apply only a complete fresh pass. Leave unrelated subscription decisions intact. */
         @JvmStatic
         fun finishFullPass(
             config: Cms.Config,
@@ -278,49 +209,37 @@ internal class TvSourceCheck {
             skipped: MutableSet<String>,
         ): Int {
             for (site in sites) {
-                val result = results[site]
-                if (result == null || !result.checkedIn(token)) return -1
+                val res = results[site]
+                if (res == null || !res.checkedIn(token)) return -1
             }
-            val winners = HashMap<String, Cms.Site>()
-            var duplicates = 0
-            for (site in sites) {
-                val result = results[site] ?: continue
-                val id = ids[site] ?: continue
-                if (!result.state.responsive()) {
-                    skipped.add(id)
-                    continue
-                }
-                skipped.remove(id)
-                val route = route(config, site, result)
-                if (route.isEmpty()) continue
-                val previous = winners[route]
-                if (previous == null) {
-                    winners[route] = site
-                    continue
-                }
-                val prior = results[previous] ?: continue
-                val better =
-                    if (result.state != prior.state) {
-                        result.state == State.HIT
-                    } else {
-                        result.ms < prior.ms
-                    }
-                if (better) winners[route] = site
-                val loserId = if (better) ids[previous] else id
-                if (loserId != null) skipped.add(loserId)
-                duplicates++
-            }
-            return duplicates
-        }
 
-        private fun add(digest: MessageDigest, value: String?) {
-            val bytes = (value ?: "").toByteArray(StandardCharsets.UTF_8)
-            var shift = 24
-            while (shift >= 0) {
-                digest.update((bytes.size ushr shift).toByte())
-                shift -= 8
+            val bestByRoute = HashMap<String, Cms.Site>()
+            var duplicateCount = 0
+            for (site in sites) {
+                val res = results[site] ?: continue
+                val siteId = ids[site] ?: continue
+                if (!res.state.responsive()) {
+                    skipped.add(siteId)
+                    continue
+                }
+                skipped.remove(siteId)
+
+                val routeKey = computeRouteFingerprint(config, site, res)
+                if (routeKey.isEmpty()) continue
+                val existing = bestByRoute[routeKey]
+                if (existing == null) {
+                    bestByRoute[routeKey] = site
+                    continue
+                }
+                val priorRes = results[existing] ?: continue
+                val currentWins =
+                    if (res.state != priorRes.state) res.state == State.HIT else res.ms < priorRes.ms
+                if (currentWins) bestByRoute[routeKey] = site
+                val loserId = if (currentWins) ids[existing] else siteId
+                if (loserId != null) skipped.add(loserId)
+                duplicateCount += 1
             }
-            digest.update(bytes)
+            return duplicateCount
         }
 
         @JvmStatic
@@ -337,56 +256,111 @@ internal class TvSourceCheck {
 
         @JvmStatic
         fun error(error: Throwable?): State {
-            var e = error
-            while (e != null) {
-                if (e is SocketTimeoutException || e is TimeoutException) return State.TIMEOUT
-                if (e is SearchCoordinator.VerificationRequiredException ||
-                    requiresAuth(e.message)
+            var current = error
+            while (current != null) {
+                if (current is SocketTimeoutException || current is TimeoutException) return State.TIMEOUT
+                if (current is SearchCoordinator.VerificationRequiredException ||
+                    containsAuthHint(current.message)
                 ) {
                     return State.AUTH
                 }
-                val cause = e.cause
-                if (cause === e) break
-                e = cause
+                val next = current.cause
+                if (next === current) break
+                current = next
             }
             return State.FAILED
-        }
-
-        private fun requiresAuth(text: String?): Boolean {
-            val s = text?.lowercase(Locale.ROOT) ?: ""
-            return s.contains("未登录") ||
-                s.contains("请登录") ||
-                s.contains("先登录") ||
-                s.contains("需要登录") ||
-                s.contains("验证码") ||
-                s.contains("登录过期") ||
-                s.contains("unauthorized") ||
-                s.contains("login required") ||
-                s.contains("http 401")
         }
 
         @JvmStatic
         @Throws(Exception::class)
         fun parse(raw: String?): List<Cms.Video> {
-            val body = raw?.trim() ?: ""
-            if (body.startsWith("{")) {
-                val json = JSONObject(body)
-                val message =
-                    "${json.optString("msg")} ${json.optString("message")} ${json.optString("error")}"
-                val code = json.optInt("code")
-                if (code == 401 || requiresAuth(message)) {
-                    throw SearchCoordinator.VerificationRequiredException()
+            val body = raw?.trim().orEmpty()
+            when {
+                body.startsWith('{') -> {
+                    val json = JSONObject(body)
+                    val combinedMsg =
+                        "${json.optString("msg")} ${json.optString("message")} ${json.optString("error")}"
+                    val code = json.optInt("code")
+                    if (code == 401 || containsAuthHint(combinedMsg)) {
+                        throw SearchCoordinator.VerificationRequiredException()
+                    }
+                    if (code in 400 until 600 || code < 0 || !json.optBoolean("success", true)) {
+                        throw IOException("搜索接口返回错误状态")
+                    }
                 }
-                if ((code in 400 until 600) || code < 0 || !json.optBoolean("success", true)) {
-                    throw IOException("搜索接口返回错误状态")
+                body.startsWith('<') -> {
+                    if (!XML_LIST_RX.containsMatchIn(body)) throw IOException("无有效搜索列表")
                 }
-            } else if (body.startsWith("<") && !XML_LIST.matcher(body).find()) {
-                throw IOException("无有效搜索列表")
-            }
-            if (!body.startsWith("{") && !body.startsWith("<") && requiresAuth(body)) {
-                throw SearchCoordinator.VerificationRequiredException()
+                containsAuthHint(body) -> throw SearchCoordinator.VerificationRequiredException()
             }
             return Cms.listing(body).videos
+        }
+
+        private fun computeRouteFingerprint(
+            config: Cms.Config,
+            site: Cms.Site,
+            result: Result,
+        ): String {
+            val isDirect = site.supported() || HttpT4Engine.eligible(site)
+            if (!isDirect) {
+                val api = site.api
+                if (site.type != 3 ||
+                    result.state != State.HIT ||
+                    result.evidence.isEmpty() ||
+                    api.isNullOrEmpty() ||
+                    api.startsWith("emby://") ||
+                    api.startsWith("alist://")
+                ) {
+                    return ""
+                }
+            }
+            val md = newSha256()
+            feedField(md, site.type.toString())
+            feedField(md, site.api)
+            feedField(md, if (site.jar.isNullOrEmpty()) (if (isDirect) "" else config.spider) else site.jar)
+            feedField(md, site.playUrl)
+            feedField(md, site.requiresParser.toString())
+            feedField(md, site.ext?.javaClass?.name.orEmpty())
+            feedField(md, site.ext?.toString().orEmpty())
+            for (headerName in site.headers.keys.sorted()) {
+                feedField(md, headerName)
+                feedField(md, site.headers[headerName])
+            }
+            if (!isDirect) feedField(md, result.evidence)
+            return toHex(md)
+        }
+
+        private fun containsAuthHint(text: String?): Boolean {
+            if (text.isNullOrEmpty()) return false
+            val lower = text.lowercase(Locale.ROOT)
+            return AUTH_KEYWORDS.any { lower.contains(it) }
+        }
+
+        private fun newSha256(): MessageDigest =
+            try {
+                MessageDigest.getInstance("SHA-256")
+            } catch (ex: NoSuchAlgorithmException) {
+                throw AssertionError(ex)
+            }
+
+        private fun feedField(md: MessageDigest, value: String?) {
+            val bytes = value.orEmpty().toByteArray(StandardCharsets.UTF_8)
+            val len = bytes.size
+            md.update((len ushr 24).toByte())
+            md.update((len ushr 16).toByte())
+            md.update((len ushr 8).toByte())
+            md.update(len.toByte())
+            md.update(bytes)
+        }
+
+        private fun toHex(md: MessageDigest): String {
+            val sb = StringBuilder(64)
+            for (b in md.digest()) {
+                val v = b.toInt() and 0xFF
+                sb.append(Character.forDigit(v ushr 4, 16))
+                sb.append(Character.forDigit(v and 0x0F, 16))
+            }
+            return sb.toString()
         }
     }
 }

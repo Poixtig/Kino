@@ -218,6 +218,9 @@ internal class TvDetailScreen(
     @JvmField var lastNameplateSig: String = ""
     @JvmField var lastRatingsSig: String = ""
     @JvmField var lastPrefetchedDualKey: String = ""
+    @JvmField var mdbEnrichInFlight: Boolean = false
+    @JvmField var mdbEnrichTicket: Int = -1
+    @JvmField var pendingMdbAnchorDetails: ImmersivePoster.SubjectDetails? = null
     @JvmField internal val composeBridge: com.poixtig.kino.compose.KinoComposeDetailBridge =
         com.poixtig.kino.compose.KinoComposeDetailBridge(
             host = this,
@@ -1043,7 +1046,8 @@ internal class TvDetailScreen(
                 setTitleLogoUrl(logoUrl)
             }
         }
-        if (showArtwork) {
+        composeBridge.mountIfTv()
+        if (showArtwork && cover.visibility == View.VISIBLE) {
             cover.load(artwork, video.title, video.year, video.actor, video.director, true, likelyTv)
         }
 
@@ -1093,7 +1097,6 @@ internal class TvDetailScreen(
                 )
             }
         }
-        composeBridge.mountIfTv()
     }
 
     fun setTopBarSafeInset(px: Int) {
@@ -1169,6 +1172,12 @@ internal class TvDetailScreen(
     }
 
     fun refreshArtworkAfterScrapeUpdate(ov: SeriesScrapeStore.OverrideRecord?) {
+        composeBridge.runBatchedSync {
+            refreshArtworkAfterScrapeUpdateInternal(ov)
+        }
+    }
+
+    private fun refreshArtworkAfterScrapeUpdateInternal(ov: SeriesScrapeStore.OverrideRecord?) {
         val siteK = site.key ?: ""
         ImmersivePoster.invalidateCachedBackdrop(host, video.title, video.year)
         TvEpisodeMetadata.clearCache()
@@ -1189,18 +1198,20 @@ internal class TvDetailScreen(
         val clearedOverride = ov == null && (lastOverrideBackdrop.isNotEmpty() || logoChanged)
         if (backdropChanged || clearedOverride) {
             lastOverrideBackdrop = nextBackdrop
-            val targetArtwork =
-                if (nextBackdrop.isNotEmpty()) nextBackdrop else video.poster ?: ""
-            val likelyTv = ImmersivePoster.likelySeries(video)
-            cover.setVideoIdentity(siteK, video)
-            cover.reloadBackdrop(
-                targetArtwork,
-                video.title,
-                video.year,
-                video.actor,
-                video.director,
-                likelyTv,
-            )
+            if (cover.visibility == View.VISIBLE) {
+                val targetArtwork =
+                    if (nextBackdrop.isNotEmpty()) nextBackdrop else video.poster ?: ""
+                val likelyTv = ImmersivePoster.likelySeries(video)
+                cover.setVideoIdentity(siteK, video)
+                cover.reloadBackdrop(
+                    targetArtwork,
+                    video.title,
+                    video.year,
+                    video.actor,
+                    video.director,
+                    likelyTv,
+                )
+            }
         }
         // Immediately refresh all 5 cross-platform ratings for the newly bound scrape override
         TvMdbListClient.invalidateCache()
@@ -1235,6 +1246,8 @@ internal class TvDetailScreen(
             }
         }
         scrapeRevision++
+        mdbEnrichInFlight = false
+        pendingMdbAnchorDetails = null
         com.poixtig.kino.compose.clearComposeEpisodeMetaCache()
         rebuildNameplateBadges()
         composeBridge.sync()
@@ -1348,7 +1361,6 @@ internal class TvDetailScreen(
             )
         activeInlineLineIdx = maxOf(0, minOf(sel[0], video.lines.size - 1))
         activeInlinePage = maxOf(0, sel[1])
-        renderTier2Lines()
         renderTier3Episodes(focusTag)
     }
 
@@ -1503,6 +1515,30 @@ internal class TvDetailScreen(
      * zero screen flash.
      */
     fun bindResolvedVideo(
+        resolvedSite: Cms.Site?,
+        resolvedVideo: Cms.Video?,
+        bookmark: WatchHistory.Entry?,
+        isFavorite: Boolean,
+        playLabel: String?,
+        episodesButtonLabel: String?,
+        episodeFileCaption: String?,
+        historyCaption: String?,
+    ) {
+        composeBridge.runBatchedSync {
+            updateInternal(
+                resolvedSite,
+                resolvedVideo,
+                bookmark,
+                isFavorite,
+                playLabel,
+                episodesButtonLabel,
+                episodeFileCaption,
+                historyCaption,
+            )
+        }
+    }
+
+    private fun updateInternal(
         resolvedSite: Cms.Site?,
         resolvedVideo: Cms.Video?,
         bookmark: WatchHistory.Entry?,

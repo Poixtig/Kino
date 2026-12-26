@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -209,7 +210,7 @@ internal fun KinoHeroBackdropImage(
     }
     Crossfade(
         targetState = fadeTarget,
-        animationSpec = tween(durationMillis = 420),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_TRANSITION_ENTER_MS),
         label = "heroBackdropCrossfade",
         modifier = modifier,
     ) { (_, bmp, fbUrl) ->
@@ -492,17 +493,17 @@ internal fun TvComposePosterCard(
     var focused by remember { mutableStateOf(false) }
     val cardScale by animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "posterCardScale",
     )
     val borderColor by animateColorAsState(
         targetValue = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "posterBorderColor",
     )
     val titleColor by animateColorAsState(
         targetValue = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "posterTitleColor",
     )
     val posterShape = RoundedCornerShape(12.dp)

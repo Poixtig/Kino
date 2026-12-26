@@ -303,9 +303,11 @@ object KinoSearchLifecycleAndBudget {
         val runnable = Runnable {
             screen.pendingRender = null
             if (!screen.current() || serial != screen.searchSerial) return@Runnable
-            if (screen.sourceCount > 0) screen.updateStatus(screen.sourceCount)
-            screen.renderFilters()
-            screen.renderResults()
+            screen.composeBridge.runBatchedSync {
+                if (screen.sourceCount > 0) screen.updateStatus(screen.sourceCount)
+                screen.renderFilters()
+                screen.renderResults()
+            }
         }
         screen.pendingRender = runnable
         val coalesceMs =

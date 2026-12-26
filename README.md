@@ -2,7 +2,7 @@
 
 <br />
 
-<img src="android-tv/src/main/res/drawable-xxhdpi/mm_tv_banner.png" width="320" alt="Kino Android TV Banner" />
+<img src="android-tv/src/main/res/drawable-xxhdpi/kino_tv_banner.png" width="320" alt="Kino Android TV Banner" />
 
 <h1>Kino</h1>
 
@@ -38,7 +38,7 @@
 </div>
 
 > [!NOTE]
-> **Kino** 是一款专为大屏 Android TV 打造的开源影音客户端，基于 [MarcoMovie](https://github.com/Pilipala9919/MarcoMovie) 衍生重构，采用 **100% Kotlin + Rust** 原生架构（全仓零 Java 生产代码），遵循 **GNU GPL-3.0-only** 开源协议。
+> **Kino** 是一款专为大屏 Android TV 打造的开源影音客户端，采用 **100% Kotlin + Rust** 原生架构（全仓零 Java 生产代码），遵循 **GNU GPL-3.0-only** 开源协议。
 >
 > Kino 仅作为本地与网络媒体播放工具，**不内置、不提供任何影视资源、订阅源、账号或付费服务**，所有片源与扩展配置均由用户自行管理。
 
@@ -81,7 +81,7 @@
       <h3>中性液态玻璃大屏 UI 与 60fps 调优</h3>
       <p>面向高对比度大屏与暗场观影环境打造的统一视觉体系，兼顾层次通透感与电视端帧率稳定。</p>
       <ul>
-        <li>全局统一中性暗黑液态玻璃基底（<code>#0E0E11</code> / <code>#16161A</code> / <code>#1E1E22</code> / <code>#F5F5F7</code>）</li>
+        <li>全局统一中性暗黑液态玻璃基底（<code>#08090D</code> / <code>#111319</code> / <code>#0E1016</code> / <code>#F8FAFC</code>）</li>
         <li>内置 47 枚中性液态玻璃画质/音效规格徽标（后台异步预热），保留原生评分标识</li>
         <li>单层渐变头图去离屏合成、弱 GPU 阴影自动降级、高速连按跳过海报淡入</li>
       </ul>
@@ -134,9 +134,9 @@
 | **全屏播放（无控制栏）** | `↑ 上键` | 一键直达 **选集 / 换源抽屉**（单集电影直达播放控制项） |
 | **全屏播放（无控制栏）** | `↓ 下键` | 呼出 / 收起底部播放控制栏与进度条 |
 | **全屏播放中** | 短按 `← / →` | 精准单步快退 / 快进 |
-| **全屏播放中** | 长按 `← / →`（300ms） | 立即进入丝滑连续快进/快退，居中弹出等宽数字液态玻璃胶囊并压暗底栏 |
+| **全屏播放中** | 长按 `← / →`（300ms） | 立即进入丝滑连续快进/快退，底部悬浮极简时间标尺实时预览目标进度并压暗底栏 |
 | **全屏播放中** | `返回 Back` | 控制栏展开时先收起控制栏；无控制栏时 **2 秒内双击返回** 干净退回详情页 |
-| **首页瀑布流** | `返回 Back` | 位于下方海报行时先一键平滑回到顶部头图；已在顶部时 **0 延迟提示“再按一次返回退出 Kino”** |
+| **首页瀑布流** | `返回 Back` | 位于下方海报行时先一键平滑回到顶部头图；已在顶部时弹出紧凑退出确认弹窗 |
 | **设置页** | `返回 Back` | 焦点在右侧具体设置项时先退回左侧分类栏；在左侧分类栏时再按返回退出设置 |
 | **IPTV 直播中** | `OK` / `←` | 不中断播放呼出三栏透明选台抽屉（支持分组切换、频道收藏与 EPG 查看） |
 
@@ -191,12 +191,12 @@ Kino/
 │   ├── src/main/assets/         # 47 枚中性液态玻璃规格徽标、词典与第三方许可文本
 │   ├── src/main/res/            # 品牌图标、16:9 TV Banner 与资源配置
 │   └── tests/                   # 回归断言、网盘传输、账号隔离、安全存储与 API 23 校验
-├── native/kino-stream-core/     # Rust 2021 流式引擎（tokio + hyper + reqwest + dashmap）
+├── native/kino-stream-core/     # Rust 2024 流式引擎（tokio + hyper + reqwest + dashmap + moka）
 ├── shared/                      # 跨端共享 Kotlin 模块、动效 Token 规范与 CatPaw 运行时（含 node_bridge.c）
 └── scripts/                     # 自动化构建打包脚本（build_android_tv.py）与 CI 安全质量门禁
 ```
 
-- **核心语言**：Kotlin 2.5.0（Coroutines）+ Rust 2021 Edition（生产代码零 `unsafe` / `unwrap` / `panic!`；单元测试使用 `unwrap`/`expect`）
+- **核心语言**：Kotlin 2.5.0（Coroutines）+ Rust 2024 Edition（生产代码零 `unsafe` 块 / `unwrap` / `expect` / `panic!`；单元测试使用 `unwrap`/`expect`）
 - **播放与解码**：AndroidX Media3 1.11.1、ExoPlayer FFmpeg 6.1.6、libmpv 1.1.0（mpv 0.42.0 / FFmpeg 9.0.2）
 - **网络与协议**：OkHttp 4.12、Rust `hyper`/`reqwest`/`rustls`、FrostWire `jlibtorrent`、QuickJS
 
@@ -264,7 +264,7 @@ Kino 是纯粹的开源播放器客户端，不内置任何影视片源、订阅
 
 ## 开源协议、商标与免责声明
 
-- **开源协议**：本项目源代码遵循 **[GNU General Public License v3.0 only (GPL-3.0-only)](LICENSE)** 协议开源。基于 [MarcoMovie](https://github.com/Pilipala9919/MarcoMovie) 衍生重构，完整上游版权与归属说明见 **[NOTICE](NOTICE)**。
+- **开源协议**：本项目源代码遵循 **[GNU General Public License v3.0 only (GPL-3.0-only)](LICENSE)** 协议开源，完整版权与免责声明见 **[NOTICE](NOTICE)**。
 - **第三方开源组件**：所有引入的第三方库、解码器及 Rust crates 许可清单均完整收录于 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**，并随发布 APK 一并分发。
 - **商标声明**：应用中用于识别媒体编码规格或公开评分来源的标识（包括但不限于 Dolby、Dolby Vision、Dolby Atmos、DTS、HDR10+、IMAX、Blu-ray Disc、Ultra HD、AV1 及各影视评分平台标识）均归各自权利人所有。本项目与上述任何公司、标准组织或平台不存在隶属、赞助或官方认证关系。
 - **使用声明**：本软件仅供个人合法本地/局域网影音播放与开源技术交流使用，请严格遵守所在地区法律法规并尊重版权。

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -22,7 +22,11 @@ import android.widget.FrameLayout
 import com.poixtig.kino.glass.GlassworkMaterial
 import com.poixtig.kino.glass.GlassworkSurface
 
-/** SurfaceView preserves the decoder's HDR output; TextureView remains an explicit fallback. */
+/**
+ * Video surface host preferring [SurfaceView] for HDR/DV fidelity on TV, with [TextureView]
+ * available as an explicit compatibility fallback, frame-rate matching, and throttled backdrop
+ * frame readback for glass surfaces.
+ */
 internal class VideoOutput(
     context: Context,
     compatible: Boolean,
@@ -37,131 +41,85 @@ internal class VideoOutput(
         fun accept(bitmap: Bitmap?)
     }
 
-    private var listener: Listener? = null
-    private var current: Surface? = null
-    private val texture: TextureView?
-    private var surfaceView: SurfaceView? = null
-    private val tvDevice: Boolean = detectTvContext(context)
+    private var surfaceListener: Listener? = null
+    private var activeSurface: Surface? = null
+    private val textureView: TextureView?
+    private val surfaceView: SurfaceView?
+    private val isTvDevice: Boolean = detectTvContext(context)
+
     @Volatile private var hdrContent: Boolean = false
     @Volatile private var externalNativeRenderer: Boolean = false
-    private var glassFrame: Bitmap? = null
-    private var framePending: Boolean = false
-    private var advancing: Boolean = false
-    private var frameAt: Long = 0L
-    private var frameGeneration: Int = 0
-    private val frameWaiters = ArrayList<Runnable>()
-    private val glassPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val glassDstRect = Rect()
-    private var desiredFrameRate: Float = 0f
+
+    private var backdropBitmap: Bitmap? = null
+    private var backdropCopyPending: Boolean = false
+    private var frameAdvancing: Boolean = false
+    private var lastBackdropCaptureMs: Long = 0L
+    private var surfaceGeneration: Int = 0
+    private val pendingBackdropWaiters = ArrayList<Runnable>()
+    private val backdropPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val backdropDestRect = Rect()
+    private var targetFrameRate: Float = 0f
     private var appliedFrameRate: Float = -1f
     private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
         tag = "video-output"
         isFocusable = false
-        if (shouldUseTextureView(Build.VERSION.SDK_INT, tvDevice, compatible)) {
-            val tv = TextureView(context)
-            texture = tv
-            addView(tv, LayoutParams(-1, -1))
-            tv.surfaceTextureListener =
-                object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(
-                        value: SurfaceTexture,
-                        w: Int,
-                        h: Int,
-                    ) {
-                        ready(Surface(value))
+        if (shouldUseTextureView(Build.VERSION.SDK_INT, isTvDevice, compatible)) {
+            surfaceView = null
+            textureView = TextureView(context).also { tv ->
+                addView(tv, LayoutParams(-1, -1))
+                tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                        onSurfaceReady(Surface(st))
                     }
-
-                    override fun onSurfaceTextureSizeChanged(
-                        value: SurfaceTexture,
-                        w: Int,
-                        h: Int,
-                    ) {
-                        listener?.resized(w, h)
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                        surfaceListener?.resized(w, h)
                     }
-
-                    override fun onSurfaceTextureDestroyed(value: SurfaceTexture): Boolean {
-                        gone()
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        onSurfaceLost()
                         return true
                     }
-
-                    override fun onSurfaceTextureUpdated(value: SurfaceTexture) {}
+                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                 }
+            }
         } else {
-            texture = null
-            val surface = SurfaceView(context)
-            surfaceView = surface
-            addView(surface, LayoutParams(-1, -1))
-            surface.holder.addCallback(
-                object : SurfaceHolder.Callback {
+            textureView = null
+            surfaceView = SurfaceView(context).also { sv ->
+                addView(sv, LayoutParams(-1, -1))
+                sv.holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) {
-                        ready(holder.surface)
+                        onSurfaceReady(holder.surface)
                     }
-
-                    override fun surfaceChanged(
-                        holder: SurfaceHolder,
-                        format: Int,
-                        w: Int,
-                        h: Int,
-                    ) {
-                        listener?.resized(w, h)
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+                        surfaceListener?.resized(w, h)
                     }
-
                     override fun surfaceDestroyed(holder: SurfaceHolder) {
-                        gone()
+                        onSurfaceLost()
                     }
-                },
-            )
+                })
+            }
         }
     }
 
     fun listen(value: Listener?) {
-        listener = value
-        val cur = current
-        if (value != null && cur != null && cur.isValid) {
-            value.available(cur)
+        surfaceListener = value
+        val surface = activeSurface
+        if (value != null && surface != null && surface.isValid) {
+            value.available(surface)
         }
-    }
-
-    private fun ready(value: Surface) {
-        current = value
-        appliedFrameRate = -1f
-        if (desiredFrameRate > 0f) {
-            applySurfaceFrameRate(value, desiredFrameRate)
-        }
-        listener?.available(value)
-    }
-
-    private fun gone() {
-        frameGeneration++
-        glassFrame = null
-        framePending = false
-        finishGlassFrame()
-        val old = current
-        current = null
-        appliedFrameRate = -1f
-        if (old != null && old.isValid) {
-            applySurfaceFrameRate(old, 0f)
-        }
-        listener?.destroyed()
-        if (texture != null && old != null) old.release()
     }
 
     fun setFrameRate(frameRate: Float) {
         val normalized = KinoVideoOutputPolicySupport.normalizeFrameRate(frameRate)
-        desiredFrameRate = normalized
-        val surface = current
-        if (surface == null || !surface.isValid) return
-        applySurfaceFrameRate(surface, normalized)
+        targetFrameRate = normalized
+        val surface = activeSurface
+        if (surface != null && surface.isValid) {
+            applySurfaceFrameRate(surface, normalized)
+        }
     }
 
-    private fun applySurfaceFrameRate(surface: Surface, fps: Float) {
-        appliedFrameRate =
-            KinoVideoOutputPolicySupport.applySurfaceFrameRate(surface, fps, appliedFrameRate)
-    }
-
-    fun supportsPicture(): Boolean = texture != null
+    fun supportsPicture(): Boolean = textureView != null
 
     fun usesSurfaceView(): Boolean = surfaceView != null
 
@@ -169,171 +127,158 @@ internal class VideoOutput(
         if (hdrContent == hdr) return
         hdrContent = hdr
         if (hdr && surfaceView != null) {
-            glassFrame = null
+            backdropBitmap = null
         }
     }
 
     fun outputName(): String =
-        if (texture == null) "SurfaceView · 保真输出" else "TextureView · 兼容输出"
+        if (textureView == null) "SurfaceView · 保真输出" else "TextureView · 兼容输出"
 
     fun picture(preset: Int) {
-        texture?.let { PlaybackEffects.picture(it, preset) }
+        textureView?.let { PlaybackEffects.picture(it, preset) }
     }
 
     fun setExternalNativeRenderer(enabled: Boolean) {
         if (externalNativeRenderer == enabled) return
         externalNativeRenderer = enabled
         if (enabled && surfaceView != null) {
-            frameGeneration++
-            framePending = false
-            glassFrame = null
-            finishGlassFrame()
+            surfaceGeneration += 1
+            backdropCopyPending = false
+            backdropBitmap = null
+            flushBackdropWaiters()
         }
     }
 
     fun setFrameAdvancing(value: Boolean) {
-        if (advancing == value) return
-        advancing = value
-        if (!shouldSkipSurfacePixelCopy(
-                surfaceView != null,
-                tvDevice,
-                hdrContent,
-                externalNativeRenderer,
-            )
-        ) {
+        if (frameAdvancing == value) return
+        frameAdvancing = value
+        if (!shouldSkipPixelCopy()) {
             GlassworkSurface.invalidateBackdrop(this)
         }
     }
 
-    override fun glassFrameAdvancing(): Boolean {
-        if (shouldSkipSurfacePixelCopy(
-                surfaceView != null,
-                tvDevice,
-                hdrContent,
-                externalNativeRenderer,
-            )
-        ) {
-            return false
-        }
-        return advancing && current != null
-    }
+    override fun glassFrameAdvancing(): Boolean =
+        !shouldSkipPixelCopy() && frameAdvancing && activeSurface != null
 
-    /** All visible controls share one bounded readback per 100 ms. */
     override fun prepareGlassFrame(ready: Runnable) {
-        if (shouldSkipSurfacePixelCopy(
-                surfaceView != null,
-                tvDevice,
-                hdrContent,
-                externalNativeRenderer,
-            )
-        ) {
-            glassFrame = null
+        if (shouldSkipPixelCopy()) {
+            backdropBitmap = null
             ready.run()
             return
         }
         val now = SystemClock.uptimeMillis()
-        val cur = current
-        if (cur == null ||
-            !cur.isValid ||
+        val surface = activeSurface
+        if (surface == null ||
+            !surface.isValid ||
             width <= 0 ||
             height <= 0 ||
-            (frameAt > 0 && now - frameAt < 100)
+            (lastBackdropCaptureMs > 0L && now - lastBackdropCaptureMs < BACKDROP_THROTTLE_MS)
         ) {
             ready.run()
             return
         }
-        frameWaiters.add(ready)
-        if (framePending) return
-        framePending = true
-        val token = frameGeneration
+        pendingBackdropWaiters.add(ready)
+        if (backdropCopyPending) return
+        backdropCopyPending = true
+
+        val token = surfaceGeneration
         val dims = KinoVideoOutputPolicySupport.computeGlassBitmapDims(width, height)
-        val frame = Bitmap.createBitmap(dims[0], dims[1], Bitmap.Config.ARGB_8888)
-        val sv = surfaceView
-        if (texture != null) {
-            try {
-                glassFrame = texture.getBitmap(frame)
-                frameAt = now
-            } catch (_: RuntimeException) {
-                frame.recycle()
-                glassFrame = null
+        val bitmap = Bitmap.createBitmap(dims[0], dims[1], Bitmap.Config.ARGB_8888)
+        when {
+            textureView != null -> {
+                backdropBitmap = try {
+                    textureView.getBitmap(bitmap)
+                } catch (_: RuntimeException) {
+                    bitmap.recycle()
+                    null
+                }
+                lastBackdropCaptureMs = now
+                backdropCopyPending = false
+                flushBackdropWaiters()
             }
-            frameAt = now
-            framePending = false
-            finishGlassFrame()
-        } else if (Build.VERSION.SDK_INT >= 24 && sv != null) {
-            try {
-                PixelCopy.request(
-                    sv,
-                    frame,
-                    { result ->
-                        if (token != frameGeneration) {
-                            frame.recycle()
-                            return@request
-                        }
-                        glassFrame = if (result == PixelCopy.SUCCESS) frame else null
-                        if (glassFrame == null) frame.recycle()
-                        frameAt = SystemClock.uptimeMillis()
-                        framePending = false
-                        finishGlassFrame()
-                    },
-                    mainHandler,
-                )
-            } catch (_: RuntimeException) {
-                frame.recycle()
-                glassFrame = null
-                frameAt = now
-                framePending = false
-                finishGlassFrame()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && surfaceView != null -> {
+                try {
+                    PixelCopy.request(
+                        surfaceView,
+                        bitmap,
+                        { status ->
+                            if (token != surfaceGeneration) {
+                                bitmap.recycle()
+                                return@request
+                            }
+                            if (status == PixelCopy.SUCCESS) {
+                                backdropBitmap = bitmap
+                            } else {
+                                bitmap.recycle()
+                                backdropBitmap = null
+                            }
+                            lastBackdropCaptureMs = SystemClock.uptimeMillis()
+                            backdropCopyPending = false
+                            flushBackdropWaiters()
+                        },
+                        mainHandler,
+                    )
+                } catch (_: RuntimeException) {
+                    bitmap.recycle()
+                    backdropBitmap = null
+                    lastBackdropCaptureMs = now
+                    backdropCopyPending = false
+                    flushBackdropWaiters()
+                }
             }
-        } else {
-            frame.recycle()
-            framePending = false
-            finishGlassFrame()
+            else -> {
+                bitmap.recycle()
+                backdropCopyPending = false
+                flushBackdropWaiters()
+            }
         }
     }
 
-    /** One reduced SDR output image from this video surface; never copies the window or overlays. */
     fun readEpisodePicture(width: Int, height: Int, callback: EpisodePicture) {
-        val cur = current
+        val surface = activeSurface
         val sv = surfaceView
         if (externalNativeRenderer ||
             hdrContent ||
-            cur == null ||
-            !cur.isValid ||
+            surface == null ||
+            !surface.isValid ||
             width <= 0 ||
             height <= 0 ||
             !isShown ||
             !hasWindowFocus() ||
-            (texture == null && (sv == null || Build.VERSION.SDK_INT < 24))
+            (textureView == null && (sv == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N))
         ) {
             callback.accept(null)
             return
         }
         val dims = KinoVideoOutputPolicySupport.computeEpisodeBitmapDims(width, height)
         val bitmap = Bitmap.createBitmap(dims[0], dims[1], Bitmap.Config.ARGB_8888)
-        val token = frameGeneration
+        val token = surfaceGeneration
         try {
-            if (texture != null) {
-                val result = texture.getBitmap(bitmap)
-                if (result !== bitmap) bitmap.recycle()
-                callback.accept(result)
-            } else if (Build.VERSION.SDK_INT >= 24 && sv != null) {
-                PixelCopy.request(
-                    sv,
-                    bitmap,
-                    { result ->
-                        if (result == PixelCopy.SUCCESS && token == frameGeneration) {
-                            callback.accept(bitmap)
-                        } else {
-                            bitmap.recycle()
-                            callback.accept(null)
-                        }
-                    },
-                    mainHandler,
-                )
-            } else {
-                bitmap.recycle()
-                callback.accept(null)
+            when {
+                textureView != null -> {
+                    val captured = textureView.getBitmap(bitmap)
+                    if (captured !== bitmap) bitmap.recycle()
+                    callback.accept(captured)
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sv != null -> {
+                    PixelCopy.request(
+                        sv,
+                        bitmap,
+                        { status ->
+                            if (status == PixelCopy.SUCCESS && token == surfaceGeneration) {
+                                callback.accept(bitmap)
+                            } else {
+                                bitmap.recycle()
+                                callback.accept(null)
+                            }
+                        },
+                        mainHandler,
+                    )
+                }
+                else -> {
+                    bitmap.recycle()
+                    callback.accept(null)
+                }
             }
         } catch (_: RuntimeException) {
             if (!bitmap.isRecycled) bitmap.recycle()
@@ -341,18 +286,12 @@ internal class VideoOutput(
         }
     }
 
-    private fun finishGlassFrame() {
-        val callbacks = ArrayList(frameWaiters)
-        frameWaiters.clear()
-        for (callback in callbacks) callback.run()
-    }
-
     override fun draw(canvas: Canvas) {
         if (GlassworkSurface.isCapturingBackdrop()) {
-            val gf = glassFrame
-            if (gf != null && !gf.isRecycled) {
-                glassDstRect.set(0, 0, width, height)
-                canvas.drawBitmap(gf, null, glassDstRect, glassPaint)
+            val frame = backdropBitmap
+            if (frame != null && !frame.isRecycled) {
+                backdropDestRect.set(0, 0, width, height)
+                canvas.drawBitmap(frame, null, backdropDestRect, backdropPaint)
             } else {
                 canvas.drawColor(GlassworkMaterial.DARK_TINT)
             }
@@ -361,7 +300,48 @@ internal class VideoOutput(
         super.draw(canvas)
     }
 
+    private fun onSurfaceReady(surface: Surface) {
+        activeSurface = surface
+        appliedFrameRate = -1f
+        if (targetFrameRate > 0f) {
+            applySurfaceFrameRate(surface, targetFrameRate)
+        }
+        surfaceListener?.available(surface)
+    }
+
+    private fun onSurfaceLost() {
+        surfaceGeneration += 1
+        backdropBitmap = null
+        backdropCopyPending = false
+        flushBackdropWaiters()
+
+        val previous = activeSurface
+        activeSurface = null
+        appliedFrameRate = -1f
+        if (previous != null && previous.isValid) {
+            applySurfaceFrameRate(previous, 0f)
+        }
+        surfaceListener?.destroyed()
+        if (textureView != null && previous != null) previous.release()
+    }
+
+    private fun applySurfaceFrameRate(surface: Surface, fps: Float) {
+        appliedFrameRate =
+            KinoVideoOutputPolicySupport.applySurfaceFrameRate(surface, fps, appliedFrameRate)
+    }
+
+    private fun shouldSkipPixelCopy(): Boolean =
+        shouldSkipSurfacePixelCopy(surfaceView != null, isTvDevice, hdrContent, externalNativeRenderer)
+
+    private fun flushBackdropWaiters() {
+        val snapshot = ArrayList(pendingBackdropWaiters)
+        pendingBackdropWaiters.clear()
+        for (task in snapshot) task.run()
+    }
+
     companion object {
+        private const val BACKDROP_THROTTLE_MS: Long = 100L
+
         @JvmStatic
         fun detectTvContext(context: Context?): Boolean =
             KinoVideoOutputPolicySupport.detectTvContext(context)

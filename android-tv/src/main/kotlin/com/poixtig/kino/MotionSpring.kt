@@ -1,15 +1,17 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import kotlin.math.abs
 import kotlin.math.exp
 
-/** Exact critically damped spring: a new target preserves both position and velocity. */
+/**
+ * Analytical critically damped harmonic spring (zeta = 1) preserving velocity across retargeting.
+ */
 internal class MotionSpring(
     initial: Float,
-    private val frequency: Float,
-    private val tolerance: Float,
+    private val omega: Float,
+    private val epsilon: Float,
 ) {
     @JvmField var value: Float = initial
     @JvmField var velocity: Float = 0f
@@ -26,19 +28,24 @@ internal class MotionSpring(
     }
 
     fun step(seconds: Float): Boolean {
-        if (seconds <= 0f) return moving()
-        val offset = (value - target).toDouble()
-        val coupling = velocity + frequency * offset
-        val decay = exp((-frequency * seconds).toDouble())
-        value = (target + (offset + coupling * seconds) * decay).toFloat()
-        velocity = ((velocity - frequency * coupling * seconds) * decay).toFloat()
-        if (!moving()) {
+        if (seconds <= 0f) return isActive()
+        val dt = seconds.toDouble()
+        val w = omega.toDouble()
+        val dx = (value - target).toDouble()
+        val v0 = velocity.toDouble()
+        val c2 = v0 + w * dx
+        val envelope = exp(-w * dt)
+        val nextDx = (dx + c2 * dt) * envelope
+        val nextV = (v0 - w * c2 * dt) * envelope
+        value = (target + nextDx).toFloat()
+        velocity = nextV.toFloat()
+        if (!isActive()) {
             snap(target)
             return false
         }
         return true
     }
 
-    private fun moving(): Boolean =
-        abs(value - target) > tolerance || abs(velocity) > tolerance * frequency
+    private fun isActive(): Boolean =
+        abs(value - target) > epsilon || abs(velocity) > epsilon * omega
 }

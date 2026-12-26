@@ -1,5 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -30,6 +29,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
+import com.poixtig.kino.compose.ComposeQrModalHandle
+import com.poixtig.kino.compose.ComposeQrModalState
+import com.poixtig.kino.compose.KinoComposeQrModal
 import com.poixtig.kino.core.KinoExecutors
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -40,22 +42,37 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Anchored floating QR-login popover bubble extending directly from the clicked netdisk button on
- * [AccountPanel]. Keeps the Netdisk config dialog open, captures & mirrors third-party spider QR
- * windows without layout overflow, monitors login completion via spider text / credential diff /
- * `RefreshEvent.config()` / auto-dismissal, and smoothly collapses back into the anchor button
- * with a "扫码成功" notification upon success.
+ * Anchored QR login popover & TV modal coordinator for cloud drive authentication.
+ * Supports direct official QR login via [TvNetdiskDirectQr], UC TV dual-mode QR via
+ * [TvUcTvOpenApi], LAN companion cookie entry, and live mirroring of spider QR dialogs.
  */
 internal object NetdiskQrBubble {
-    private val RX_WHITESPACE = Pattern.compile("\\s+")
-
     const val EDGE_LEFT = 0
     const val EDGE_RIGHT = 1
     const val EDGE_TOP = 2
     const val EDGE_BOTTOM = 3
 
-    private const val ARM_TTL_MS = 30000L
-    private const val SAVE_GRACE_MS = 3200L
+    private const val ARM_TIMEOUT_MS = 30_000L
+    private const val PERSIST_GRACE_MS = 3_200L
+    private const val POLL_INTERVAL_MS = 240L
+    private const val INITIAL_POLL_DELAY_MS = 200L
+    private const val RECEIPT_CHECK_THROTTLE_MS = 650L
+    private const val QR_SESSION_TTL_MS = 180_000L
+    private const val QR_POLL_SLEEP_MS = 2_000L
+    private const val MAX_TRAVERSAL_DEPTH = 12
+    private const val MAX_BITMAP_SIDE = 1200
+
+    private val SPACE_PATTERN = Pattern.compile("\\s+")
+
+    private val SUCCESS_REJECT_TOKENS = arrayOf(
+        "失败", "错误", "过期", "超时", "未登录", "待确认", "请确认", "等待", "请在手机"
+    )
+    private val SUCCESS_MATCH_TOKENS = arrayOf(
+        "登录成功", "扫码成功", "授权成功", "绑定成功", "保存成功", "已登录"
+    )
+    private val FAILURE_TOKENS = arrayOf(
+        "失败", "过期", "超时", "取消", "异常"
+    )
 
     internal class BubblePlacement(
         @JvmField val x: Int,
@@ -63,84 +80,82 @@ internal object NetdiskQrBubble {
         @JvmField val pointerEdge: Int,
         @JvmField val pointerOffsetPx: Int,
         @JvmField val pivotX: Float,
-        @JvmField val pivotY: Float
+        @JvmField val pivotY: Float,
     )
 
-    private object MainHolder {
-        val INSTANCE = Handler(Looper.getMainLooper())
+    private object MainLooperHolder {
+        val handler = Handler(Looper.getMainLooper())
     }
 
-    private fun mainHandler(): Handler = MainHolder.INSTANCE
+    private fun uiHandler(): Handler = MainLooperHolder.handler
 
-    private class ActiveSession(
-        a: MainActivity,
+    private class QrSessionState(
+        activity: MainActivity,
         anchor: View,
-        driveKey: String?,
-        driveLabel: String?,
-        val baseline: MutableSet<String>,
-        val onLoginSuccess: Runnable?
+        rawDriveKey: String?,
+        rawDriveLabel: String?,
+        val baselineRecords: MutableSet<String>,
+        val successCallback: Runnable?,
     ) {
-        val activityRef = WeakReference(a)
+        val activityRef = WeakReference(activity)
         val anchorRef = WeakReference(anchor)
-        val driveKey: String = driveKey ?: ""
-        val driveLabel: String =
-            if (driveLabel == null || driveLabel.trim().isEmpty()) "网盘扫码" else driveLabel.trim()
-        val config: Cms.Config? = a.config
-        val panelCenter: Cms.Site? = AccountPanel.findConfigCenterSite(a)
+        val driveKey: String = rawDriveKey.orEmpty()
+        val driveLabel: String = rawDriveLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "网盘扫码"
+        val boundConfig: Cms.Config? = activity.config
+        val boundCenterSite: Cms.Site? = AccountPanel.findConfigCenterSite(activity)
+        val armedAtMs: Long = SystemClock.uptimeMillis()
+
         var verifiedPanStore = false
-        var panEngine: SourceEngine? = null
         var exclusivePanStore = false
+        var panEngine: SourceEngine? = null
+        var sourceSite: Cms.Site? = null
         var pluginWindowClosed = false
-        var source: Cms.Site? = null
-        var confirmationAt = 0L
-        var lastCheckAt = 0L
-        var checking = false
-        val armedAtMs = SystemClock.uptimeMillis()
+        var confirmedAtMs = 0L
+        var lastReceiptCheckMs = 0L
+        var receiptChecking = false
         var capturedAtMs = 0L
-        var popup: PopupWindow? = null
-        var composeHandle: com.poixtig.kino.compose.ComposeQrModalHandle? = null
-        var card: LinearLayout? = null
 
-        fun isWindowShowing(): Boolean =
-            composeHandle?.dialog?.isShowing == true || popup?.isShowing == true
-
-        fun updateStatus(text: String) {
-            composeHandle?.updateStatus(text)
-            statusView?.text = text
-        }
-
-        fun updateQrBitmap(bmp: Bitmap) {
-            composeHandle?.updateBitmap(bmp)
-            qrView?.setImageBitmap(bmp)
-        }
-        var qrView: ImageView? = null
-        var titleView: TextView? = null
-        var statusView: TextView? = null
-        var refreshBtn: Button? = null
-        var closeBtn: Button? = null
+        var popupWindow: PopupWindow? = null
+        var composeModal: ComposeQrModalHandle? = null
+        var cardContainer: LinearLayout? = null
+        var qrImageView: ImageView? = null
+        var titleTextView: TextView? = null
+        var statusTextView: TextView? = null
+        var refreshButton: Button? = null
+        var closeButton: Button? = null
         var placement: BubblePlacement? = null
+
         var capturedDecorRef: WeakReference<ViewGroup>? = null
         var capturedContentRef: WeakReference<ViewGroup>? = null
         var sourceQrRef: WeakReference<ImageView>? = null
         var sourceRefreshRef: WeakReference<Button>? = null
+
         var lastCapturedStatus = ""
-        var suppressDismissCallback = false
+        var suppressDismissHook = false
         var userCancelled = false
         var completed = false
         var closing = false
-        var pollTask: Runnable? = null
-        var lanInputServer: RemoteInputServer? = null
-        var companionRouteToken = ""
+        var pollRunnable: Runnable? = null
+        var lanServer: RemoteInputServer? = null
+        var companionToken = ""
+
+        fun isSurfaceShowing(): Boolean =
+            composeModal?.dialog?.isShowing == true || popupWindow?.isShowing == true
+
+        fun renderStatus(message: String) {
+            composeModal?.updateStatus(message)
+            statusTextView?.text = message
+        }
+
+        fun renderBitmap(bitmap: Bitmap) {
+            composeModal?.updateBitmap(bitmap)
+            qrImageView?.setImageBitmap(bitmap)
+        }
     }
 
     @Volatile
-    private var active: ActiveSession? = null
+    private var currentSession: QrSessionState? = null
 
-    /**
-     * Pure-JVM placement solver: chooses the cleanest side extending from the clicked button
-     * (preferring Right -> Left -> Bottom -> Top) and clamps strictly inside the viewport bounds so
-     * no edge or button can ever overflow.
-     */
     @JvmStatic
     fun computePlacement(
         screenW: Int,
@@ -152,56 +167,56 @@ internal object NetdiskQrBubble {
         bubbleW: Int,
         bubbleH: Int,
         marginPx: Int,
-        gapPx: Int
+        gapPx: Int,
     ): BubblePlacement {
-        val safeW = max(240, screenW)
-        val safeH = max(240, screenH)
-        val m = max(8, marginPx)
-        val g = max(4, gapPx)
-        val bw = min(max(120, bubbleW), safeW - m * 2)
-        val bh = min(max(120, bubbleH), safeH - m * 2)
+        val viewW = max(240, screenW)
+        val viewH = max(240, screenH)
+        val pad = max(8, marginPx)
+        val gap = max(4, gapPx)
+        val boxW = min(max(120, bubbleW), viewW - pad * 2)
+        val boxH = min(max(120, bubbleH), viewH - pad * 2)
 
-        val anchorCx = (anchorLeft + anchorRight) / 2
-        val anchorCy = (anchorTop + anchorBottom) / 2
+        val centerX = (anchorLeft + anchorRight) / 2
+        val centerY = (anchorTop + anchorBottom) / 2
 
-        val spaceRight = safeW - m - (anchorRight + g)
-        val spaceLeft = (anchorLeft - g) - m
-        val spaceBottom = safeH - m - (anchorBottom + g)
-        val spaceTop = (anchorTop - g) - m
+        val availRight = viewW - pad - (anchorRight + gap)
+        val availLeft = (anchorLeft - gap) - pad
+        val availBottom = viewH - pad - (anchorBottom + gap)
+        val availTop = (anchorTop - gap) - pad
 
-        val x: Int
-        val y: Int
+        val posX: Int
+        val posY: Int
         val edge: Int
         when {
-            spaceRight >= bw -> {
+            availRight >= boxW -> {
                 edge = EDGE_LEFT
-                x = anchorRight + g
-                y = clamp(anchorCy - bh / 2, m, safeH - m - bh)
+                posX = anchorRight + gap
+                posY = clampInt(centerY - boxH / 2, pad, viewH - pad - boxH)
             }
-            spaceLeft >= bw -> {
+            availLeft >= boxW -> {
                 edge = EDGE_RIGHT
-                x = anchorLeft - g - bw
-                y = clamp(anchorCy - bh / 2, m, safeH - m - bh)
+                posX = anchorLeft - gap - boxW
+                posY = clampInt(centerY - boxH / 2, pad, viewH - pad - boxH)
             }
-            spaceBottom >= bh -> {
+            availBottom >= boxH -> {
                 edge = EDGE_TOP
-                x = clamp(anchorCx - bw / 2, m, safeW - m - bw)
-                y = anchorBottom + g
+                posX = clampInt(centerX - boxW / 2, pad, viewW - pad - boxW)
+                posY = anchorBottom + gap
             }
-            spaceTop >= bh -> {
+            availTop >= boxH -> {
                 edge = EDGE_BOTTOM
-                x = clamp(anchorCx - bw / 2, m, safeW - m - bw)
-                y = anchorTop - g - bh
+                posX = clampInt(centerX - boxW / 2, pad, viewW - pad - boxW)
+                posY = anchorTop - gap - boxH
             }
             else -> {
-                if (spaceRight >= spaceLeft) {
+                if (availRight >= availLeft) {
                     edge = EDGE_LEFT
-                    x = clamp(anchorRight + g, m, safeW - m - bw)
+                    posX = clampInt(anchorRight + gap, pad, viewW - pad - boxW)
                 } else {
                     edge = EDGE_RIGHT
-                    x = clamp(anchorLeft - g - bw, m, safeW - m - bw)
+                    posX = clampInt(anchorLeft - gap - boxW, pad, viewW - pad - boxW)
                 }
-                y = clamp(anchorCy - bh / 2, m, safeH - m - bh)
+                posY = clampInt(centerY - boxH / 2, pad, viewH - pad - boxH)
             }
         }
 
@@ -210,88 +225,71 @@ internal object NetdiskQrBubble {
         val pivotY: Float
         when (edge) {
             EDGE_LEFT -> {
-                pointerOffset = clamp(anchorCy - y, min(28, bh / 3), max(28, bh - 28))
+                pointerOffset = clampInt(centerY - posY, min(28, boxH / 3), max(28, boxH - 28))
                 pivotX = 0f
                 pivotY = pointerOffset.toFloat()
             }
             EDGE_RIGHT -> {
-                pointerOffset = clamp(anchorCy - y, min(28, bh / 3), max(28, bh - 28))
-                pivotX = bw.toFloat()
+                pointerOffset = clampInt(centerY - posY, min(28, boxH / 3), max(28, boxH - 28))
+                pivotX = boxW.toFloat()
                 pivotY = pointerOffset.toFloat()
             }
             EDGE_TOP -> {
-                pointerOffset = clamp(anchorCx - x, min(28, bw / 3), max(28, bw - 28))
+                pointerOffset = clampInt(centerX - posX, min(28, boxW / 3), max(28, boxW - 28))
                 pivotX = pointerOffset.toFloat()
                 pivotY = 0f
             }
             else -> {
-                pointerOffset = clamp(anchorCx - x, min(28, bw / 3), max(28, bw - 28))
+                pointerOffset = clampInt(centerX - posX, min(28, boxW / 3), max(28, boxW - 28))
                 pivotX = pointerOffset.toFloat()
-                pivotY = bh.toFloat()
+                pivotY = boxH.toFloat()
             }
         }
-        return BubblePlacement(x, y, edge, pointerOffset, pivotX, pivotY)
+        return BubblePlacement(posX, posY, edge, pointerOffset, pivotX, pivotY)
     }
 
     @JvmStatic
     fun isSuccessStatusText(text: String?): Boolean {
-        if (text == null || text.trim().isEmpty()) return false
-        val t = text.trim()
-        if (t.contains("失败") ||
-            t.contains("错误") ||
-            t.contains("过期") ||
-            t.contains("超时") ||
-            t.contains("未登录") ||
-            t.contains("待确认") ||
-            t.contains("请确认") ||
-            t.contains("等待") ||
-            t.contains("请在手机")
-        ) {
-            return false
+        val trimmed = text?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        for (reject in SUCCESS_REJECT_TOKENS) {
+            if (trimmed.contains(reject)) return false
         }
-        return t.contains("登录成功") ||
-            t.contains("扫码成功") ||
-            t.contains("授权成功") ||
-            t.contains("绑定成功") ||
-            t.contains("保存成功") ||
-            t.contains("已登录")
+        for (match in SUCCESS_MATCH_TOKENS) {
+            if (trimmed.contains(match)) return true
+        }
+        return false
     }
 
     @JvmStatic
     fun isFailureStatusText(text: String?): Boolean {
-        if (text == null || text.trim().isEmpty()) return false
-        val t = text.trim()
-        return t.contains("失败") ||
-            t.contains("过期") ||
-            t.contains("超时") ||
-            t.contains("取消") ||
-            t.contains("异常")
-    }
-
-    private fun clamp(value: Int, minVal: Int, maxVal: Int): Int {
-        if (maxVal < minVal) return minVal
-        return max(minVal, min(maxVal, value))
+        val trimmed = text?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        for (token in FAILURE_TOKENS) {
+            if (trimmed.contains(token)) return true
+        }
+        return false
     }
 
     @JvmStatic
     fun isArmedOrShowing(): Boolean {
-        val s = active ?: return false
-        if (s.closing || s.completed) return false
-        if (s.popup?.isShowing == true) return true
-        return (SystemClock.uptimeMillis() - s.armedAtMs) <= ARM_TTL_MS
+        val session = currentSession ?: return false
+        if (session.closing || session.completed) return false
+        if (session.popupWindow?.isShowing == true) return true
+        return (SystemClock.uptimeMillis() - session.armedAtMs) <= ARM_TIMEOUT_MS
     }
 
     @JvmStatic
     fun isBubblePopupShowing(): Boolean {
-        val s = active ?: return false
-        return !s.closing && !s.completed && s.popup?.isShowing == true
+        val session = currentSession ?: return false
+        return !session.closing && !session.completed && session.popupWindow?.isShowing == true
     }
 
     @JvmStatic
     fun hasActiveCapturedWindow(): Boolean {
-        val s = active ?: return false
-        if (s.closing || s.completed) return false
-        val decor = s.capturedDecorRef?.get()
+        val session = currentSession ?: return false
+        if (session.closing || session.completed) return false
+        val decor = session.capturedDecorRef?.get()
         return decor != null && decor.isAttachedToWindow
     }
 
@@ -301,7 +299,7 @@ internal object NetdiskQrBubble {
         anchor: View?,
         driveKey: String?,
         driveLabel: String?,
-        onLoginSuccess: Runnable?
+        onLoginSuccess: Runnable?,
     ) {
         arm(a, anchor, driveKey, driveLabel, null, onLoginSuccess)
     }
@@ -313,34 +311,35 @@ internal object NetdiskQrBubble {
         driveKey: String?,
         driveLabel: String?,
         source: Cms.Site?,
-        onLoginSuccess: Runnable?
+        onLoginSuccess: Runnable?,
     ) {
         if (a == null || anchor == null || !anchor.isAttachedToWindow) return
         dismissActive(false)
-        val baseline = HashSet<String>()
-        val session = ActiveSession(a, anchor, driveKey, driveLabel, baseline, onLoginSuccess)
-        active = session
+        val session = QrSessionState(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
+        currentSession = session
         bindSource(a, source)
         if (session.driveKey.isNotEmpty()) {
             a.toast("正在获取 ${session.driveLabel} 二维码…")
         }
-        startPolling(session)
+        scheduleMonitorLoop(session)
     }
 
     @JvmStatic
     fun bindSource(a: MainActivity, source: Cms.Site?) {
-        val session = active ?: return
+        val session = currentSession ?: return
         if (session.activityRef.get() !== a) return
-        if (!hasCurrentCenter(a, session) || (session.capturedAtMs > 0L && session.source !== source)) {
+        if (!matchesCurrentConfigCenter(a, session) ||
+            (session.capturedAtMs > 0L && session.sourceSite !== source)
+        ) {
             dismissActive(false)
             return
         }
-        if (session.source !== source) {
+        if (session.sourceSite !== source) {
             session.verifiedPanStore = false
             session.panEngine = null
-            session.baseline.clear()
+            session.baselineRecords.clear()
         }
-        session.source = source
+        session.sourceSite = source
         if (source == null) return
         synchronized(a) {
             val engine = a.engines[source.key]
@@ -350,43 +349,23 @@ internal object NetdiskQrBubble {
                     return
                 }
                 if (session.exclusivePanStore) {
-                    session.exclusivePanStore = solePanEngine(a, engine)
+                    session.exclusivePanStore = isSoleVerifiedPanEngine(a, engine)
                 }
                 return
             }
             if (!AccountPanel.isVerifiedPanEngine(engine)) return
             session.panEngine = engine
-            session.exclusivePanStore = solePanEngine(a, engine)
+            session.exclusivePanStore = isSoleVerifiedPanEngine(a, engine)
         }
-        session.baseline.addAll(NetdiskCookieSync.qrLoginRecords(a, session.driveKey, true).keys)
+        session.baselineRecords.addAll(NetdiskCookieSync.qrLoginRecords(a, session.driveKey, true).keys)
         session.verifiedPanStore = true
-    }
-
-    private fun hasCurrentCenter(a: MainActivity, session: ActiveSession): Boolean {
-        return a.config === session.config &&
-            AccountPanel.findConfigCenterSite(a) === session.panelCenter
-    }
-
-    private fun solePanEngine(a: MainActivity, owner: SourceEngine?): Boolean {
-        for (engine in a.engines.values) {
-            if (engine !== owner && AccountPanel.isVerifiedPanEngine(engine)) return false
-        }
-        return true
-    }
-
-    private fun mayUsePanReceipt(session: ActiveSession): Boolean {
-        return session.verifiedPanStore &&
-            session.exclusivePanStore &&
-            !session.userCancelled &&
-            !isFailureStatusText(session.lastCapturedStatus) &&
-            (isSuccessStatusText(session.lastCapturedStatus) || session.pluginWindowClosed)
     }
 
     @JvmStatic
     fun tryCapturePluginQrWindow(a: MainActivity, decor: ViewGroup, content: ViewGroup): Boolean {
-        val session = active ?: return false
+        val session = currentSession ?: return false
         if (session.closing || session.completed) return false
-        if ((SystemClock.uptimeMillis() - session.armedAtMs) > ARM_TTL_MS && session.capturedAtMs == 0L) {
+        if ((SystemClock.uptimeMillis() - session.armedAtMs) > ARM_TIMEOUT_MS && session.capturedAtMs == 0L) {
             return false
         }
         val anchor = session.anchorRef.get()
@@ -394,27 +373,26 @@ internal object NetdiskQrBubble {
             dismissActive(false)
             return false
         }
-        bindSource(a, session.source)
-        if (active !== session) return false
-        val prevDecor = session.capturedDecorRef?.get()
-        if (prevDecor != null && prevDecor !== decor) return false
-        if (prevDecor === decor && session.isWindowShowing()) {
+        bindSource(a, session.sourceSite)
+        if (currentSession !== session) return false
+
+        val existingDecor = session.capturedDecorRef?.get()
+        if (existingDecor != null && existingDecor !== decor) return false
+        if (existingDecor === decor && session.isSurfaceShowing()) {
             syncCapturedWindow(a, decor)
             return true
         }
-        if (!session.isWindowShowing()) {
-            showBubbleWindow(a, anchor, session, "请使用手机扫码确认")
+        if (!session.isSurfaceShowing()) {
+            presentQrSurface(a, anchor, session, "请使用手机扫码确认")
         }
         session.capturedDecorRef = WeakReference(decor)
         session.capturedContentRef = WeakReference(content)
         session.capturedAtMs = SystemClock.uptimeMillis()
 
-        // Hide the raw overflowing spider window cleanly without destroying its polling thread
-        suppressSpiderWindow(a, decor)
-
+        parkSpiderWindowOffscreen(a, decor)
         syncCapturedWindow(a, decor)
         AccountPanel.setTvOverlaySuspended(a, false, decor)
-        startPolling(session)
+        scheduleMonitorLoop(session)
         return true
     }
 
@@ -425,44 +403,40 @@ internal object NetdiskQrBubble {
         title: String?,
         msg: String?,
         imageUrl: String?,
-        qrText: String?
+        qrText: String?,
     ): Boolean {
-        val session = active ?: return false
+        val session = currentSession ?: return false
         if (session.closing || session.completed) return false
-        // A late action from an earlier source must not open a second unbound QR dialog.
-        if (session.source !== source) return true
-        bindSource(a, session.source)
-        if (active !== session) return false
+        if (session.sourceSite !== source) return true
+        bindSource(a, session.sourceSite)
+        if (currentSession !== session) return false
         val anchor = session.anchorRef.get()
         if (anchor == null || !anchor.isAttachedToWindow) return false
-        if (!session.isWindowShowing()) {
-            showBubbleWindow(a, anchor, session, if (msg.isNullOrEmpty()) "请使用手机扫码" else msg)
+
+        if (!session.isSurfaceShowing()) {
+            presentQrSurface(a, anchor, session, if (msg.isNullOrEmpty()) "请使用手机扫码" else msg)
         }
-        if (session.titleView != null && !title.isNullOrEmpty()) {
-            session.titleView?.text = title
-        }
-        if (!msg.isNullOrEmpty()) {
-            session.updateStatus(msg)
+        if (!title.isNullOrEmpty()) {
+            session.titleTextView?.text = title
         }
         if (!msg.isNullOrEmpty()) {
+            session.renderStatus(msg)
             session.lastCapturedStatus = msg
-            if (isSuccessStatusText(msg) && session.confirmationAt == 0L) {
-                session.confirmationAt = SystemClock.uptimeMillis()
+            if (isSuccessStatusText(msg) && session.confirmedAtMs == 0L) {
+                session.confirmedAtMs = SystemClock.uptimeMillis()
             }
         }
-        val qrIv = session.qrView
-        val sz = a.dp(188f)
+        val qrSidePx = a.dp(188f)
         if (!qrText.isNullOrEmpty()) {
             try {
-                val bmp = TvQrInputHelper.renderQrBitmap(qrText, sz)
-                if (bmp != null) session.updateQrBitmap(bmp)
+                TvQrInputHelper.renderQrBitmap(qrText, qrSidePx)?.let { session.renderBitmap(it) }
             } catch (_: Exception) {
             }
-        } else if (!imageUrl.isNullOrEmpty() && qrIv != null) {
-            a.poster(imageUrl, qrIv)
+        } else if (!imageUrl.isNullOrEmpty()) {
+            session.qrImageView?.let { a.poster(imageUrl, it) }
         }
         session.capturedAtMs = SystemClock.uptimeMillis()
-        startPolling(session)
+        scheduleMonitorLoop(session)
         return true
     }
 
@@ -472,83 +446,77 @@ internal object NetdiskQrBubble {
         anchor: View?,
         driveKey: String?,
         driveLabel: String?,
-        onLoginSuccess: Runnable?
+        onLoginSuccess: Runnable?,
     ): Boolean {
         if (a == null || anchor == null || !anchor.isAttachedToWindow) return false
         if (!TvNetdiskDirectQr.supports(driveKey)) return false
         dismissActive(false)
-        val session = ActiveSession(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
-        active = session
-        val hint = TvNetdiskDirectQr.scanPromptHint(driveKey)
-        showBubbleWindow(a, anchor, session, "正在获取官方二维码…")
+
+        val session = QrSessionState(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
+        currentSession = session
+        val promptHint = TvNetdiskDirectQr.scanPromptHint(driveKey)
+        presentQrSurface(a, anchor, session, "正在获取官方二维码…")
+
         KinoExecutors.executeIo {
-            val qr = TvNetdiskDirectQr()
+            val directQr = TvNetdiskDirectQr()
             var qrSession: TvNetdiskDirectQr.QrSession? = null
             try {
-                qrSession = qr.startSession(driveKey)
+                qrSession = directQr.startSession(driveKey)
                 val qrUrl = qrSession.qrUrl
-                if (qrUrl.isNullOrEmpty()) {
-                    throw IOException("未获取到有效二维码地址")
-                }
-                val bmp = TvQrInputHelper.renderQrBitmap(qrUrl, a.dp(188f))
+                if (qrUrl.isNullOrEmpty()) throw IOException("未获取到有效二维码地址")
+                val qrBmp = TvQrInputHelper.renderQrBitmap(qrUrl, a.dp(188f))
                 a.ui.post {
-                    if (active !== session) return@post
-                    if (bmp != null) session.updateQrBitmap(bmp)
-                    session.updateStatus(hint)
+                    if (currentSession !== session) return@post
+                    if (qrBmp != null) session.renderBitmap(qrBmp)
+                    session.renderStatus(promptHint)
                 }
-                val deadline = System.currentTimeMillis() + 180_000L
-                while (active === session && !a.isFinishing && System.currentTimeMillis() < deadline) {
-                    try {
-                        Thread.sleep(2_000L)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        break
-                    }
-                    if (active !== session) break
-                    val res = qr.pollSession(qrSession)
-                    if (res.state == TvNetdiskDirectQr.PollState.SCANNED) {
-                        a.ui.post {
-                            if (active !== session) return@post
-                            session.updateStatus("已扫码 · 请在手机上确认登录")
-                        }
-                    } else if (res.state == TvNetdiskDirectQr.PollState.CONFIRMED) {
-                        val saved = NetdiskCookieSync.writeVaultCredential(a, driveKey, res.credential)
-                        if ("quark".equals(driveKey, ignoreCase = true) && !res.quarkMobileTicket.isNullOrEmpty()) {
-                            try {
-                                a.applicationContext
-                                    .getSharedPreferences(NetdiskCookieSync.VAULT_PREF_NAME, Context.MODE_PRIVATE)
-                                    .edit()
-                                    .putString("quark_st_val", res.quarkMobileTicket)
-                                    .apply()
-                            } catch (_: Throwable) {
+                val deadlineMs = System.currentTimeMillis() + QR_SESSION_TTL_MS
+                while (currentSession === session && !a.isFinishing && System.currentTimeMillis() < deadlineMs) {
+                    if (!sleepSafely(QR_POLL_SLEEP_MS)) break
+                    if (currentSession !== session) break
+                    val poll = directQr.pollSession(qrSession)
+                    when (poll.state) {
+                        TvNetdiskDirectQr.PollState.SCANNED -> {
+                            a.ui.post {
+                                if (currentSession !== session) return@post
+                                session.renderStatus("已扫码 · 请在手机上确认登录")
                             }
                         }
-                        a.ui.post {
-                            if (active !== session) return@post
-                            dismissActive(true)
-                            a.toast(
-                                if (saved) "$driveLabel 已官方直连入库 · 可点击「同步到全部源」"
-                                else "$driveLabel 凭据保存失败，请重试"
-                            )
-                            if (saved) onLoginSuccess?.run()
+                        TvNetdiskDirectQr.PollState.CONFIRMED -> {
+                            val saved = NetdiskCookieSync.writeVaultCredential(a, driveKey, poll.credential)
+                            if ("quark".equals(driveKey, ignoreCase = true) &&
+                                !poll.quarkMobileTicket.isNullOrEmpty()
+                            ) {
+                                persistQuarkMobileTicket(a, poll.quarkMobileTicket)
+                            }
+                            a.ui.post {
+                                if (currentSession !== session) return@post
+                                dismissActive(true)
+                                a.toast(
+                                    if (saved) "$driveLabel 已官方直连入库 · 可点击「同步到全部源」"
+                                    else "$driveLabel 凭据保存失败，请重试"
+                                )
+                                if (saved) onLoginSuccess?.run()
+                            }
+                            return@executeIo
                         }
-                        return@executeIo
-                    } else if (res.state == TvNetdiskDirectQr.PollState.EXPIRED ||
-                        res.state == TvNetdiskDirectQr.PollState.ERROR
-                    ) {
-                        val msg = if (!res.message.isNullOrEmpty()) res.message else "二维码已过期，请重新打开"
-                        a.ui.post {
-                            if (active !== session) return@post
-                            session.updateStatus(msg)
+                        TvNetdiskDirectQr.PollState.EXPIRED,
+                        TvNetdiskDirectQr.PollState.ERROR -> {
+                            val errMsg = poll.message?.takeIf { it.isNotEmpty() } ?: "二维码已过期，请重新打开"
+                            a.ui.post {
+                                if (currentSession !== session) return@post
+                                session.renderStatus(errMsg)
+                            }
+                            return@executeIo
                         }
-                        return@executeIo
+                        else -> Unit
                     }
                 }
             } catch (err: Throwable) {
-                val msg = err.message?.takeIf { it.isNotEmpty() } ?: "获取官方二维码失败"
+                val errMsg = err.message?.takeIf { it.isNotEmpty() } ?: "获取官方二维码失败"
                 a.ui.post {
-                    if (active !== session) return@post
-                    session.updateStatus(msg)
+                    if (currentSession !== session) return@post
+                    session.renderStatus(errMsg)
                 }
             } finally {
                 qrSession?.abort()
@@ -561,73 +529,69 @@ internal object NetdiskQrBubble {
     fun showNativeUcTvQrBubble(
         a: MainActivity?,
         anchor: View?,
-        onLoginSuccess: Runnable?
+        onLoginSuccess: Runnable?,
     ): Boolean {
-        if (a == null || a.isFinishing || anchor == null || !anchor.isAttachedToWindow) {
-            return false
-        }
+        if (a == null || a.isFinishing || anchor == null || !anchor.isAttachedToWindow) return false
         dismissActive(false)
-        val session = ActiveSession(a, anchor, "uc_tv", "UC TV 双端加速", HashSet(), onLoginSuccess)
-        active = session
-        val hint = "请使用手机 UC 浏览器扫码②授权 TV 原画加速"
-        showBubbleWindow(a, anchor, session, "正在向 UC 电视端申请二维码…")
+
+        val session = QrSessionState(a, anchor, "uc_tv", "UC TV 双端加速", HashSet(), onLoginSuccess)
+        currentSession = session
+        val promptHint = "请使用手机 UC 浏览器扫码②授权 TV 原画加速"
+        presentQrSurface(a, anchor, session, "正在向 UC 电视端申请二维码…")
+
         KinoExecutors.executeIo {
             try {
-                val existing = NetdiskCookieSync.readVaultMap(a)["uc_tv"]
-                val parsed = TvUcTvOpenApi.parseTokenBundle(existing)
-                val existingDeviceId = parsed?.deviceId ?: ""
-                val qrSession = TvUcTvOpenApi.startQrSession(existingDeviceId)
-                val b64 = qrSession?.qrPngBase64 ?: ""
-                if (b64.isEmpty()) {
-                    throw IOException("未获取到 UC TV 二维码图像")
-                }
-                val pngBytes = Base64.decode(b64, Base64.DEFAULT)
-                val bmp = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.size)
+                val existingJson = NetdiskCookieSync.readVaultMap(a)["uc_tv"]
+                val deviceId = TvUcTvOpenApi.parseTokenBundle(existingJson)?.deviceId.orEmpty()
+                val qrSession = TvUcTvOpenApi.startQrSession(deviceId)
+                val qrBase64 = qrSession?.qrPngBase64.orEmpty()
+                if (qrBase64.isEmpty()) throw IOException("未获取到 UC TV 二维码图像")
+
+                val pngData = Base64.decode(qrBase64, Base64.DEFAULT)
+                val qrBmp = BitmapFactory.decodeByteArray(pngData, 0, pngData.size)
                 a.ui.post {
-                    if (active !== session) return@post
-                    if (bmp != null) session.updateQrBitmap(bmp)
-                    session.updateStatus(hint)
+                    if (currentSession !== session) return@post
+                    if (qrBmp != null) session.renderBitmap(qrBmp)
+                    session.renderStatus(promptHint)
                 }
-                val deadline = System.currentTimeMillis() + 180_000L
-                while (active === session && !a.isFinishing && System.currentTimeMillis() < deadline) {
-                    try {
-                        Thread.sleep(2_000L)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        break
-                    }
-                    if (active !== session) break
-                    val res = TvUcTvOpenApi.pollQrSession(qrSession)
-                    if (res.state == TvUcTvOpenApi.PollState.CONFIRMED) {
-                        val payload = res.credentialJson ?: ""
-                        val saved = payload.isNotEmpty() &&
-                            NetdiskCookieSync.writeVaultCredential(a, "uc_tv", payload)
-                        a.ui.post {
-                            if (active !== session) return@post
-                            dismissActive(true)
-                            a.toast(
-                                if (saved) "UC TV 双端加速已入库 · 可点击「同步到全部源」"
-                                else "UC TV 凭据保存失败，请重试"
-                            )
-                            if (saved) onLoginSuccess?.run()
+                val deadlineMs = System.currentTimeMillis() + QR_SESSION_TTL_MS
+                while (currentSession === session && !a.isFinishing && System.currentTimeMillis() < deadlineMs) {
+                    if (!sleepSafely(QR_POLL_SLEEP_MS)) break
+                    if (currentSession !== session) break
+                    val poll = TvUcTvOpenApi.pollQrSession(qrSession)
+                    when (poll.state) {
+                        TvUcTvOpenApi.PollState.CONFIRMED -> {
+                            val payload = poll.credentialJson.orEmpty()
+                            val saved = payload.isNotEmpty() &&
+                                NetdiskCookieSync.writeVaultCredential(a, "uc_tv", payload)
+                            a.ui.post {
+                                if (currentSession !== session) return@post
+                                dismissActive(true)
+                                a.toast(
+                                    if (saved) "UC TV 双端加速已入库 · 可点击「同步到全部源」"
+                                    else "UC TV 凭据保存失败，请重试"
+                                )
+                                if (saved) onLoginSuccess?.run()
+                            }
+                            return@executeIo
                         }
-                        return@executeIo
-                    } else if (res.state == TvUcTvOpenApi.PollState.EXPIRED ||
-                        res.state == TvUcTvOpenApi.PollState.ERROR
-                    ) {
-                        val msg = if (!res.message.isNullOrEmpty()) res.message else "UC TV 二维码已过期，请重新打开"
-                        a.ui.post {
-                            if (active !== session) return@post
-                            session.updateStatus(msg)
+                        TvUcTvOpenApi.PollState.EXPIRED,
+                        TvUcTvOpenApi.PollState.ERROR -> {
+                            val errMsg = poll.message?.takeIf { it.isNotEmpty() } ?: "UC TV 二维码已过期，请重新打开"
+                            a.ui.post {
+                                if (currentSession !== session) return@post
+                                session.renderStatus(errMsg)
+                            }
+                            return@executeIo
                         }
-                        return@executeIo
+                        else -> Unit
                     }
                 }
             } catch (err: Throwable) {
-                val msg = err.message?.takeIf { it.isNotEmpty() } ?: "获取 UC TV 二维码失败"
+                val errMsg = err.message?.takeIf { it.isNotEmpty() } ?: "获取 UC TV 二维码失败"
                 a.ui.post {
-                    if (active !== session) return@post
-                    session.updateStatus(msg)
+                    if (currentSession !== session) return@post
+                    session.renderStatus(errMsg)
                 }
             }
         }
@@ -640,141 +604,65 @@ internal object NetdiskQrBubble {
         anchor: View?,
         driveKey: String?,
         driveLabel: String?,
-        onLoginSuccess: Runnable?
+        onLoginSuccess: Runnable?,
     ): Boolean {
-        if (a == null || anchor == null || !anchor.isAttachedToWindow || a.isFinishing) {
-            return false
-        }
+        if (a == null || anchor == null || !anchor.isAttachedToWindow || a.isFinishing) return false
         dismissActive(false)
-        val session = ActiveSession(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
-        active = session
-        return attachLanCookieServerToSession(a, anchor, session)
+        val session = QrSessionState(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
+        currentSession = session
+        return bindLanInputServer(a, anchor, session)
     }
 
     @JvmStatic
     fun fallbackActiveToLanCookieBubble(a: MainActivity?): Boolean {
-        val session = active ?: return false
+        val session = currentSession ?: return false
         if (session.closing || session.completed) return false
         val anchor = session.anchorRef.get()
         if (anchor == null || !anchor.isAttachedToWindow) {
             dismissActive(false)
             return false
         }
-        return attachLanCookieServerToSession(a, anchor, session)
-    }
-
-    private fun attachLanCookieServerToSession(
-        a: MainActivity?,
-        anchor: View?,
-        session: ActiveSession?
-    ): Boolean {
-        if (a == null || anchor == null || session == null || a.isFinishing) return false
-        session.lanInputServer?.let { oldServer ->
-            try {
-                oldServer.close()
-            } catch (_: Throwable) {
-            }
-            session.lanInputServer = null
-        }
-        return try {
-            val ip = PhoneConfigDialog.lanAddress()
-            val spec = RemoteInputServer.FieldSpec(
-                "${session.driveLabel} 凭据配置",
-                "粘贴 ${session.driveLabel} Cookie 或 Token。提交后仅保存，可在网盘账号页手动同步。",
-                "",
-                true,
-                false,
-                false,
-                RemoteInputServer.DEFAULT_MAX_CHARS
-            )
-            val server = RemoteInputServer(spec) { text, clear ->
-                a.ui.post {
-                    if (a.isFinishing || active !== session || !hasCurrentCenter(a, session)) return@post
-                    if (clear || text == null || text.trim().isEmpty()) {
-                        a.toast("未提交有效凭据")
-                        return@post
-                    }
-                    val saved = NetdiskCookieSync.saveDirectDriveCredential(a, session.driveKey, text.trim())
-                    if (!saved) {
-                        a.toast("凭据格式无效（请粘贴完整 Cookie 或 Token）")
-                        return@post
-                    }
-                    completeWithSuccess(session, true)
-                }
-            }
-            session.lanInputServer = server
-            session.companionRouteToken = KinoCompanionServer.registerActiveRoute(
-                "netdisk",
-                "${session.driveLabel} 扫码登录",
-                server.port()
-            )
-            val companionUrl = if (KinoCompanionServer.isRunning()) {
-                KinoCompanionServer.currentRouteUrl("netdisk")
-            } else {
-                ""
-            }
-            val url = if (companionUrl.isNotEmpty()) companionUrl else server.address(ip)
-            val hint = "${session.driveLabel} · 手机扫码填凭据"
-            if (!session.isWindowShowing()) {
-                showBubbleWindow(a, anchor, session, hint)
-            } else {
-                session.updateStatus(hint)
-            }
-            val bmp = TvQrInputHelper.renderQrBitmap(url, a.dp(188f))
-            if (bmp != null) session.updateQrBitmap(bmp)
-            session.capturedAtMs = SystemClock.uptimeMillis()
-            startPolling(session)
-            true
-        } catch (_: Throwable) {
-            dismissActive(false)
-            a.toast("未检测到局域网连接，请确认电视已连网")
-            false
-        }
+        return bindLanInputServer(a, anchor, session)
     }
 
     @JvmStatic
     fun syncCapturedWindow(a: MainActivity, decor: ViewGroup) {
-        val session = active ?: return
+        val session = currentSession ?: return
         if (session.closing || session.completed) return
-        val expected = session.capturedDecorRef?.get()
-        if (expected !== decor) return
-        suppressSpiderWindow(a, decor)
+        if (session.capturedDecorRef?.get() !== decor) return
+        parkSpiderWindowOffscreen(a, decor)
 
         val content = session.capturedContentRef?.get() ?: return
 
-        // 1. Live-mirror QR ImageView
         val srcImg = PluginDialogStyler.findFirstContentImageView(content, 0)
         if (srcImg != null) {
             session.sourceQrRef = WeakReference(srcImg)
-            val d = srcImg.drawable
-            val qrIv = session.qrView
-            if (d != null) {
-                val copy = extractBitmapSafe(d)
-                if (copy != null) {
-                    session.updateQrBitmap(copy)
-                } else if (qrIv != null) {
-                    qrIv.setImageDrawable(d.constantState?.newDrawable() ?: d)
+            val drawable = srcImg.drawable
+            if (drawable != null) {
+                val bitmap = drawableToBitmapSafe(drawable)
+                if (bitmap != null) {
+                    session.renderBitmap(bitmap)
+                } else {
+                    session.qrImageView?.setImageDrawable(drawable.constantState?.newDrawable() ?: drawable)
                 }
             }
         }
 
-        // 2. Live-mirror concise status text & check for explicit success message
-        val status = extractBestStatusText(content, session.driveLabel)
+        val status = resolveStatusText(content, session.driveLabel)
         if (status.isNotEmpty()) {
             session.lastCapturedStatus = status
-            session.composeHandle?.updateStatus(status)
-            val statusTv = session.statusView
-            if (statusTv != null && !status.contentEquals(statusTv.text)) {
-                statusTv.text = status
+            session.composeModal?.updateStatus(status)
+            val tv = session.statusTextView
+            if (tv != null && !status.contentEquals(tv.text)) {
+                tv.text = status
             }
-            if (isSuccessStatusText(status) && session.confirmationAt == 0L) {
-                session.confirmationAt = SystemClock.uptimeMillis()
+            if (isSuccessStatusText(status) && session.confirmedAtMs == 0L) {
+                session.confirmedAtMs = SystemClock.uptimeMillis()
             }
         }
 
-        // 3. Mirror a refresh button if the spider offers one
-        val srcRefresh = findRefreshButton(content, 0)
-        val refreshBtn = session.refreshBtn
+        val srcRefresh = locateRefreshButton(content, 0)
+        val refreshBtn = session.refreshButton
         if (srcRefresh != null && refreshBtn != null) {
             session.sourceRefreshRef = WeakReference(srcRefresh)
             if (refreshBtn.visibility != View.VISIBLE) {
@@ -783,72 +671,63 @@ internal object NetdiskQrBubble {
         }
     }
 
-    /** A general configuration refresh can precede the account write or be unrelated to login. */
     @JvmStatic
     fun onPluginConfigRefreshed() {
-        val session = active ?: return
+        val session = currentSession ?: return
         if (session.closing || session.completed || session.capturedAtMs <= 0L) return
-        mainHandler().post {
-            if (active === session && !session.closing && !session.completed && session.capturedAtMs > 0L) {
-                session.lastCheckAt = 0L
+        uiHandler().post {
+            if (currentSession === session && !session.closing && !session.completed && session.capturedAtMs > 0L) {
+                session.lastReceiptCheckMs = 0L
             }
         }
     }
 
-    /**
-     * Collapses any uncaptured placeholder popup if a non-QR spider dialog (form/menu) appears,
-     * while strictly keeping the armed session alive so picking "扫码登录" inside that submenu still
-     * captures into our anchored bubble!
-     */
     @JvmStatic
     fun hideLoadingPlaceholderIfNotCaptured() {
-        val session = active ?: return
+        val session = currentSession ?: return
         if (session.closing || session.completed) return
         if (session.capturedDecorRef == null && session.capturedAtMs == 0L) {
-            val pop = session.popup
-            if (pop != null && pop.isShowing) {
-                session.suppressDismissCallback = true
+            val popup = session.popupWindow
+            if (popup != null && popup.isShowing) {
+                session.suppressDismissHook = true
                 try {
-                    pop.dismiss()
+                    popup.dismiss()
                 } catch (_: Throwable) {
                 } finally {
-                    session.suppressDismissCallback = false
+                    session.suppressDismissHook = false
                 }
             }
-            session.popup = null
+            session.popupWindow = null
         }
     }
 
     @JvmStatic
     fun dismissActive(animate: Boolean) {
-        val session = active
-        active = null
+        val session = currentSession
+        currentSession = null
         if (session == null) return
         session.closing = true
-        session.pollTask?.let {
-            mainHandler().removeCallbacks(it)
-            session.pollTask = null
+        session.pollRunnable?.let {
+            uiHandler().removeCallbacks(it)
+            session.pollRunnable = null
         }
-        session.lanInputServer?.let {
-            try {
-                it.close()
-            } catch (_: Throwable) {
-            }
-            session.lanInputServer = null
-        }
+        closeLanServer(session)
+
         val capturedDecor = session.capturedDecorRef?.get()
         val capturedContent = session.capturedContentRef?.get()
         if (capturedDecor != null) {
             PluginDialogStyler.releaseCapturedDecor(capturedDecor, capturedContent, true)
         }
-        session.composeHandle?.let { h ->
-            session.composeHandle = null
-            h.dismiss()
+
+        session.composeModal?.let { modal ->
+            session.composeModal = null
+            modal.dismiss()
         }
-        val pop = session.popup ?: return
-        val card = session.card
+
+        val popup = session.popupWindow ?: return
+        val card = session.cardContainer
         val anchor = session.anchorRef.get()
-        if (animate && card != null && pop.isShowing) {
+        if (animate && card != null && popup.isShowing) {
             session.placement?.let { place ->
                 card.pivotX = place.pivotX
                 card.pivotY = place.pivotY
@@ -860,128 +739,178 @@ internal object NetdiskQrBubble {
                 .setDuration(200L)
                 .setInterpolator(AccelerateInterpolator())
                 .withEndAction {
-                    try {
-                        if (pop.isShowing) pop.dismiss()
-                    } catch (_: Throwable) {
-                    }
-                    if (anchor != null && anchor.isAttachedToWindow) {
-                        anchor.requestFocus()
-                    }
+                    dismissPopupQuietly(popup)
+                    restoreAnchorFocus(anchor)
                 }
                 .start()
         } else {
-            try {
-                if (pop.isShowing) pop.dismiss()
-            } catch (_: Throwable) {
-            }
-            if (anchor != null && anchor.isAttachedToWindow) {
-                anchor.requestFocus()
-            }
+            dismissPopupQuietly(popup)
+            restoreAnchorFocus(anchor)
         }
     }
 
-    private fun completeWithSuccess(session: ActiveSession?, directEntry: Boolean) {
+    private fun bindLanInputServer(
+        a: MainActivity?,
+        anchor: View?,
+        session: QrSessionState?,
+    ): Boolean {
+        if (a == null || anchor == null || session == null || a.isFinishing) return false
+        closeLanServer(session)
+        return try {
+            val lanIp = PhoneConfigDialog.lanAddress()
+            val fieldSpec = RemoteInputServer.FieldSpec(
+                "${session.driveLabel} 凭据配置",
+                "粘贴 ${session.driveLabel} Cookie 或 Token。提交后仅保存，可在网盘账号页手动同步。",
+                "",
+                true,
+                false,
+                false,
+                RemoteInputServer.DEFAULT_MAX_CHARS,
+            )
+            val server = RemoteInputServer(fieldSpec) { rawText, clear ->
+                a.ui.post {
+                    if (a.isFinishing || currentSession !== session || !matchesCurrentConfigCenter(a, session)) {
+                        return@post
+                    }
+                    val trimmed = rawText?.trim().orEmpty()
+                    if (clear || trimmed.isEmpty()) {
+                        a.toast("未提交有效凭据")
+                        return@post
+                    }
+                    val saved = NetdiskCookieSync.saveDirectDriveCredential(a, session.driveKey, trimmed)
+                    if (!saved) {
+                        a.toast("凭据格式无效（请粘贴完整 Cookie 或 Token）")
+                        return@post
+                    }
+                    finalizeSuccess(session, directEntry = true)
+                }
+            }
+            session.lanServer = server
+            session.companionToken = KinoCompanionServer.registerActiveRoute(
+                "netdisk",
+                "${session.driveLabel} 扫码登录",
+                server.port(),
+            )
+            val companionUrl = if (KinoCompanionServer.isRunning()) {
+                KinoCompanionServer.currentRouteUrl("netdisk")
+            } else {
+                ""
+            }
+            val targetUrl = companionUrl.ifEmpty { server.address(lanIp) }
+            val hint = "${session.driveLabel} · 手机扫码填凭据"
+            if (!session.isSurfaceShowing()) {
+                presentQrSurface(a, anchor, session, hint)
+            } else {
+                session.renderStatus(hint)
+            }
+            TvQrInputHelper.renderQrBitmap(targetUrl, a.dp(188f))?.let { session.renderBitmap(it) }
+            session.capturedAtMs = SystemClock.uptimeMillis()
+            scheduleMonitorLoop(session)
+            true
+        } catch (_: Throwable) {
+            dismissActive(false)
+            a.toast("未检测到局域网连接，请确认电视已连网")
+            false
+        }
+    }
+
+    private fun finalizeSuccess(session: QrSessionState?, directEntry: Boolean) {
         if (session == null || session.completed || session.closing) return
         session.completed = true
-        session.pollTask?.let {
-            mainHandler().removeCallbacks(it)
-            session.pollTask = null
+        session.pollRunnable?.let {
+            uiHandler().removeCallbacks(it)
+            session.pollRunnable = null
         }
-        session.lanInputServer?.let {
-            try {
-                it.close()
-            } catch (_: Throwable) {
-            }
-            session.lanInputServer = null
-        }
-        val a = session.activityRef.get()
-        if (a != null && !a.isFinishing) {
-            session.statusView?.let { tv ->
+        closeLanServer(session)
+
+        val activity = session.activityRef.get()
+        if (activity != null && !activity.isFinishing) {
+            session.statusTextView?.let { tv ->
                 tv.text = "✓ 扫码成功"
                 tv.setTextColor(0xFFF2F4F8.toInt())
             }
-            session.onLoginSuccess?.run()
-            a.toast(
+            session.successCallback?.run()
+            activity.toast(
                 if (directEntry) "${session.driveLabel} 凭据已保存，可手动同步到全部源"
                 else "${session.driveLabel} 扫码成功"
             )
         }
-        mainHandler().postDelayed(
+        uiHandler().postDelayed(
             {
-                if (active === session) {
+                if (currentSession === session) {
                     dismissActive(true)
                 } else {
-                    val pop = session.popup
-                    if (pop != null && pop.isShowing) {
-                        try {
-                            pop.dismiss()
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    dismissPopupQuietly(session.popupWindow)
                 }
             },
-            320L
+            320L,
         )
     }
 
-    private fun checkPersistedLogin(a: MainActivity, session: ActiveSession) {
+    private fun checkPersistedCredential(a: MainActivity, session: QrSessionState) {
         val now = SystemClock.uptimeMillis()
-        if (session.confirmationAt == 0L || session.checking || now - session.lastCheckAt < 650L) return
-        if (!mayUsePanReceipt(session)) {
-            if (now - session.confirmationAt >= SAVE_GRACE_MS) finishWithoutCredential(a, session)
+        if (session.confirmedAtMs == 0L || session.receiptChecking || now - session.lastReceiptCheckMs < RECEIPT_CHECK_THROTTLE_MS) {
             return
         }
-        val baseline = HashSet(session.baseline)
-        session.checking = true
-        session.lastCheckAt = now
+        if (!canAcceptPanReceipt(session)) {
+            if (now - session.confirmedAtMs >= PERSIST_GRACE_MS) {
+                finalizeWithoutCredential(a, session)
+            }
+            return
+        }
+        val baselineSnapshot = HashSet(session.baselineRecords)
+        session.receiptChecking = true
+        session.lastReceiptCheckMs = now
         a.worker.execute {
-            val changed = NetdiskCookieSync.newQrLogin(
-                baseline,
-                NetdiskCookieSync.qrLoginRecords(a, session.driveKey, true)
+            val delta = NetdiskCookieSync.newQrLogin(
+                baselineSnapshot,
+                NetdiskCookieSync.qrLoginRecords(a, session.driveKey, true),
             )
             a.ui.post {
-                session.checking = false
-                if (active !== session ||
+                session.receiptChecking = false
+                if (currentSession !== session ||
                     session.completed ||
                     session.closing ||
                     a.isFinishing ||
-                    !hasCurrentCenter(a, session)
-                ) return@post
-                bindSource(a, session.source)
-                if (active !== session || !mayUsePanReceipt(session)) return@post
-                if (changed.isNotEmpty() &&
-                    NetdiskCookieSync.saveDirectDriveCredential(a, session.driveKey, changed)
+                    !matchesCurrentConfigCenter(a, session)
                 ) {
-                    completeWithSuccess(session, false)
-                } else if (session.confirmationAt > 0L &&
-                    SystemClock.uptimeMillis() - session.confirmationAt >= SAVE_GRACE_MS
+                    return@post
+                }
+                bindSource(a, session.sourceSite)
+                if (currentSession !== session || !canAcceptPanReceipt(session)) return@post
+                if (delta.isNotEmpty() &&
+                    NetdiskCookieSync.saveDirectDriveCredential(a, session.driveKey, delta)
                 ) {
-                    finishWithoutCredential(a, session)
+                    finalizeSuccess(session, directEntry = false)
+                } else if (session.confirmedAtMs > 0L &&
+                    SystemClock.uptimeMillis() - session.confirmedAtMs >= PERSIST_GRACE_MS
+                ) {
+                    finalizeWithoutCredential(a, session)
                 }
             }
         }
     }
 
-    private fun finishWithoutCredential(a: MainActivity, session: ActiveSession) {
+    private fun finalizeWithoutCredential(a: MainActivity, session: QrSessionState) {
         val confirmed = isSuccessStatusText(session.lastCapturedStatus)
         a.toast(
             if (confirmed) "片源已确认登录。如需共享已保存的凭据，可手动同步到全部源"
             else "扫码窗口已关闭，尚未确认网盘登录"
         )
-        if (confirmed) session.onLoginSuccess?.run()
+        if (confirmed) session.successCallback?.run()
         dismissActive(true)
     }
 
-    private fun startPolling(session: ActiveSession) {
-        session.pollTask?.let { mainHandler().removeCallbacks(it) }
-        val task = object : Runnable {
+    private fun scheduleMonitorLoop(session: QrSessionState) {
+        session.pollRunnable?.let { uiHandler().removeCallbacks(it) }
+        val loop = object : Runnable {
             override fun run() {
-                if (active !== session || session.closing || session.completed) return
-                val a = session.activityRef.get()
+                if (currentSession !== session || session.closing || session.completed) return
+                val activity = session.activityRef.get()
                 val anchor = session.anchorRef.get()
-                if (a == null ||
-                    a.isFinishing ||
-                    !hasCurrentCenter(a, session) ||
+                if (activity == null ||
+                    activity.isFinishing ||
+                    !matchesCurrentConfigCenter(activity, session) ||
                     anchor == null ||
                     !anchor.isAttachedToWindow
                 ) {
@@ -991,88 +920,84 @@ internal object NetdiskQrBubble {
 
                 val decor = session.capturedDecorRef?.get()
                 if (decor != null && decor.isAttachedToWindow) {
-                    syncCapturedWindow(a, decor)
+                    syncCapturedWindow(activity, decor)
                 } else if (session.capturedDecorRef != null) {
                     if (session.userCancelled || isFailureStatusText(session.lastCapturedStatus)) {
                         dismissActive(true)
                         return
                     }
-                    // Some plugins persist after closing their QR window.
                     session.pluginWindowClosed = true
-                    if (session.confirmationAt == 0L) {
-                        session.confirmationAt = SystemClock.uptimeMillis()
+                    if (session.confirmedAtMs == 0L) {
+                        session.confirmedAtMs = SystemClock.uptimeMillis()
                     }
                 } else if (session.capturedAtMs == 0L &&
-                    SystemClock.uptimeMillis() - session.armedAtMs > ARM_TTL_MS
+                    SystemClock.uptimeMillis() - session.armedAtMs > ARM_TIMEOUT_MS
                 ) {
                     dismissActive(false)
                     return
                 }
-                if (session.capturedAtMs > 0L && session.lanInputServer == null) {
-                    bindSource(a, session.source)
-                    if (active !== session) return
-                    checkPersistedLogin(a, session)
-                }
 
-                mainHandler().postDelayed(this, 240L)
+                if (session.capturedAtMs > 0L && session.lanServer == null) {
+                    bindSource(activity, session.sourceSite)
+                    if (currentSession !== session) return
+                    checkPersistedCredential(activity, session)
+                }
+                uiHandler().postDelayed(this, POLL_INTERVAL_MS)
             }
         }
-        session.pollTask = task
-        mainHandler().postDelayed(task, 200L)
+        session.pollRunnable = loop
+        uiHandler().postDelayed(loop, INITIAL_POLL_DELAY_MS)
     }
 
-    private fun suppressSpiderWindow(a: MainActivity, decor: ViewGroup?) {
+    private fun parkSpiderWindowOffscreen(a: MainActivity, decor: ViewGroup?) {
         if (decor == null) return
         try {
             decor.alpha = 0f
-            val raw = decor.layoutParams
-            if (raw is WindowManager.LayoutParams) {
-                val desiredFlags =
-                    (raw.flags or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
-                        WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
-                if (raw.flags != desiredFlags ||
-                    raw.width != 1 ||
-                    raw.height != 1 ||
-                    raw.x != -10000 ||
-                    raw.y != -10000 ||
-                    raw.alpha != 0f
-                ) {
-                    raw.flags = desiredFlags
-                    raw.gravity = Gravity.TOP or Gravity.START
-                    raw.x = -10000
-                    raw.y = -10000
-                    raw.width = 1
-                    raw.height = 1
-                    raw.alpha = 0f
-                    raw.dimAmount = 0f
-                    val wm = a.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-                    wm?.updateViewLayout(decor, raw)
-                }
+            val lp = decor.layoutParams as? WindowManager.LayoutParams ?: return
+            val targetFlags = (lp.flags or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) and
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+            if (lp.flags != targetFlags ||
+                lp.width != 1 ||
+                lp.height != 1 ||
+                lp.x != -10000 ||
+                lp.y != -10000 ||
+                lp.alpha != 0f
+            ) {
+                lp.flags = targetFlags
+                lp.gravity = Gravity.TOP or Gravity.START
+                lp.x = -10000
+                lp.y = -10000
+                lp.width = 1
+                lp.height = 1
+                lp.alpha = 0f
+                lp.dimAmount = 0f
+                val wm = a.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+                wm?.updateViewLayout(decor, lp)
             }
         } catch (_: Throwable) {
         }
     }
 
-    private fun showBubbleWindow(
+    private fun presentQrSurface(
         a: MainActivity,
         anchor: View,
-        session: ActiveSession,
-        initialStatus: String?
+        session: QrSessionState,
+        initialStatus: String?,
     ) {
-        val hint = if (!initialStatus.isNullOrBlank()) initialStatus.trim() else "${session.driveLabel} · 扫码登录"
+        val statusHint = initialStatus?.trim()?.takeIf { it.isNotEmpty() } ?: "${session.driveLabel} · 扫码登录"
         if (a.isTvDevice()) {
-            session.composeHandle?.dismiss()
-            session.composeHandle = com.poixtig.kino.compose.KinoComposeQrModal.show(
+            session.composeModal?.dismiss()
+            session.composeModal = KinoComposeQrModal.show(
                 a = a,
-                initialState = com.poixtig.kino.compose.ComposeQrModalState(
+                initialState = ComposeQrModalState(
                     title = "${session.driveLabel} · 扫码登录",
                     subtitle = "请使用对应网盘手机客户端扫码并在手机端确认授权",
-                    statusText = hint,
+                    statusText = statusHint,
                 ),
                 onDismissed = {
-                    if (!session.suppressDismissCallback && active === session && !session.closing) {
+                    if (!session.suppressDismissHook && currentSession === session && !session.closing) {
                         session.userCancelled = true
                         dismissActive(false)
                     }
@@ -1080,81 +1005,84 @@ internal object NetdiskQrBubble {
             )
             return
         }
+
         val bubbleSide = a.dp(204f)
         val pad = a.dp(8f)
-        val statusTv = a.text(hint, 10.5f, MainActivity.WHITE)
-        statusTv.gravity = Gravity.CENTER
-        statusTv.isSingleLine = true
-        statusTv.includeFontPadding = false
-        statusTv.ellipsize = TextUtils.TruncateAt.END
-        val font = statusTv.paint.fontMetrics
-        val captionHeight = ceil((font.descent - font.ascent).toDouble()).toInt() + a.dp(4f)
+        val statusTv = a.text(statusHint, 10.5f, MainActivity.WHITE).apply {
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            includeFontPadding = false
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val fm = statusTv.paint.fontMetrics
+        val captionH = ceil((fm.descent - fm.ascent).toDouble()).toInt() + a.dp(4f)
         val captionGap = a.dp(4f)
-        val margin = a.dp(14f)
+        val edgeMargin = a.dp(14f)
         val bubbleW = min(
             bubbleSide,
             min(
-                a.windowWidth() - 2 * margin,
-                a.windowHeight() - 2 * margin - captionHeight - captionGap
-            )
+                a.windowWidth() - 2 * edgeMargin,
+                a.windowHeight() - 2 * edgeMargin - captionH - captionGap,
+            ),
         )
         val qrSize = bubbleW - pad * 2
-        val bubbleH = bubbleW + captionHeight + captionGap
+        val bubbleH = bubbleW + captionH + captionGap
 
-        val loc = IntArray(2)
-        anchor.getLocationInWindow(loc)
+        val anchorLoc = IntArray(2)
+        anchor.getLocationInWindow(anchorLoc)
         val anchorW = max(a.dp(80f), anchor.width)
         val anchorH = max(a.dp(40f), anchor.height)
 
         val place = computePlacement(
             a.windowWidth(),
             a.windowHeight(),
-            loc[0],
-            loc[1],
-            loc[0] + anchorW,
-            loc[1] + anchorH,
+            anchorLoc[0],
+            anchorLoc[1],
+            anchorLoc[0] + anchorW,
+            anchorLoc[1] + anchorH,
             bubbleW,
             bubbleH,
-            a.dp(14f),
-            a.dp(6f)
+            edgeMargin,
+            a.dp(6f),
         )
         session.placement = place
 
-        val card = a.vertical()
-        card.tag = "netdisk-qr-bubble"
-        card.gravity = Gravity.CENTER
-        card.clipChildren = true
-        card.clipToPadding = true
-        card.setPadding(pad, pad, pad, pad)
-        val cardBg = GradientDrawable()
-        cardBg.setColor(0xf516161c.toInt())
-        cardBg.cornerRadius = a.dp(16f).toFloat()
-        cardBg.setStroke(max(1, a.dp(1f)), 0x46ffffff)
-        card.background = if (a.isTvDevice()) {
-            TvGlassTier.createLiquidPanel(a, a.dp(16f).toFloat(), TvGlassTier.currentTier(a))
-        } else {
-            cardBg
+        val card = a.vertical().apply {
+            tag = "netdisk-qr-bubble"
+            gravity = Gravity.CENTER
+            clipChildren = true
+            clipToPadding = true
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(0xF516161C.toInt())
+                cornerRadius = a.dp(16f).toFloat()
+                setStroke(max(1, a.dp(1f)), 0x46FFFFFF)
+            }
+            isFocusable = true
+            isFocusableInTouchMode = true
         }
-        card.isFocusable = true
-        card.isFocusableInTouchMode = true
         UiCompat.setDefaultFocusHighlightEnabled(card, false)
         FocusMotion.applyZeroShadowOutline(card)
 
-        val titleTv = a.text("${session.driveLabel} · 扫码", 12f, MainActivity.WHITE)
-        titleTv.visibility = View.GONE
+        val titleTv = a.text("${session.driveLabel} · 扫码", 12f, MainActivity.WHITE).apply {
+            visibility = View.GONE
+        }
         card.addView(titleTv, LinearLayout.LayoutParams(0, 0))
 
-        val qrIv = ImageView(a)
-        qrIv.scaleType = ImageView.ScaleType.FIT_CENTER
-        val qrFrame = GradientDrawable()
-        qrFrame.setColor(0xffffffff.toInt())
-        qrFrame.cornerRadius = a.dp(11f).toFloat()
-        qrIv.background = qrFrame
-        val qrInnerPad = a.dp(5f)
-        qrIv.setPadding(qrInnerPad, qrInnerPad, qrInnerPad, qrInnerPad)
+        val qrIv = ImageView(a).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                setColor(0xFFFFFFFF.toInt())
+                cornerRadius = a.dp(11f).toFloat()
+            }
+            val innerPad = a.dp(5f)
+            setPadding(innerPad, innerPad, innerPad, innerPad)
+        }
         card.addView(qrIv, LinearLayout.LayoutParams(qrSize, qrSize))
-        val captionLp = LinearLayout.LayoutParams(qrSize, captionHeight)
-        captionLp.topMargin = captionGap
+
+        val captionLp = LinearLayout.LayoutParams(qrSize, captionH).apply {
+            topMargin = captionGap
+        }
         card.addView(statusTv, captionLp)
 
         val refreshBtn = a.button("刷新", "qr-bubble-refresh") {
@@ -1163,67 +1091,70 @@ internal object NetdiskQrBubble {
                 src.performClick()
                 statusTv.text = "正在刷新二维码…"
             }
+        }.apply {
+            visibility = View.GONE
+            isFocusable = false
         }
-        refreshBtn.visibility = View.GONE
-        refreshBtn.isFocusable = false
         card.addView(refreshBtn, LinearLayout.LayoutParams(0, 0))
 
         val closeBtn = a.button("关闭", "qr-bubble-close") {
             session.userCancelled = true
             dismissActive(true)
+        }.apply {
+            visibility = View.GONE
+            isFocusable = false
         }
-        closeBtn.visibility = View.GONE
-        closeBtn.isFocusable = false
         card.addView(closeBtn, LinearLayout.LayoutParams(0, 0))
 
-        val keyListener = View.OnKeyListener { _, keyCode, event ->
+        val keyHandler = View.OnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_UP) return@OnKeyListener false
-            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-                session.userCancelled = true
-                dismissActive(true)
-                return@OnKeyListener true
-            }
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                keyCode == KeyEvent.KEYCODE_ENTER ||
-                keyCode == KeyEvent.KEYCODE_MENU
-            ) {
-                val src = session.sourceRefreshRef?.get()
-                if (src != null && src.isAttachedToWindow) {
-                    src.performClick()
-                    statusTv.text = "正在刷新二维码…"
-                } else {
+            when (keyCode) {
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                     session.userCancelled = true
                     dismissActive(true)
+                    true
                 }
-                return@OnKeyListener true
-            }
-            false
-        }
-        card.setOnKeyListener(keyListener)
-
-        val wrapper = FrameLayout(a)
-        wrapper.tag = "netdisk-qr-bubble"
-        wrapper.setOnKeyListener(keyListener)
-        wrapper.addView(card, FrameLayout.LayoutParams(bubbleW, bubbleH))
-
-        val pop = PopupWindow(wrapper, bubbleW, bubbleH, true)
-        pop.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        pop.isOutsideTouchable = !a.isTvDevice()
-        pop.isTouchable = true
-        pop.setOnDismissListener {
-            if (!session.suppressDismissCallback && active === session && !session.closing) {
-                session.userCancelled = true
-                dismissActive(false)
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
+                    val src = session.sourceRefreshRef?.get()
+                    if (src != null && src.isAttachedToWindow) {
+                        src.performClick()
+                        statusTv.text = "正在刷新二维码…"
+                    } else {
+                        session.userCancelled = true
+                        dismissActive(true)
+                    }
+                    true
+                }
+                else -> false
             }
         }
+        card.setOnKeyListener(keyHandler)
 
-        session.popup = pop
-        session.card = card
-        session.qrView = qrIv
-        session.titleView = titleTv
-        session.statusView = statusTv
-        session.refreshBtn = refreshBtn
-        session.closeBtn = closeBtn
+        val wrapper = FrameLayout(a).apply {
+            tag = "netdisk-qr-bubble"
+            setOnKeyListener(keyHandler)
+            addView(card, FrameLayout.LayoutParams(bubbleW, bubbleH))
+        }
+
+        val popup = PopupWindow(wrapper, bubbleW, bubbleH, true).apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = !a.isTvDevice()
+            isTouchable = true
+            setOnDismissListener {
+                if (!session.suppressDismissHook && currentSession === session && !session.closing) {
+                    session.userCancelled = true
+                    dismissActive(false)
+                }
+            }
+        }
+
+        session.popupWindow = popup
+        session.cardContainer = card
+        session.qrImageView = qrIv
+        session.titleTextView = titleTv
+        session.statusTextView = statusTv
+        session.refreshButton = refreshBtn
+        session.closeButton = closeBtn
 
         card.pivotX = place.pivotX
         card.pivotY = place.pivotY
@@ -1232,7 +1163,7 @@ internal object NetdiskQrBubble {
         card.alpha = 0f
 
         try {
-            pop.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, place.x, place.y)
+            popup.showAtLocation(anchor.rootView, Gravity.NO_GRAVITY, place.x, place.y)
             card.animate()
                 .scaleX(1f)
                 .scaleY(1f)
@@ -1242,74 +1173,141 @@ internal object NetdiskQrBubble {
                 .start()
             card.post { card.requestFocus() }
         } catch (_: Throwable) {
-            active = null
+            currentSession = null
         }
     }
 
-    private fun extractBitmapSafe(d: Drawable): Bitmap? {
+    private fun matchesCurrentConfigCenter(a: MainActivity, session: QrSessionState): Boolean =
+        a.config === session.boundConfig &&
+            AccountPanel.findConfigCenterSite(a) === session.boundCenterSite
+
+    private fun isSoleVerifiedPanEngine(a: MainActivity, owner: SourceEngine?): Boolean {
+        for (engine in a.engines.values) {
+            if (engine !== owner && AccountPanel.isVerifiedPanEngine(engine)) return false
+        }
+        return true
+    }
+
+    private fun canAcceptPanReceipt(session: QrSessionState): Boolean =
+        session.verifiedPanStore &&
+            session.exclusivePanStore &&
+            !session.userCancelled &&
+            !isFailureStatusText(session.lastCapturedStatus) &&
+            (isSuccessStatusText(session.lastCapturedStatus) || session.pluginWindowClosed)
+
+    private fun persistQuarkMobileTicket(a: MainActivity, ticket: String) {
+        try {
+            a.applicationContext
+                .getSharedPreferences(NetdiskCookieSync.VAULT_PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString("quark_st_val", ticket)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun closeLanServer(session: QrSessionState) {
+        val server = session.lanServer ?: return
+        session.lanServer = null
+        try {
+            server.close()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun dismissPopupQuietly(popup: PopupWindow?) {
+        if (popup == null) return
+        try {
+            if (popup.isShowing) popup.dismiss()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun restoreAnchorFocus(anchor: View?) {
+        if (anchor != null && anchor.isAttachedToWindow) {
+            anchor.requestFocus()
+        }
+    }
+
+    private fun sleepSafely(ms: Long): Boolean {
         return try {
-            if (d is BitmapDrawable) {
-                val b = d.bitmap
-                if (b != null && !b.isRecycled) return b
+            Thread.sleep(ms)
+            true
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    private fun clampInt(value: Int, lo: Int, hi: Int): Int {
+        if (hi < lo) return lo
+        return max(lo, min(hi, value))
+    }
+
+    private fun drawableToBitmapSafe(drawable: Drawable): Bitmap? {
+        return try {
+            if (drawable is BitmapDrawable) {
+                val bmp = drawable.bitmap
+                if (bmp != null && !bmp.isRecycled) return bmp
             }
-            val w = d.intrinsicWidth
-            val h = d.intrinsicHeight
-            if (w <= 0 || h <= 0 || w > 1200 || h > 1200) return null
+            val w = drawable.intrinsicWidth
+            val h = drawable.intrinsicHeight
+            if (w <= 0 || h <= 0 || w > MAX_BITMAP_SIDE || h > MAX_BITMAP_SIDE) return null
             val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val c = Canvas(out)
-            d.setBounds(0, 0, w, h)
-            d.draw(c)
+            val canvas = Canvas(out)
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(canvas)
             out
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun extractBestStatusText(root: View, fallbackTitle: String): String {
-        val best = StringBuilder()
-        collectStatusCandidate(root, best, 0)
-        val s = best.toString().trim()
-        if (s.isEmpty() || s == fallbackTitle) return "请使用手机扫码并在手机端确认"
-        return if (s.length > 42) s.substring(0, 41) + "…" else s
+    private fun resolveStatusText(root: View, fallbackTitle: String): String {
+        val candidate = StringBuilder()
+        scanStatusViews(root, candidate, 0)
+        val text = candidate.toString().trim()
+        if (text.isEmpty() || text == fallbackTitle) return "请使用手机扫码并在手机端确认"
+        return if (text.length > 42) text.substring(0, 41) + "…" else text
     }
 
-    private fun collectStatusCandidate(v: View?, out: StringBuilder, depth: Int) {
-        if (v == null || depth > 12) return
-        if (v is TextView && v !is Button && v.visibility == View.VISIBLE) {
-            val cs = v.text
-            if (cs != null) {
-                val t = RX_WHITESPACE.matcher(cs.toString()).replaceAll(" ").trim()
-                if (t.isNotEmpty() && !t.startsWith("http")) {
-                    if (isSuccessStatusText(t) || isFailureStatusText(t)) {
+    private fun scanStatusViews(view: View?, out: StringBuilder, depth: Int) {
+        if (view == null || depth > MAX_TRAVERSAL_DEPTH) return
+        if (view is TextView && view !is Button && view.visibility == View.VISIBLE) {
+            val raw = view.text?.toString()
+            if (raw != null) {
+                val clean = SPACE_PATTERN.matcher(raw).replaceAll(" ").trim()
+                if (clean.isNotEmpty() && !clean.startsWith("http")) {
+                    if (isSuccessStatusText(clean) || isFailureStatusText(clean)) {
                         out.setLength(0)
-                        out.append(t)
+                        out.append(clean)
                         return
                     }
-                    if (out.isEmpty() && t.length >= 3) {
-                        out.append(t)
+                    if (out.isEmpty() && clean.length >= 3) {
+                        out.append(clean)
                     }
                 }
             }
         }
-        if (v is ViewGroup) {
-            for (i in 0 until v.childCount) {
-                collectStatusCandidate(v.getChildAt(i), out, depth + 1)
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                scanStatusViews(view.getChildAt(i), out, depth + 1)
             }
         }
     }
 
-    private fun findRefreshButton(v: View?, depth: Int): Button? {
-        if (v == null || depth > 12) return null
-        if (v is Button && v.visibility == View.VISIBLE) {
-            val t = v.text?.toString()?.trim() ?: ""
-            if (t.contains("刷新") || t.contains("重新") || t.contains("换一")) {
-                return v
+    private fun locateRefreshButton(view: View?, depth: Int): Button? {
+        if (view == null || depth > MAX_TRAVERSAL_DEPTH) return null
+        if (view is Button && view.visibility == View.VISIBLE) {
+            val label = view.text?.toString()?.trim().orEmpty()
+            if (label.contains("刷新") || label.contains("重新") || label.contains("换一")) {
+                return view
             }
         }
-        if (v is ViewGroup) {
-            for (i in 0 until v.childCount) {
-                val b = findRefreshButton(v.getChildAt(i), depth + 1)
-                if (b != null) return b
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = locateRefreshButton(view.getChildAt(i), depth + 1)
+                if (found != null) return found
             }
         }
         return null

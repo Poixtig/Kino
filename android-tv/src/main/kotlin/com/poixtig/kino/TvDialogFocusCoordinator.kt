@@ -1,30 +1,27 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import android.app.Dialog
-import com.poixtig.kino.core.KinoAppHost
 import android.view.View
 import android.view.ViewGroup
+import com.poixtig.kino.core.KinoAppHost
 import java.lang.ref.WeakReference
 import java.util.ArrayDeque
 import java.util.WeakHashMap
 
 /**
- * Centralized TV dialog focus-continuity coordinator.
- *
- * Tracks active nested [Dialog] windows per [KinoAppHost] so that:
- * 1. Opening any dialog captures the exact triggering view — even when launched from inside a
- *    parent dialog window.
- * 2. Every dialog gets deterministic initial focus on its primary actionable control.
- * 3. Dismissing any dialog via BACK or Close cleanly restores focus to the exact origin view (or
- *    its semantic tag if the host screen re-rendered in place) once window focus returns, without
- *    ever stealing focus from a newly opened child dialog or navigated screen.
+ * Coordinates TV D-pad focus continuity across nested [Dialog] windows per [KinoAppHost].
+ * Captures the triggering control on dialog open, guarantees deterministic initial focus
+ * inside the dialog, and restores focus to the exact origin view (or semantic tag) on dismiss
+ * without stealing focus from newer dialogs or navigated screens.
  */
 internal object TvDialogFocusCoordinator {
     const val RESTORE_NONE: Int = 0
     const val RESTORE_ORIGIN_VIEW: Int = 1
     const val RESTORE_ORIGIN_TAG: Int = 2
+
+    private const val WINDOW_FOCUS_SETTLE_DELAY_MS: Long = 48L
 
     class Token(
         dialog: Dialog?,
@@ -36,22 +33,21 @@ internal object TvDialogFocusCoordinator {
     ) {
         @JvmField val dialogRef: WeakReference<Dialog?> = WeakReference(dialog)
         @JvmField val parentDialogRef: WeakReference<Dialog>? =
-            if (parentDialog == null) null else WeakReference(parentDialog)
+            parentDialog?.let { WeakReference(it) }
         @JvmField val originViewRef: WeakReference<View>? =
-            if (originView == null) null else WeakReference(originView)
+            originView?.let { WeakReference(it) }
         @JvmField val activityRef: WeakReference<KinoAppHost>? =
-            if (activity == null) null else WeakReference(activity)
-        @JvmField val originTag: String = originTag ?: ""
+            activity?.let { WeakReference(it) }
+        @JvmField val originTag: String = originTag.orEmpty()
         @JvmField var dismissed: Boolean = false
 
         fun restore(suppressRestore: Boolean = false) {
-            TvDialogFocusCoordinator.onDismiss(activityRef?.get(), dialogRef.get(), this, suppressRestore)
+            onDismiss(activityRef?.get(), dialogRef.get(), this, suppressRestore)
         }
     }
 
-    private val STACKS = WeakHashMap<KinoAppHost, ArrayDeque<WeakReference<Dialog>>>()
+    private val dialogStacks = WeakHashMap<KinoAppHost, ArrayDeque<WeakReference<Dialog>>>()
 
-    /** Pure JVM-testable decision matrix for post-dismiss focus restoration. */
     @JvmStatic
     fun decideRestoreAction(
         suppressRestore: Boolean,
@@ -63,91 +59,34 @@ internal object TvDialogFocusCoordinator {
         originViewRestorable: Boolean,
         hasOriginTag: Boolean,
     ): Int {
-        if (suppressRestore || activityFinishing || newerDialogOnTop) {
-            return RESTORE_NONE
-        }
+        if (suppressRestore || activityFinishing || newerDialogOnTop) return RESTORE_NONE
         if (hasParentDialog) {
             if (!parentStillShowing) return RESTORE_NONE
         } else if (!sameGeneration) {
             return RESTORE_NONE
         }
-        if (originViewRestorable) return RESTORE_ORIGIN_VIEW
-        if (hasOriginTag) return RESTORE_ORIGIN_TAG
-        return RESTORE_NONE
-    }
-
-    private fun stackFor(a: KinoAppHost): ArrayDeque<WeakReference<Dialog>> {
-        var stack = STACKS[a]
-        if (stack == null) {
-            stack = ArrayDeque()
-            STACKS[a] = stack
-        }
-        return stack
-    }
-
-    private fun pruneStack(stack: ArrayDeque<WeakReference<Dialog>>) {
-        val it = stack.iterator()
-        while (it.hasNext()) {
-            if (it.next().get() == null) it.remove()
+        return when {
+            originViewRestorable -> RESTORE_ORIGIN_VIEW
+            hasOriginTag -> RESTORE_ORIGIN_TAG
+            else -> RESTORE_NONE
         }
     }
 
     @JvmStatic
     fun peekTopShowingDialog(a: KinoAppHost?, exclude: Dialog?): Dialog? {
         if (a == null) return null
-        val stack = STACKS[a]
-        if (stack == null || stack.isEmpty()) return null
-        pruneStack(stack)
+        val stack = dialogStacks[a] ?: return null
+        if (stack.isEmpty()) return null
+        pruneClearedRefs(stack)
         for (ref in stack) {
-            val d = ref.get()
-            if (d != null && d !== exclude && safeIsShowing(d)) {
-                return d
+            val candidate = ref.get()
+            if (candidate != null && candidate !== exclude && isDialogShowing(candidate)) {
+                return candidate
             }
         }
         return null
     }
 
-    private fun safeIsShowing(d: Dialog?): Boolean {
-        if (d == null) return false
-        return try {
-            d.isShowing
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun safeCurrentFocus(d: Dialog?): View? {
-        if (d == null) return null
-        return try {
-            d.currentFocus
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun safeActivityFocus(a: KinoAppHost?): View? {
-        if (a == null) return null
-        return try {
-            a.asActivity().currentFocus
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun extractStringTag(v: View?): String {
-        if (v == null) return ""
-        val tag = v.tag
-        if (tag is String) {
-            val s = tag.trim()
-            if (s.isNotEmpty()) return s
-        }
-        return ""
-    }
-
-    /**
-     * Captures the active origin focus (checking any currently showing parent dialog first, then
-     * [android.app.Activity.getCurrentFocus]) and pushes [dialog] onto the host's dialog stack.
-     */
     @JvmStatic
     fun captureAndRegister(
         a: KinoAppHost?,
@@ -158,35 +97,25 @@ internal object TvDialogFocusCoordinator {
         if (a == null || dialog == null) {
             return Token(dialog, null, explicitOrigin, fallbackTag, 0)
         }
-        var parent = peekTopShowingDialog(a, dialog)
-        var origin = explicitOrigin
-        if (origin == null && parent != null) {
-            origin = safeCurrentFocus(parent)
-        }
+
+        var parentDialog = peekTopShowingDialog(a, dialog)
+        var origin = explicitOrigin ?: parentDialog?.let(::currentDialogFocus)
         if (origin == null) {
-            origin = safeActivityFocus(a)
-            if (origin != null && parent != null) {
-                // Origin actually lives in the Activity window, not parent dialog.
-                val pw = parent.window
-                if (pw == null || origin.rootView !== pw.decorView) {
-                    parent = null
+            origin = currentActivityFocus(a)
+            if (origin != null && parentDialog != null) {
+                val parentDecor = parentDialog.window?.decorView
+                if (parentDecor == null || origin.rootView !== parentDecor) {
+                    parentDialog = null
                 }
             }
         }
-        var tag = extractStringTag(origin)
-        if (tag.isEmpty() && fallbackTag != null) {
-            tag = fallbackTag.trim()
-        }
-        val stack = stackFor(a)
-        pruneStack(stack)
-        // Remove stale duplicate entry for the same dialog if re-shown (e.g. cached PickerShell).
-        val it = stack.iterator()
-        while (it.hasNext()) {
-            val existing = it.next().get()
-            if (existing == null || existing === dialog) it.remove()
-        }
+
+        val resolvedTag = extractViewTag(origin).ifEmpty { fallbackTag?.trim().orEmpty() }
+        val stack = dialogStacks.getOrPut(a) { ArrayDeque() }
+        removeFromStack(stack, dialog)
         stack.push(WeakReference(dialog))
-        return Token(dialog, parent, origin, tag, a.hostGeneration, a)
+
+        return Token(dialog, parentDialog, origin, resolvedTag, a.hostGeneration, a)
     }
 
     @JvmStatic
@@ -204,84 +133,36 @@ internal object TvDialogFocusCoordinator {
         token?.restore(suppressRestore)
     }
 
-    private fun isViewVisible(v: View?): Boolean {
-        if (v == null || v.visibility != View.VISIBLE) return false
-        return try {
-            v.isShown
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
-    private fun isViewAttached(v: View?): Boolean {
-        if (v == null) return false
-        return try {
-            v.isAttachedToWindow
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
-    private fun isViewEnabled(v: View?): Boolean {
-        if (v == null) return false
-        return try {
-            v.isEnabled
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
-    private fun safeIsFinishing(a: KinoAppHost?): Boolean {
-        if (a == null) return true
-        return try {
-            !a.isHostAlive()
-        } catch (_: Throwable) {
-            true
-        }
-    }
-
-    /**
-     * Guarantees deterministic TV initial focus inside [dialog] once laid out, falling back to the
-     * first visible focusable descendant if [preferred] cannot take focus.
-     */
     @JvmStatic
     fun ensureDialogInitialFocus(dialog: Dialog?, preferred: View?) {
         if (dialog == null) return
-        val w = dialog.window
-        val decor = w?.decorView
-        val apply = Runnable {
-            if (!safeIsShowing(dialog)) return@Runnable
-            if (preferred != null &&
-                isViewAttached(preferred) &&
-                isViewVisible(preferred) &&
-                preferred.isFocusable
-            ) {
-                if (!preferred.hasFocus()) {
-                    preferred.requestFocus()
-                }
+        val decor = dialog.window?.decorView
+        val applyInitialFocus = Runnable {
+            if (!isDialogShowing(dialog)) return@Runnable
+            if (preferred != null && isRestorableView(preferred)) {
+                if (!preferred.hasFocus()) preferred.requestFocus()
                 return@Runnable
             }
-            if (safeCurrentFocus(dialog) != null) return@Runnable
-            val fallback = findFirstFocusable(decor)
-            fallback?.requestFocus()
+            if (currentDialogFocus(dialog) != null) return@Runnable
+            findFirstFocusable(decor)?.requestFocus()
         }
         if (preferred != null && preferred.isFocusable) {
             preferred.requestFocus()
         }
-        decor?.post(apply)
+        decor?.post(applyInitialFocus)
     }
 
     @JvmStatic
     fun findFirstFocusable(root: View?): View? {
         if (root == null) return null
-        val focusables = ArrayList<View>()
+        val candidates = ArrayList<View>()
         try {
-            root.addFocusables(focusables, View.FOCUS_FORWARD)
+            root.addFocusables(candidates, View.FOCUS_FORWARD)
         } catch (_: Throwable) {
         }
-        for (v in focusables) {
-            if (v != null && v !== root && isViewVisible(v) && v.isFocusable && isViewEnabled(v)) {
-                return v
+        for (view in candidates) {
+            if (view !== root && isVisible(view) && view.isFocusable && isEnabled(view)) {
+                return view
             }
         }
         if (root is ViewGroup) {
@@ -293,13 +174,6 @@ internal object TvDialogFocusCoordinator {
         return null
     }
 
-    private fun isRestorable(v: View?): Boolean =
-        v != null && isViewAttached(v) && isViewVisible(v) && v.isFocusable && isViewEnabled(v)
-
-    /**
-     * Unregisters [dialog] and restores focus cleanly to the captured origin view (or its semantic
-     * tag) once the underlying parent dialog or activity window regains focus.
-     */
     @JvmStatic
     fun onDismiss(
         a: KinoAppHost?,
@@ -308,52 +182,41 @@ internal object TvDialogFocusCoordinator {
         suppressRestore: Boolean,
     ) {
         if (a == null) return
-        val stack = STACKS[a]
-        if (stack != null) {
-            val it = stack.iterator()
-            while (it.hasNext()) {
-                val existing = it.next().get()
-                if (existing == null || existing === dialog) it.remove()
-            }
-        }
+        dialogStacks[a]?.let { removeFromStack(it, dialog) }
         if (token == null || token.dismissed) return
         token.dismissed = true
-        if (suppressRestore || safeIsFinishing(a)) return
+        if (suppressRestore || isHostFinishing(a)) return
 
         val parentDialog = token.parentDialogRef?.get()
-        val restorePass = Runnable {
-            val finishing = safeIsFinishing(a)
+        val restoreTask = Runnable {
             val topShowing = peekTopShowingDialog(a, dialog)
-            val newerDialogOnTop = topShowing != null && topShowing !== parentDialog
+            val newerOnTop = topShowing != null && topShowing !== parentDialog
             val hasParent = parentDialog != null
-            val parentShowing = hasParent && safeIsShowing(parentDialog)
-            val sameGen = a.hostGeneration == token.originGeneration
+            val parentShowing = hasParent && isDialogShowing(parentDialog)
             val originView = token.originViewRef?.get()
-            val action =
-                decideRestoreAction(
-                    suppressRestore,
-                    finishing,
-                    newerDialogOnTop,
-                    hasParent,
-                    parentShowing,
-                    sameGen,
-                    isRestorable(originView),
-                    token.originTag.isNotEmpty(),
-                )
-            if (action == RESTORE_ORIGIN_VIEW && originView != null) {
-                if (!originView.hasFocus()) {
-                    originView.requestFocus()
-                }
-            } else if (action == RESTORE_ORIGIN_TAG) {
-                val searchRoot: View? =
-                    if (hasParent && parentDialog?.window != null) {
-                        parentDialog.window?.decorView
-                    } else {
-                        a.hostRootView
+
+            val decision = decideRestoreAction(
+                suppressRestore = suppressRestore,
+                activityFinishing = isHostFinishing(a),
+                newerDialogOnTop = newerOnTop,
+                hasParentDialog = hasParent,
+                parentStillShowing = parentShowing,
+                sameGeneration = a.hostGeneration == token.originGeneration,
+                originViewRestorable = isRestorableView(originView),
+                hasOriginTag = token.originTag.isNotEmpty(),
+            )
+
+            when (decision) {
+                RESTORE_ORIGIN_VIEW -> {
+                    if (originView != null && !originView.hasFocus()) {
+                        originView.requestFocus()
                     }
-                if (searchRoot != null) {
-                    val tagged =
-                        a.findVisibleFocusableByTag(searchRoot, token.originTag)
+                }
+                RESTORE_ORIGIN_TAG -> {
+                    val searchRoot =
+                        if (hasParent) parentDialog?.window?.decorView ?: a.hostRootView
+                        else a.hostRootView
+                    val tagged = searchRoot?.let { a.findVisibleFocusableByTag(it, token.originTag) }
                     if (tagged != null && !tagged.hasFocus()) {
                         tagged.requestFocus()
                     }
@@ -361,26 +224,98 @@ internal object TvDialogFocusCoordinator {
             }
         }
 
-        // Attempt an immediate restore AND a post-frame restore after WindowManager finishes
-        // transferring window focus back from the dismissed Dialog window (Android 9 TV guard).
-        restorePass.run()
-        a.uiHandler.post(restorePass)
+        restoreTask.run()
+        a.uiHandler.post(restoreTask)
         a.uiHandler.postDelayed(
-                {
-                    if (safeIsFinishing(a)) return@postDelayed
-                    val topShowing = peekTopShowingDialog(a, dialog)
-                    if (topShowing != null && topShowing !== parentDialog) return@postDelayed
-                    val cur =
-                        if (parentDialog != null && safeIsShowing(parentDialog)) {
-                            safeCurrentFocus(parentDialog)
-                        } else {
-                            safeActivityFocus(a)
-                        }
-                    if (cur == null) {
-                        restorePass.run()
+            {
+                if (isHostFinishing(a)) return@postDelayed
+                val topShowing = peekTopShowingDialog(a, dialog)
+                if (topShowing != null && topShowing !== parentDialog) return@postDelayed
+                val activeFocus =
+                    if (parentDialog != null && isDialogShowing(parentDialog)) {
+                        currentDialogFocus(parentDialog)
+                    } else {
+                        currentActivityFocus(a)
                     }
-                },
-                48L,
-            )
+                if (activeFocus == null) restoreTask.run()
+            },
+            WINDOW_FOCUS_SETTLE_DELAY_MS,
+        )
     }
+
+    private fun pruneClearedRefs(stack: ArrayDeque<WeakReference<Dialog>>) {
+        val it = stack.iterator()
+        while (it.hasNext()) {
+            if (it.next().get() == null) it.remove()
+        }
+    }
+
+    private fun removeFromStack(stack: ArrayDeque<WeakReference<Dialog>>, target: Dialog?) {
+        val it = stack.iterator()
+        while (it.hasNext()) {
+            val current = it.next().get()
+            if (current == null || current === target) it.remove()
+        }
+    }
+
+    private fun isDialogShowing(dialog: Dialog?): Boolean =
+        try {
+            dialog?.isShowing == true
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun currentDialogFocus(dialog: Dialog?): View? =
+        try {
+            dialog?.currentFocus
+        } catch (_: Throwable) {
+            null
+        }
+
+    private fun currentActivityFocus(host: KinoAppHost?): View? =
+        try {
+            host?.asActivity()?.currentFocus
+        } catch (_: Throwable) {
+            null
+        }
+
+    private fun isHostFinishing(host: KinoAppHost?): Boolean =
+        try {
+            host == null || !host.isHostAlive()
+        } catch (_: Throwable) {
+            true
+        }
+
+    private fun extractViewTag(view: View?): String =
+        (view?.tag as? String)?.trim().orEmpty()
+
+    private fun isVisible(view: View?): Boolean {
+        if (view == null || view.visibility != View.VISIBLE) return false
+        return try {
+            view.isShown
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun isAttached(view: View?): Boolean {
+        if (view == null) return false
+        return try {
+            view.isAttachedToWindow
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun isEnabled(view: View?): Boolean {
+        if (view == null) return false
+        return try {
+            view.isEnabled
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun isRestorableView(view: View?): Boolean =
+        view != null && isAttached(view) && isVisible(view) && view.isFocusable && isEnabled(view)
 }

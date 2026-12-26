@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -8,20 +8,20 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.roundToLong
 
 /**
- * Lightweight, lifecycle-safe real-time network speed monitor for playback loading & buffering
- * overlays. Prefers active player-engine byte throughput when available (MPV `cache-speed`,
- * ExoPlayer/Media3 `TransferListener`) and seamlessly falls back to [TrafficStats]
- * UID RX deltas so pre-player URL resolution, live streams, and SystemPlayer all report live speed.
+ * Periodic playback network throughput sampler. Prefers player-reported bytes/sec
+ * (Media3 TransferListener / libmpv cache-speed) and falls back to per-UID [TrafficStats]
+ * RX deltas during URL resolution or system-player playback.
  */
 internal class NetworkSpeedMonitor(
     private val rateSource: RateSource?,
     private val listener: Listener?,
 ) {
     fun interface RateSource {
-        /** Returns active player bytes/sec or `-1` to fall back to UID TrafficStats. */
+        /** Returns active player bytes/sec or `-1` when unavailable. */
         fun engineBytesPerSec(): Long
     }
 
@@ -29,99 +29,84 @@ internal class NetworkSpeedMonitor(
         fun onSpeedUpdated(bytesPerSec: Long, formatted: String)
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var running = false
-    private var lastUidRxBytes = -1L
-    private var lastSampleTimeMs = -1L
-    private var smoothedRate = -1L
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var active = false
+    private var prevRxBytes = -1L
+    private var prevSampleMs = -1L
+    private var ewmaBytesPerSec = -1L
 
-    private val ticker = object : Runnable {
+    private val pollTask = object : Runnable {
         override fun run() {
-            if (!running) return
+            if (!active) return
             sampleAndDispatch()
-            if (running) {
-                handler.postDelayed(this, SAMPLE_INTERVAL_MS)
+            if (active) {
+                mainHandler.postDelayed(this, SAMPLE_INTERVAL_MS)
             }
         }
     }
 
     fun start() {
-        if (running) return
-        running = true
-        lastSampleTimeMs = SystemClock.elapsedRealtime()
-        lastUidRxBytes = readUidRxBytesSafe()
-        smoothedRate = -1L
+        if (active) return
+        active = true
+        prevSampleMs = SystemClock.elapsedRealtime()
+        prevRxBytes = readAppRxBytes()
+        ewmaBytesPerSec = -1L
         listener?.onSpeedUpdated(0L, formatSpeedLabel(0L))
-        handler.removeCallbacks(ticker)
-        handler.postDelayed(ticker, SAMPLE_INTERVAL_MS)
+        mainHandler.removeCallbacks(pollTask)
+        mainHandler.postDelayed(pollTask, SAMPLE_INTERVAL_MS)
     }
 
-    /** Clears previous playback session rate immediately without stopping active sampling. */
     fun resetSession() {
-        lastSampleTimeMs = SystemClock.elapsedRealtime()
-        lastUidRxBytes = readUidRxBytesSafe()
-        smoothedRate = -1L
+        prevSampleMs = SystemClock.elapsedRealtime()
+        prevRxBytes = readAppRxBytes()
+        ewmaBytesPerSec = -1L
         listener?.onSpeedUpdated(0L, formatSpeedLabel(0L))
-        if (running) {
-            handler.removeCallbacks(ticker)
-            handler.postDelayed(ticker, SAMPLE_INTERVAL_MS)
+        if (active) {
+            mainHandler.removeCallbacks(pollTask)
+            mainHandler.postDelayed(pollTask, SAMPLE_INTERVAL_MS)
         }
     }
 
     fun stop() {
-        running = false
-        handler.removeCallbacks(ticker)
-        lastUidRxBytes = -1L
-        lastSampleTimeMs = -1L
-        smoothedRate = -1L
+        active = false
+        mainHandler.removeCallbacks(pollTask)
+        prevRxBytes = -1L
+        prevSampleMs = -1L
+        ewmaBytesPerSec = -1L
     }
 
-    fun isRunning(): Boolean = running
+    fun isRunning(): Boolean = active
 
     fun sampleAndDispatch() {
-        val now = SystemClock.elapsedRealtime()
-        var rawRate = -1L
+        val nowMs = SystemClock.elapsedRealtime()
+        var instantRate = rateSource?.let { source ->
+            runCatching { source.engineBytesPerSec() }.getOrDefault(-1L)
+        }?.takeIf { it >= 0L } ?: -1L
 
-        if (rateSource != null) {
-            try {
-                val eng = rateSource.engineBytesPerSec()
-                if (eng >= 0L) rawRate = eng
-            } catch (_: Exception) {
-            }
+        val currentRx = readAppRxBytes()
+        if (instantRate < 0L && currentRx >= 0L && prevRxBytes >= 0L && prevSampleMs > 0L) {
+            val uidRate = computeRateBytesPerSec(currentRx - prevRxBytes, nowMs - prevSampleMs)
+            if (uidRate >= 0L) instantRate = uidRate
         }
+        prevSampleMs = nowMs
+        prevRxBytes = if (currentRx >= 0L) currentRx else -1L
 
-        val curUidBytes = readUidRxBytesSafe()
-        if (rawRate < 0L && curUidBytes >= 0L && lastUidRxBytes >= 0L && lastSampleTimeMs > 0L) {
-            val dt = now - lastSampleTimeMs
-            val delta = curUidBytes - lastUidRxBytes
-            val uidRate = computeRateBytesPerSec(delta, dt)
-            if (uidRate >= 0L) {
-                rawRate = uidRate
-            }
-        }
-        lastSampleTimeMs = now
-        lastUidRxBytes = if (curUidBytes >= 0L) curUidBytes else -1L
-
-        val displayRate = if (rawRate >= 0L) {
-            smoothedRate = smoothRate(smoothedRate, rawRate)
-            maxOf(0L, smoothedRate)
+        val reportedRate = if (instantRate >= 0L) {
+            ewmaBytesPerSec = smoothRate(ewmaBytesPerSec, instantRate)
+            max(0L, ewmaBytesPerSec)
         } else {
-            // Sample missing/unavailable or counter reset: reset smoothing and report 0 KB/s
-            // immediately instead of freezing stale speed from earlier samples or sessions.
-            smoothedRate = -1L
+            ewmaBytesPerSec = -1L
             0L
         }
-        listener?.onSpeedUpdated(displayRate, formatSpeedLabel(displayRate))
+        listener?.onSpeedUpdated(reportedRate, formatSpeedLabel(reportedRate))
     }
 
     companion object {
         const val SAMPLE_INTERVAL_MS = 600L
 
-        /** Returns true for clearly local media paths/URIs that perform no network transfer. */
         @JvmStatic
         fun isLocalMediaUrl(url: String?): Boolean {
-            if (url == null) return false
-            val trimmed = url.trim()
+            val trimmed = url?.trim().orEmpty()
             if (trimmed.isEmpty()) return false
             val lower = trimmed.lowercase(Locale.ROOT)
             return lower.startsWith("file:") ||
@@ -130,30 +115,22 @@ internal class NetworkSpeedMonitor(
                 trimmed.startsWith("/")
         }
 
-        private fun readUidRxBytesSafe(): Long = try {
-            val rx = TrafficStats.getUidRxBytes(Process.myUid())
-            if (rx >= 0L) rx else -1L
-        } catch (_: Exception) {
-            -1L
-        }
-
-        /** Pure-JVM rate helper returning bytes/sec or -1 on invalid intervals. */
         @JvmStatic
         fun computeRateBytesPerSec(deltaBytes: Long, deltaMs: Long): Long {
             if (deltaMs <= 0L || deltaBytes < 0L) return -1L
             return ((deltaBytes * 1000.0) / deltaMs.toDouble()).roundToLong()
         }
 
-        /** Exponential smoothing favoring quick ramp-up while avoiding noisy jumps. */
         @JvmStatic
         fun smoothRate(previous: Long, current: Long): Long {
             if (current < 0L) return -1L
             if (previous < 0L) return current
-            if (current == 0L) return if (previous < 2048L) 0L else (previous * 0.35).roundToLong()
+            if (current == 0L) {
+                return if (previous < 2048L) 0L else (previous * 0.35).roundToLong()
+            }
             return (previous * 0.35 + current * 0.65).roundToLong()
         }
 
-        /** Formats a raw bytes/sec value into crisp fixed-unit human text; unknown/zero renders 0 KB/s. */
         @JvmStatic
         fun formatSpeed(bytesPerSec: Long): String {
             if (bytesPerSec <= 0L) return "0 KB/s"
@@ -167,5 +144,9 @@ internal class NetworkSpeedMonitor(
 
         @JvmStatic
         fun formatSpeedLabel(bytesPerSec: Long): String = "实时网速 ${formatSpeed(bytesPerSec)}"
+
+        private fun readAppRxBytes(): Long =
+            runCatching { TrafficStats.getUidRxBytes(Process.myUid()).takeIf { it >= 0L } ?: -1L }
+                .getOrDefault(-1L)
     }
 }

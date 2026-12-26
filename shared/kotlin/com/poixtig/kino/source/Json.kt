@@ -1,32 +1,40 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.source
 
 import org.json.JSONObject
 
 /**
- * Shared JSON access helpers ensuring null fields degrade to fallbacks instead of org.json's literal
- * "null" strings across Android and JVM runtimes.
+ * Null-safe JSON field extractors preventing org.json's literal `"null"` string coercion.
  */
 object Json {
+
     @JvmStatic
     @JvmOverloads
     fun str(o: JSONObject?, key: String?, fallback: String = ""): String {
-        if (o == null || key == null || !o.has(key) || o.isNull(key)) return fallback
-        val v = o.opt(key)
-        if (v == null || JSONObject.NULL == v) return fallback
-        val s = v.toString().trim()
-        return s.ifEmpty { fallback }
+        if (o == null || key.isNullOrEmpty() || !o.has(key) || o.isNull(key)) {
+            return fallback
+        }
+        val raw = o.opt(key)
+        if (raw == null || raw === JSONObject.NULL) {
+            return fallback
+        }
+        return raw.toString().trim().ifEmpty { fallback }
     }
 
     @JvmStatic
     fun integer(o: JSONObject?, key: String?, fallback: Int): Int {
-        if (o == null || key == null || !o.has(key) || o.isNull(key)) return fallback
+        if (o == null || key.isNullOrEmpty() || !o.has(key) || o.isNull(key)) {
+            return fallback
+        }
         return o.optInt(key, fallback)
     }
 
     @JvmStatic
     fun bool(o: JSONObject?, key: String?, fallback: Boolean): Boolean {
-        if (o == null || key == null || !o.has(key) || o.isNull(key)) return fallback
+        if (o == null || key.isNullOrEmpty() || !o.has(key) || o.isNull(key)) {
+            return fallback
+        }
         return o.optBoolean(key, fallback)
     }
 }

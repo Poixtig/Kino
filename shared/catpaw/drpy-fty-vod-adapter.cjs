@@ -1,146 +1,162 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 
-const VOD_ADAPTERS = Object.freeze([
+const SUPPORTED_VOD_ADAPTERS = Object.freeze([
   'jpys-v1', 'jpj-v1', 'nmyswv-v1', 'hmys-v1', 'app99-v1', 'appsx-v1', 'newcz-v1', 'libvio-v1', 'ygp-v1', 'jumitv-v1'
 ]);
 
-function installFtyVod() {
-  function fail(code) { unsupportedFeature(code || 'drpy_source_unavailable'); }
-  function isObj(v) { return Boolean(v) && typeof v === 'object' && !Array.isArray(v); }
-  function str(v) { return v === undefined || v === null || v === 'null' ? '' : String(v); }
-  function stripHtml(v) {
-    return str(v)
-      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
-      .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+function installVodRuntime() {
+  function abort(code) {
+    unsupportedFeature(code || 'drpy_source_unavailable');
   }
-  function hasVodMarkup(t) {
-    return /(?:\/voddetail\/|\/vodplay\/|\/vod\/detail\/|module-item|vod-item|vodlist|myui-vodlist|stui-vodlist|video-info|"vod_id"\s*:|"vodId"\s*:)/i.test(t);
+  function isPlainObject(val) {
+    return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
   }
-  function isChallengeBody(body, statusCode) {
-    var t = str(body);
-    if (!t) return false;
-    if (/(?:SafeLineChallenge|__cdn_pow|sl-challenge-jwt|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required!\s*\|\s*Cloudflare|Checking your browser|正在验证您的浏览器|系统安全验证|verify you are human|请完成滑块验证|verifySlider|验证码不正确)/i.test(t)) {
+  function asText(val) {
+    return val === undefined || val === null || val === 'null' ? '' : String(val);
+  }
+  function cleanText(val) {
+    return asText(val)
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function detectChallenge(body, status) {
+    var text = asText(body);
+    if (!text) return false;
+    if (/(?:SafeLineChallenge|__cdn_pow|sl-challenge-jwt|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required!\s*\|\s*Cloudflare|Checking your browser|正在验证您的浏览器|系统安全验证|verify you are human|请完成滑块验证|verifySlider|验证码不正确)/i.test(text)) {
       return true;
     }
-    var code = Number(statusCode) || 0;
-    var blockedStatus = code === 401 || code === 403 || code === 429 || code === 503;
-    if (!blockedStatus && (t.length >= 24000 || hasVodMarkup(t))) return false;
-    return /(?:challenges\.cloudflare\.com|cf-turnstile|人机验证)/i.test(t) ||
-      /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(t);
+    var statusNum = Number(status) || 0;
+    var isBlocked = statusNum === 401 || statusNum === 403 || statusNum === 429 || statusNum === 503;
+    var hasKnownMarkup = /(?:\/voddetail\/|\/vodplay\/|\/vod\/detail\/|module-item|vod-item|vodlist|myui-vodlist|stui-vodlist|video-info|"vod_id"\s*:|"vodId"\s*:)/i.test(text);
+    if (!isBlocked && (text.length >= 24000 || hasKnownMarkup)) return false;
+    return /(?:challenges\.cloudflare\.com|cf-turnstile|人机验证)/i.test(text) ||
+      /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(text);
   }
-  function checkChallenge(body, statusCode) {
-    if (isChallengeBody(body, statusCode)) fail('drpy_verification_required');
+  function assertNoChallenge(body, status) {
+    if (detectChallenge(body, status)) abort('drpy_verification_required');
   }
-  function address(value, base) {
-    var v = str(value).trim();
-    if (!v || v.length > 8192 || /[\x00-\x20\x7f\\]/.test(v)) fail('drpy_media_protocol');
-    if (v.indexOf('//') === 0) v = 'https:' + v;
-    var url;
-    try { url = joinUrl(base || (cfg.origin + '/'), v); } catch (_) { fail('drpy_media_protocol'); }
-    var m = /^(https?):\/\/([^/?#@]+)([^#]*)$/i.exec(url);
-    if (!m) fail('drpy_media_protocol');
-    return { url: url, origin: m[1].toLowerCase() + '://' + m[2].toLowerCase(), path: m[3] || '/' };
+  function resolveEndpoint(rawUrl, baseUrl) {
+    var val = asText(rawUrl).trim();
+    if (!val || val.length > 8192 || /[\x00-\x20\x7f\\]/.test(val)) abort('drpy_media_protocol');
+    if (val.indexOf('//') === 0) val = 'https:' + val;
+    var resolved;
+    try { resolved = joinUrl(baseUrl || (cfg.origin + '/'), val); } catch (_) { abort('drpy_media_protocol'); }
+    var parts = /^(https?):\/\/([^/?#@]+)([^#]*)$/i.exec(resolved);
+    if (!parts) abort('drpy_media_protocol');
+    return {
+      url: resolved,
+      origin: parts[1].toLowerCase() + '://' + parts[2].toLowerCase(),
+      path: parts[3] || '/'
+    };
   }
-  function safePic(pic, base) {
-    var c = str(pic).trim();
-    if (!c || /(?:sogoucdn\.com|imagehub\.cc)/i.test(c)) return '';
-    if (c.indexOf('//') === 0) c = 'https:' + c;
+  function sanitizePoster(rawUrl, baseUrl) {
+    var cand = asText(rawUrl).trim();
+    if (!cand || /(?:sogoucdn\.com|imagehub\.cc)/i.test(cand)) return '';
+    if (cand.indexOf('//') === 0) cand = 'https:' + cand;
     try {
-      var u = joinUrl(base || (cfg.origin + '/'), c);
-      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(u) && !/[\x00-\x20\x7f\\]/.test(u) ? u : '';
-    } catch (_) { return ''; }
+      var resolved = joinUrl(baseUrl || (cfg.origin + '/'), cand);
+      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(resolved) && !/[\x00-\x20\x7f\\]/.test(resolved) ? resolved : '';
+    } catch (_) {
+      return '';
+    }
   }
-  function utf8ToB64(textVal) {
-    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(str(textVal)));
+  function utf8ToB64(input) {
+    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(asText(input)));
   }
-  function b64ToUtf8(b64Val) {
-    var clean = str(b64Val).trim().replace(/-/g, '+').replace(/_/g, '/');
-    while (clean.length % 4) clean += '=';
-    return CryptoJS.enc.Base64.parse(clean).toString(CryptoJS.enc.Utf8);
+  function b64ToUtf8(encoded) {
+    var norm = asText(encoded).trim().replace(/-/g, '+').replace(/_/g, '/');
+    while (norm.length % 4) norm += '=';
+    return CryptoJS.enc.Base64.parse(norm).toString(CryptoJS.enc.Utf8);
   }
-  function hexToB64(hexVal) {
-    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Hex.parse(str(hexVal).trim()));
-  }
-  function aesCbcDecryptText(cipherB64, keyStr, ivStr) {
-    var keyB64 = utf8ToB64(keyStr);
-    var ivB64 = utf8ToB64(ivStr);
+  function aesCbcDecrypt(cipherB64, keyStr, ivStr) {
     var algo = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
-    var out = nodeCipher('decrypt', algo, keyB64, ivB64, cipherB64, '');
+    var out = nodeCipher('decrypt', algo, utf8ToB64(keyStr), utf8ToB64(ivStr), cipherB64, '');
     return b64ToUtf8(out.data);
   }
-  function aesCbcEncryptB64(plainStr, keyStr, ivStr) {
-    var keyB64 = utf8ToB64(keyStr);
-    var ivB64 = utf8ToB64(ivStr);
+  function aesCbcEncrypt(plainText, keyStr, ivStr) {
     var algo = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
-    var out = nodeCipher('encrypt', algo, keyB64, ivB64, utf8ToB64(plainStr), '');
-    return out.data;
+    return nodeCipher('encrypt', algo, utf8ToB64(keyStr), utf8ToB64(ivStr), utf8ToB64(plainText), '').data;
   }
-  function randomHex(len) {
-    var arr = new Uint8Array(Math.ceil(len / 2));
-    crypto.getRandomValues(arr);
-    var s = '';
-    for (var i = 0; i < arr.length; i++) s += ('0' + arr[i].toString(16)).slice(-2);
-    return s.slice(0, len);
+  function randomHex(length) {
+    var buf = new Uint8Array(Math.ceil(length / 2));
+    crypto.getRandomValues(buf);
+    var hex = '';
+    for (var i = 0; i < buf.length; i++) hex += ('0' + buf[i].toString(16)).slice(-2);
+    return hex.slice(0, length);
   }
-  function randomUuid() {
+  function generateUuid() {
     var h = randomHex(32);
     return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
   }
-  function httpReq(url, opts) {
-    var r;
-    try { r = req(url, Object.assign({ timeout: 10000 }, opts || {})); }
-    catch (e) { fail(/^drpy_[a-z_]+$/.test(e && e.message) ? e.message : 'drpy_source_unavailable'); }
-    if (!r || typeof r.content !== 'string') fail('drpy_source_unavailable');
-    checkChallenge(r.content, r.code);
-    return r;
+  function requestHttp(url, options) {
+    var res;
+    try { res = req(url, Object.assign({ timeout: 10000 }, options || {})); }
+    catch (err) { abort(/^drpy_[a-z_]+$/.test(err && err.message) ? err.message : 'drpy_source_unavailable'); }
+    if (!res || typeof res.content !== 'string') abort('drpy_source_unavailable');
+    assertNoChallenge(res.content, res.code);
+    return res;
   }
-  function httpReqSoft(url, opts) {
+  function requestSoft(url, options) {
     try {
-      var r = req(url, Object.assign({ timeout: 4500 }, opts || {}));
-      if (!r || typeof r.content !== 'string') return { ok: false, code: 0, content: '' };
-      if (isChallengeBody(r.content, r.code)) {
-        return { ok: false, code: 403, challenge: true, content: r.content };
+      var res = req(url, Object.assign({ timeout: 4500 }, options || {}));
+      if (!res || typeof res.content !== 'string') return { ok: false, code: 0, content: '' };
+      if (detectChallenge(res.content, res.code)) {
+        return { ok: false, code: 403, challenge: true, content: res.content };
       }
-      return { ok: r.code >= 200 && r.code < 400, code: r.code, content: r.content, headers: r.headers };
+      return { ok: res.code >= 200 && res.code < 400, code: res.code, content: res.content, headers: res.headers };
     } catch (_) {
       return { ok: false, code: 0, content: '' };
     }
   }
-  function isDirectMedia(u) {
-    return /\.(?:m3u8|mp4|flv|mpd|mkv|ts|mp3|m4a)(?:[?#]|$)/i.test(str(u));
+  function isDirectMedia(url) {
+    return /\.(?:m3u8|mp4|flv|mpd|mkv|ts|mp3|m4a)(?:[?#]|$)/i.test(asText(url));
   }
-  function isPanShare(u) {
-    return /(?:pan\.quark\.cn|drive\.uc\.cn|pan\.baidu\.com|aliyundrive\.com|alipan\.com|cloud\.189\.cn|115\.com|115cdn\.com|123pan\.com|123684\.com|123865\.com|123912\.com|caiyun\.139\.com)/i.test(str(u));
+  function isCloudShare(url) {
+    return /(?:pan\.quark\.cn|drive\.uc\.cn|pan\.baidu\.com|aliyundrive\.com|alipan\.com|cloud\.189\.cn|115\.com|115cdn\.com|123pan\.com|123684\.com|123865\.com|123912\.com|caiyun\.139\.com)/i.test(asText(url));
+  }
+  function pickHostFromExtOrDefault(fallback) {
+    var ext = asText(cfg.extText);
+    var base = /^https?:\/\/[^\s|,;]+/i.test(ext) ? ext.split(/[|,;\s]+/)[0] : asText(fallback);
+    return base.replace(/\/+$/, '');
   }
 
-  // ==================== 1. jpys-v1 (Jpys) ====================
-  if (cfg.adapter === 'jpys-v1') {
-    var jpHost = (str(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? str(cfg.extText).split(/[|,;\s]+/)[0] : str(cfg.defaultHost)).replace(/\/+$/, '');
-    var deviceId = randomUuid();
-    function jpGet(pathAndQuery, signInput) {
-      var t = String(Date.now());
-      var raw = (signInput ? (signInput + cfg.signSuffix + t) : (cfg.signSuffix.replace(/^&/, '') + t));
+  function installJpys() {
+    var host = pickHostFromExtOrDefault(cfg.defaultHost);
+    var deviceId = generateUuid();
+
+    function apiGet(pathAndQuery, signInput) {
+      var ts = String(Date.now());
+      var raw = signInput ? (signInput + cfg.signSuffix + ts) : (cfg.signSuffix.replace(/^&/, '') + ts);
       var sign = CryptoJS.SHA1(CryptoJS.MD5(raw).toString()).toString();
-      var r = httpReq(jpHost + pathAndQuery, {
-        headers: { 'User-Agent': cfg.userAgent, deviceid: deviceId, t: t, sign: sign, Accept: 'application/json,*/*' }
+      var res = requestHttp(host + pathAndQuery, {
+        headers: { 'User-Agent': cfg.userAgent, deviceid: deviceId, t: ts, sign: sign, Accept: 'application/json,*/*' }
       });
-      if (r.code < 200 || r.code >= 300) fail();
-      var doc; try { doc = JSON.parse(r.content); } catch (_) { fail('drpy_source_response'); }
-      return isObj(doc) ? (doc.data !== undefined ? doc.data : doc) : {};
+      if (res.code < 200 || res.code >= 300) abort();
+      var doc;
+      try { doc = JSON.parse(res.content); } catch (_) { abort('drpy_source_response'); }
+      return isPlainObject(doc) ? (doc.data !== undefined ? doc.data : doc) : {};
     }
-    function jpCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vodId || it.id).trim();
-      var name = str(it.vodName || it.title).trim();
+    function mapCard(it) {
+      if (!isPlainObject(it)) return null;
+      var id = asText(it.vodId || it.id).trim();
+      var name = asText(it.vodName || it.title).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vodPic || it.pic, jpHost + '/'),
-        vod_remarks: str(it.vodVersion || it.vodRemarks || it.remarks).trim()
+        vod_pic: sanitizePoster(it.vodPic || it.pic, host + '/'),
+        vod_remarks: asText(it.vodVersion || it.vodRemarks || it.remarks).trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -153,91 +169,90 @@ function installFtyVod() {
       };
     };
     __drpy.homeVod = function () {
-      var d = jpGet('/api/mw-movie/anonymous/home/hotSearch', '');
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
-      return { list: arr.map(jpCard).filter(Boolean) };
+      var data = apiGet('/api/mw-movie/anonymous/home/hotSearch', '');
+      var rows = Array.isArray(data) ? data : (isPlainObject(data) && Array.isArray(data.list) ? data.list : []);
+      return { list: rows.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
       var ext = extend || {};
-      var area = str(ext.area).trim();
-      var year = str(ext.year).trim();
-      var qs = 'area=' + encodeURIComponent(area) + '&pageNum=' + page + '&type1=' + encodeURIComponent(str(tid)) + '&year=' + encodeURIComponent(year);
-      var signQs = 'area=' + area + '&pageNum=' + page + '&type1=' + str(tid) + '&year=' + year;
-      var d = jpGet('/api/mw-movie/anonymous/video/list?' + qs, signQs);
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(jpCard).filter(Boolean);
+      var area = asText(ext.area).trim();
+      var year = asText(ext.year).trim();
+      var qs = 'area=' + encodeURIComponent(area) + '&pageNum=' + page + '&type1=' + encodeURIComponent(asText(tid)) + '&year=' + encodeURIComponent(year);
+      var signQs = 'area=' + area + '&pageNum=' + page + '&type1=' + asText(tid) + '&year=' + year;
+      var data = apiGet('/api/mw-movie/anonymous/video/list?' + qs, signQs);
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 15, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 8, total: 0, list: [] };
       var path = '/api/mw-movie/anonymous/video/searchByWord?keyword=' + encodeURIComponent(kw) + '&pageNum=' + page + '&pageSize=12';
-      var signIn = 'keyword=' + kw + '&pageNum=' + page + '&pageSize=12';
-      var d = jpGet(path, signIn);
-      var arr = isObj(d) && isObj(d.result) && Array.isArray(d.result.list) ? d.result.list :
-                (isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
-      var list = arr.map(jpCard).filter(Boolean);
+      var data = apiGet(path, 'keyword=' + kw + '&pageNum=' + page + '&pageSize=12');
+      var rows = isPlainObject(data) && isPlainObject(data.result) && Array.isArray(data.result.list)
+        ? data.result.list
+        : (isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []));
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 12, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var vid = str(id).trim();
-      var d = jpGet('/api/mw-movie/anonymous/video/detail?id=' + encodeURIComponent(vid), 'id=' + vid);
-      if (!isObj(d)) fail('drpy_source_response');
-      var eps = Array.isArray(d.episodeList) ? d.episodeList : [];
-      var urls = [];
-      eps.forEach(function (ep, idx) {
-        if (!isObj(ep)) return;
-        var nid = str(ep.nid || ep.id).trim();
+      var vid = asText(id).trim();
+      var data = apiGet('/api/mw-movie/anonymous/video/detail?id=' + encodeURIComponent(vid), 'id=' + vid);
+      if (!isPlainObject(data)) abort('drpy_source_response');
+      var eps = [];
+      (Array.isArray(data.episodeList) ? data.episodeList : []).forEach(function (ep, idx) {
+        if (!isPlainObject(ep)) return;
+        var nid = asText(ep.nid || ep.id).trim();
         if (!nid) return;
-        var epName = str(ep.name || ('第' + (idx + 1) + '集')).replace(/[$#]/g, ' ').trim();
-        urls.push(epName + '$' + vid + '@@@' + nid);
+        var epName = asText(ep.name || ('第' + (idx + 1) + '集')).replace(/[$#]/g, ' ').trim();
+        eps.push(epName + '$' + vid + '@@@' + nid);
       });
       return {
         list: [{
           vod_id: vid,
-          vod_name: str(d.vodName || vid).trim(),
-          vod_pic: safePic(d.vodPic, jpHost + '/'),
-          type_name: str(d.vodClass).trim(),
-          vod_year: str(d.vodYear).trim(),
-          vod_area: str(d.vodArea).trim(),
-          vod_remarks: str(d.vodRemarks || d.vodVersion).trim(),
-          vod_actor: str(d.vodActor).trim(),
-          vod_director: str(d.vodDirector).trim(),
-          vod_content: stripHtml(d.vodContent || d.vodBlurb),
-          vod_play_from: urls.length ? '金牌线路' : '',
-          vod_play_url: urls.join('#')
+          vod_name: asText(data.vodName || vid).trim(),
+          vod_pic: sanitizePoster(data.vodPic, host + '/'),
+          type_name: asText(data.vodClass).trim(),
+          vod_year: asText(data.vodYear).trim(),
+          vod_area: asText(data.vodArea).trim(),
+          vod_remarks: asText(data.vodRemarks || data.vodVersion).trim(),
+          vod_actor: asText(data.vodActor).trim(),
+          vod_director: asText(data.vodDirector).trim(),
+          vod_content: cleanText(data.vodContent || data.vodBlurb),
+          vod_play_from: eps.length ? '金牌线路' : '',
+          vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var parts = str(id).split('@@@');
+      var parts = asText(id).split('@@@');
       if (parts.length >= 2) {
-        var vid = parts[0], nid = parts[1];
-        var q = 'clientType=3&id=' + vid + '&nid=' + nid;
-        var d = jpGet('/api/mw-movie/anonymous/v2/video/episode/url?' + q, q);
-        var list = isObj(d) && Array.isArray(d.list) ? d.list : [];
-        var chosen = list.length ? str(list[0].url).trim() : str(d.url || d.playUrl).trim();
-        if (!chosen) fail('drpy_media_unresolved');
-        return { parse: 0, url: address(chosen, jpHost + '/').url, header: { 'User-Agent': cfg.userAgent, Referer: jpHost + '/' } };
+        var q = 'clientType=3&id=' + parts[0] + '&nid=' + parts[1];
+        var data = apiGet('/api/mw-movie/anonymous/v2/video/episode/url?' + q, q);
+        var list = isPlainObject(data) && Array.isArray(data.list) ? data.list : [];
+        var streamUrl = list.length ? asText(list[0].url).trim() : asText(data.url || data.playUrl).trim();
+        if (!streamUrl) abort('drpy_media_unresolved');
+        return { parse: 0, url: resolveEndpoint(streamUrl, host + '/').url, header: { 'User-Agent': cfg.userAgent, Referer: host + '/' } };
       }
-      return { parse: 0, url: address(id, jpHost + '/').url, header: { 'User-Agent': cfg.userAgent } };
+      return { parse: 0, url: resolveEndpoint(id, host + '/').url, header: { 'User-Agent': cfg.userAgent } };
     };
-    return;
   }
 
-  // ==================== 2. jpj-v1 (JPJ / 荐片) ====================
-  if (cfg.adapter === 'jpj-v1') {
-    var jpjHost = str(cfg.defaultHost).replace(/\/+$/, '');
-    var jpjImgDomain = '';
-    var jpjResolved = false;
-    function ensureJpjHost() {
-      if (jpjResolved) return;
-      jpjResolved = true;
+  function installJpj() {
+    var host = asText(cfg.defaultHost).replace(/\/+$/, '');
+    var imgDomain = '';
+    var resolved = false;
+
+    function ensureHost() {
+      if (resolved) return;
+      resolved = true;
       var candidates = [];
-      if (str(cfg.extText) && /^https?:\/\//i.test(str(cfg.extText))) {
-        str(cfg.extText).split(/[|,;\s]+/).forEach(function (u) { if (/^https?:\/\//i.test(u)) candidates.push(u.replace(/\/+$/, '')); });
+      if (asText(cfg.extText) && /^https?:\/\//i.test(asText(cfg.extText))) {
+        asText(cfg.extText).split(/[|,;\s]+/).forEach(function (u) {
+          if (/^https?:\/\//i.test(u)) candidates.push(u.replace(/\/+$/, ''));
+        });
       }
       try {
         var dnsRes = req(cfg.alidnsUrl, { timeout: 2200, headers: { Accept: 'application/json' } });
@@ -245,27 +260,26 @@ function installFtyVod() {
           var dnsDoc = JSON.parse(dnsRes.content);
           if (dnsDoc && Array.isArray(dnsDoc.Answer)) {
             dnsDoc.Answer.forEach(function (ans) {
-              var txt = str(ans && ans.data).replace(/["\\\s]/g, '');
-              txt.split(',').forEach(function (dom) {
+              asText(ans && ans.data).replace(/["\\\s]/g, '').split(',').forEach(function (dom) {
                 if (dom && /^[a-z0-9.-]+$/i.test(dom)) candidates.push(cfg.fanPrefix + dom);
               });
             });
           }
         }
       } catch (_) {}
-      candidates.push(jpjHost);
-      var probeLimit = Math.min(candidates.length, 3);
-      for (var i = 0; i < probeLimit; i++) {
+      candidates.push(host);
+      var maxProbe = Math.min(candidates.length, 3);
+      for (var i = 0; i < maxProbe; i++) {
         var cand = candidates[i].replace(/\/+$/, '');
         try {
-          var r = req(cand + cfg.domainConfigPath, { timeout: 2200, headers: { 'User-Agent': cfg.userAgent } });
-          if (r && r.code >= 200 && r.code < 300 && typeof r.content === 'string') {
-            jpjHost = cand;
+          var res = req(cand + cfg.domainConfigPath, { timeout: 2200, headers: { 'User-Agent': cfg.userAgent } });
+          if (res && res.code >= 200 && res.code < 300 && typeof res.content === 'string') {
+            host = cand;
             try {
-              var cd = JSON.parse(r.content);
-              if (cd && cd.data && cd.data.imgDomain) {
-                var idom = str(cd.data.imgDomain).split(',')[0].trim();
-                if (idom) jpjImgDomain = /^https?:\/\//i.test(idom) ? idom.replace(/\/+$/, '') : ('https://' + idom.replace(/\/+$/, ''));
+              var conf = JSON.parse(res.content);
+              if (conf && conf.data && conf.data.imgDomain) {
+                var dom = asText(conf.data.imgDomain).split(',')[0].trim();
+                if (dom) imgDomain = /^https?:\/\//i.test(dom) ? dom.replace(/\/+$/, '') : ('https://' + dom.replace(/\/+$/, ''));
               }
             } catch (_) {}
             break;
@@ -273,32 +287,34 @@ function installFtyVod() {
         } catch (_) {}
       }
     }
-    function jpjPic(p) {
-      var s = str(p).trim();
+    function buildPoster(raw) {
+      var s = asText(raw).trim();
       if (!s) return '';
-      if (/^https?:\/\//i.test(s)) return safePic(s);
-      if (jpjImgDomain) return safePic(jpjImgDomain + (s.charAt(0) === '/' ? s : '/' + s));
-      return safePic(s, jpjHost + '/');
+      if (/^https?:\/\//i.test(s)) return sanitizePoster(s);
+      if (imgDomain) return sanitizePoster(imgDomain + (s.charAt(0) === '/' ? s : '/' + s));
+      return sanitizePoster(s, host + '/');
     }
-    function jpjGet(path) {
-      ensureJpjHost();
-      var r = httpReq(jpjHost + path, { headers: { 'User-Agent': cfg.userAgent, Accept: 'application/json,*/*' } });
-      if (r.code < 200 || r.code >= 300) fail();
-      var doc; try { doc = JSON.parse(r.content); } catch (_) { fail('drpy_source_response'); }
-      return isObj(doc) ? doc.data : null;
+    function apiGet(path) {
+      ensureHost();
+      var res = requestHttp(host + path, { headers: { 'User-Agent': cfg.userAgent, Accept: 'application/json,*/*' } });
+      if (res.code < 200 || res.code >= 300) abort();
+      var doc;
+      try { doc = JSON.parse(res.content); } catch (_) { abort('drpy_source_response'); }
+      return isPlainObject(doc) ? doc.data : null;
     }
-    function jpjCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.id || it.vod_id).trim();
-      var name = str(it.title || it.vod_name).trim();
+    function mapCard(it) {
+      if (!isPlainObject(it)) return null;
+      var id = asText(it.id || it.vod_id).trim();
+      var name = asText(it.title || it.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: jpjPic(it.path || it.thumbnail || it.cover_image || it.vod_pic),
-        vod_remarks: str(it.mask || it.playlist && it.playlist.title || it.score || '').trim()
+        vod_pic: buildPoster(it.path || it.thumbnail || it.cover_image || it.vod_pic),
+        vod_remarks: asText(it.mask || (it.playlist && it.playlist.title) || it.score || '').trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -311,85 +327,84 @@ function installFtyVod() {
       };
     };
     __drpy.homeVod = function () {
-      var d = jpjGet('/api/slide/list?pos_id=88');
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
-      return { list: arr.map(jpjCard).filter(Boolean) };
+      var data = apiGet('/api/slide/list?pos_id=88');
+      var rows = Array.isArray(data) ? data : (isPlainObject(data) && Array.isArray(data.list) ? data.list : []);
+      return { list: rows.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
       var ext = extend || {};
-      var area = str(ext.area || '0'), year = str(ext.year || '0'), sort = str(ext.by || 'hot');
-      var path = '/api/crumb/list?fcate_pid=' + encodeURIComponent(str(tid)) + '&area=' + encodeURIComponent(area) + '&year=' + encodeURIComponent(year) + '&type=0&sort=' + encodeURIComponent(sort) + '&page=' + page + '&category_id=';
-      var d = jpjGet(path);
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
-      var list = arr.map(jpjCard).filter(Boolean);
+      var path = '/api/crumb/list?fcate_pid=' + encodeURIComponent(asText(tid)) +
+        '&area=' + encodeURIComponent(asText(ext.area || '0')) +
+        '&year=' + encodeURIComponent(asText(ext.year || '0')) +
+        '&type=0&sort=' + encodeURIComponent(asText(ext.by || 'hot')) +
+        '&page=' + page + '&category_id=';
+      var data = apiGet(path);
+      var rows = Array.isArray(data) ? data : (isPlainObject(data) && Array.isArray(data.list) ? data.list : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 15 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var d = jpjGet('/api/v2/search/videoV2?key=' + encodeURIComponent(kw) + '&category_id=88&page=' + page + '&pageSize=20');
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.data) ? d.data : (isObj(d) && Array.isArray(d.list) ? d.list : []));
-      var list = arr.map(jpjCard).filter(Boolean);
+      var data = apiGet('/api/v2/search/videoV2?key=' + encodeURIComponent(kw) + '&category_id=88&page=' + page + '&pageSize=20');
+      var rows = Array.isArray(data) ? data : (isPlainObject(data) && Array.isArray(data.data) ? data.data : (isPlainObject(data) && Array.isArray(data.list) ? data.list : []));
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var vid = str(id).trim();
-      var d = jpjGet('/api/video/detailv2?id=' + encodeURIComponent(vid));
-      if (!isObj(d)) fail('drpy_source_response');
-      var froms = [], groups = [];
-      var srcList = Array.isArray(d.source_list_source) ? d.source_list_source : [];
-      srcList.forEach(function (line, idx) {
-        if (!isObj(line)) return;
-        var lineName = str(line.name || ('线路' + (idx + 1))).trim();
-        if (/常规/.test(lineName)) lineName = lineName.replace(/常规/g, '边下边播');
-        var items = Array.isArray(line.source_list) ? line.source_list : [];
+      var vid = asText(id).trim();
+      var data = apiGet('/api/video/detailv2?id=' + encodeURIComponent(vid));
+      if (!isPlainObject(data)) abort('drpy_source_response');
+      var froms = [];
+      var groups = [];
+      (Array.isArray(data.source_list_source) ? data.source_list_source : []).forEach(function (line, idx) {
+        if (!isPlainObject(line)) return;
+        var name = asText(line.name || ('线路' + (idx + 1))).trim();
+        if (/常规/.test(name)) name = name.replace(/常规/g, '边下边播');
         var eps = [];
-        items.forEach(function (ep, eIdx) {
-          if (!isObj(ep)) return;
-          var u = str(ep.url).trim();
-          if (!u || /^(?:magnet:|tvbox-xg:|jianpian:|ed2k:|thunder:)/i.test(u)) return;
-          if (!/^https?:\/\//i.test(u)) return;
-          var en = str(ep.source_name || ep.weight || ('第' + (eIdx + 1) + '集')).replace(/[$#]/g, ' ').trim();
-          eps.push(en + '$' + u);
+        (Array.isArray(line.source_list) ? line.source_list : []).forEach(function (ep, eIdx) {
+          if (!isPlainObject(ep)) return;
+          var u = asText(ep.url).trim();
+          if (!u || /^(?:magnet:|tvbox-xg:|jianpian:|ed2k:|thunder:)/i.test(u) || !/^https?:\/\//i.test(u)) return;
+          var title = asText(ep.source_name || ep.weight || ('第' + (eIdx + 1) + '集')).replace(/[$#]/g, ' ').trim();
+          eps.push(title + '$' + u);
         });
         if (eps.length) {
-          froms.push(lineName);
+          froms.push(name);
           groups.push(eps.join('#'));
         }
       });
       return {
         list: [{
           vod_id: vid,
-          vod_name: str(d.title || vid).trim(),
-          vod_pic: jpjPic(d.thumbnail || d.path),
-          vod_year: str(d.year).trim(),
-          vod_area: str(d.area).trim(),
-          vod_remarks: str(d.mask || d.score).trim(),
-          vod_content: stripHtml(d.description),
+          vod_name: asText(data.title || vid).trim(),
+          vod_pic: buildPoster(data.thumbnail || data.path),
+          vod_year: asText(data.year).trim(),
+          vod_area: asText(data.area).trim(),
+          vod_remarks: asText(data.mask || data.score).trim(),
+          vod_content: cleanText(data.description),
           vod_play_from: froms.join('$$$'),
           vod_play_url: groups.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(id, jpjHost + '/').url, header: { 'User-Agent': cfg.userAgent } };
+      return { parse: 0, url: resolveEndpoint(id, host + '/').url, header: { 'User-Agent': cfg.userAgent } };
     };
-    return;
   }
 
-  // ==================== 3. nmyswv-v1 (Nmyswv / 农民影视) ====================
-  if (cfg.adapter === 'nmyswv-v1') {
-    var nmHost = (str(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? str(cfg.extText).split(/[|,;\s]+/)[0] : str(cfg.defaultHost)).replace(/\/+$/, '');
-    var nmUa = 'Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
-    function nmHtml(pathOrUrl) {
-      var u = address(pathOrUrl, nmHost + '/').url;
-      var r = httpReq(u, { headers: { 'User-Agent': nmUa, Referer: nmHost + '/' } });
-      if (r.code < 200 || r.code >= 400) fail();
-      return r.content;
+  function installNmyswv() {
+    var host = pickHostFromExtOrDefault(cfg.defaultHost);
+    var mobileUa = 'Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36';
+
+    function fetchHtml(pathOrUrl) {
+      var res = requestHttp(resolveEndpoint(pathOrUrl, host + '/').url, { headers: { 'User-Agent': mobileUa, Referer: host + '/' } });
+      if (res.code < 200 || res.code >= 400) abort();
+      return res.content;
     }
-    function nmList(html) {
+    function parseList(html) {
       var nodes = pdfa(html, 'div.globalPicList ul li');
       if (!nodes.length) nodes = pdfa(html, 'ul.resize_list li');
       if (!nodes.length) nodes = pdfa(html, 'ul#data_list li');
@@ -400,11 +415,12 @@ function installFtyVod() {
         return {
           vod_id: href,
           vod_name: name,
-          vod_pic: safePic(pdfh(n, 'img&&data-src') || pdfh(n, 'img&&src'), nmHost + '/'),
+          vod_pic: sanitizePoster(pdfh(n, 'img&&data-src') || pdfh(n, 'img&&src'), host + '/'),
           vod_remarks: pdfh(n, 'a > div > span.sBottom > span&&Text') || pdfh(n, 'span.sDes&&Text')
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -417,38 +433,40 @@ function installFtyVod() {
         filters: {}
       };
     };
-    __drpy.homeVod = function () {
-      return { list: nmList(nmHtml(nmHost + '/')) };
-    };
+    __drpy.homeVod = function () { return { list: parseList(fetchHtml(host + '/')) }; };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
       var ext = extend || {};
-      var by = str(ext.by || 'time'), year = str(ext.year), area = str(ext.area);
-      var u = '/index.php?m=vod-list-id-' + encodeURIComponent(str(tid)) + '-pg-' + page + '-order--by-' + encodeURIComponent(by) + '-class--year-' + encodeURIComponent(year) + '-letter--area-' + encodeURIComponent(area) + '-lang-.html';
-      var list = nmList(nmHtml(u));
+      var path = '/index.php?m=vod-list-id-' + encodeURIComponent(asText(tid)) +
+        '-pg-' + page + '-order--by-' + encodeURIComponent(asText(ext.by || 'time')) +
+        '-class--year-' + encodeURIComponent(asText(ext.year)) +
+        '-letter--area-' + encodeURIComponent(asText(ext.area)) + '-lang-.html';
+      var list = parseList(fetchHtml(path));
       return { page: page, pagecount: list.length ? page + 1 : page, limit: 24, total: 999, list: list };
     };
-    __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
+    __drpy.search = function (wd) {
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var r = httpReq(nmHost + '/index.php?m=vod-search', {
+      var res = requestHttp(host + '/index.php?m=vod-search', {
         method: 'POST',
-        headers: { 'User-Agent': nmUa, 'Content-Type': 'application/x-www-form-urlencoded', Referer: nmHost + '/' },
+        headers: { 'User-Agent': mobileUa, 'Content-Type': 'application/x-www-form-urlencoded', Referer: host + '/' },
         body: 'wd=' + encodeURIComponent(kw)
       });
-      var list = nmList(r.content);
+      var list = parseList(res.content);
       return { page: 1, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var html = nmHtml(id);
+      var html = fetchHtml(id);
       var tabs = pdfa(html, 'div.numTab a');
       var boxes = pdfa(html, 'div.numList ul');
       if (!boxes.length) boxes = pdfa(html, 'ul.list_tab_img');
-      var froms = [], groups = [];
+      var froms = [];
+      var groups = [];
       boxes.forEach(function (box, idx) {
         var tabName = tabs[idx] ? pdfh(tabs[idx], 'a&&Text') : ('线路' + (idx + 1));
         var eps = pdfa(box, 'a').map(function (a) {
-          var h = pdfh(a, 'a&&href'), t = pdfh(a, 'a&&Text');
+          var h = pdfh(a, 'a&&href');
+          var t = pdfh(a, 'a&&Text');
           return (h && t) ? (t.replace(/[$#]/g, ' ').trim() + '$' + h) : '';
         }).filter(Boolean);
         if (eps.length) {
@@ -458,20 +476,21 @@ function installFtyVod() {
       });
       return {
         list: [{
-          vod_id: str(id),
-          vod_name: pdfh(html, 'h1&&Text') || pdfh(html, 'div.pagehd h1&&Text') || str(id),
-          vod_pic: safePic(pdfh(html, 'div.posterPic img&&src') || pdfh(html, 'img.lazy&&src'), nmHost + '/'),
-          vod_content: stripHtml(pdfh(html, 'div.introTxt&&Html') || pdfh(html, 'p.txtDesc&&Html')),
+          vod_id: asText(id),
+          vod_name: pdfh(html, 'h1&&Text') || pdfh(html, 'div.pagehd h1&&Text') || asText(id),
+          vod_pic: sanitizePoster(pdfh(html, 'div.posterPic img&&src') || pdfh(html, 'img.lazy&&src'), host + '/'),
+          vod_content: cleanText(pdfh(html, 'div.introTxt&&Html') || pdfh(html, 'p.txtDesc&&Html')),
           vod_play_from: froms.join('$$$'),
           vod_play_url: groups.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      if (isDirectMedia(id)) return { parse: 0, url: address(id, nmHost + '/').url, header: { 'User-Agent': nmUa, Referer: nmHost + '/' } };
-      var html = nmHtml(id);
-      var srcIdx = (/vod-play-id-\d+-src-(\d+)-num-\d+/.exec(str(id)) || [0, '1'])[1];
-      var numIdx = (/vod-play-id-\d+-src-\d+-num-(\d+)/.exec(str(id)) || [0, '1'])[1];
+      var playHdr = { 'User-Agent': mobileUa, Referer: host + '/' };
+      if (isDirectMedia(id)) return { parse: 0, url: resolveEndpoint(id, host + '/').url, header: playHdr };
+      var html = fetchHtml(id);
+      var srcIdx = (/vod-play-id-\d+-src-(\d+)-num-\d+/.exec(asText(id)) || [0, '1'])[1];
+      var numIdx = (/vod-play-id-\d+-src-\d+-num-(\d+)/.exec(asText(id)) || [0, '1'])[1];
       var macMatch = /mac_url\s*=\s*['"]([^'"]+)['"]/.exec(html);
       if (macMatch && macMatch[1]) {
         var lines = macMatch[1].split('$$$');
@@ -480,641 +499,658 @@ function installFtyVod() {
         var ep = eps[Math.max(0, Number(numIdx) - 1)] || eps[0] || '';
         var target = ep.indexOf('$') >= 0 ? ep.split('$')[1] : ep;
         if (target && isDirectMedia(target)) {
-          return { parse: 0, url: address(target, nmHost + '/').url, header: { 'User-Agent': nmUa, Referer: nmHost + '/' } };
+          return { parse: 0, url: resolveEndpoint(target, host + '/').url, header: playHdr };
         }
         if (target) {
           var iframeSrc = pdfh(html, 'iframe&&src');
           if (iframeSrc) {
-            var pHtml = nmHtml(iframeSrc);
-            var m3u8 = (/["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(pHtml) || [])[1];
-            if (m3u8) return { parse: 0, url: address(m3u8).url, header: { 'User-Agent': nmUa, Referer: nmHost + '/' } };
+            var iframeHtml = fetchHtml(iframeSrc);
+            var m = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(iframeHtml);
+            if (m && m[1]) return { parse: 0, url: resolveEndpoint(m[1]).url, header: playHdr };
           }
         }
       }
-      var directMatch = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(html);
-      if (directMatch && directMatch[1]) {
-        return { parse: 0, url: address(directMatch[1]).url, header: { 'User-Agent': nmUa, Referer: nmHost + '/' } };
-      }
-      fail('drpy_media_unresolved');
+      var direct = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(html);
+      if (direct && direct[1]) return { parse: 0, url: resolveEndpoint(direct[1]).url, header: playHdr };
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 4. hmys-v1 (Hmys / 海绵影视) ====================
-  if (cfg.adapter === 'hmys-v1') {
-    var hmExt = isObj(cfg.ext) ? cfg.ext : {};
-    var initUrl = str(hmExt.tokenUrl || hmExt.url || hmExt.host || cfg.defaultInitUrl).trim();
+  function installHmys() {
+    var ext = isPlainObject(cfg.ext) ? cfg.ext : {};
+    var initUrl = asText(ext.tokenUrl || ext.url || ext.host || cfg.defaultInitUrl).trim();
     var isV2 = /init_v2|new_public/i.test(initUrl);
-    var hmAppName = str(hmExt.appName || (isV2 ? 'xingkongshipin' : cfg.appName));
-    var hmChannel = str(hmExt.channelCode || (isV2 ? cfg.v2Channel : cfg.channelCode));
-    var hmPkg = str(hmExt.packageName || (isV2 ? cfg.v2Pkg : cfg.packageName));
-    var hmSignKey = str(hmExt.sginKey || hmExt.signKey || (isV2 ? cfg.v2SignKey : cfg.signKey));
-    var hmVersion = isV2 ? '50100' : '43000';
-    var hmAesKey = str(hmExt.key || cfg.aesKey);
-    var hmAesIv = str(hmExt.iv || (isV2 ? cfg.aesIv2 : cfg.aesIv1));
-    var hmDeviceId = CryptoJS.MD5(randomHex(24)).toString().slice(0, 16);
-    var hmToken = '';
-    var hmApiBase = '';
-    var hmInited = false;
+    var appName = asText(ext.appName || (isV2 ? 'xingkongshipin' : cfg.appName));
+    var channelCode = asText(ext.channelCode || (isV2 ? cfg.v2Channel : cfg.channelCode));
+    var pkgName = asText(ext.packageName || (isV2 ? cfg.v2Pkg : cfg.packageName));
+    var signKey = asText(ext.sginKey || ext.signKey || (isV2 ? cfg.v2SignKey : cfg.signKey));
+    var version = isV2 ? '50100' : '43000';
+    var aesKey = asText(ext.key || cfg.aesKey);
+    var aesIv = asText(ext.iv || (isV2 ? cfg.aesIv2 : cfg.aesIv1));
+    var deviceId = CryptoJS.MD5(randomHex(24)).toString().slice(0, 16);
+    var token = '';
+    var apiBase = '';
+    var initialized = false;
 
-    function hmDecrypt(rawText) {
-      var clean = str(rawText).trim().replace(/^"+|"+$/g, '');
-      if (!clean) fail('drpy_source_response');
+    function decryptBody(rawText) {
+      var clean = asText(rawText).trim().replace(/^"+|"+$/g, '');
+      if (!clean) abort('drpy_source_response');
       if (clean.charAt(0) === '{' || clean.charAt(0) === '[') return JSON.parse(clean);
-      varivs = [hmAesIv, cfg.aesIv1, cfg.aesIv2];
-      for (var i = 0; i < varivs.length; i++) {
+      var ivCandidates = [aesIv, cfg.aesIv1, cfg.aesIv2];
+      for (var i = 0; i < ivCandidates.length; i++) {
         try {
-          var dec = aesCbcDecryptText(clean, hmAesKey, varivs[i]);
+          var dec = aesCbcDecrypt(clean, aesKey, ivCandidates[i]);
           if (dec && (dec.trim().charAt(0) === '{' || dec.trim().charAt(0) === '[')) return JSON.parse(dec.trim());
-        } catch (_) { globalThis.__drpyUnsupported = null; }
+        } catch (_) {
+          globalThis.__drpyUnsupported = null;
+        }
       }
-      fail('drpy_source_response');
+      abort('drpy_source_response');
     }
-    var varivs;
 
-    function hmHeaders(paramsObj) {
+    function buildHeaders(paramsObj) {
       var curTime = String(Math.floor(Date.now() / 1000));
       var hdr = {
         'User-Agent': isV2 ? cfg.uaOk412 : cfg.uaOk49,
         'log-header': 'I am the log request header.',
-        app_name: hmAppName,
-        channel_code: hmChannel,
+        app_name: appName,
+        channel_code: channelCode,
         cur_time: curTime,
-        device_id: hmDeviceId,
+        device_id: deviceId,
         mob_mfr: 'Xiaomi',
         mobmodel: '22041211AC',
-        package_name: hmPkg,
+        package_name: pkgName,
         sys_platform: 'android',
         sysrelease: '12',
-        version: hmVersion
+        version: version
       };
-      if (hmToken) hdr.token = hmToken;
-      var signPairs = Object.assign({}, paramsObj || {}, {
-        app_name: hmAppName,
-        channel_code: hmChannel,
+      if (token) hdr.token = token;
+      var signObj = Object.assign({}, paramsObj || {}, {
+        app_name: appName,
+        channel_code: channelCode,
         cur_time: curTime,
-        device_id: hmDeviceId,
-        package_name: hmPkg,
+        device_id: deviceId,
+        package_name: pkgName,
         sys_platform: 'android',
-        version: hmVersion
+        version: version
       });
-      if (hmToken) signPairs.token = hmToken;
-      var keys = Object.keys(signPairs).sort();
+      if (token) signObj.token = token;
       var parts = [];
-      keys.forEach(function (k) {
-        var v = str(signPairs[k]);
+      Object.keys(signObj).sort().forEach(function (k) {
+        var v = asText(signObj[k]);
         if (v !== '') parts.push(k + '=' + v);
       });
-      var signRaw = parts.join('&') + '&key=' + hmSignKey;
-      hdr.sign = CryptoJS.MD5(signRaw).toString();
+      hdr.sign = CryptoJS.MD5(parts.join('&') + '&key=' + signKey).toString();
       return hdr;
     }
 
-    function hmCall(urlOrPath, params) {
-      var u = /^https?:\/\//i.test(urlOrPath) ? urlOrPath : (hmApiBase + urlOrPath);
-      var qs = [];
+    function apiCall(urlOrPath, params) {
+      var base = /^https?:\/\//i.test(urlOrPath) ? urlOrPath : (apiBase + urlOrPath);
       var p = params || {};
+      var qs = [];
       Object.keys(p).forEach(function (k) {
-        if (p[k] !== undefined && p[k] !== null && str(p[k]) !== '') {
-          qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(str(p[k])));
+        if (p[k] !== undefined && p[k] !== null && asText(p[k]) !== '') {
+          qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(asText(p[k])));
         }
       });
-      var fullUrl = qs.length ? (u + (u.indexOf('?') >= 0 ? '&' : '?') + qs.join('&')) : u;
-      var r = httpReq(fullUrl, { headers: hmHeaders(p) });
-      if (r.code < 200 || r.code >= 300) fail();
-      var doc = hmDecrypt(r.content);
-      return isObj(doc) && isObj(doc.data) ? doc.data : doc;
+      var fullUrl = qs.length ? (base + (base.indexOf('?') >= 0 ? '&' : '?') + qs.join('&')) : base;
+      var res = requestHttp(fullUrl, { headers: buildHeaders(p) });
+      if (res.code < 200 || res.code >= 300) abort();
+      var doc = decryptBody(res.content);
+      return isPlainObject(doc) && isPlainObject(doc.data) ? doc.data : doc;
     }
 
-    function ensureHmInit() {
-      if (hmInited) return;
-      hmInited = true;
-      if (str(hmExt.api) && /^https?:\/\//i.test(str(hmExt.api))) {
-        hmApiBase = str(hmExt.api).replace(/\/+$/, '');
+    function ensureInit() {
+      if (initialized) return;
+      initialized = true;
+      if (asText(ext.api) && /^https?:\/\//i.test(asText(ext.api))) {
+        apiBase = asText(ext.api).replace(/\/+$/, '');
       }
       try {
-        var d = hmCall(initUrl, {});
-        if (isObj(d)) {
-          if (d.token) hmToken = str(d.token);
-          else if (isObj(d.user_info) && d.user_info.token) hmToken = str(d.user_info.token);
-          var apiCand = str(d.api_url || (Array.isArray(d.api_url_list) ? d.api_url_list[0] : '')).trim();
-          if (apiCand && /^https?:\/\//i.test(apiCand)) hmApiBase = apiCand.replace(/\/+$/, '');
+        var d = apiCall(initUrl, {});
+        if (isPlainObject(d)) {
+          if (d.token) token = asText(d.token);
+          else if (isPlainObject(d.user_info) && d.user_info.token) token = asText(d.user_info.token);
+          var cand = asText(d.api_url || (Array.isArray(d.api_url_list) ? d.api_url_list[0] : '')).trim();
+          if (cand && /^https?:\/\//i.test(cand)) apiBase = cand.replace(/\/+$/, '');
         }
-      } catch (_) { globalThis.__drpyUnsupported = null; }
-      if (!hmApiBase) hmApiBase = address(initUrl).origin;
+      } catch (_) {
+        globalThis.__drpyUnsupported = null;
+      }
+      if (!apiBase) apiBase = resolveEndpoint(initUrl).origin;
     }
 
-    function hmCdnSign(mediaUrl, ckStr, sKey) {
-      var clean = str(mediaUrl).split('?')[0];
+    function signCdnUrl(mediaUrl, ckStr, sKey) {
+      var clean = asText(mediaUrl).split('?')[0];
       var m = /^https?:\/\/[^/?#]+(\/[^?#]*)/.exec(clean);
       var pathname = m ? m[1] : '/';
-      var key = str(sKey).trim() || hmSignKey;
+      var key = asText(sKey).trim() || signKey;
       var hexTime = Math.floor(Date.now() / 1000).toString(16);
       var wsSecret = CryptoJS.MD5(key + pathname + hexTime).toString();
-      var ck = str(ckStr).trim();
+      var ck = asText(ckStr).trim();
       if (ck && ck.indexOf('Time=') < 0 && ck.indexOf('k=') !== 0 && ck.indexOf('az=') !== 0) {
         try { ck = b64ToUtf8(ck).trim(); } catch (_) {}
       }
       return clean + '?' + (ck ? (ck + '&') : '') + 'wsSecret=' + wsSecret + '&wsTime=' + hexTime;
     }
 
-    function hmCard(it) {
-      if (!isObj(it)) return null;
-      var info = isObj(it.vod_info) ? it.vod_info : it;
-      var id = str(info.id || info.vod_id).trim();
-      var name = str(info.vod_name || info.title).trim();
+    function mapCard(it) {
+      if (!isPlainObject(it)) return null;
+      var info = isPlainObject(it.vod_info) ? it.vod_info : it;
+      var id = asText(info.id || info.vod_id).trim();
+      var name = asText(info.vod_name || info.title).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(info.vod_pic || info.pic),
-        vod_remarks: str(info.vod_remarks || info.collection_new_title || info.vod_serial || info.vod_total).trim()
+        vod_pic: sanitizePoster(info.vod_pic || info.pic),
+        vod_remarks: asText(info.vod_remarks || info.collection_new_title || info.vod_serial || info.vod_total).trim()
       };
     }
 
     __drpy.home = function () {
-      ensureHmInit();
-      var path = str(hmExt.typePath || (isV2 ? '/api/new_type/list_v2' : '/api/type/get_list'));
-      var d = hmCall(path, {});
-      var list = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
+      ensureInit();
+      var path = asText(ext.typePath || (isV2 ? '/api/new_type/list_v2' : '/api/type/get_list'));
+      var data = apiCall(path, {});
+      var rows = Array.isArray(data) ? data : (isPlainObject(data) && Array.isArray(data.list) ? data.list : []);
       var classes = [];
-      list.forEach(function (c) {
-        if (!isObj(c)) return;
-        var tid = str(c.id || c.type_id).trim();
-        var tname = str(c.type_name || c.name).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '').trim();
+      rows.forEach(function (c) {
+        if (!isPlainObject(c)) return;
+        var tid = asText(c.id || c.type_id).trim();
+        var tname = asText(c.type_name || c.name).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '').trim();
         if (tid && tname && !/推荐|精选/.test(tname)) classes.push({ type_id: tid, type_name: tname });
       });
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
-      ensureHmInit();
-      var path = str(hmExt.channelPath || (isV2 ? '/api/new_channel/get_info_v2' : '/api/channel/get_info'));
-      var d = hmCall(path, { id: '1' });
-      var out = [], seen = Object.create(null);
-      var blocks = isObj(d) && Array.isArray(d.vod_list) ? d.vod_list : (Array.isArray(d) ? d : []);
+      ensureInit();
+      var path = asText(ext.channelPath || (isV2 ? '/api/new_channel/get_info_v2' : '/api/channel/get_info'));
+      var data = apiCall(path, { id: '1' });
+      var out = [];
+      var seen = Object.create(null);
+      var blocks = isPlainObject(data) && Array.isArray(data.vod_list) ? data.vod_list : (Array.isArray(data) ? data : []);
       blocks.forEach(function (b) {
-        var sub = isObj(b) && Array.isArray(b.list) ? b.list : [b];
+        var sub = isPlainObject(b) && Array.isArray(b.list) ? b.list : [b];
         sub.forEach(function (it) {
-          var c = hmCard(it);
-          if (c && !seen[c.vod_id]) { seen[c.vod_id] = true; out.push(c); }
+          var card = mapCard(it);
+          if (card && !seen[card.vod_id]) {
+            seen[card.vod_id] = true;
+            out.push(card);
+          }
         });
       });
       return { list: out };
     };
-    __drpy.category = function (tid, pg, filter, extend) {
-      ensureHmInit();
+    __drpy.category = function (tid, pg) {
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var path = str(hmExt.categoryPath || (isV2 ? '/api/new_search/result_v2' : '/api/search/result'));
-      var d = hmCall(path, { type_id: str(tid), page: String(page), page_size: '18' });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(hmCard).filter(Boolean);
+      var path = asText(ext.categoryPath || (isV2 ? '/api/new_search/result_v2' : '/api/search/result'));
+      var data = apiCall(path, { type_id: asText(tid), page: String(page), page_size: '18' });
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 18 ? page + 1 : page, limit: 18, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      ensureHmInit();
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 18, total: 0, list: [] };
-      var path = str(hmExt.searchPath || (isV2 ? '/api/new_search/result_v2' : '/api/search/result'));
-      var d = hmCall(path, { keyword: kw, word: kw, page: String(page), page_size: '18' });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(hmCard).filter(Boolean);
+      var path = asText(ext.searchPath || (isV2 ? '/api/new_search/result_v2' : '/api/search/result'));
+      var data = apiCall(path, { keyword: kw, word: kw, page: String(page), page_size: '18' });
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 18 ? page + 1 : page, limit: 18, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      ensureHmInit();
-      var vid = str(id).trim();
-      var path = str(hmExt.collectionPath || (isV2 ? '/api/new_video/collection_v2' : '/api/video/collection'));
-      var d = hmCall(path, { id: vid, vod_id: vid });
-      var info = isObj(d) && isObj(d.vod_info) ? d.vod_info : (isObj(d) ? d : {});
-      var ck = str(d.nc_token || d.vod_token || info.nc_token || info.vod_token).trim();
-      var cols = Array.isArray(d.vod_collection) ? d.vod_collection : (Array.isArray(info.vod_collection) ? info.vod_collection : []);
+      ensureInit();
+      var vid = asText(id).trim();
+      var path = asText(ext.collectionPath || (isV2 ? '/api/new_video/collection_v2' : '/api/video/collection'));
+      var data = apiCall(path, { id: vid, vod_id: vid });
+      var info = isPlainObject(data) && isPlainObject(data.vod_info) ? data.vod_info : (isPlainObject(data) ? data : {});
+      var ck = asText(data.nc_token || data.vod_token || info.nc_token || info.vod_token).trim();
+      var cols = Array.isArray(data.vod_collection) ? data.vod_collection : (Array.isArray(info.vod_collection) ? info.vod_collection : []);
       var eps = [];
       cols.forEach(function (ep, idx) {
-        if (!isObj(ep)) return;
-        var cid = str(ep.id || ep.collection_id).trim();
-        var epUrl = str(ep.vod_url || ep.url).trim();
-        var epName = str(ep.collection_title || ep.title || ('第' + (idx + 1) + '集')).replace(/[$#]/g, ' ').trim();
-        var payload = JSON.stringify({ vod_id: vid, collection_id: cid, vod_url: epUrl, ck: ck });
+        if (!isPlainObject(ep)) return;
+        var epName = asText(ep.collection_title || ep.title || ('第' + (idx + 1) + '集')).replace(/[$#]/g, ' ').trim();
+        var payload = JSON.stringify({
+          vod_id: vid,
+          collection_id: asText(ep.id || ep.collection_id).trim(),
+          vod_url: asText(ep.vod_url || ep.url).trim(),
+          ck: ck
+        });
         eps.push(epName + '$' + utf8ToB64(payload));
       });
       return {
         list: [{
           vod_id: vid,
-          vod_name: str(info.vod_name || info.title || vid).trim(),
-          vod_pic: safePic(info.vod_pic || info.pic),
-          type_name: str(info.vod_tag || info.type_name).trim(),
-          vod_year: str(info.vod_year).trim(),
-          vod_area: str(info.vod_area).trim(),
-          vod_remarks: str(info.vod_remarks).trim(),
-          vod_actor: str(info.vod_actor).trim(),
-          vod_director: str(info.vod_director).trim(),
-          vod_content: stripHtml(info.vod_content),
+          vod_name: asText(info.vod_name || info.title || vid).trim(),
+          vod_pic: sanitizePoster(info.vod_pic || info.pic),
+          type_name: asText(info.vod_tag || info.type_name).trim(),
+          vod_year: asText(info.vod_year).trim(),
+          vod_area: asText(info.vod_area).trim(),
+          vod_remarks: asText(info.vod_remarks).trim(),
+          vod_actor: asText(info.vod_actor).trim(),
+          vod_director: asText(info.vod_director).trim(),
+          vod_content: cleanText(info.vod_content),
           vod_play_from: eps.length ? '海绵专线' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      ensureHmInit();
+      ensureInit();
       var meta = {};
       try { meta = JSON.parse(b64ToUtf8(id)); } catch (_) {}
-      var vodUrl = str(meta.vod_url).trim();
-      var ck = str(meta.ck).trim();
+      var vodUrl = asText(meta.vod_url).trim();
+      var ck = asText(meta.ck).trim();
       if (!vodUrl && meta.collection_id) {
         var rPath = isV2 ? '/api/new_video/result_v2' : '/api/video/result';
-        var rd = hmCall(rPath, { vod_id: str(meta.vod_id), collection_id: str(meta.collection_id) });
-        if (isObj(rd)) {
-          vodUrl = str(rd.vod_url || rd.url).trim();
-          ck = str(rd.nc_token || rd.vod_token || ck).trim();
+        var rd = apiCall(rPath, { vod_id: asText(meta.vod_id), collection_id: asText(meta.collection_id) });
+        if (isPlainObject(rd)) {
+          vodUrl = asText(rd.vod_url || rd.url).trim();
+          ck = asText(rd.nc_token || rd.vod_token || ck).trim();
         }
       }
-      if (!vodUrl) fail('drpy_media_unresolved');
+      if (!vodUrl) abort('drpy_media_unresolved');
       if (ck && /\.m3u8(?:[?#]|$)/i.test(vodUrl)) {
-        var proxyUrl = getProxy() + '&type=m3u8&url=' + encodeURIComponent(utf8ToB64(vodUrl)) + '&ck=' + encodeURIComponent(ck) + '&sign=' + encodeURIComponent(hmSignKey);
+        var proxyUrl = getProxy() + '&type=m3u8&url=' + encodeURIComponent(utf8ToB64(vodUrl)) + '&ck=' + encodeURIComponent(ck) + '&sign=' + encodeURIComponent(signKey);
         return { parse: 0, url: proxyUrl, header: { 'User-Agent': 'Mozi', Accept: '*/*' } };
       }
-      return { parse: 0, url: address(vodUrl).url, header: { 'User-Agent': 'Mozi', Accept: '*/*' } };
+      return { parse: 0, url: resolveEndpoint(vodUrl).url, header: { 'User-Agent': 'Mozi', Accept: '*/*' } };
     };
     __drpy.proxy = function (params) {
       var p = params || {};
-      var rawUrl = b64ToUtf8(str(p.url));
-      var ck = str(p.ck);
-      var sKey = str(p.sign) || hmSignKey;
-      var signedM3u8 = hmCdnSign(rawUrl, ck, sKey);
-      var r = httpReq(signedM3u8, { headers: { 'User-Agent': 'Mozi', Accept: '*/*' } });
-      if (r.code < 200 || r.code >= 300 || r.content.indexOf('#EXTM3U') < 0) fail('drpy_media_unresolved');
+      var rawUrl = b64ToUtf8(asText(p.url));
+      var ck = asText(p.ck);
+      var sKey = asText(p.sign) || signKey;
+      var signedM3u8 = signCdnUrl(rawUrl, ck, sKey);
+      var res = requestHttp(signedM3u8, { headers: { 'User-Agent': 'Mozi', Accept: '*/*' } });
+      if (res.code < 200 || res.code >= 300 || res.content.indexOf('#EXTM3U') < 0) abort('drpy_media_unresolved');
       var baseClean = rawUrl.split('?')[0];
-      var lines = r.content.split(/\r?\n/).map(function (line) {
+      var lines = res.content.split(/\r?\n/).map(function (line) {
         var trimmed = line.trim();
         if (!trimmed || trimmed.charAt(0) === '#') return line;
-        var abs = joinUrl(baseClean, trimmed.split('?')[0]);
-        return hmCdnSign(abs, ck, sKey);
+        return signCdnUrl(joinUrl(baseClean, trimmed.split('?')[0]), ck, sKey);
       });
       return [200, 'application/vnd.apple.mpegurl', lines.join('\n')];
     };
-    return;
   }
 
-  // ==================== 5. app99-v1 (App99) ====================
-  if (cfg.adapter === 'app99-v1') {
-    var a9Ext = isObj(cfg.ext) ? cfg.ext : {};
-    var a9Host = str(a9Ext.host || a9Ext.url || cfg.origin).replace(/\/+$/, '');
-    var a9AppKey = str(a9Ext.appkey || a9Ext.appKey).trim();
-    var a9AesKey = str(a9Ext.key || a9Ext.aesKey).trim();
-    var a9AesIv = str(a9Ext.iv || cfg.defaultIv).trim();
-    var a9Ver = str(a9Ext.apiVersion || a9Ext.version || '1.0.0').trim();
-    var a9Token = '';
-    var a9Parses = Object.create(null);
-    var a9Cats = [];
-    var a9Inited = false;
+  function installApp99() {
+    var ext = isPlainObject(cfg.ext) ? cfg.ext : {};
+    var host = asText(ext.host || ext.url || cfg.origin).replace(/\/+$/, '');
+    var appKey = asText(ext.appkey || ext.appKey).trim();
+    var aesKey = asText(ext.key || ext.aesKey).trim();
+    var aesIv = asText(ext.iv || cfg.defaultIv).trim();
+    var apiVer = asText(ext.apiVersion || ext.version || '1.0.0').trim();
+    var token = '';
+    var parseMap = Object.create(null);
+    var categories = [];
+    var initialized = false;
 
-    function a9Req(path, bodyObj) {
+    function apiPost(path, bodyObj) {
       var ts = String(Math.floor(Date.now() / 1000));
       var nonce = randomHex(16);
       var bodyStr = JSON.stringify(bodyObj || {});
-      var encBody = a9AesKey ? aesCbcEncryptB64(bodyStr, a9AesKey, a9AesIv) : bodyStr;
-      var signStr = [a9AppKey, ts, nonce, a9Ver, bodyStr].join(':');
-      var sign = CryptoJS.MD5(signStr).toString();
+      var encBody = aesKey ? aesCbcEncrypt(bodyStr, aesKey, aesIv) : bodyStr;
       var hdr = {
         'User-Agent': cfg.userAgent,
         'Content-Type': 'application/json',
-        appkey: a9AppKey,
+        appkey: appKey,
         timestamp: ts,
         nonce: nonce,
-        api_version: a9Ver,
-        sign: sign
+        api_version: apiVer,
+        sign: CryptoJS.MD5([appKey, ts, nonce, apiVer, bodyStr].join(':')).toString()
       };
-      if (a9Token) { hdr.token = a9Token; hdr.usertoken = a9Token; }
-      var r = httpReq(a9Host + path, { method: 'POST', headers: hdr, body: a9AesKey ? JSON.stringify({ data: encBody }) : bodyStr });
-      if (r.code < 200 || r.code >= 300) fail();
-      var doc; try { doc = JSON.parse(r.content); } catch (_) { fail('drpy_source_response'); }
-      var payload = isObj(doc) ? (doc.data !== undefined ? doc.data : doc) : doc;
-      if (typeof payload === 'string' && a9AesKey && payload.trim().charAt(0) !== '{') {
-        try { payload = JSON.parse(aesCbcDecryptText(payload.trim(), a9AesKey, a9AesIv)); } catch (_) {}
+      if (token) { hdr.token = token; hdr.usertoken = token; }
+      var res = requestHttp(host + path, {
+        method: 'POST',
+        headers: hdr,
+        body: aesKey ? JSON.stringify({ data: encBody }) : bodyStr
+      });
+      if (res.code < 200 || res.code >= 300) abort();
+      var doc;
+      try { doc = JSON.parse(res.content); } catch (_) { abort('drpy_source_response'); }
+      var payload = isPlainObject(doc) ? (doc.data !== undefined ? doc.data : doc) : doc;
+      if (typeof payload === 'string' && aesKey && payload.trim().charAt(0) !== '{') {
+        try { payload = JSON.parse(aesCbcDecrypt(payload.trim(), aesKey, aesIv)); } catch (_) {}
       }
       return payload;
     }
 
-    function ensureA9Init() {
-      if (a9Inited) return;
-      a9Inited = true;
+    function ensureInit() {
+      if (initialized) return;
+      initialized = true;
       try {
-        var d = a9Req('/app/systemInit', {});
-        if (isObj(d)) {
-          if (d.token) a9Token = str(d.token);
-          if (Array.isArray(d.categories)) a9Cats = d.categories;
+        var d = apiPost('/app/systemInit', {});
+        if (isPlainObject(d)) {
+          if (d.token) token = asText(d.token);
+          if (Array.isArray(d.categories)) categories = d.categories;
           if (Array.isArray(d.parses)) {
             d.parses.forEach(function (p) {
-              if (isObj(p) && p.name && (p.parseUrl || p.apiUrl || p.apiurl)) {
-                a9Parses[str(p.name)] = str(p.parseUrl || p.apiUrl || p.apiurl);
+              if (isPlainObject(p) && p.name && (p.parseUrl || p.apiUrl || p.apiurl)) {
+                parseMap[asText(p.name)] = asText(p.parseUrl || p.apiUrl || p.apiurl);
               }
             });
           }
         }
-      } catch (_) { globalThis.__drpyUnsupported = null; }
+      } catch (_) {
+        globalThis.__drpyUnsupported = null;
+      }
     }
 
-    function a9Card(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vod_id || it.id).trim();
-      var name = str(it.vod_name || it.name).trim();
+    function mapCard(it) {
+      if (!isPlainObject(it)) return null;
+      var id = asText(it.vod_id || it.id).trim();
+      var name = asText(it.vod_name || it.name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vod_pic, a9Host + '/'),
-        vod_remarks: str(it.vod_remarks).trim()
+        vod_pic: sanitizePoster(it.vod_pic, host + '/'),
+        vod_remarks: asText(it.vod_remarks).trim()
       };
     }
 
     __drpy.home = function () {
-      ensureA9Init();
-      var classes = a9Cats.map(function (c) {
-        return isObj(c) && (c.type_id || c.id) && (c.type_name || c.name)
-          ? { type_id: str(c.type_id || c.id), type_name: str(c.type_name || c.name) } : null;
+      ensureInit();
+      var classes = categories.map(function (c) {
+        return isPlainObject(c) && (c.type_id || c.id) && (c.type_name || c.name)
+          ? { type_id: asText(c.type_id || c.id), type_name: asText(c.type_name || c.name) }
+          : null;
       }).filter(Boolean);
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
-      ensureA9Init();
-      var d = a9Req('/vod/search', { page: 1, limit: 21 });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      return { list: arr.map(a9Card).filter(Boolean) };
+      ensureInit();
+      var data = apiPost('/vod/search', { page: 1, limit: 21 });
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      return { list: rows.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg) {
-      ensureA9Init();
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var d = a9Req('/vod/search', { type_id: str(tid), page: page, limit: 21 });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(a9Card).filter(Boolean);
+      var data = apiPost('/vod/search', { type_id: asText(tid), page: page, limit: 21 });
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 21 ? page + 1 : page, limit: 21, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      ensureA9Init();
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 21, total: 0, list: [] };
-      var d = a9Req('/vod/search', { keyword: kw, wd: kw, page: page, limit: 21 });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(a9Card).filter(Boolean);
+      var data = apiPost('/vod/search', { keyword: kw, wd: kw, page: page, limit: 21 });
+      var rows = isPlainObject(data) && Array.isArray(data.list) ? data.list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 21 ? page + 1 : page, limit: 21, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      ensureA9Init();
-      var vid = str(id).trim();
-      var d = a9Req('/vod/detail', { vod_id: vid, id: vid });
-      var info = isObj(d) && isObj(d.vod) ? d.vod : (isObj(d) ? d : {});
+      ensureInit();
+      var vid = asText(id).trim();
+      var data = apiPost('/vod/detail', { vod_id: vid, id: vid });
+      var info = isPlainObject(data) && isPlainObject(data.vod) ? data.vod : (isPlainObject(data) ? data : {});
       return {
         list: [{
-          vod_id: str(info.vod_id || vid),
-          vod_name: str(info.vod_name || vid),
-          vod_pic: safePic(info.vod_pic, a9Host + '/'),
-          vod_year: str(info.vod_year),
-          vod_area: str(info.vod_area),
-          vod_remarks: str(info.vod_remarks),
-          vod_actor: str(info.vod_actor),
-          vod_director: str(info.vod_director),
-          vod_content: stripHtml(info.vod_content),
-          vod_play_from: str(info.vod_play_from),
-          vod_play_url: str(info.vod_play_url)
+          vod_id: asText(info.vod_id || vid),
+          vod_name: asText(info.vod_name || vid),
+          vod_pic: sanitizePoster(info.vod_pic, host + '/'),
+          vod_year: asText(info.vod_year),
+          vod_area: asText(info.vod_area),
+          vod_remarks: asText(info.vod_remarks),
+          vod_actor: asText(info.vod_actor),
+          vod_director: asText(info.vod_director),
+          vod_content: cleanText(info.vod_content),
+          vod_play_from: asText(info.vod_play_from),
+          vod_play_url: asText(info.vod_play_url)
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      ensureA9Init();
-      var raw = str(id).split('@')[0].trim();
-      if (isDirectMedia(raw)) return { parse: 0, url: address(raw, a9Host + '/').url, header: { 'User-Agent': cfg.userAgent } };
-      var pApi = a9Parses[str(flag)] || '';
-      if (pApi && /^https?:\/\//i.test(pApi)) {
-        var r = httpReq(pApi + encodeURIComponent(raw), { headers: { 'User-Agent': cfg.userAgent } });
-        var doc; try { doc = JSON.parse(r.content); } catch (_) { fail('drpy_media_unresolved'); }
-        var u = str((isObj(doc.data) ? doc.data.url : '') || doc.url).trim();
-        if (u) return { parse: 0, url: address(u).url, header: { 'User-Agent': cfg.userAgent } };
+      ensureInit();
+      var raw = asText(id).split('@')[0].trim();
+      if (isDirectMedia(raw)) return { parse: 0, url: resolveEndpoint(raw, host + '/').url, header: { 'User-Agent': cfg.userAgent } };
+      var parseUrl = parseMap[asText(flag)] || '';
+      if (parseUrl && /^https?:\/\//i.test(parseUrl)) {
+        var res = requestHttp(parseUrl + encodeURIComponent(raw), { headers: { 'User-Agent': cfg.userAgent } });
+        var doc;
+        try { doc = JSON.parse(res.content); } catch (_) { abort('drpy_media_unresolved'); }
+        var u = asText((isPlainObject(doc.data) ? doc.data.url : '') || doc.url).trim();
+        if (u) return { parse: 0, url: resolveEndpoint(u).url, header: { 'User-Agent': cfg.userAgent } };
       }
-      fail('drpy_media_unresolved');
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 6. appsx-v1 (AppSx / getappapi & qijiappapi) ====================
-  if (cfg.adapter === 'appsx-v1') {
-    var sxExt = isObj(cfg.ext) ? cfg.ext : {};
-    var sxHost = str(sxExt.host || sxExt.url || '').replace(/\/+$/, '');
-    var sxDomainSpec = str(sxExt.domain).trim();
-    var sxVer = Number(sxExt.ver) || 119;
-    var sxVersionStr = str(sxExt.version || cfg.defaultVerStr);
-    var sxAesKey = str(sxExt.key).trim();
-    var sxAesIv = str(sxExt.iv || sxAesKey).trim();
-    var sxUseRsaSession = str(sxExt.session) === '1';
-    var sxUa = str(sxExt.ua || (sxVer > 119 ? cfg.uaOk314 : cfg.uaOk310));
-    var sxDeviceId = str(sxExt.device || randomHex(32));
-    var sxToken = str(sxExt.token || '');
-    var sxPath = str(sxExt.path || (sxVer === 118 ? cfg.vodPath : sxVer > 119 ? cfg.qijiPath : cfg.defaultPath));
-    var sxIndex = sxExt.index !== undefined ? str(sxExt.index) : (sxVer < 119 ? '' : 'index/');
-    var sxInitMethod = str(sxExt.init || (sxVer > 122 ? 'initV4' : sxVer === 122 ? 'initV122' : sxVer === 120 ? 'initV120' : 'initV119'));
-    var sxDetailMethod = str(sxExt.detail || (sxVer > 120 ? 'vodDetail3' : sxVer === 120 ? 'vodDetail2' : 'vodDetail'));
-    var sxFilterMethod = str(sxExt.filter || 'typeFilterVodList');
-    var sxSearchMethod = str(sxExt.search || 'searchList');
-    var sxParseMethod = str(sxExt.vodParse || 'vodParse');
-    var sxSessionId = '';
-    var sxPlayerMap = Object.create(null);
-    var sxTypeList = [];
-    var sxBannerList = [];
-    var sxInited = false;
+  function installAppSx() {
+    var ext = isPlainObject(cfg.ext) ? cfg.ext : {};
+    var host = asText(ext.host || ext.url || '').replace(/\/+$/, '');
+    var domainSpec = asText(ext.domain).trim();
+    var ver = Number(ext.ver) || 119;
+    var verStr = asText(ext.version || cfg.defaultVerStr);
+    var aesKey = asText(ext.key).trim();
+    var aesIv = asText(ext.iv || aesKey).trim();
+    var useRsa = asText(ext.session) === '1';
+    var ua = asText(ext.ua || (ver > 119 ? cfg.uaOk314 : cfg.uaOk310));
+    var deviceId = asText(ext.device || randomHex(32));
+    var token = asText(ext.token || '');
+    var apiPath = asText(ext.path || (ver === 118 ? cfg.vodPath : ver > 119 ? cfg.qijiPath : cfg.defaultPath));
+    var indexPrefix = ext.index !== undefined ? asText(ext.index) : (ver < 119 ? '' : 'index/');
+    var initMethod = asText(ext.init || (ver > 122 ? 'initV4' : ver === 122 ? 'initV122' : ver === 120 ? 'initV120' : 'initV119'));
+    var detailMethod = asText(ext.detail || (ver > 120 ? 'vodDetail3' : ver === 120 ? 'vodDetail2' : 'vodDetail'));
+    var filterMethod = asText(ext.filter || 'typeFilterVodList');
+    var searchMethod = asText(ext.search || 'searchList');
+    var parseMethod = asText(ext.vodParse || 'vodParse');
+    var sessionId = '';
+    var playerMap = Object.create(null);
+    var typeList = [];
+    var bannerList = [];
+    var initialized = false;
 
-    function sxDecrypt(textData) {
-      var clean = str(textData).trim();
+    function decryptPayload(raw) {
+      var clean = asText(raw).trim();
       if (!clean) return {};
       if (clean.charAt(0) === '{' || clean.charAt(0) === '[') return JSON.parse(clean);
-      if (!sxAesKey) fail('drpy_source_response');
-      var plain = aesCbcDecryptText(clean, sxAesKey, sxAesIv);
-      return JSON.parse(plain);
+      if (!aesKey) abort('drpy_source_response');
+      return JSON.parse(aesCbcDecrypt(clean, aesKey, aesIv));
     }
 
-    function sxHeaders() {
+    function buildHeaders() {
       var ts = String(Math.floor(Date.now() / 1000));
-      var sign = sxAesKey ? aesCbcEncryptB64(ts, sxAesKey, sxAesIv) : CryptoJS.MD5(ts).toString();
-      var h = {
-        'User-Agent': sxUa,
+      var sign = aesKey ? aesCbcEncrypt(ts, aesKey, aesIv) : CryptoJS.MD5(ts).toString();
+      var hdr = {
+        'User-Agent': ua,
         'Content-Type': 'application/x-www-form-urlencoded',
-        'app-version-code': sxVersionStr,
-        'App-Version-Code': sxVersionStr,
+        'app-version-code': verStr,
+        'App-Version-Code': verStr,
         'app-platform': 'android',
-        'app-user-device-id': sxDeviceId,
-        'App-Device-Id': sxDeviceId,
+        'app-user-device-id': deviceId,
+        'App-Device-Id': deviceId,
         'app-api-verify-time': ts,
         'app-api-verify-sign': sign
       };
-      if (sxToken) h['app-user-token'] = sxToken;
-      if (sxSessionId) h['app-session-id'] = sxSessionId;
-      if (typeof sxExt.header === 'string' && sxExt.header.trim().charAt(0) === '{') {
-        try { Object.assign(h, JSON.parse(sxExt.header)); } catch (_) {}
-      } else if (isObj(sxExt.header)) {
-        Object.assign(h, sxExt.header);
+      if (token) hdr['app-user-token'] = token;
+      if (sessionId) hdr['app-session-id'] = sessionId;
+      if (typeof ext.header === 'string' && ext.header.trim().charAt(0) === '{') {
+        try { Object.assign(hdr, JSON.parse(ext.header)); } catch (_) {}
+      } else if (isPlainObject(ext.header)) {
+        Object.assign(hdr, ext.header);
       }
-      return h;
+      return hdr;
     }
 
-    function sxPost(methodName, formParams) {
+    function apiPost(method, formObj) {
+      var fp = formObj || {};
       var pairs = [];
-      var fp = formParams || {};
       Object.keys(fp).forEach(function (k) {
         if (fp[k] !== undefined && fp[k] !== null) {
-          pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(str(fp[k])));
+          pairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(asText(fp[k])));
         }
       });
-      var u = sxHost + sxPath + sxIndex + methodName;
-      var r = httpReq(u, { method: 'POST', headers: sxHeaders(), body: pairs.join('&') });
-      if (r.code < 200 || r.code >= 300) fail();
-      var outer; try { outer = JSON.parse(r.content); } catch (_) { fail('drpy_source_response'); }
-      if (isObj(outer) && str(outer.msg)) checkChallenge(outer.msg);
-      if (!isObj(outer)) fail('drpy_source_response');
-      return outer.data !== undefined ? sxDecrypt(outer.data) : outer;
+      var res = requestHttp(host + apiPath + indexPrefix + method, {
+        method: 'POST',
+        headers: buildHeaders(),
+        body: pairs.join('&')
+      });
+      if (res.code < 200 || res.code >= 300) abort();
+      var outer;
+      try { outer = JSON.parse(res.content); } catch (_) { abort('drpy_source_response'); }
+      if (isPlainObject(outer) && asText(outer.msg)) assertNoChallenge(outer.msg);
+      if (!isPlainObject(outer)) abort('drpy_source_response');
+      return outer.data !== undefined ? decryptPayload(outer.data) : outer;
     }
 
-    function ensureSxInit() {
-      if (sxInited) return;
-      sxInited = true;
-      if (!sxHost && sxDomainSpec) {
-        var domUrls = sxDomainSpec.split('|');
-        for (var i = 0; i < domUrls.length; i++) {
-          var du = domUrls[i].trim();
-          if (!/^https?:\/\//i.test(du)) continue;
+    function ensureInit() {
+      if (initialized) return;
+      initialized = true;
+      if (!host && domainSpec) {
+        var candidates = domainSpec.split('|');
+        for (var i = 0; i < candidates.length; i++) {
+          var candUrl = candidates[i].trim();
+          if (!/^https?:\/\//i.test(candUrl)) continue;
           try {
-            var dr = req(du, { timeout: 4000, headers: { 'User-Agent': sxUa } });
+            var dr = req(candUrl, { timeout: 4000, headers: { 'User-Agent': ua } });
             if (dr && dr.code >= 200 && dr.code < 300 && typeof dr.content === 'string') {
               var body = dr.content.trim();
-              var resolved = '';
-              if (body.charAt(0) === '[') { var arr = JSON.parse(body); resolved = arr[0] && (arr[0].domain || arr[0]); }
-              else if (body.charAt(0) === '{') { var obj = JSON.parse(body); resolved = obj.domain || (Array.isArray(obj.data) ? obj.data[0] : ''); }
-              else resolved = body.split(/[\r\n,]+/)[0].trim();
-              resolved = str(resolved).trim();
-              if (resolved) {
-                sxHost = (/^https?:\/\//i.test(resolved) ? resolved : ('http://' + resolved)).replace(/\/+$/, '');
+              var picked = '';
+              if (body.charAt(0) === '[') {
+                var arr = JSON.parse(body);
+                picked = arr[0] && (arr[0].domain || arr[0]);
+              } else if (body.charAt(0) === '{') {
+                var obj = JSON.parse(body);
+                picked = obj.domain || (Array.isArray(obj.data) ? obj.data[0] : '');
+              } else {
+                picked = body.split(/[\r\n,]+/)[0].trim();
+              }
+              picked = asText(picked).trim();
+              if (picked) {
+                host = (/^https?:\/\//i.test(picked) ? picked : ('http://' + picked)).replace(/\/+$/, '');
                 break;
               }
             }
           } catch (_) {}
         }
       }
-      if (!sxHost) sxHost = cfg.origin;
-      if (sxUseRsaSession) {
+      if (!host) host = cfg.origin;
+      if (useRsa) {
         try {
-          var pkData = sxPost('getPublicKey', {});
-          var pubPem = str(pkData && pkData.public_key).trim();
-          if (pubPem) {
-            if (pubPem.indexOf('BEGIN') < 0) pubPem = '-----BEGIN PUBLIC KEY-----\n' + pubPem + '\n-----END PUBLIC KEY-----';
-            var newKey = randomHex(16);
-            var encKey = rsaPublicEncrypt(pubPem, utf8ToB64(newKey));
-            var hs = sxPost('handshake', { encrypted_key: encKey });
-            if (isObj(hs) && hs.session_id) {
-              sxSessionId = str(hs.session_id);
-              sxAesKey = newKey;
-              sxAesIv = newKey;
+          var pkData = apiPost('getPublicKey', {});
+          var pem = asText(pkData && pkData.public_key).trim();
+          if (pem) {
+            if (pem.indexOf('BEGIN') < 0) pem = '-----BEGIN PUBLIC KEY-----\n' + pem + '\n-----END PUBLIC KEY-----';
+            var nextKey = randomHex(16);
+            var hs = apiPost('handshake', { encrypted_key: rsaPublicEncrypt(pem, utf8ToB64(nextKey)) });
+            if (isPlainObject(hs) && hs.session_id) {
+              sessionId = asText(hs.session_id);
+              aesKey = nextKey;
+              aesIv = nextKey;
             }
           }
-        } catch (_) { globalThis.__drpyUnsupported = null; }
+        } catch (_) {
+          globalThis.__drpyUnsupported = null;
+        }
       }
-      var initData = sxPost(sxInitMethod, {});
-      if (isObj(initData)) {
-        sxTypeList = Array.isArray(initData.type_list) ? initData.type_list : [];
-        sxBannerList = Array.isArray(initData.banner_list) ? initData.banner_list : (Array.isArray(initData.recommend_list) ? initData.recommend_list : []);
-        var pList = Array.isArray(initData.player_list) ? initData.player_list : [];
-        pList.forEach(function (p) {
-          if (isObj(p) && (p.from || p.code)) sxPlayerMap[str(p.from || p.code)] = p;
+      var initData = apiPost(initMethod, {});
+      if (isPlainObject(initData)) {
+        typeList = Array.isArray(initData.type_list) ? initData.type_list : [];
+        bannerList = Array.isArray(initData.banner_list) ? initData.banner_list : (Array.isArray(initData.recommend_list) ? initData.recommend_list : []);
+        (Array.isArray(initData.player_list) ? initData.player_list : []).forEach(function (p) {
+          if (isPlainObject(p) && (p.from || p.code)) playerMap[asText(p.from || p.code)] = p;
         });
       }
     }
 
-    function sxCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vod_id).trim();
-      var name = str(it.vod_name).trim();
+    function mapCard(it) {
+      if (!isPlainObject(it)) return null;
+      var id = asText(it.vod_id).trim();
+      var name = asText(it.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vod_pic, sxHost + '/'),
-        vod_remarks: str(it.vod_remarks).trim()
+        vod_pic: sanitizePoster(it.vod_pic, host + '/'),
+        vod_remarks: asText(it.vod_remarks).trim()
       };
     }
 
     __drpy.home = function () {
-      ensureSxInit();
-      var classes = sxTypeList.map(function (t) {
-        return isObj(t) && t.type_id && t.type_name ? { type_id: str(t.type_id), type_name: str(t.type_name) } : null;
+      ensureInit();
+      var classes = typeList.map(function (t) {
+        return isPlainObject(t) && t.type_id && t.type_name ? { type_id: asText(t.type_id), type_name: asText(t.type_name) } : null;
       }).filter(Boolean);
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
-      ensureSxInit();
-      var list = sxBannerList.map(sxCard).filter(Boolean);
-      sxTypeList.forEach(function (t) {
-        if (isObj(t) && Array.isArray(t.recommend_list)) {
-          t.recommend_list.forEach(function (v) { var c = sxCard(v); if (c) list.push(c); });
+      ensureInit();
+      var list = bannerList.map(mapCard).filter(Boolean);
+      typeList.forEach(function (t) {
+        if (isPlainObject(t) && Array.isArray(t.recommend_list)) {
+          t.recommend_list.forEach(function (v) {
+            var card = mapCard(v);
+            if (card) list.push(card);
+          });
         }
       });
       return { list: list };
     };
     __drpy.category = function (tid, pg, filter, extend) {
-      ensureSxInit();
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var ext = extend || {};
-      var d = sxPost(sxFilterMethod, {
-        type_id: str(tid),
+      var ex = extend || {};
+      var data = apiPost(filterMethod, {
+        type_id: asText(tid),
         page: String(page),
-        class: str(ext.class || ''),
-        area: str(ext.area || ''),
-        lang: str(ext.lang || ''),
-        year: str(ext.year || ''),
-        sort: str(ext.by || '')
+        class: asText(ex.class || ''),
+        area: asText(ex.area || ''),
+        lang: asText(ex.lang || ''),
+        year: asText(ex.year || ''),
+        sort: asText(ex.by || '')
       });
-      var arr = isObj(d) && Array.isArray(d.recommend_list) ? d.recommend_list : (Array.isArray(d) ? d : []);
-      var list = arr.map(sxCard).filter(Boolean);
+      var rows = isPlainObject(data) && Array.isArray(data.recommend_list) ? data.recommend_list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      ensureSxInit();
+      ensureInit();
       var page = Math.max(1, Number(pg) || 1);
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var d = sxPost(sxSearchMethod, { keywords: kw, type_id: '0', page: String(page) });
-      var arr = isObj(d) && Array.isArray(d.search_list) ? d.search_list : (Array.isArray(d) ? d : []);
-      var list = arr.map(sxCard).filter(Boolean);
+      var data = apiPost(searchMethod, { keywords: kw, type_id: '0', page: String(page) });
+      var rows = isPlainObject(data) && Array.isArray(data.search_list) ? data.search_list : (Array.isArray(data) ? data : []);
+      var list = rows.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 15 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      ensureSxInit();
-      var vid = str(id).trim();
-      var d = sxPost(sxDetailMethod, { vod_id: vid });
-      var vod = isObj(d) && isObj(d.vod) ? d.vod : (isObj(d) ? d : {});
-      var playList = Array.isArray(d.vod_play_list) ? d.vod_play_list : (Array.isArray(vod.vod_play_list) ? vod.vod_play_list : []);
-      var froms = [], groups = [];
+      ensureInit();
+      var vid = asText(id).trim();
+      var data = apiPost(detailMethod, { vod_id: vid });
+      var vod = isPlainObject(data) && isPlainObject(data.vod) ? data.vod : (isPlainObject(data) ? data : {});
+      var playList = Array.isArray(data.vod_play_list) ? data.vod_play_list : (Array.isArray(vod.vod_play_list) ? vod.vod_play_list : []);
+      var froms = [];
+      var groups = [];
       playList.forEach(function (line, idx) {
-        if (!isObj(line)) return;
-        var pInfo = isObj(line.player_info) ? line.player_info : (sxPlayerMap[str(line.from)] || {});
-        var lineName = str(pInfo.show || line.show || line.from || ('线路' + (idx + 1))).trim();
-        var parseApi = str(line.parse_api || pInfo.parse || pInfo.parse_api).trim();
-        var parseType = str(line.player_parse_type || pInfo.player_parse_type || pInfo.parse_type || '0').trim();
-        var uaVal = str(pInfo.user_agent || sxUa);
-        var urls = Array.isArray(line.urls) ? line.urls : [];
+        if (!isPlainObject(line)) return;
+        var pInfo = isPlainObject(line.player_info) ? line.player_info : (playerMap[asText(line.from)] || {});
+        var lineName = asText(pInfo.show || line.show || line.from || ('线路' + (idx + 1))).trim();
+        var parseApi = asText(line.parse_api || pInfo.parse || pInfo.parse_api).trim();
+        var parseType = asText(line.player_parse_type || pInfo.player_parse_type || pInfo.parse_type || '0').trim();
+        var lineUa = asText(pInfo.user_agent || ua);
         var eps = [];
-        urls.forEach(function (ep, eIdx) {
-          if (!isObj(ep)) return;
-          var rawU = str(ep.url).trim();
+        (Array.isArray(line.urls) ? line.urls : []).forEach(function (ep, eIdx) {
+          if (!isPlainObject(ep)) return;
+          var rawU = asText(ep.url).trim();
           if (!rawU) return;
-          var epToken = str(ep.token).trim();
-          var epName = str(ep.name || ('第' + (eIdx + 1) + '集')).replace(/[$#]/g, ' ').trim();
+          var epName = asText(ep.name || ('第' + (eIdx + 1) + '集')).replace(/[$#]/g, ' ').trim();
           var payload = JSON.stringify({
             url: rawU,
             parse_api: parseApi,
             player_parse_type: parseType,
-            token: epToken,
-            ua: uaVal,
+            token: asText(ep.token).trim(),
+            ua: lineUa,
             vod_id: vid,
-            player_source_id: str(line.player_source_id || ''),
-            episode_index: str(ep.episode_index !== undefined ? ep.episode_index : eIdx)
+            player_source_id: asText(line.player_source_id || ''),
+            episode_index: asText(ep.episode_index !== undefined ? ep.episode_index : eIdx)
           });
           eps.push(epName + '$' + utf8ToB64(payload));
         });
@@ -1126,127 +1162,123 @@ function installFtyVod() {
       return {
         list: [{
           vod_id: vid,
-          vod_name: str(vod.vod_name || vid).trim(),
-          vod_pic: safePic(vod.vod_pic, sxHost + '/'),
-          type_name: str(vod.vod_class).trim(),
-          vod_year: str(vod.vod_year).trim(),
-          vod_area: str(vod.vod_area).trim(),
-          vod_remarks: str(vod.vod_remarks).trim(),
-          vod_actor: str(vod.vod_actor).trim(),
-          vod_director: str(vod.vod_director).trim(),
-          vod_content: stripHtml(vod.vod_content || vod.vod_blurb),
+          vod_name: asText(vod.vod_name || vid).trim(),
+          vod_pic: sanitizePoster(vod.vod_pic, host + '/'),
+          type_name: asText(vod.vod_class).trim(),
+          vod_year: asText(vod.vod_year).trim(),
+          vod_area: asText(vod.vod_area).trim(),
+          vod_remarks: asText(vod.vod_remarks).trim(),
+          vod_actor: asText(vod.vod_actor).trim(),
+          vod_director: asText(vod.vod_director).trim(),
+          vod_content: cleanText(vod.vod_content || vod.vod_blurb),
           vod_play_from: froms.join('$$$'),
           vod_play_url: groups.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      ensureSxInit();
+      ensureInit();
       var meta = {};
-      try { meta = JSON.parse(b64ToUtf8(id)); } catch (_) { meta = { url: str(id) }; }
-      var rawU = str(meta.url).trim();
-      var pApi = str(meta.parse_api).trim();
-      var pType = str(meta.player_parse_type || '0');
-      var playHdr = { 'User-Agent': str(meta.ua || sxUa) };
-      if (isDirectMedia(rawU) && pType !== '2') {
-        return { parse: 0, url: address(rawU, sxHost + '/').url, header: playHdr };
+      try { meta = JSON.parse(b64ToUtf8(id)); } catch (_) { meta = { url: asText(id) }; }
+      var rawU = asText(meta.url).trim();
+      var parseApi = asText(meta.parse_api).trim();
+      var parseType = asText(meta.player_parse_type || '0');
+      var playHdr = { 'User-Agent': asText(meta.ua || ua) };
+      if (isDirectMedia(rawU) && parseType !== '2') {
+        return { parse: 0, url: resolveEndpoint(rawU, host + '/').url, header: playHdr };
       }
-      if (pType === '2' || !/^https?:\/\//i.test(rawU)) {
+      if (parseType === '2' || !/^https?:\/\//i.test(rawU)) {
         try {
-          var pd = sxPost(sxParseMethod, {
-            parse_api: pApi,
-            url: sxAesKey ? aesCbcEncryptB64(rawU, sxAesKey, sxAesIv) : rawU,
-            token: str(meta.token),
-            player_parse_type: pType,
-            vod_id: str(meta.vod_id),
-            player_source_id: str(meta.player_source_id),
-            episode_index: str(meta.episode_index)
+          var pd = apiPost(parseMethod, {
+            parse_api: parseApi,
+            url: aesKey ? aesCbcEncrypt(rawU, aesKey, aesIv) : rawU,
+            token: asText(meta.token),
+            player_parse_type: parseType,
+            vod_id: asText(meta.vod_id),
+            player_source_id: asText(meta.player_source_id),
+            episode_index: asText(meta.episode_index)
           });
-          var inner = isObj(pd) && pd.json ? (typeof pd.json === 'string' ? JSON.parse(pd.json) : pd.json) : pd;
-          var resolved = str(isObj(inner) ? (inner.url || inner.play_url) : '').trim();
-          if (resolved) return { parse: 0, url: address(resolved).url, header: playHdr };
-        } catch (e) {
-          if (e && /^drpy_verification/.test(e.message)) throw e;
+          var inner = isPlainObject(pd) && pd.json ? (typeof pd.json === 'string' ? JSON.parse(pd.json) : pd.json) : pd;
+          var resolved = asText(isPlainObject(inner) ? (inner.url || inner.play_url) : '').trim();
+          if (resolved) return { parse: 0, url: resolveEndpoint(resolved).url, header: playHdr };
+        } catch (err) {
+          if (err && /^drpy_verification/.test(err.message)) throw err;
           globalThis.__drpyUnsupported = null;
         }
       }
-      if (pApi && /^https?:\/\//i.test(pApi)) {
-        var r = httpReq(pApi + encodeURIComponent(rawU), { headers: playHdr });
-        var doc; try { doc = JSON.parse(r.content); } catch (_) { fail('drpy_media_unresolved'); }
-        var cu = str((isObj(doc.data) ? doc.data.url : '') || doc.url).trim();
-        if (cu) return { parse: 0, url: address(cu).url, header: playHdr };
+      if (parseApi && /^https?:\/\//i.test(parseApi)) {
+        var res = requestHttp(parseApi + encodeURIComponent(rawU), { headers: playHdr });
+        var doc;
+        try { doc = JSON.parse(res.content); } catch (_) { abort('drpy_media_unresolved'); }
+        var streamUrl = asText((isPlainObject(doc.data) ? doc.data.url : '') || doc.url).trim();
+        if (streamUrl) return { parse: 0, url: resolveEndpoint(streamUrl).url, header: playHdr };
       }
-      if (/^https?:\/\//i.test(rawU)) return { parse: 0, url: address(rawU).url, header: playHdr };
-      fail('drpy_media_unresolved');
+      if (/^https?:\/\//i.test(rawU)) return { parse: 0, url: resolveEndpoint(rawU).url, header: playHdr };
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 7. newcz-v1 (NewCz / 厂长资源) ====================
-  if (cfg.adapter === 'newcz-v1') {
-    var czHost = (str(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? str(cfg.extText).split(/[|,;\s]+/)[0] : str(cfg.defaultHost)).replace(/\/+$/, '');
-    function expandCzHosts() {
-      var raw = [czHost];
-      if (cfg.altHost) raw.push(str(cfg.altHost).replace(/\/+$/, ''));
+  function installNewCz() {
+    var host = pickHostFromExtOrDefault(cfg.defaultHost);
+
+    function candidateHosts() {
+      var seeds = [host];
+      if (cfg.altHost) seeds.push(asText(cfg.altHost).replace(/\/+$/, ''));
       var out = [];
       var seen = Object.create(null);
-      function addH(h) {
-        var clean = str(h).trim().replace(/\/+$/, '');
+      function add(h) {
+        var clean = asText(h).trim().replace(/\/+$/, '');
         if (clean && !seen[clean]) { seen[clean] = 1; out.push(clean); }
       }
-      for (var i = 0; i < raw.length; i++) {
-        addH(raw[i]);
-        var hm = /^(https?:)\/\/([^/?#:]+)(:\d+)?(?:[/?#]|$)/i.exec(str(raw[i]).trim());
-        if (hm) {
-          if (hm[2].indexOf('www.') === 0) addH(hm[1] + '//' + hm[2].slice(4) + (hm[3] || ''));
-          else if (!/^\d+\.\d+\.\d+\.\d+$/.test(hm[2]) && hm[2].split('.').length === 2) addH(hm[1] + '//www.' + hm[2] + (hm[3] || ''));
+      seeds.forEach(function (seed) {
+        add(seed);
+        var m = /^(https?:)\/\/([^/?#:]+)(:\d+)?(?:[/?#]|$)/i.exec(asText(seed).trim());
+        if (m) {
+          if (m[2].indexOf('www.') === 0) add(m[1] + '//' + m[2].slice(4) + (m[3] || ''));
+          else if (!/^\d+\.\d+\.\d+\.\d+$/.test(m[2]) && m[2].split('.').length === 2) add(m[1] + '//www.' + m[2] + (m[3] || ''));
         }
-      }
+      });
       return out;
     }
-    function czHtml(pathOrUrl) {
-      var list = expandCzHosts();
-      var rawPath = str(pathOrUrl).trim();
-      var relPath = rawPath;
-      if (/^https?:\/\//i.test(rawPath)) {
-        relPath = rawPath.replace(/^https?:\/\/[^/?#]+/i, '').split('#')[0] || '/';
-      } else if (!relPath) {
-        relPath = '/';
-      } else if (relPath.charAt(0) !== '/') {
-        relPath = '/' + relPath;
-      }
+
+    function fetchHtml(pathOrUrl) {
+      var hosts = candidateHosts();
+      var raw = asText(pathOrUrl).trim();
+      var rel = /^https?:\/\//i.test(raw)
+        ? (raw.replace(/^https?:\/\/[^/?#]+/i, '').split('#')[0] || '/')
+        : (!raw ? '/' : (raw.charAt(0) === '/' ? raw : ('/' + raw)));
       var sawChallenge = false;
-      for (var i = 0; i < list.length; i++) {
-        var hostBase = list[i];
-        var u = address(hostBase + relPath, hostBase + '/').url;
-        var reqOpts = { timeout: 4500, headers: { 'User-Agent': cfg.userAgent, 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: hostBase + '/' } };
-        var r = httpReqSoft(u, reqOpts);
-        if (!r.ok && !r.challenge && r.code === 0) {
-          r = httpReqSoft(u, reqOpts);
-        }
-        if (r.challenge) sawChallenge = true;
-        if (r.ok) {
-          czHost = hostBase;
-          return r.content;
+      for (var i = 0; i < hosts.length; i++) {
+        var base = hosts[i];
+        var target = resolveEndpoint(base + rel, base + '/').url;
+        var opts = { timeout: 4500, headers: { 'User-Agent': cfg.userAgent, 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: base + '/' } };
+        var res = requestSoft(target, opts);
+        if (!res.ok && !res.challenge && res.code === 0) res = requestSoft(target, opts);
+        if (res.challenge) sawChallenge = true;
+        if (res.ok) {
+          host = base;
+          return res.content;
         }
       }
-      fail(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
+      abort(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
     }
-    function czList(html) {
-      var items = pdfa(html, 'div.bt_img.mi_ne_kd > ul > li');
-      if (!items.length) items = pdfa(html, 'div.mi_ne_kd > ul > li');
-      return items.map(function (li) {
+
+    function parseList(html) {
+      var nodes = pdfa(html, 'div.bt_img.mi_ne_kd > ul > li');
+      if (!nodes.length) nodes = pdfa(html, 'div.mi_ne_kd > ul > li');
+      return nodes.map(function (li) {
         var href = pdfh(li, 'a&&href');
         var name = pdfh(li, 'h3.dytit a&&Text') || pdfh(li, 'img&&alt');
         if (!href || !name) return null;
         return {
           vod_id: href,
           vod_name: name,
-          vod_pic: safePic(pdfh(li, 'img&&data-original') || pdfh(li, 'img&&src'), czHost + '/'),
+          vod_pic: sanitizePoster(pdfh(li, 'img&&data-original') || pdfh(li, 'img&&src'), host + '/'),
           vod_remarks: pdfh(li, 'div.hdinfo > span&&Text') || pdfh(li, 'div.jidi > span&&Text')
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -1261,120 +1293,117 @@ function installFtyVod() {
         filters: {}
       };
     };
-    __drpy.homeVod = function () {
-      return { list: czList(czHtml('/')) };
-    };
+    __drpy.homeVod = function () { return { list: parseList(fetchHtml('/')) }; };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var path = str(tid).replace(/\/+$/, '') + (page > 1 ? ('/page/' + page) : '');
-      var list = czList(czHtml(path));
+      var path = asText(tid).replace(/\/+$/, '') + (page > 1 ? ('/page/' + page) : '');
+      var list = parseList(fetchHtml(path));
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 25, total: 999, list: list };
     };
     __drpy.search = function (wd) {
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var r = httpReq(cfg.searchApi + encodeURIComponent(kw), { headers: { 'User-Agent': cfg.userAgent } });
-      var lines = str(r.content).trim().split('$$$').filter(Boolean);
-      var list = lines.map(function (row) {
+      var res = requestHttp(cfg.searchApi + encodeURIComponent(kw), { headers: { 'User-Agent': cfg.userAgent } });
+      var list = asText(res.content).trim().split('$$$').filter(Boolean).map(function (row) {
         var cols = row.split('|');
         if (cols.length < 2) return null;
         return {
-          vod_id: czHost + '/movie/' + cols[0].trim() + '.html',
+          vod_id: host + '/movie/' + cols[0].trim() + '.html',
           vod_name: cols[1].trim(),
-          vod_pic: safePic(cols[2] || '', czHost + '/'),
+          vod_pic: sanitizePoster(cols[2] || '', host + '/'),
           vod_remarks: (cols[3] || '').trim()
         };
       }).filter(Boolean);
       return { page: 1, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var html = czHtml(id);
+      var html = fetchHtml(id);
       var eps = pdfa(html, 'div.paly_list_btn a').map(function (a) {
-        var h = pdfh(a, 'a&&href'), t = pdfh(a, 'a&&Text');
+        var h = pdfh(a, 'a&&href');
+        var t = pdfh(a, 'a&&Text');
         return (h && t) ? (t.replace(/[$#]/g, ' ').trim() + '$' + h) : '';
       }).filter(Boolean);
       return {
         list: [{
-          vod_id: str(id),
-          vod_name: pdfh(html, 'div.dytext h1&&Text') || pdfh(html, 'h1&&Text') || str(id),
-          vod_pic: safePic(pdfh(html, 'div.dyimg img&&src'), czHost + '/'),
-          vod_content: stripHtml(pdfh(html, 'div.yp_context&&Html')),
+          vod_id: asText(id),
+          vod_name: pdfh(html, 'div.dytext h1&&Text') || pdfh(html, 'h1&&Text') || asText(id),
+          vod_pic: sanitizePoster(pdfh(html, 'div.dyimg img&&src'), host + '/'),
+          vod_content: cleanText(pdfh(html, 'div.yp_context&&Html')),
           vod_play_from: eps.length ? '厂长直连' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var html = czHtml(id);
-      var dncry = /"([^"]+)";var [\d\w]+=function dncry.*?Utf8\.parse\("([\d\w]+)".*?Utf8\.parse\(([\d]+)\)/.exec(html);
-      if (dncry) {
-        var decHtml = aesCbcDecryptText(dncry[1], dncry[2], dncry[3]);
-        var uMatch = /url:\s*["']([^"']+)["']/.exec(decHtml) || /(https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*)/i.exec(decHtml);
+      var html = fetchHtml(id);
+      var dncryMatch = /"([^"]+)";var [\d\w]+=function dncry.*?Utf8\.parse\("([\d\w]+)".*?Utf8\.parse\(([\d]+)\)/.exec(html);
+      if (dncryMatch) {
+        var decrypted = aesCbcDecrypt(dncryMatch[1], dncryMatch[2], dncryMatch[3]);
+        var uMatch = /url:\s*["']([^"']+)["']/.exec(decrypted) || /(https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)[^\s"'<>]*)/i.exec(decrypted);
         if (uMatch && uMatch[1]) {
-          return { parse: 0, url: address(uMatch[1]).url, header: { 'User-Agent': cfg.playUa, Referer: czHost + '/' } };
+          return { parse: 0, url: resolveEndpoint(uMatch[1]).url, header: { 'User-Agent': cfg.playUa, Referer: host + '/' } };
         }
       }
       var iframeSrc = pdfh(html, 'iframe&&src');
       if (iframeSrc) {
-        var iUrl = address(iframeSrc, czHost + '/').url;
-        var pHtml = httpReq(iUrl, { headers: { 'User-Agent': cfg.playUa, Referer: czHost + '/' } }).content;
-        var czFun = /result_v2\s*=\s*(\{[^;]+\})/.exec(pHtml);
-        if (czFun) {
+        var iframeUrl = resolveEndpoint(iframeSrc, host + '/').url;
+        var iframeHtml = requestHttp(iframeUrl, { headers: { 'User-Agent': cfg.playUa, Referer: host + '/' } }).content;
+        var v2Match = /result_v2\s*=\s*(\{[^;]+\})/.exec(iframeHtml);
+        if (v2Match) {
           try {
-            var rObj = JSON.parse(czFun[1]);
-            if (rObj.data) {
-              var hexRev = rObj.data.split('').reverse().join('');
-              var rawUrl = '';
-              for (var i = 0; i < hexRev.length; i += 2) rawUrl += String.fromCharCode(parseInt(hexRev.substr(i, 2), 16));
-              var mid = (rawUrl.length - 7) / 2;
-              var finalU = rawUrl.substring(0, mid) + rawUrl.substring(mid + 7);
-              if (/^https?:\/\//i.test(finalU)) return { parse: 0, url: address(finalU).url, header: { 'User-Agent': cfg.playUa } };
+            var v2Obj = JSON.parse(v2Match[1]);
+            if (v2Obj.data) {
+              var revHex = v2Obj.data.split('').reverse().join('');
+              var decoded = '';
+              for (var i = 0; i < revHex.length; i += 2) decoded += String.fromCharCode(parseInt(revHex.substr(i, 2), 16));
+              var mid = (decoded.length - 7) / 2;
+              var finalUrl = decoded.substring(0, mid) + decoded.substring(mid + 7);
+              if (/^https?:\/\//i.test(finalUrl)) return { parse: 0, url: resolveEndpoint(finalUrl).url, header: { 'User-Agent': cfg.playUa } };
             }
           } catch (_) {}
         }
-        var m3u8 = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(pHtml);
-        if (m3u8 && m3u8[1]) return { parse: 0, url: address(m3u8[1]).url, header: { 'User-Agent': cfg.playUa, Referer: iUrl } };
+        var m3u8 = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(iframeHtml);
+        if (m3u8 && m3u8[1]) return { parse: 0, url: resolveEndpoint(m3u8[1]).url, header: { 'User-Agent': cfg.playUa, Referer: iframeUrl } };
       }
       var direct = /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(html);
-      if (direct && direct[1]) return { parse: 0, url: address(direct[1]).url, header: { 'User-Agent': cfg.playUa, Referer: czHost + '/' } };
-      fail('drpy_media_unresolved');
+      if (direct && direct[1]) return { parse: 0, url: resolveEndpoint(direct[1]).url, header: { 'User-Agent': cfg.playUa, Referer: host + '/' } };
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 8. libvio-v1 (Libvio) ====================
-  if (cfg.adapter === 'libvio-v1') {
-    var lvHost = (str(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? str(cfg.extText).split(/[|,;\s]+/)[0] : str(cfg.defaultHost)).replace(/\/+$/, '');
-    var lvHeaders = { Referer: lvHost + '/' };
-    var hbLines = str(cfg.headersBlock).split('\n');
-    for (var hi = 0; hi + 1 < hbLines.length; hi += 2) {
-      lvHeaders[hbLines[hi].trim()] = hbLines[hi + 1].trim();
+  function installLibvio() {
+    var host = pickHostFromExtOrDefault(cfg.defaultHost);
+    var headers = { Referer: host + '/' };
+    var hdrLines = asText(cfg.headersBlock).split('\n');
+    for (var i = 0; i + 1 < hdrLines.length; i += 2) {
+      headers[hdrLines[i].trim()] = hdrLines[i + 1].trim();
     }
-    function lvHtml(pathOrUrl) {
-      var u = address(pathOrUrl, lvHost + '/').url;
-      var r = httpReq(u, { headers: lvHeaders });
-      if (r.code < 200 || r.code >= 400) fail();
-      return r.content;
+
+    function fetchHtml(pathOrUrl) {
+      var res = requestHttp(resolveEndpoint(pathOrUrl, host + '/').url, { headers: headers });
+      if (res.code < 200 || res.code >= 400) abort();
+      return res.content;
     }
-    function lvList(html) {
+    function parseList(html) {
       return pdfa(html, 'ul.stui-vodlist li').map(function (li) {
-        var a = pdfh(li, 'a.stui-vodlist__thumb&&href') || pdfh(li, 'h4 a&&href');
+        var href = pdfh(li, 'a.stui-vodlist__thumb&&href') || pdfh(li, 'h4 a&&href');
         var title = pdfh(li, 'a.stui-vodlist__thumb&&title') || pdfh(li, 'h4 a&&Text');
-        if (!a || !title) return null;
+        if (!href || !title) return null;
         return {
-          vod_id: a,
+          vod_id: href,
           vod_name: title,
-          vod_pic: safePic(pdfh(li, 'a.stui-vodlist__thumb&&data-original') || pdfh(li, 'img&&src'), lvHost + '/'),
+          vod_pic: sanitizePoster(pdfh(li, 'a.stui-vodlist__thumb&&data-original') || pdfh(li, 'img&&src'), host + '/'),
           vod_remarks: pdfh(li, 'span.pic-text&&Text')
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
-      var html = lvHtml(lvHost + '/');
+      var html = fetchHtml(host + '/');
       var classes = [];
       pdfa(html, 'ul.stui-header__menu li a').forEach(function (a) {
-        var href = pdfh(a, 'a&&href'), text = pdfh(a, 'a&&Text');
-        var m = /\/type\/(\d+)\.html/.exec(href);
+        var m = /\/type\/(\d+)\.html/.exec(pdfh(a, 'a&&href'));
+        var text = pdfh(a, 'a&&Text');
         if (m && text) classes.push({ type_id: m[1], type_name: text });
       });
       if (!classes.length) {
@@ -1388,48 +1417,45 @@ function installFtyVod() {
       }
       return { class: classes, filters: {} };
     };
-    __drpy.homeVod = function () {
-      return { list: lvList(lvHtml(lvHost + '/')) };
-    };
+    __drpy.homeVod = function () { return { list: parseList(fetchHtml(host + '/')) }; };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var list = lvList(lvHtml('/show/' + encodeURIComponent(str(tid)) + '--------' + page + '---.html'));
+      var list = parseList(fetchHtml('/show/' + encodeURIComponent(asText(tid)) + '--------' + page + '---.html'));
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 24, total: 999, list: list };
     };
     __drpy.search = function (wd) {
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 10, total: 0, list: [] };
-      var r = httpReq(lvHost + '/index.php/ajax/suggest?mid=1&wd=' + encodeURIComponent(kw) + '&limit=10&timestamp=' + Date.now(), { headers: lvHeaders });
-      var doc; try { doc = JSON.parse(r.content); } catch (_) { return { page: 1, pagecount: 1, limit: 10, total: 0, list: [] }; }
-      var arr = isObj(doc) && Array.isArray(doc.list) ? doc.list : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !it.id || !it.name) return null;
+      var res = requestHttp(host + '/index.php/ajax/suggest?mid=1&wd=' + encodeURIComponent(kw) + '&limit=10&timestamp=' + Date.now(), { headers: headers });
+      var doc;
+      try { doc = JSON.parse(res.content); } catch (_) { return { page: 1, pagecount: 1, limit: 10, total: 0, list: [] }; }
+      var rows = isPlainObject(doc) && Array.isArray(doc.list) ? doc.list : [];
+      var list = rows.map(function (it) {
+        if (!isPlainObject(it) || !it.id || !it.name) return null;
         return {
           vod_id: '/detail/' + it.id + '.html',
-          vod_name: str(it.name),
-          vod_pic: safePic(it.pic, lvHost + '/'),
+          vod_name: asText(it.name),
+          vod_pic: sanitizePoster(it.pic, host + '/'),
           vod_remarks: ''
         };
       }).filter(Boolean);
       return { page: 1, pagecount: 1, limit: 10, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var html = lvHtml(id);
+      var html = fetchHtml(id);
       var panels = pdfa(html, 'div.stui-vodlist__head');
       if (!panels.length) panels = pdfa(html, 'div.playlist-panel');
-      var froms = [], groups = [];
+      var froms = [];
+      var groups = [];
       panels.forEach(function (panel, idx) {
         var head = pdfh(panel, 'h3&&Text') || pdfh(panel, 'div.panel-head&&Text') || ('线路' + (idx + 1));
         if (/下载|字幕/.test(head)) return;
         var eps = [];
         pdfa(panel, 'ul li a').forEach(function (a) {
-          var h = pdfh(a, 'a&&href'), t = pdfh(a, 'a&&Text');
+          var h = pdfh(a, 'a&&href');
+          var t = pdfh(a, 'a&&Text');
           if (!h || !t) return;
-          if (isPanShare(h)) {
-            eps.push(t.replace(/[$#]/g, ' ').trim() + '$mmshare://' + h);
-          } else {
-            eps.push(t.replace(/[$#]/g, ' ').trim() + '$' + h);
-          }
+          eps.push(t.replace(/[$#]/g, ' ').trim() + '$' + (isCloudShare(h) ? ('mmshare://' + h) : h));
         });
         if (eps.length) {
           froms.push(head.trim());
@@ -1438,96 +1464,89 @@ function installFtyVod() {
       });
       return {
         list: [{
-          vod_id: str(id),
-          vod_name: pdfh(html, 'h1.title&&Text') || pdfh(html, 'h1&&Text') || str(id),
-          vod_pic: safePic(pdfh(html, 'div.stui-content__thumb img&&data-original') || pdfh(html, 'div.stui-content__thumb img&&src'), lvHost + '/'),
-          vod_content: stripHtml(pdfh(html, 'span.detail-content&&Html') || pdfh(html, 'p.desc&&Html')),
+          vod_id: asText(id),
+          vod_name: pdfh(html, 'h1.title&&Text') || pdfh(html, 'h1&&Text') || asText(id),
+          vod_pic: sanitizePoster(pdfh(html, 'div.stui-content__thumb img&&data-original') || pdfh(html, 'div.stui-content__thumb img&&src'), host + '/'),
+          vod_content: cleanText(pdfh(html, 'span.detail-content&&Html') || pdfh(html, 'p.desc&&Html')),
           vod_play_from: froms.join('$$$'),
           vod_play_url: groups.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      if (isDirectMedia(id)) return { parse: 0, url: address(id, lvHost + '/').url, header: { 'User-Agent': cfg.playUa, Referer: lvHost + '/' } };
-      var html = lvHtml(id);
-      var pMatch = /var\s+player_aaaa\s*=\s*(\{[\s\S]*?\})\s*</.exec(html);
-      if (pMatch) {
-        var pData = JSON.parse(pMatch[1]);
-        var rawU = str(pData.url).trim();
+      var playHdr = { 'User-Agent': cfg.playUa, Referer: host + '/' };
+      if (isDirectMedia(id)) return { parse: 0, url: resolveEndpoint(id, host + '/').url, header: playHdr };
+      var html = fetchHtml(id);
+      var match = /var\s+player_aaaa\s*=\s*(\{[\s\S]*?\})\s*</.exec(html);
+      if (match) {
+        var pData = JSON.parse(match[1]);
+        var rawU = asText(pData.url).trim();
         if (pData.encrypt === 1 || pData.encrypt === '1') rawU = unescape(rawU);
         else if (pData.encrypt === 2 || pData.encrypt === '2') rawU = unescape(b64ToUtf8(rawU));
-        if (isPanShare(rawU)) fail('drpy_media_protocol');
-        if (isDirectMedia(rawU)) return { parse: 0, url: address(rawU, lvHost + '/').url, header: { 'User-Agent': cfg.playUa, Referer: lvHost + '/' } };
-        var fromCode = str(pData.from);
-        var jxPaths = [lvHost + '/vid/plyr/vr2.php?url=', lvHost + '/vid/ty4.php?url=', lvHost + '/vid/yd.php?url='];
-        if (fromCode) jxPaths.unshift(lvHost + '/vid/' + fromCode + '.php?url=');
-        for (var i = 0; i < jxPaths.length; i++) {
+        if (isCloudShare(rawU)) abort('drpy_media_protocol');
+        if (isDirectMedia(rawU)) return { parse: 0, url: resolveEndpoint(rawU, host + '/').url, header: playHdr };
+        var fromCode = asText(pData.from);
+        var parsers = [host + '/vid/plyr/vr2.php?url=', host + '/vid/ty4.php?url=', host + '/vid/yd.php?url='];
+        if (fromCode) parsers.unshift(host + '/vid/' + fromCode + '.php?url=');
+        for (var p = 0; p < parsers.length; p++) {
           try {
-            var jr = req(jxPaths[i] + encodeURIComponent(rawU), { timeout: 6000, headers: { 'User-Agent': cfg.playUa, Referer: lvHost + '/' } });
+            var jr = req(parsers[p] + encodeURIComponent(rawU), { timeout: 6000, headers: playHdr });
             if (jr && jr.code >= 200 && jr.code < 300 && typeof jr.content === 'string') {
               var m = /urls\s*=\s*['"](https?:\/\/[^'"]+)['"]/i.exec(jr.content) || /["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i.exec(jr.content);
-              if (m && m[1]) return { parse: 0, url: address(m[1]).url, header: { 'User-Agent': cfg.playUa, Referer: lvHost + '/' } };
+              if (m && m[1]) return { parse: 0, url: resolveEndpoint(m[1]).url, header: playHdr };
             }
           } catch (_) {}
         }
       }
-      fail('drpy_media_unresolved');
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 9. ygp-v1 (YGP / 预告片) ====================
-  if (cfg.adapter === 'ygp-v1') {
-    var ygHost = str(cfg.defaultHost).replace(/\/+$/, '');
-    var ygHeaders = { 'User-Agent': cfg.userAgent, 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: ygHost + '/' };
-    function ygHtml(pathOrUrl) {
-      var u = address(pathOrUrl, ygHost + '/').url;
-      var r = httpReq(u, { headers: ygHeaders });
-      if (r.code < 200 || r.code >= 400) fail();
-      return r.content;
+  function installYgp() {
+    var host = asText(cfg.defaultHost).replace(/\/+$/, '');
+    var headers = { 'User-Agent': cfg.userAgent, 'Accept-Language': 'zh-CN,zh;q=0.9', Referer: host + '/' };
+
+    function fetchHtml(pathOrUrl) {
+      var res = requestHttp(resolveEndpoint(pathOrUrl, host + '/').url, { headers: headers });
+      if (res.code < 200 || res.code >= 400) abort();
+      return res.content;
     }
-    function ygList(html) {
-      var items = pdfa(html, 'div.m_list div.item');
-      if (!items.length) items = pdfa(html, 'ul.mov_list li');
-      if (!items.length) items = pdfa(html, 'div.box-item');
-      return items.map(function (it) {
+    function parseList(html) {
+      var nodes = pdfa(html, 'div.m_list div.item');
+      if (!nodes.length) nodes = pdfa(html, 'ul.mov_list li');
+      if (!nodes.length) nodes = pdfa(html, 'div.box-item');
+      return nodes.map(function (it) {
         var href = pdfh(it, 'a&&href');
         var name = pdfh(it, 'h3&&Text') || pdfh(it, 'a&&title') || pdfh(it, 'p&&Text');
         if (!href || !name) return null;
         return {
           vod_id: href,
           vod_name: name,
-          vod_pic: safePic(pdfh(it, 'img&&src'), ygHost + '/'),
+          vod_pic: sanitizePoster(pdfh(it, 'img&&src'), host + '/'),
           vod_remarks: pdfh(it, 'span&&Text')
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
       var filters = {};
       try { filters = JSON.parse(cfg.filtersJson); } catch (_) {}
-      return {
-        class: [
-          { type_id: 'allmovies', type_name: '最新预告' }
-        ],
-        filters: filters
-      };
+      return { class: [{ type_id: 'allmovies', type_name: '最新预告' }], filters: filters };
     };
-    __drpy.homeVod = function () {
-      return { list: ygList(ygHtml(ygHost + '/')) };
-    };
+    __drpy.homeVod = function () { return { list: parseList(fetchHtml(host + '/')) }; };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var list = ygList(ygHtml(ygHost + '/' + str(tid).replace(/^\/+/, '') + '?page=' + page));
+      var list = parseList(fetchHtml(host + '/' + asText(tid).replace(/^\/+/, '') + '?page=' + page));
       return { page: page, pagecount: list.length ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd) {
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var list = ygList(ygHtml(ygHost + '/?keyword=' + encodeURIComponent(kw) + '&view=search'));
+      var list = parseList(fetchHtml(host + '/?keyword=' + encodeURIComponent(kw) + '&view=search'));
       return { page: 1, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (id) {
-      var html = ygHtml(id);
+      var html = fetchHtml(id);
       var eps = [];
       pdfa(html, 'div.tlist-bbs-tdtitle a, video source, a[href*="play"]').forEach(function (el, idx) {
         var h = pdfh(el, 'source&&src') || pdfh(el, 'a&&href');
@@ -1535,60 +1554,60 @@ function installFtyVod() {
         if (h) eps.push(t.replace(/[$#]/g, ' ').trim() + '$' + h);
       });
       if (!eps.length) {
-        var vSrc = (/["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i.exec(html) || [])[1];
-        if (vSrc) eps.push('预告片$' + vSrc);
+        var mp4 = /["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i.exec(html);
+        if (mp4 && mp4[1]) eps.push('预告片$' + mp4[1]);
       }
       return {
         list: [{
-          vod_id: str(id),
-          vod_name: pdfh(html, 'h1.movie-name&&Text') || pdfh(html, 'h1&&Text') || str(id),
-          vod_pic: safePic(pdfh(html, 'div.inner-wrapper img&&src'), ygHost + '/'),
-          vod_content: stripHtml(pdfh(html, 'div.movie-desc&&Html') || pdfh(html, 'p.summary&&Html')),
+          vod_id: asText(id),
+          vod_name: pdfh(html, 'h1.movie-name&&Text') || pdfh(html, 'h1&&Text') || asText(id),
+          vod_pic: sanitizePoster(pdfh(html, 'div.inner-wrapper img&&src'), host + '/'),
+          vod_content: cleanText(pdfh(html, 'div.movie-desc&&Html') || pdfh(html, 'p.summary&&Html')),
           vod_play_from: eps.length ? '预告专线' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      if (isDirectMedia(id)) return { parse: 0, url: address(id, ygHost + '/').url, header: ygHeaders };
-      var html = ygHtml(id);
-      var mp4 = (/["'](https?:\/\/[^"']+\.(?:mp4|m3u8)[^"']*)["']/i.exec(html) || [])[1];
-      if (mp4) return { parse: 0, url: address(mp4).url, header: ygHeaders };
-      fail('drpy_media_unresolved');
+      if (isDirectMedia(id)) return { parse: 0, url: resolveEndpoint(id, host + '/').url, header: headers };
+      var html = fetchHtml(id);
+      var match = /["'](https?:\/\/[^"']+\.(?:mp4|m3u8)[^"']*)["']/i.exec(html);
+      if (match && match[1]) return { parse: 0, url: resolveEndpoint(match[1]).url, header: headers };
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  // ==================== 10. jumitv-v1 (JumiTv) ====================
-  if (cfg.adapter === 'jumitv-v1') {
-    var jmHosts = (Array.isArray(cfg.apiHosts) && cfg.apiHosts.length ? cfg.apiHosts : []).slice();
-    var jmPlayHosts = (Array.isArray(cfg.playHosts) && cfg.playHosts.length ? cfg.playHosts : []).slice();
-    var jmUa = str(cfg.userAgent || 'okhttp/3.12.11');
-    var jmHeaders = { 'User-Agent': jmUa };
-    function rc4HexDecrypt(rawText, keyStr) {
-      var s = str(rawText).replace(/^\uFEFF/, '').trim();
-      if (!s) return '';
-      if (s.charAt(0) === '{' || s.charAt(0) === '[') return s;
-      var hex = s.replace(/\s+/g, '');
-      if (!/^[0-9a-fA-F]+$/.test(hex) || (hex.length & 1) !== 0) return s;
-      var key = [], i;
-      for (i = 0; i < keyStr.length; i++) key.push(keyStr.charCodeAt(i) & 0xff);
-      var box = new Array(256);
-      for (i = 0; i < 256; i++) box[i] = i;
-      var j = 0, tmp;
+  function installJumiTv() {
+    var apiHosts = (Array.isArray(cfg.apiHosts) && cfg.apiHosts.length ? cfg.apiHosts : []).slice();
+    var playHosts = (Array.isArray(cfg.playHosts) && cfg.playHosts.length ? cfg.playHosts : []).slice();
+    var ua = asText(cfg.userAgent || 'okhttp/3.12.11');
+    var headers = { 'User-Agent': ua };
+
+    function rc4DecodeHex(rawText, keyStr) {
+      var trimmed = asText(rawText).replace(/^\uFEFF/, '').trim();
+      if (!trimmed) return '';
+      if (trimmed.charAt(0) === '{' || trimmed.charAt(0) === '[') return trimmed;
+      var hex = trimmed.replace(/\s+/g, '');
+      if (!/^[0-9a-fA-F]+$/.test(hex) || (hex.length & 1) !== 0) return trimmed;
+      var key = [];
+      for (var i = 0; i < keyStr.length; i++) key.push(keyStr.charCodeAt(i) & 0xff);
+      var sbox = new Array(256);
+      for (i = 0; i < 256; i++) sbox[i] = i;
+      var j = 0;
+      var tmp;
       for (i = 0; i < 256; i++) {
-        j = (j + box[i] + key[i % key.length]) & 255;
-        tmp = box[i]; box[i] = box[j]; box[j] = tmp;
+        j = (j + sbox[i] + key[i % key.length]) & 255;
+        tmp = sbox[i]; sbox[i] = sbox[j]; sbox[j] = tmp;
       }
       var len = hex.length >> 1;
       var out = new Uint8Array(len);
-      var a = 0, b = 0;
+      var a = 0;
+      var b = 0;
       for (i = 0; i < len; i++) {
         a = (a + 1) & 255;
-        b = (b + box[a]) & 255;
-        tmp = box[a]; box[a] = box[b]; box[b] = tmp;
-        var byteVal = parseInt(hex.substr(i * 2, 2), 16);
-        out[i] = byteVal ^ box[(box[a] + box[b]) & 255];
+        b = (b + sbox[a]) & 255;
+        tmp = sbox[a]; sbox[a] = sbox[b]; sbox[b] = tmp;
+        out[i] = parseInt(hex.substr(i * 2, 2), 16) ^ sbox[(sbox[a] + sbox[b]) & 255];
       }
       if (typeof TextDecoder === 'function') {
         try { return new TextDecoder('utf-8').decode(out); } catch (_) {}
@@ -1597,233 +1616,238 @@ function installFtyVod() {
       for (i = 0; i < out.length; i++) bin += String.fromCharCode(out[i]);
       try { return decodeURIComponent(escape(bin)); } catch (_) { return bin; }
     }
-    function jmApi(path) {
-      var list = jmHosts.length ? jmHosts : [str(cfg.origin).replace(/^https?:\/\//i, '').replace(/:\d+$/, '')];
-      var scheme = str(cfg.scheme || 'http://');
-      var port = str(cfg.apiPort || ':1122');
-      var prefix = str(cfg.apiPrefix || '/api.php/localhost');
-      for (var i = 0; i < list.length; i++) {
-        var h = str(list[i]).trim();
+
+    function callApi(path) {
+      var hosts = apiHosts.length ? apiHosts : [asText(cfg.origin).replace(/^https?:\/\//i, '').replace(/:\d+$/, '')];
+      var scheme = asText(cfg.scheme || 'http://');
+      var port = asText(cfg.apiPort || ':1122');
+      var prefix = asText(cfg.apiPrefix || '/api.php/localhost');
+      for (var i = 0; i < hosts.length; i++) {
+        var h = asText(hosts[i]).trim();
         if (!h) continue;
-        var u = scheme + h + port + prefix + path;
-        var r = httpReqSoft(u, { headers: jmHeaders, timeout: 5500 });
-        if (r && r.ok && str(r.content)) {
-          var dec = rc4HexDecrypt(r.content, str(cfg.rc4Key));
+        var res = requestSoft(scheme + h + port + prefix + path, { headers: headers, timeout: 5500 });
+        if (res && res.ok && asText(res.content)) {
           try {
-            var doc = JSON.parse(dec);
+            var doc = JSON.parse(rc4DecodeHex(res.content, asText(cfg.rc4Key)));
             if (i > 0) {
-              jmHosts.splice(i, 1);
-              jmHosts.unshift(h);
+              apiHosts.splice(i, 1);
+              apiHosts.unshift(h);
             }
             return doc;
           } catch (_) {}
         }
       }
-      fail('drpy_source_unavailable');
+      abort('drpy_source_unavailable');
     }
-    function jmMapList(arr) {
+
+    function mapItems(arr) {
       if (!Array.isArray(arr)) return [];
       return arr.map(function (it) {
-        if (!isObj(it)) return null;
-        var nl = str(it.nextlink);
-        var idM = /ids=(\d+)/.exec(nl);
-        var id = idM ? idM[1] : (/^\d+$/.test(nl) ? nl : str(it.id));
+        if (!isPlainObject(it)) return null;
+        var nl = asText(it.nextlink);
+        var idMatch = /ids=(\d+)/.exec(nl);
+        var id = idMatch ? idMatch[1] : (/^\d+$/.test(nl) ? nl : asText(it.id));
         if (!id) return null;
         return {
           vod_id: id,
-          vod_name: str(it.title),
-          vod_pic: safePic(it.pic),
-          vod_remarks: str(it.state)
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.pic),
+          vod_remarks: asText(it.state)
         };
       }).filter(Boolean);
     }
-    function jmMapTop(arr) {
+
+    function mapTopItems(arr) {
       if (!Array.isArray(arr)) return [];
       return arr.map(function (it) {
-        if (!isObj(it) || !it.id) return null;
+        if (!isPlainObject(it) || !it.id) return null;
         return {
           vod_id: String(it.id),
-          vod_name: str(it.tjinfo),
-          vod_pic: safePic(it.tjpicurl),
+          vod_name: asText(it.tjinfo),
+          vod_pic: sanitizePoster(it.tjpicurl),
           vod_remarks: ''
         };
       }).filter(Boolean);
     }
-    function jmFilters() {
+
+    function loadFilters() {
       try {
-        var raw = jmApi(str(cfg.flitterPath));
-        if (!isObj(raw)) return {};
+        var raw = callApi(asText(cfg.flitterPath));
+        if (!isPlainObject(raw)) return {};
         var out = {};
-        var keys = Object.keys(raw);
-        for (var i = 0; i < keys.length; i++) {
-          var k = keys[i];
+        Object.keys(raw).forEach(function (k) {
           var groups = raw[k];
-          if (!Array.isArray(groups)) continue;
+          if (!Array.isArray(groups)) return;
           var arr = [];
-          for (var g = 0; g < groups.length; g++) {
-            var grp = groups[g];
-            if (!isObj(grp) || !str(grp.field)) continue;
+          groups.forEach(function (grp) {
+            if (!isPlainObject(grp) || !asText(grp.field)) return;
             var vals = [{ n: '全部', v: '' }];
             if (Array.isArray(grp.values)) {
-              for (var v = 0; v < grp.values.length; v++) {
-                var val = str(grp.values[v]);
-                if (val) vals.push({ n: val, v: val });
-              }
+              grp.values.forEach(function (v) {
+                var s = asText(v);
+                if (s) vals.push({ n: s, v: s });
+              });
             }
-            arr.push({ key: str(grp.field), name: str(grp.name), value: vals });
-          }
+            arr.push({ key: asText(grp.field), name: asText(grp.name), value: vals });
+          });
           if (arr.length) out[k] = arr;
-        }
+        });
         return out;
-      } catch (_) { return {}; }
+      } catch (_) {
+        return {};
+      }
     }
+
     __drpy.home = function () {
       var ts = String(Date.now());
-      var cats = jmApi(str(cfg.catPath) + ts + '&tt=' + ts);
+      var cats = callApi(asText(cfg.catPath) + ts + '&tt=' + ts);
       var classes = [];
       if (Array.isArray(cats)) {
-        for (var i = 0; i < cats.length; i++) {
-          var c = cats[i];
-          if (!isObj(c) || Number(c.type_status) === 0) continue;
-          var tid = str(c.type_en || c.type_id);
-          var tname = str(c.type_name);
+        cats.forEach(function (c) {
+          if (!isPlainObject(c) || Number(c.type_status) === 0) return;
+          var tid = asText(c.type_en || c.type_id);
+          var tname = asText(c.type_name);
           if (tid && tname) classes.push({ type_id: tid, type_name: tname });
-        }
+        });
       }
       var list = [];
       try {
-        var topDoc = jmApi(str(cfg.topPath));
-        list = jmMapTop(topDoc && topDoc.data);
+        var topDoc = callApi(asText(cfg.topPath));
+        list = mapTopItems(topDoc && topDoc.data);
       } catch (_) {}
-      return { class: classes, list: list, filters: jmFilters() };
+      return { class: classes, list: list, filters: loadFilters() };
     };
     __drpy.homeVod = function () {
-      var topDoc = jmApi(str(cfg.topPath));
-      return { list: jmMapTop(topDoc && topDoc.data) };
+      var topDoc = callApi(asText(cfg.topPath));
+      return { list: mapTopItems(topDoc && topDoc.data) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var cid = str(tid || '1');
-      var path = str(cfg.listPath) + encodeURIComponent(cid) + '&page=' + page;
-      if (isObj(extend)) {
-        var eKeys = Object.keys(extend);
-        for (var i = 0; i < eKeys.length; i++) {
-          var ek = eKeys[i];
-          if (ek === 'filters' || !str(extend[ek])) continue;
-          path += '&' + encodeURIComponent(ek) + '=' + encodeURIComponent(str(extend[ek]));
-        }
+      var path = asText(cfg.listPath) + encodeURIComponent(asText(tid || '1')) + '&page=' + page;
+      if (isPlainObject(extend)) {
+        Object.keys(extend).forEach(function (k) {
+          if (k !== 'filters' && asText(extend[k])) {
+            path += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(asText(extend[k]));
+          }
+        });
       }
-      var doc = jmApi(path);
-      var list = jmMapList(doc && doc.data);
+      var doc = callApi(path);
+      var list = mapItems(doc && doc.data);
       var pc = (doc && Number(doc.totalpage)) || (list.length >= 12 ? page + 1 : page);
       return { page: page, pagecount: pc, limit: 20, total: (doc && Number(doc.videonum)) || list.length, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
+      var kw = asText(wd).trim();
       if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
       var page = Math.max(1, Number(pg) || 1);
-      var doc = jmApi(str(cfg.searchPath) + encodeURIComponent(kw) + '&page=' + page);
-      var list = jmMapList(doc && doc.data);
+      var doc = callApi(asText(cfg.searchPath) + encodeURIComponent(kw) + '&page=' + page);
+      var list = mapItems(doc && doc.data);
       var pc = (doc && Number(doc.totalpage)) || (list.length >= 12 ? page + 1 : page);
       return { page: page, pagecount: pc, limit: 20, total: (doc && Number(doc.videonum)) || list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var doc = jmApi(str(cfg.detailPath) + encodeURIComponent(str(vid)));
-      if (!isObj(doc)) fail('drpy_source_unavailable');
+      var doc = callApi(asText(cfg.detailPath) + encodeURIComponent(asText(vid)));
+      if (!isPlainObject(doc)) abort('drpy_source_unavailable');
       var showMap = {};
       var playerArr = doc.player;
       if (typeof playerArr === 'string' && playerArr) {
-        try { playerArr = JSON.parse(rc4HexDecrypt(playerArr, str(cfg.rc4Key))); } catch (_) { playerArr = []; }
+        try { playerArr = JSON.parse(rc4DecodeHex(playerArr, asText(cfg.rc4Key))); } catch (_) { playerArr = []; }
       }
       if (Array.isArray(playerArr)) {
-        for (var p = 0; p < playerArr.length; p++) {
-          var pl = playerArr[p];
-          if (isObj(pl) && str(pl.from)) showMap[str(pl.from)] = str(pl.show || pl.from);
-        }
+        playerArr.forEach(function (pl) {
+          if (isPlainObject(pl) && asText(pl.from)) showMap[asText(pl.from)] = asText(pl.show || pl.from);
+        });
       }
-      var froms = [], urls = [];
-      if (isObj(doc.videolist)) {
-        var vKeys = Object.keys(doc.videolist);
-        for (var k = 0; k < vKeys.length; k++) {
-          var fk = vKeys[k];
+      var froms = [];
+      var urls = [];
+      if (isPlainObject(doc.videolist)) {
+        Object.keys(doc.videolist).forEach(function (fk) {
           var epsArr = doc.videolist[fk];
-          if (!Array.isArray(epsArr) || !epsArr.length) continue;
+          if (!Array.isArray(epsArr) || !epsArr.length) return;
           var eps = [];
-          for (var e = 0; e < epsArr.length; e++) {
-            var ep = epsArr[e];
-            if (isObj(ep) && str(ep.url)) {
-              eps.push((str(ep.title) || ('第' + (e + 1) + '集')).replace(/[$#]/g, ' ') + '$' + str(ep.url));
+          epsArr.forEach(function (ep, idx) {
+            if (isPlainObject(ep) && asText(ep.url)) {
+              eps.push((asText(ep.title) || ('第' + (idx + 1) + '集')).replace(/[$#]/g, ' ') + '$' + asText(ep.url));
             }
-          }
+          });
           if (eps.length) {
             froms.push(showMap[fk] || fk);
             urls.push(eps.join('#'));
           }
-        }
+        });
       }
       function joinField(val) {
-        if (Array.isArray(val)) return val.map(str).filter(Boolean).join(',');
-        return str(val);
+        return Array.isArray(val) ? val.map(asText).filter(Boolean).join(',') : asText(val);
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(doc.title),
-          vod_pic: safePic(doc.img_url),
+          vod_id: asText(vid),
+          vod_name: asText(doc.title),
+          vod_pic: sanitizePoster(doc.img_url),
           type_name: joinField(doc.type),
-          vod_year: str(doc.pubtime),
+          vod_year: asText(doc.pubtime),
           vod_area: joinField(doc.area),
-          vod_remarks: str(doc.trunk),
+          vod_remarks: asText(doc.trunk),
           vod_actor: joinField(doc.actor),
           vod_director: joinField(doc.director),
-          vod_content: str(doc.intro),
+          vod_content: asText(doc.intro),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var s = str(id).trim();
-      if (!s) fail('drpy_media_unresolved');
-      var scheme = str(cfg.playScheme || 'http://');
-      var portPath = str(cfg.playPortPath || ':6001/Client/?url=');
-      var appVal = str(cfg.playApp || '10000');
-      for (var i = 0; i < jmPlayHosts.length; i++) {
-        var h = str(jmPlayHosts[i]).trim();
+      var raw = asText(id).trim();
+      if (!raw) abort('drpy_media_unresolved');
+      var scheme = asText(cfg.playScheme || 'http://');
+      var portPath = asText(cfg.playPortPath || ':6001/Client/?url=');
+      var appVal = asText(cfg.playApp || '10000');
+      for (var i = 0; i < playHosts.length; i++) {
+        var h = asText(playHosts[i]).trim();
         if (!h) continue;
-        var api = scheme + h + portPath + encodeURIComponent(s);
-        var body = 'app=' + encodeURIComponent(appVal) + '&key=' + encodeURIComponent(String(Date.now()));
-        var r = httpReqSoft(api, {
+        var res = requestSoft(scheme + h + portPath + encodeURIComponent(raw), {
           method: 'POST',
-          data: body,
-          headers: { 'User-Agent': jmUa, 'Content-Type': 'application/x-www-form-urlencoded' },
+          data: 'app=' + encodeURIComponent(appVal) + '&key=' + encodeURIComponent(String(Date.now())),
+          headers: { 'User-Agent': ua, 'Content-Type': 'application/x-www-form-urlencoded' },
           timeout: 6500
         });
-        if (r && r.ok && str(r.content)) {
+        if (res && res.ok && asText(res.content)) {
           try {
-            var decPlay = rc4HexDecrypt(r.content, str(cfg.rc4Key));
-            var pd = JSON.parse(decPlay);
-            var playUrl = str(pd && pd.url).trim();
+            var pd = JSON.parse(rc4DecodeHex(res.content, asText(cfg.rc4Key)));
+            var playUrl = asText(pd && pd.url).trim();
             if (/^https?:\/\//i.test(playUrl)) {
-              return { parse: 0, url: address(playUrl).url, header: jmHeaders };
+              return { parse: 0, url: resolveEndpoint(playUrl).url, header: headers };
             }
           } catch (_) {}
         }
       }
-      if (/^https?:\/\//i.test(s) && isDirectMedia(s)) {
-        return { parse: 0, url: address(s).url, header: jmHeaders };
+      if (/^https?:\/\//i.test(raw) && isDirectMedia(raw)) {
+        return { parse: 0, url: resolveEndpoint(raw).url, header: headers };
       }
-      fail('drpy_media_unresolved');
+      abort('drpy_media_unresolved');
     };
-    return;
   }
 
-  fail('drpy_source_unavailable');
+  var registry = {
+    'jpys-v1': installJpys,
+    'jpj-v1': installJpj,
+    'nmyswv-v1': installNmyswv,
+    'hmys-v1': installHmys,
+    'app99-v1': installApp99,
+    'appsx-v1': installAppSx,
+    'newcz-v1': installNewCz,
+    'libvio-v1': installLibvio,
+    'ygp-v1': installYgp,
+    'jumitv-v1': installJumiTv
+  };
+  var installer = registry[cfg.adapter];
+  if (!installer) abort('drpy_source_unavailable');
+  installer();
 }
 
 module.exports = function ftyVodRule(config) {
-  if (!config || !VOD_ADAPTERS.includes(config.adapter) || !/^https?:\/\//.test(config.origin)) {
+  if (!config || !SUPPORTED_VOD_ADAPTERS.includes(config.adapter) || !/^https?:\/\//.test(config.origin)) {
     throw Error('endpoint configuration required');
   }
-  return 'var cfg=' + JSON.stringify(config) + ';\nvar rule={title:' + JSON.stringify(config.adapter) + ',host:cfg.origin,homeUrl:"/",searchable:2,quickSearch:1,filterable:1,timeout:10000,预处理:"js:rule._install();",_install:' + installFtyVod.toString() + '};';
+  return 'var cfg=' + JSON.stringify(config) + ';\nvar rule={title:' + JSON.stringify(config.adapter) + ',host:cfg.origin,homeUrl:"/",searchable:2,quickSearch:1,filterable:1,timeout:10000,预处理:"js:rule._install();",_install:' + installVodRuntime.toString() + '};';
 };

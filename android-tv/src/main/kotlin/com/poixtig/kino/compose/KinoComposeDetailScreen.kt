@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -261,7 +262,7 @@ internal fun KinoComposeDetailScreen(
     }
     val backdropVeilAlpha by animateFloatAsState(
         targetValue = rawVeilAlpha,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS),
         label = "detailBackdropVeil",
     )
     val showStickyTitle by remember {
@@ -946,7 +947,7 @@ private fun CinemaEpisodeStillCard(
     var focused by remember { mutableStateOf(false) }
     val cardScale by animateFloatAsState(
         targetValue = if (focused) 1.035f else 1f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "epCardScale",
     )
     val borderColor by animateColorAsState(
@@ -955,12 +956,12 @@ private fun CinemaEpisodeStillCard(
             item.isCurrent -> KinoComposeTokens.StrokeSpecular
             else -> KinoComposeTokens.StrokeHairline
         },
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "epCardBorder",
     )
     val cardBg by animateColorAsState(
         targetValue = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow,
-        animationSpec = tween(durationMillis = 140),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "epCardBg",
     )
     val cardShape = RoundedCornerShape(12.dp)

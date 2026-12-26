@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -10,7 +10,6 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.os.Build
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -18,35 +17,35 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.util.Locale
 import com.poixtig.kino.core.KinoAppHost
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * One-time interactive Apple TV animated playback guide overlay. Highlights real toolbar buttons
- * with a gliding spring spotlight while running the vector remote/HUD demonstration inside a Liquid
- * Glass card. Triggers strictly once on first playback entry unless replayed from Settings.
+ * One-time interactive TV playback onboarding overlay.
+ * Highlights live player controls with a spring-animated spotlight cutout while running
+ * the vector remote walkthrough inside a neutral liquid-glass card.
  */
 internal class TvFirstPlayGuideOverlay(
-    private val a: KinoAppHost,
+    private val host: KinoAppHost,
     private val store: Store?,
     private val buttonLookup: ButtonLookup?,
-    private val onDismissed: Runnable?
-) : FrameLayout(a.asActivity()) {
+    private val onDismissed: Runnable?,
+) : FrameLayout(host.asActivity()) {
     interface Store {
         fun getBoolean(key: String, fallback: Boolean): Boolean
         fun putBoolean(key: String, value: Boolean)
     }
 
     class SharedPrefsStore(ctx: Context) : Store {
-        private val sp: SharedPreferences =
-            ctx.getSharedPreferences("kino_onboarding", Context.MODE_PRIVATE)
+        private val prefs: SharedPreferences =
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        override fun getBoolean(key: String, fallback: Boolean): Boolean {
-            return sp.getBoolean(key, fallback)
-        }
+        override fun getBoolean(key: String, fallback: Boolean): Boolean =
+            prefs.getBoolean(key, fallback)
 
         override fun putBoolean(key: String, value: Boolean) {
-            sp.edit().putBoolean(key, value).apply()
+            prefs.edit().putBoolean(key, value).apply()
         }
     }
 
@@ -54,37 +53,78 @@ internal class TvFirstPlayGuideOverlay(
         fun findToolbarButton(actionKey: String?): View?
     }
 
-    private val zh: Boolean
-    private val card: LinearLayout
-    private val eyebrowView: TextView
-    private val titleView: TextView
-    private val detailView: TextView
-    private val stageView: TvAppleGuideStageView
-    private val dotsRow: LinearLayout
-    private val prevBtn: TextView
-    private val nextBtn: TextView
-    private val doneBtn: TextView
+    private class SpotlightSprings {
+        val left = MotionSpring(0f, 22f, 0.5f)
+        val top = MotionSpring(0f, 22f, 0.5f)
+        val right = MotionSpring(0f, 22f, 0.5f)
+        val bottom = MotionSpring(0f, 22f, 0.5f)
 
-    private val spotL = MotionSpring(0f, 22f, 0.5f)
-    private val spotT = MotionSpring(0f, 22f, 0.5f)
-    private val spotR = MotionSpring(0f, 22f, 0.5f)
-    private val spotB = MotionSpring(0f, 22f, 0.5f)
-    private var spotPositioned = false
-    private var spotAnimator: MotionLoop.Step? = null
-    private val selfLoc = IntArray(2)
-    private val btnLoc = IntArray(2)
-    private val spotDrawRect = RectF()
-    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clearPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var backDownTracked = false
-    private var dismissed = false
+        fun snap(l: Float, t: Float, r: Float, b: Float) {
+            left.snap(l)
+            top.snap(t)
+            right.snap(r)
+            bottom.snap(b)
+        }
+
+        fun target(l: Float, t: Float, r: Float, b: Float) {
+            left.target(l)
+            top.target(t)
+            right.target(r)
+            bottom.target(b)
+        }
+
+        fun step(dtSec: Float): Boolean {
+            var active = left.step(dtSec)
+            active = active or top.step(dtSec)
+            active = active or right.step(dtSec)
+            active = active or bottom.step(dtSec)
+            return active
+        }
+
+        fun writeTo(out: RectF): Boolean {
+            if (right.value <= left.value || bottom.value <= top.value) return false
+            out.set(left.value, top.value, right.value, bottom.value)
+            return true
+        }
+    }
+
+    private val isChinese: Boolean =
+        Locale.getDefault().language?.lowercase(Locale.US)?.startsWith("zh") == true
+
+    private val cardContainer: LinearLayout
+    private val eyebrowLabel: TextView
+    private val titleLabel: TextView
+    private val detailLabel: TextView
+    private val stageView: TvAppleGuideStageView
+    private val indicatorDots: LinearLayout
+    private val prevButton: TextView
+    private val nextButton: TextView
+    private val finishButton: TextView
+
+    private val spotlight = SpotlightSprings()
+    private var spotlightReady: Boolean = false
+    private var spotlightStep: MotionLoop.Step? = null
+    private val overlayCoords = IntArray(2)
+    private val targetCoords = IntArray(2)
+    private val cutoutRect = RectF()
+
+    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SCRIM_COLOR }
+    private val punchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+    }
+    private val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = HALO_COLOR
+    }
+    private val focusRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = RING_COLOR
+    }
+
+    private var trackingBackDown: Boolean = false
+    private var dismissed: Boolean = false
 
     init {
-        val lang = Locale.getDefault().language
-        zh = lang != null && lang.lowercase(Locale.US).startsWith("zh")
-
         setWillNotDraw(false)
         tag = "tv-first-play-guide"
         isClickable = true
@@ -93,90 +133,100 @@ internal class TvFirstPlayGuideOverlay(
         UiCompat.setDefaultFocusHighlightEnabled(this, false)
         clipChildren = false
         clipToPadding = false
+        setLayerType(LAYER_TYPE_HARDWARE, null)
 
-        if (Build.VERSION.SDK_INT >= 11) {
-            setLayerType(LAYER_TYPE_HARDWARE, null)
-        }
-        scrimPaint.color = 0x9a05070c.toInt()
-        clearPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        haloPaint.style = Paint.Style.STROKE
-        haloPaint.color = 0x42f5f5f7
-        ringPaint.style = Paint.Style.STROKE
-        ringPaint.color = 0xf4ffffff.toInt()
-
-        card = LinearLayout(a.asActivity()).apply {
+        val act = host.asActivity()
+        cardContainer = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dpPx(24f), a.dpPx(18f), a.dpPx(24f), a.dpPx(18f))
-            background = TvGlassTier.createLiquidPanel(a, a.dpPx(24f).toFloat(), TvGlassTier.currentTier(a))
+            setPadding(host.dpPx(24f), host.dpPx(18f), host.dpPx(24f), host.dpPx(18f))
+            background = TvGlassTier.createLiquidPanel(
+                host,
+                host.dpPx(24f).toFloat(),
+                TvGlassTier.currentTier(host),
+            )
         }
-        UiCompat.setElevation(card, 0f)
+        UiCompat.setElevation(cardContainer, 0f)
 
-        val header = LinearLayout(a.asActivity()).apply {
+        val topRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        eyebrowView = hostText(a, "", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
+        eyebrowLabel = createLabel("", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
-        header.addView(eyebrowView, LinearLayout.LayoutParams(0, -2, 1f))
-        val hintPill =
-            hostText(a, 
-                if (zh) "◀ ▶ 切换 · OK 开始观影" else "◀ ▶ Step · OK Watch",
+        topRow.addView(eyebrowLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        topRow.addView(
+            createLabel(
+                if (isChinese) "◀ ▶ 切换 · OK 开始观影" else "◀ ▶ Step · OK Watch",
                 11.5f,
-                TvDesignTokens.TEXT_TERTIARY
-            )
-        header.addView(hintPill)
-        card.addView(header, LinearLayout.LayoutParams(-1, -2))
+                TvDesignTokens.TEXT_TERTIARY,
+            ),
+        )
+        cardContainer.addView(topRow, LinearLayout.LayoutParams(-1, -2))
 
-        titleView = hostText(a, "", 21f, TvDesignTokens.TEXT_PRIMARY).apply {
+        titleLabel = createLabel("", 21f, TvDesignTokens.TEXT_PRIMARY).apply {
             setTypeface(null, Typeface.BOLD)
         }
-        val titleLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(6f) }
-        card.addView(titleView, titleLp)
+        cardContainer.addView(
+            titleLabel,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = host.dpPx(6f) },
+        )
 
-        detailView = hostText(a, "", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
-            setLineSpacing(a.dpPx(3f).toFloat(), 1f)
+        detailLabel = createLabel("", 13.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+            setLineSpacing(host.dpPx(3f).toFloat(), 1f)
         }
-        val detailLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(4f) }
-        card.addView(detailView, detailLp)
+        cardContainer.addView(
+            detailLabel,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = host.dpPx(4f) },
+        )
 
-        stageView = TvAppleGuideStageView(a.asActivity(), zh).apply {
+        stageView = TvAppleGuideStageView(act, isChinese).apply {
             setMode(TvAppleGuideStageView.MODE_PLAYER_SHOWCASE)
-            setReducedMotion(a.isReducedMotion)
+            setReducedMotion(host.isReducedMotion)
             setAutoCycle(true)
-            setOnChapterChangedListener { info ->
-                syncChapterUi(info)
-                updateSpotlightTarget()
+            setOnChapterChangedListener { chapter ->
+                renderChapter(chapter)
+                retargetSpotlight()
             }
         }
-        val stageLp = LinearLayout.LayoutParams(-1, a.dpPx(196f)).apply { topMargin = a.dpPx(12f) }
-        card.addView(stageView, stageLp)
+        cardContainer.addView(
+            stageView,
+            LinearLayout.LayoutParams(-1, host.dpPx(196f)).apply { topMargin = host.dpPx(12f) },
+        )
 
-        val footer = LinearLayout(a.asActivity()).apply {
+        val bottomBar = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             clipChildren = false
             clipToPadding = false
         }
 
-        prevBtn = KinoFirstPlayGuideUiSupport.makeButton(a, if (zh) "‹ 上一项" else "‹ Prev", false).apply {
+        prevButton = KinoFirstPlayGuideUiSupport.makeButton(
+            host,
+            if (isChinese) "‹ 上一项" else "‹ Prev",
+            false,
+        ).apply {
             id = UiCompat.generateViewId()
             setOnClickListener {
                 stageView.setAutoCycle(false)
                 stageView.stepChapter(-1)
             }
         }
-        footer.addView(prevBtn)
+        bottomBar.addView(prevButton)
 
-        dotsRow = LinearLayout(a.asActivity()).apply {
+        indicatorDots = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        footer.addView(dotsRow, LinearLayout.LayoutParams(0, -2, 1f))
+        bottomBar.addView(indicatorDots, LinearLayout.LayoutParams(0, -2, 1f))
 
-        nextBtn = KinoFirstPlayGuideUiSupport.makeButton(a, if (zh) "下一项 ›" else "Next ›", false).apply {
+        nextButton = KinoFirstPlayGuideUiSupport.makeButton(
+            host,
+            if (isChinese) "下一项 ›" else "Next ›",
+            false,
+        ).apply {
             id = UiCompat.generateViewId()
             setOnClickListener {
                 stageView.setAutoCycle(false)
@@ -187,30 +237,42 @@ internal class TvFirstPlayGuideOverlay(
                 }
             }
         }
-        val nextLp = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = a.dpPx(10f) }
-        footer.addView(nextBtn, nextLp)
+        bottomBar.addView(
+            nextButton,
+            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = host.dpPx(10f) },
+        )
 
-        doneBtn = KinoFirstPlayGuideUiSupport.makeButton(a, if (zh) "开始观影" else "Start Watching", true).apply {
+        finishButton = KinoFirstPlayGuideUiSupport.makeButton(
+            host,
+            if (isChinese) "开始观影" else "Start Watching",
+            true,
+        ).apply {
             id = UiCompat.generateViewId()
             setOnClickListener { dismissAnimated() }
         }
-        footer.addView(doneBtn)
+        bottomBar.addView(finishButton)
 
-        prevBtn.nextFocusRightId = nextBtn.id
-        nextBtn.nextFocusLeftId = prevBtn.id
-        nextBtn.nextFocusRightId = doneBtn.id
-        doneBtn.nextFocusLeftId = nextBtn.id
+        prevButton.nextFocusRightId = nextButton.id
+        nextButton.nextFocusLeftId = prevButton.id
+        nextButton.nextFocusRightId = finishButton.id
+        finishButton.nextFocusLeftId = nextButton.id
 
-        val footLp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dpPx(14f) }
-        card.addView(footer, footLp)
+        cardContainer.addView(
+            bottomBar,
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = host.dpPx(14f) },
+        )
 
-        val cardW = Math.min(a.dpPx(680f), Math.max(a.dpPx(340f), Math.round(a.hostWindowWidth() * 0.68f)))
-        val cardLp = FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER).apply {
-            bottomMargin = a.dpPx(68f)
-        }
-        addView(card, cardLp)
+        val cardWidth =
+            (host.hostWindowWidth() * 0.68f).roundToInt()
+                .coerceIn(host.dpPx(340f), host.dpPx(680f))
+        addView(
+            cardContainer,
+            LayoutParams(cardWidth, -2, Gravity.CENTER).apply {
+                bottomMargin = host.dpPx(68f)
+            },
+        )
 
-        syncChapterUi(TvAppleGuideStageView.getPlayerChapter(0, zh))
+        renderChapter(TvAppleGuideStageView.getPlayerChapter(0, isChinese))
         markSeen(store)
     }
 
@@ -218,35 +280,35 @@ internal class TvFirstPlayGuideOverlay(
         dismissed = false
         markSeen(store)
         visibility = VISIBLE
-        if (a.isReducedMotion) {
+        if (host.isReducedMotion) {
             alpha = 1f
-            card.scaleX = 1f
-            card.scaleY = 1f
+            cardContainer.scaleX = 1f
+            cardContainer.scaleY = 1f
         } else {
             alpha = 0f
-            card.scaleX = 0.95f
-            card.scaleY = 0.95f
-            animate().alpha(1f).setDuration(200L).start()
-            card.animate()
+            cardContainer.scaleX = 0.95f
+            cardContainer.scaleY = 0.95f
+            animate().alpha(1f).setDuration(MotionTokens.DURATION_PANEL_ENTER_MS).start()
+            cardContainer.animate()
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(220L)
+                .setDuration(MotionTokens.DURATION_PANEL_ENTER_MS)
                 .setInterpolator(FocusMotion.tvSpringCurve())
                 .start()
         }
         post {
             if (!dismissed && isAttachedToWindow) {
-                updateSpotlightTarget()
-                doneBtn.requestFocus()
+                retargetSpotlight()
+                finishButton.requestFocus()
             }
         }
     }
 
     fun hideImmediate() {
         dismissed = true
-        stopSpotlightAnim()
+        stopSpotlightLoop()
         animate().cancel()
-        card.animate().cancel()
+        cardContainer.animate().cancel()
         visibility = GONE
     }
 
@@ -254,17 +316,14 @@ internal class TvFirstPlayGuideOverlay(
         if (dismissed) return
         dismissed = true
         markSeen(store)
-        stopSpotlightAnim()
-        if (a.isReducedMotion || !isAttachedToWindow) {
+        stopSpotlightLoop()
+        if (host.isReducedMotion || !isAttachedToWindow) {
             visibility = GONE
             onDismissed?.run()
             return
         }
-        UiCompat.startWithEndAction(
-            animate().alpha(0f).setDuration(180L),
-            this,
-            180L
-        ) {
+        val exitMs = MotionTokens.DURATION_PANEL_EXIT_MS
+        UiCompat.startWithEndAction(animate().alpha(0f).setDuration(exitMs), this, exitMs) {
             visibility = GONE
             onDismissed?.run()
         }
@@ -272,149 +331,147 @@ internal class TvFirstPlayGuideOverlay(
 
     override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
         if (event == null || dismissed) return super.dispatchKeyEvent(event)
-        val key = event.keyCode
-        if (key == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                if (event.repeatCount == 0) {
-                    event.startTracking()
-                    backDownTracked = true
-                }
-                return true
-            }
-            if (event.action == KeyEvent.ACTION_UP) {
-                val wasTracked = backDownTracked
-                backDownTracked = false
-                if (wasTracked && !event.isCanceled) {
-                    dismissAnimated()
-                }
-                return true
-            }
+        val keyCode = event.keyCode
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            return handleBackKey(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            if (key == KeyEvent.KEYCODE_DPAD_LEFT &&
-                !prevBtn.hasFocus() &&
-                !nextBtn.hasFocus() &&
-                !doneBtn.hasFocus()
-            ) {
-                stageView.setAutoCycle(false)
-                stageView.stepChapter(-1)
-                return true
-            }
-            if (key == KeyEvent.KEYCODE_DPAD_RIGHT &&
-                !prevBtn.hasFocus() &&
-                !nextBtn.hasFocus() &&
-                !doneBtn.hasFocus()
-            ) {
-                stageView.setAutoCycle(false)
-                stageView.stepChapter(1)
-                return true
-            }
-            if ((key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) &&
-                !prevBtn.hasFocus() &&
-                !nextBtn.hasFocus()
-            ) {
-                dismissAnimated()
-                return true
+            val footerFocused =
+                prevButton.hasFocus() || nextButton.hasFocus() || finishButton.hasFocus()
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (!footerFocused) {
+                    stageView.setAutoCycle(false)
+                    stageView.stepChapter(-1)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (!footerFocused) {
+                    stageView.setAutoCycle(false)
+                    stageView.stepChapter(1)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                -> if (!prevButton.hasFocus() && !nextButton.hasFocus()) {
+                    dismissAnimated()
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun onDetachedFromWindow() {
-        stopSpotlightAnim()
+        stopSpotlightLoop()
         animate().cancel()
-        card.animate().cancel()
+        cardContainer.animate().cancel()
         super.onDetachedFromWindow()
-    }
-
-    private fun syncChapterUi(info: TvAppleGuideStageView.ChapterInfo) {
-        KinoFirstPlayGuideUiSupport.syncChapterUi(
-            a,
-            zh,
-            info,
-            eyebrowView,
-            titleView,
-            detailView,
-            dotsRow,
-            nextBtn
-        )
-    }
-
-    private fun updateSpotlightTarget() {
-        val lookup = buttonLookup ?: return
-        if (!isAttachedToWindow) return
-        val info = TvAppleGuideStageView.getPlayerChapter(stageView.getChapter(), zh)
-        val btn = KinoFirstPlayGuideUiSupport.findSpotlightTarget(lookup, info.buttonKey) ?: return
-        getLocationInWindow(selfLoc)
-        btn.getLocationInWindow(btnLoc)
-        val pad = a.dpPx(5f).toFloat()
-        val l = btnLoc[0] - selfLoc[0] - pad
-        val t = btnLoc[1] - selfLoc[1] - pad
-        val r = l + btn.width + pad * 2f
-        val b = t + btn.height + pad * 2f
-
-        if (!spotPositioned || a.isReducedMotion) {
-            spotL.snap(l)
-            spotT.snap(t)
-            spotR.snap(r)
-            spotB.snap(b)
-            spotPositioned = true
-            invalidate()
-            return
-        }
-        spotL.target(l)
-        spotT.target(t)
-        spotR.target(r)
-        spotB.target(b)
-        if (spotAnimator == null) {
-            val step = MotionLoop.Step { sec ->
-                if (dismissed || !isAttachedToWindow) {
-                    spotAnimator = null
-                    return@Step false
-                }
-                var moving = spotL.step(sec)
-                moving = moving or spotT.step(sec)
-                moving = moving or spotR.step(sec)
-                moving = moving or spotB.step(sec)
-                invalidate()
-                if (!moving) spotAnimator = null
-                moving
-            }
-            spotAnimator = step
-            MotionLoop.add(step)
-        }
-    }
-
-    private fun stopSpotlightAnim() {
-        val anim = spotAnimator
-        if (anim != null) {
-            MotionLoop.remove(anim)
-            spotAnimator = null
-        }
     }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
-        if (spotPositioned && spotR.value > spotL.value && spotB.value > spotT.value) {
-            spotDrawRect.set(spotL.value, spotT.value, spotR.value, spotB.value)
-            val radius = Math.min(spotDrawRect.height() * 0.5f, a.dpPx(16f).toFloat())
-            canvas.drawRoundRect(spotDrawRect, radius, radius, clearPaint)
-            haloPaint.strokeWidth = a.dpPx(4f).toFloat()
-            canvas.drawRoundRect(spotDrawRect, radius, radius, haloPaint)
-            ringPaint.strokeWidth = a.dpPx(2f).toFloat()
-            canvas.drawRoundRect(spotDrawRect, radius, radius, ringPaint)
+        if (spotlightReady && spotlight.writeTo(cutoutRect)) {
+            val radius = minOf(cutoutRect.height() * 0.5f, host.dpPx(16f).toFloat())
+            canvas.drawRoundRect(cutoutRect, radius, radius, punchPaint)
+            outerGlowPaint.strokeWidth = host.dpPx(4f).toFloat()
+            canvas.drawRoundRect(cutoutRect, radius, radius, outerGlowPaint)
+            focusRingPaint.strokeWidth = host.dpPx(2f).toFloat()
+            canvas.drawRoundRect(cutoutRect, radius, radius, focusRingPaint)
         }
         super.onDraw(canvas)
     }
 
-    companion object {
-        const val KEY_TV_PLAY_GUIDE_SEEN = "tv_play_guide_seen_v1"
-
-        /** Returns `true` strictly once until Settings replays onboarding. */
-        @JvmStatic
-        fun shouldShowOnce(store: Store?): Boolean {
-            return store != null && !store.getBoolean(KEY_TV_PLAY_GUIDE_SEEN, false)
+    private fun handleBackKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.repeatCount == 0) {
+                event.startTracking()
+                trackingBackDown = true
+            }
+            return true
         }
+        if (event.action == KeyEvent.ACTION_UP) {
+            val tracked = trackingBackDown
+            trackingBackDown = false
+            if (tracked && !event.isCanceled) dismissAnimated()
+            return true
+        }
+        return false
+    }
+
+    private fun renderChapter(chapter: TvAppleGuideStageView.ChapterInfo) {
+        KinoFirstPlayGuideUiSupport.syncChapterUi(
+            host,
+            isChinese,
+            chapter,
+            eyebrowLabel,
+            titleLabel,
+            detailLabel,
+            indicatorDots,
+            nextButton,
+        )
+    }
+
+    private fun retargetSpotlight() {
+        val lookup = buttonLookup ?: return
+        if (!isAttachedToWindow) return
+        val chapter = TvAppleGuideStageView.getPlayerChapter(stageView.getChapter(), isChinese)
+        val targetView = KinoFirstPlayGuideUiSupport.findSpotlightTarget(lookup, chapter.buttonKey)
+            ?: return
+
+        getLocationInWindow(overlayCoords)
+        targetView.getLocationInWindow(targetCoords)
+        val pad = host.dpPx(5f).toFloat()
+        val l = targetCoords[0] - overlayCoords[0] - pad
+        val t = targetCoords[1] - overlayCoords[1] - pad
+        val r = l + targetView.width + pad * 2f
+        val b = t + targetView.height + pad * 2f
+
+        if (!spotlightReady || host.isReducedMotion) {
+            spotlight.snap(l, t, r, b)
+            spotlightReady = true
+            invalidate()
+            return
+        }
+        spotlight.target(l, t, r, b)
+        if (spotlightStep == null) {
+            val step = MotionLoop.Step { dt ->
+                if (dismissed || !isAttachedToWindow) {
+                    spotlightStep = null
+                    return@Step false
+                }
+                val stillMoving = spotlight.step(dt)
+                invalidate()
+                if (!stillMoving) spotlightStep = null
+                stillMoving
+            }
+            spotlightStep = step
+            MotionLoop.add(step)
+        }
+    }
+
+    private fun stopSpotlightLoop() {
+        spotlightStep?.let { MotionLoop.remove(it) }
+        spotlightStep = null
+    }
+
+    private fun createLabel(text: String?, sizeSp: Float, color: Int): TextView =
+        TextView(host.asActivity()).apply {
+            this.text = text
+            setTextColor(color)
+            textSize = sizeSp
+            fontFeatureSettings = "kern"
+        }
+
+    companion object {
+        const val KEY_TV_PLAY_GUIDE_SEEN: String = "tv_play_guide_seen_v1"
+
+        private const val PREFS_NAME: String = "kino_onboarding"
+        private const val SCRIM_COLOR: Int = 0x9A05070C.toInt()
+        private const val HALO_COLOR: Int = 0x42F5F5F7
+        private const val RING_COLOR: Int = 0xF4FFFFFF.toInt()
+
+        @JvmStatic
+        fun shouldShowOnce(store: Store?): Boolean =
+            store != null && !store.getBoolean(KEY_TV_PLAY_GUIDE_SEEN, false)
 
         @JvmStatic
         fun markSeen(store: Store?) {
@@ -426,12 +483,4 @@ internal class TvFirstPlayGuideOverlay(
             store?.putBoolean(KEY_TV_PLAY_GUIDE_SEEN, false)
         }
     }
-
-    private fun hostText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
-        TextView(host.asActivity()).apply {
-            text = s
-            setTextColor(color)
-            textSize = size
-            fontFeatureSettings = "kern"
-        }
 }

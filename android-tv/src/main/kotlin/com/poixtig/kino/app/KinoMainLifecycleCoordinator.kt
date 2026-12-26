@@ -12,12 +12,16 @@ import com.poixtig.kino.*
  * ephemeral state cleanup, playback suspension, and exit cloud-sync triggers.
  */
 internal object KinoMainLifecycleCoordinator {
+    private var lastSyncedActivityHash: Int = 0
+    private var lastPauseHistorySaveUptimeMs: Long = 0L
+
     @JvmStatic
     fun onStart(a: MainActivity) {
         MainActivity.activeActivity = a
         a.foreground = true
         a.playbackOutputState?.onForegroundChanged(true, SystemClock.elapsedRealtime())
         CspEngine.syncAllPluginActivities(a)
+        lastSyncedActivityHash = System.identityHashCode(a)
         if (!a.layoutReady) {
             a.scheduleDeferredTvBackgroundServices()
         }
@@ -44,9 +48,10 @@ internal object KinoMainLifecycleCoordinator {
         a.openStartupHomeIfResumed()
         PlaybackController.restoreStoppedPlayback(a)
         a.playbackOutputState?.onForegroundChanged(true, SystemClock.elapsedRealtime())
-        CspEngine.syncAllPluginActivities(a)
-        if (!a.layoutReady) {
-            a.scheduleDeferredTvBackgroundServices()
+        val actHash = System.identityHashCode(a)
+        if (lastSyncedActivityHash != actHash) {
+            CspEngine.syncAllPluginActivities(a)
+            lastSyncedActivityHash = actHash
         }
         if (a.layoutReady && !a.privateMode) {
             SourceController.runDailyAutoUpdateIfNeeded(a, false)
@@ -63,6 +68,7 @@ internal object KinoMainLifecycleCoordinator {
         a.markerHost?.abort()
         a.playerChrome?.cancelEpisodeHoldSwitch()
         a.savePlaybackHistory(true)
+        lastPauseHistorySaveUptimeMs = SystemClock.uptimeMillis()
     }
 
     @JvmStatic
@@ -97,7 +103,9 @@ internal object KinoMainLifecycleCoordinator {
         }
         LiveController.cancelLiveStep(a)
         a.clearLiveNumber()
-        a.savePlaybackHistory(true)
+        if (SystemClock.uptimeMillis() - lastPauseHistorySaveUptimeMs >= 1_500L) {
+            a.savePlaybackHistory(true)
+        }
         if (a.layoutReady && a.isFinishing && !a.privateMode && !a.switchingPrivacy) {
             CloudSyncDialog.pushOnExit(a)
         }

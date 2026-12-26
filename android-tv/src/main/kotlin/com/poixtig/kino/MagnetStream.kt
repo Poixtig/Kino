@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -43,13 +43,15 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A single, cancellable torrent playback session. HTTP never serves unverified pieces. */
+/**
+ * Cancellable BitTorrent/magnet sequential streaming session with a loopback HTTP Range server.
+ * Only verified torrent pieces are ever served to the player.
+ */
 class MagnetStream @Throws(IOException::class) constructor(
     @JvmField val listener: Listener,
     directory: File,
     @JvmField val main: Handler?,
 ) : Closeable {
-
     fun interface Selection {
         fun select(listIndex: Int)
     }
@@ -57,7 +59,6 @@ class MagnetStream @Throws(IOException::class) constructor(
     interface Listener {
         fun progress(message: String) {}
 
-        /** Override to show a file picker; selection indexes refer to this filtered video list. */
         fun files(files: List<MediaFile>, suggestedIndex: Int, selection: Selection) {
             selection.select(suggestedIndex)
         }
@@ -135,89 +136,19 @@ class MagnetStream @Throws(IOException::class) constructor(
         try {
             if (magnet == null ||
                 !magnet.regionMatches(0, "magnet:?", 0, 8, ignoreCase = true) ||
-                magnet.length > 32768
+                magnet.length > 32_768
             ) {
                 throw IOException("磁力地址格式不正确")
             }
             status("正在连接磁力网络，获取影片文件列表…")
-            val params = fixtureSettings ?: SessionParams()
-            params.setPosixDiskIO()
-            val settings = params.settings
-            settings.connectionsLimit(60)
-            settings.activeDownloads(1)
-            settings.activeSeeds(0)
-            settings.uploadRateLimit(128 * 1024)
-            settings.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
-            settings.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            // Bound metadata and peer bookkeeping on a television with little RAM.
-            settings.setInteger(
-                settings_pack.int_types.max_metadata_size.swigValue(),
-                8 * 1024 * 1024,
-            )
-            settings.setInteger(settings_pack.int_types.max_peerlist_size.swigValue(), 500)
-            params.settings = settings
+
+            val params = buildTvSessionParams(fixtureSettings)
             val sm = SessionManager(false)
             session = sm
-            sm.addListener(
-                object : AlertListener {
-                    override fun types(): IntArray =
-                        intArrayOf(
-                            AlertType.ADD_TORRENT.swig(),
-                            AlertType.METADATA_RECEIVED.swig(),
-                            AlertType.TORRENT_ERROR.swig(),
-                        )
-
-                    override fun alert(alert: Alert<*>) {
-                        try {
-                            if (closed.get()) return
-                            // Alert handles borrow storage from the native alert queue.
-                            // Reacquire an owned handle before keeping it past callback.
-                            when (alert) {
-                                is AddTorrentAlert -> {
-                                    if (alert.error().value() != 0) {
-                                        nativeFailure = alert.error().message()
-                                        added.countDown()
-                                        metadata.countDown()
-                                        return
-                                    }
-                                    val found = sm.find(alert.params().infoHashes.best)
-                                        ?: throw IOException("Native torrent handle is unavailable")
-                                    handle = found
-                                    found.unsetFlags(
-                                        TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.PAUSED),
-                                    )
-                                    found.resume()
-                                    added.countDown()
-                                }
-                                is MetadataReceivedAlert -> {
-                                    var h = handle
-                                    if (h == null) {
-                                        h = sm.find(alert.handle().infoHash())
-                                        handle = h
-                                    }
-                                    if (h != null) {
-                                        info = h.torrentFile()
-                                    }
-                                    metadata.countDown()
-                                }
-                                is TorrentErrorAlert -> {
-                                    nativeFailure = alert.error().message()
-                                    added.countDown()
-                                    metadata.countDown()
-                                }
-                            }
-                        } catch (error: Throwable) {
-                            AppLog.w("MagnetStream", "alert callback failed", error)
-                            nativeFailure = error.javaClass.simpleName
-                            added.countDown()
-                            metadata.countDown()
-                        }
-                    }
-                },
-            )
+            sm.addListener(createAlertListener(sm))
             sm.start(params)
             checkOpen()
-            // Metadata is exchanged while payload downloading remains disabled.
+
             sm.download(
                 magnet,
                 directory,
@@ -230,32 +161,30 @@ class MagnetStream @Throws(IOException::class) constructor(
             }
             checkNative()
             checkOpen()
+
             if (info == null) {
-                val h = handle
-                if (h != null) info = h.torrentFile()
+                handle?.let { info = it.torrentFile() }
             }
-            val currentInfo = info
-            if (currentInfo == null || !currentInfo.isValid) {
+            val torrentInfo = info
+            if (torrentInfo == null || !torrentInfo.isValid) {
                 throw IOException("磁力来源没有返回有效文件列表")
             }
-            val files = videoFiles(currentInfo)
-            if (files.isEmpty()) throw IOException("这个磁力任务中没有可播放的视频文件")
-            var largest = 0
-            for (i in 1 until files.size) {
-                if (files[i].size > files[largest].size) largest = i
-            }
-            val suggested = largest
-            val choices = Collections.unmodifiableList(files)
+
+            val mediaList = videoFiles(torrentInfo)
+            if (mediaList.isEmpty()) throw IOException("这个磁力任务中没有可播放的视频文件")
+            val suggestedIndex = mediaList.indices.maxByOrNull { mediaList[it].size } ?: 0
+            val immutableChoices = Collections.unmodifiableList(mediaList)
+
             status("请选择要播放的视频文件")
             dispatch(
                 Runnable {
                     listener.files(
-                        choices,
-                        suggested,
-                        Selection { index ->
-                            if (index < 0 || index >= choices.size || closed.get()) return@Selection
+                        immutableChoices,
+                        suggestedIndex,
+                        Selection { idx ->
+                            if (idx !in immutableChoices.indices || closed.get()) return@Selection
                             if (selection < 0) {
-                                selection = index
+                                selection = idx
                                 chosen.countDown()
                             }
                         },
@@ -264,99 +193,169 @@ class MagnetStream @Throws(IOException::class) constructor(
             )
             if (!chosen.await(5, TimeUnit.MINUTES)) throw IOException("尚未选择磁力中的视频文件")
             checkOpen()
-            val sel = choices[selection]
-            selected = sel
-            if (sel.size > maxOf(0L, directory.usableSpace - 64L * 1024 * 1024)) {
+
+            val chosenFile = immutableChoices[selection]
+            selected = chosenFile
+            if (chosenFile.size > maxOf(0L, directory.usableSpace - 64L * 1024 * 1024)) {
                 throw IOException("电视缓存空间不足以保存这个视频，请选择较小的文件")
             }
+
             selectPayload()
             startServer()
             status("正在缓冲磁力视频…")
-            val initialBytes = minOf(sel.size, 512L * 1024L)
-            var position = 0L
-            while (position < initialBytes) {
-                val piece = pieceAt(position)
+
+            val preloadLimit = minOf(chosenFile.size, 512L * 1024L)
+            var offset = 0L
+            while (offset < preloadLimit) {
+                val piece = pieceAt(offset)
                 awaitPiece(piece, PIECE_TIMEOUT_MS)
-                position =
-                    minOf(initialBytes, ((piece + 1).toLong() * pieceLength) - selectedOffset)
+                offset = minOf(preloadLimit, ((piece + 1).toLong() * pieceLength) - selectedOffset)
             }
             checkOpen()
             ready = true
+
             val srv = server ?: throw IOException("磁力本地播放服务未启动")
-            val url =
-                "http://127.0.0.1:${srv.localPort}/stream/$token/" +
-                    URLEncoder.encode(sel.name, "UTF-8").replace("+", "%20")
-            dispatch(Runnable { listener.ready(url, sel.mime, sel.name) })
+            val encodedName = URLEncoder.encode(chosenFile.name, "UTF-8").replace("+", "%20")
+            val streamUrl = "http://127.0.0.1:${srv.localPort}/stream/$token/$encodedName"
+            dispatch(Runnable { listener.ready(streamUrl, chosenFile.mime, chosenFile.name) })
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             if (!closed.get()) fail("磁力播放已取消")
-        } catch (error: Throwable) {
-            AppLog.w("MagnetStream", "magnet session failed", error)
+        } catch (err: Throwable) {
+            AppLog.w("MagnetStream", "magnet session failed", err)
             if (!closed.get()) {
                 fail(
-                    if (error is IOException) error.message
-                    else "磁力引擎无法启动：${error.javaClass.simpleName}",
+                    if (err is IOException) err.message
+                    else "磁力引擎无法启动：${err.javaClass.simpleName}",
                 )
             }
         }
     }
 
+    private fun buildTvSessionParams(base: SessionParams?): SessionParams {
+        val params = base ?: SessionParams()
+        params.setPosixDiskIO()
+        val cfg = params.settings
+        cfg.connectionsLimit(60)
+        cfg.activeDownloads(1)
+        cfg.activeSeeds(0)
+        cfg.uploadRateLimit(128 * 1024)
+        cfg.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
+        cfg.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
+        cfg.setInteger(settings_pack.int_types.max_metadata_size.swigValue(), 8 * 1024 * 1024)
+        cfg.setInteger(settings_pack.int_types.max_peerlist_size.swigValue(), 500)
+        params.settings = cfg
+        return params
+    }
+
+    private fun createAlertListener(sm: SessionManager): AlertListener =
+        object : AlertListener {
+            override fun types(): IntArray =
+                intArrayOf(
+                    AlertType.ADD_TORRENT.swig(),
+                    AlertType.METADATA_RECEIVED.swig(),
+                    AlertType.TORRENT_ERROR.swig(),
+                )
+
+            override fun alert(alert: Alert<*>) {
+                try {
+                    if (closed.get()) return
+                    when (alert) {
+                        is AddTorrentAlert -> {
+                            if (alert.error().value() != 0) {
+                                nativeFailure = alert.error().message()
+                                added.countDown()
+                                metadata.countDown()
+                                return
+                            }
+                            val owned = sm.find(alert.params().infoHashes.best)
+                                ?: throw IOException("Native torrent handle is unavailable")
+                            handle = owned
+                            owned.unsetFlags(TorrentFlags.AUTO_MANAGED.or_(TorrentFlags.PAUSED))
+                            owned.resume()
+                            added.countDown()
+                        }
+                        is MetadataReceivedAlert -> {
+                            var h = handle
+                            if (h == null) {
+                                h = sm.find(alert.handle().infoHash())
+                                handle = h
+                            }
+                            if (h != null) info = h.torrentFile()
+                            metadata.countDown()
+                        }
+                        is TorrentErrorAlert -> {
+                            nativeFailure = alert.error().message()
+                            added.countDown()
+                            metadata.countDown()
+                        }
+                    }
+                } catch (err: Throwable) {
+                    AppLog.w("MagnetStream", "alert callback failed", err)
+                    nativeFailure = err.javaClass.simpleName
+                    added.countDown()
+                    metadata.countDown()
+                }
+            }
+        }
+
     @Throws(IOException::class)
     fun videoFiles(torrent: TorrentInfo): List<MediaFile> {
         val storage = torrent.files()
-        val count = storage.numFiles()
-        if (count <= 0 || count > MAX_FILES) throw IOException("磁力文件数量超出播放器限制")
-        val media = ArrayList<MediaFile>()
-        for (i in 0 until count) {
-            val path = storage.filePath(i)
-            validateRelativePath(directory, path)
-            if (storage.fileAbsolutePath(i) ||
-                storage.fileFlags(i).and_(FileStorage.FLAG_SYMLINK).to_int() != 0
+        val total = storage.numFiles()
+        if (total <= 0 || total > MAX_FILES) throw IOException("磁力文件数量超出播放器限制")
+        val videos = ArrayList<MediaFile>()
+        for (idx in 0 until total) {
+            val relPath = storage.filePath(idx)
+            validateRelativePath(directory, relPath)
+            if (storage.fileAbsolutePath(idx) ||
+                storage.fileFlags(idx).and_(FileStorage.FLAG_SYMLINK).to_int() != 0
             ) {
                 throw IOException("磁力文件包含不支持的路径")
             }
-            if (storage.padFileAt(i) || storage.fileSize(i) <= 0) continue
-            if (videoName(path)) media.add(MediaFile(i, path, storage.fileSize(i)))
+            if (storage.padFileAt(idx) || storage.fileSize(idx) <= 0L) continue
+            if (videoName(relPath)) {
+                videos.add(MediaFile(idx, relPath, storage.fileSize(idx)))
+            }
         }
-        return media
+        return videos
     }
 
     @Throws(IOException::class)
     fun selectPayload() {
-        val currentInfo = info ?: throw IOException("磁力来源没有返回有效文件列表")
-        val sel = selected ?: throw IOException("尚未选择磁力中的视频文件")
+        val torrentInfo = info ?: throw IOException("磁力来源没有返回有效文件列表")
+        val chosenFile = selected ?: throw IOException("尚未选择磁力中的视频文件")
         val h = handle ?: throw IOException("磁力任务句柄不可用")
-        val files = currentInfo.files()
-        pieceLength = currentInfo.pieceLength()
+
+        val storage = torrentInfo.files()
+        pieceLength = torrentInfo.pieceLength()
         if (pieceLength <= 0 || pieceLength > 64 * 1024 * 1024) {
             throw IOException("磁力分片大小不受支持")
         }
-        selectedOffset = files.fileOffset(sel.torrentIndex)
-        val priorities = Priority.array(Priority.IGNORE, files.numFiles())
-        priorities[sel.torrentIndex] = Priority.NORMAL
+        selectedOffset = storage.fileOffset(chosenFile.torrentIndex)
+        val priorities = Priority.array(Priority.IGNORE, storage.numFiles())
+        priorities[chosenFile.torrentIndex] = Priority.NORMAL
         h.prioritizeFiles(priorities)
-        h.unsetFlags(
-            TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED).or_(TorrentFlags.PAUSED),
-        )
+        h.unsetFlags(TorrentFlags.UPLOAD_MODE.or_(TorrentFlags.AUTO_MANAGED).or_(TorrentFlags.PAUSED))
         h.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
         h.resume()
-        prioritize(pieceAt(0))
-        val last = pieceAt(sel.size - 1)
-        h.piecePriority(last, Priority.SEVEN)
-        h.setPieceDeadline(last, 1500)
+
+        prioritize(pieceAt(0L))
+        val tailPiece = pieceAt(chosenFile.size - 1L)
+        h.piecePriority(tailPiece, Priority.SEVEN)
+        h.setPieceDeadline(tailPiece, 1500)
     }
 
-    fun pieceAt(filePosition: Long): Int {
-        return ((selectedOffset + filePosition) / pieceLength).toInt()
-    }
+    fun pieceAt(filePosition: Long): Int =
+        ((selectedOffset + filePosition) / pieceLength).toInt()
 
     fun prioritize(first: Int) {
         val h = handle ?: return
-        val sel = selected ?: return
+        val chosenFile = selected ?: return
         if (info == null) return
-        val last = pieceAt(sel.size - 1)
-        val end = minOf(last, first + 12)
-        for (piece in first..end) {
+        val lastPiece = pieceAt(chosenFile.size - 1L)
+        val windowEnd = minOf(lastPiece, first + 12)
+        for (piece in first..windowEnd) {
             if (!h.havePiece(piece)) {
                 h.piecePriority(piece, Priority.SEVEN)
                 h.setPieceDeadline(piece, (piece - first) * 150)
@@ -366,13 +365,13 @@ class MagnetStream @Throws(IOException::class) constructor(
 
     @Throws(IOException::class, InterruptedException::class)
     fun awaitPiece(piece: Int, timeout: Long) {
-        val until = (System.nanoTime() / 1_000_000L) + timeout
+        val deadlineMs = (System.nanoTime() / 1_000_000L) + timeout
         prioritize(piece)
         while (!closed.get()) {
             checkNative()
             val h = handle
             if (h != null && h.isValid && h.havePiece(piece)) return
-            if ((System.nanoTime() / 1_000_000L) >= until) {
+            if ((System.nanoTime() / 1_000_000L) >= deadlineMs) {
                 throw IOException("视频分片缓冲超时，暂时没有可用的分享者")
             }
             Thread.sleep(80)
@@ -387,58 +386,58 @@ class MagnetStream @Throws(IOException::class) constructor(
 
     @Throws(IOException::class)
     fun checkNative() {
-        val failure = nativeFailure
-        if (failure != null) throw IOException("磁力任务错误：$failure")
+        val err = nativeFailure
+        if (err != null) throw IOException("磁力任务错误：$err")
     }
 
     @Throws(IOException::class)
     fun startServer() {
-        val srv = ServerSocket()
-        srv.reuseAddress = true
-        srv.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+        val srv = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+        }
         server = srv
-        val accept =
-            daemon("torrent-http-accept").newThread {
-                while (!closed.get()) {
+        daemon("torrent-http-accept").newThread {
+            while (!closed.get()) {
+                try {
+                    val clientSocket = srv.accept()
+                    sockets.add(clientSocket)
                     try {
-                        val socket = srv.accept()
-                        sockets.add(socket)
-                        try {
-                            clients.execute { serve(socket) }
-                        } catch (_: RejectedExecutionException) {
-                            sockets.remove(socket)
-                            socket.close()
-                        }
-                    } catch (_: IOException) {
-                        if (!closed.get()) fail("磁力本地播放服务已中断")
+                        clients.execute { serve(clientSocket) }
+                    } catch (_: RejectedExecutionException) {
+                        sockets.remove(clientSocket)
+                        clientSocket.close()
                     }
+                } catch (_: IOException) {
+                    if (!closed.get()) fail("磁力本地播放服务已中断")
                 }
             }
-        accept.start()
+        }.start()
     }
 
     fun serve(socket: Socket) {
-        var headersSent = false
+        var sentHeaders = false
         try {
-            socket.soTimeout = 15000
+            socket.soTimeout = 15_000
             val input = socket.getInputStream()
             val output = socket.getOutputStream()
-            val request = readLine(input, 4096)
-            val fields = request.split(' ')
-            if (fields.size != 3 || (fields[0] != "GET" && fields[0] != "HEAD")) {
+            val reqLine = readLine(input, 4096)
+            val tokens = reqLine.split(' ')
+            if (tokens.size != 3 || (tokens[0] != "GET" && tokens[0] != "HEAD")) {
                 reply(output, 405, "Method Not Allowed", "")
                 return
             }
-            if (!fields[1].startsWith("/stream/$token/")) {
+            if (!tokens[1].startsWith("/stream/$token/")) {
                 reply(output, 404, "Not Found", "")
                 return
             }
+
             val headers = HashMap<String, String>()
-            var bytes = 0
+            var headerBytes = 0
             while (true) {
                 val line = readLine(input, 8192)
-                bytes += line.length
-                if (bytes > 32768) throw IOException("HTTP headers exceed limit")
+                headerBytes += line.length
+                if (headerBytes > 32_768) throw IOException("HTTP headers exceed limit")
                 if (line.isEmpty()) break
                 val colon = line.indexOf(':')
                 if (colon > 0) {
@@ -446,71 +445,73 @@ class MagnetStream @Throws(IOException::class) constructor(
                         line.substring(colon + 1).trim()
                 }
             }
-            val sel = selected
-            if (sel == null) {
+
+            val chosenFile = selected
+            if (chosenFile == null) {
                 reply(output, 503, "Service Unavailable", "")
                 return
             }
-            val range = parseRange(headers["range"], sel.size)
+            val range = parseRange(headers["range"], chosenFile.size)
             if (range == null) {
                 reply(
                     output,
                     416,
                     "Range Not Satisfiable",
-                    "Content-Range: bytes */${sel.size}\r\n",
+                    "Content-Range: bytes */${chosenFile.size}\r\n",
                 )
                 return
             }
+
             val start = range[0]
             val end = range[1]
-            val partial = headers.containsKey("range")
-            // Wait before emitting headers so an unavailable first piece produces
-            // a truthful retryable HTTP error rather than a fake empty video.
-            if (fields[0] == "GET") awaitPiece(pieceAt(start), PIECE_TIMEOUT_MS)
-            val head =
-                "HTTP/1.1 " +
-                    (if (partial) "206 Partial Content" else "200 OK") +
-                    "\r\nConnection: close\r\nAccept-Ranges: bytes\r\nContent-Type: " +
-                    sel.mime +
-                    "\r\nContent-Length: " +
-                    (end - start + 1) +
-                    "\r\nCache-Control: no-store\r\n" +
-                    (if (partial) "Content-Range: bytes $start-$end/${sel.size}\r\n" else "") +
-                    "\r\n"
-            output.write(head.toByteArray(StandardCharsets.US_ASCII))
-            headersSent = true
-            if (fields[0] == "HEAD") {
+            val isPartial = headers.containsKey("range")
+            if (tokens[0] == "GET") {
+                awaitPiece(pieceAt(start), PIECE_TIMEOUT_MS)
+            }
+
+            val responseHead = buildString {
+                append("HTTP/1.1 ")
+                append(if (isPartial) "206 Partial Content" else "200 OK")
+                append("\r\nConnection: close\r\nAccept-Ranges: bytes\r\n")
+                append("Content-Type: ").append(chosenFile.mime).append("\r\n")
+                append("Content-Length: ").append(end - start + 1L).append("\r\n")
+                append("Cache-Control: no-store\r\n")
+                if (isPartial) {
+                    append("Content-Range: bytes ").append(start).append('-').append(end)
+                        .append('/').append(chosenFile.size).append("\r\n")
+                }
+                append("\r\n")
+            }
+            output.write(responseHead.toByteArray(StandardCharsets.US_ASCII))
+            sentHeaders = true
+            if (tokens[0] == "HEAD") {
                 output.flush()
                 return
             }
-            val file = validateRelativePath(directory, sel.name)
+
+            val mediaFile = validateRelativePath(directory, chosenFile.name)
             val buffer = ByteArray(READ_BUFFER)
-            RandomAccessFile(file, "r").use { media ->
-                var position = start
-                while (position <= end && !closed.get()) {
-                    val piece = pieceAt(position)
+            RandomAccessFile(mediaFile, "r").use { raf ->
+                var cursor = start
+                while (cursor <= end && !closed.get()) {
+                    val piece = pieceAt(cursor)
                     awaitPiece(piece, PIECE_TIMEOUT_MS)
-                    val verifiedEnd =
-                        minOf(end, ((piece + 1).toLong() * pieceLength) - selectedOffset - 1)
-                    while (position <= verifiedEnd) {
-                        val count = minOf(buffer.size.toLong(), verifiedEnd - position + 1).toInt()
-                        media.seek(position)
-                        media.readFully(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                        position += count
+                    val verifiedLimit =
+                        minOf(end, ((piece + 1).toLong() * pieceLength) - selectedOffset - 1L)
+                    while (cursor <= verifiedLimit) {
+                        val toRead = minOf(buffer.size.toLong(), verifiedLimit - cursor + 1L).toInt()
+                        raf.seek(cursor)
+                        raf.readFully(buffer, 0, toRead)
+                        output.write(buffer, 0, toRead)
+                        cursor += toRead
                     }
                 }
             }
             output.flush()
         } catch (_: Exception) {
-            if (!headersSent) {
+            if (!sentHeaders) {
                 try {
-                    reply(
-                        socket.getOutputStream(),
-                        503,
-                        "Service Unavailable",
-                        "Retry-After: 2\r\n",
-                    )
+                    reply(socket.getOutputStream(), 503, "Service Unavailable", "Retry-After: 2\r\n")
                 } catch (_: Exception) {
                 }
             }
@@ -525,8 +526,8 @@ class MagnetStream @Throws(IOException::class) constructor(
 
     fun fail(message: String?) {
         if (!errorSent.compareAndSet(false, true) || closed.get()) return
-        val value = message ?: "磁力播放失败"
-        if (main == null) listener.error(value) else main.post { listener.error(value) }
+        val reason = message ?: "磁力播放失败"
+        if (main == null) listener.error(reason) else main.post { listener.error(reason) }
         close()
     }
 
@@ -535,42 +536,34 @@ class MagnetStream @Throws(IOException::class) constructor(
         added.countDown()
         metadata.countDown()
         chosen.countDown()
-        val listenerSocket = server
-        if (listenerSocket != null) {
-            try {
-                listenerSocket.close()
-            } catch (_: IOException) {
-            }
+        try {
+            server?.close()
+        } catch (_: IOException) {
         }
-        for (socket in sockets) {
+        for (clientSocket in sockets) {
             try {
-                socket.close()
+                clientSocket.close()
             } catch (_: IOException) {
             }
         }
         sockets.clear()
         clients.close()
         control.close()
-        val cleanup =
-            daemon("torrent-cleanup").newThread {
-                val running = session
-                if (running != null) {
-                    try {
-                        running.stop()
-                    } catch (_: Throwable) {
-                    }
-                }
-                try {
-                    deleteOwned(directory, directory.canonicalPath + File.separator)
-                } catch (_: IOException) {
-                }
+        daemon("torrent-cleanup").newThread {
+            try {
+                session?.stop()
+            } catch (_: Throwable) {
             }
-        cleanup.start()
+            try {
+                deleteOwned(directory, directory.canonicalPath + File.separator)
+            } catch (_: IOException) {
+            }
+        }.start()
     }
 
     companion object {
-        @JvmField val METADATA_TIMEOUT_MS: Long = 180000L
-        @JvmField val PIECE_TIMEOUT_MS: Long = 45000L
+        @JvmField val METADATA_TIMEOUT_MS: Long = 180_000L
+        @JvmField val PIECE_TIMEOUT_MS: Long = 45_000L
         @JvmField val MAX_FILES: Int = 2000
         @JvmField val READ_BUFFER: Int = 64 * 1024
 
@@ -590,9 +583,7 @@ class MagnetStream @Throws(IOException::class) constructor(
 
         @JvmStatic
         fun daemon(name: String): ThreadFactory =
-            ThreadFactory { task ->
-                Thread(task, name).apply { isDaemon = true }
-            }
+            ThreadFactory { task -> Thread(task, name).apply { isDaemon = true } }
 
         @JvmStatic
         @Throws(IOException::class)

@@ -104,6 +104,8 @@ class MpvPlayer private constructor(
     @Volatile private var eofReached = false
     @Volatile private var width = 0
     @Volatile private var height = 0
+    private var lastNotifiedWidth = 0
+    private var lastNotifiedHeight = 0
     @Volatile private var positionSec = 0.0
     @Volatile private var durationSec = 0.0
     @Volatile private var demuxerCacheTimeSec = 0.0
@@ -130,6 +132,9 @@ class MpvPlayer private constructor(
     @Volatile private var lastEndFileError = 0
     @Volatile private var pausedForCache = false
     @Volatile private var cacheBufferingState = -1
+    private val bufferingNotifyLock = Any()
+    private var lastNotifiedBuffering: Boolean? = null
+    private var lastNotifiedBufferingPct = Int.MIN_VALUE
     @Volatile private var cacheSpeedBytesPerSec = -1L
     @Volatile private var mpvActiveIsoMountedUrl: String? = null
     @Volatile private var mpvPrepareStarted = 0L
@@ -373,6 +378,17 @@ class MpvPlayer private constructor(
 
     override fun notifyBufferingChanged(buffering: Boolean, percent: Int) {
         if (mpvReleased) return
+        val shouldNotify =
+            synchronized(bufferingNotifyLock) {
+                if (lastNotifiedBuffering == buffering && lastNotifiedBufferingPct == percent) {
+                    false
+                } else {
+                    lastNotifiedBuffering = buffering
+                    lastNotifiedBufferingPct = percent
+                    true
+                }
+            }
+        if (!shouldNotify) return
         super.notifyBufferingChanged(buffering, percent)
     }
 
@@ -555,7 +571,9 @@ class MpvPlayer private constructor(
         val h = height
         if (w <= 0 || h <= 0) return
         mpvMain.post {
-            if (!mpvReleased) {
+            if (!mpvReleased && (w != lastNotifiedWidth || h != lastNotifiedHeight)) {
+                lastNotifiedWidth = w
+                lastNotifiedHeight = h
                 mpvSizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
             }
         }
@@ -601,7 +619,11 @@ class MpvPlayer private constructor(
         if (w != null && w > 0 && h != null && h > 0) {
             width = w
             height = h
-            mpvSizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
+            if (w != lastNotifiedWidth || h != lastNotifiedHeight) {
+                lastNotifiedWidth = w
+                lastNotifiedHeight = h
+                mpvSizeListener?.onVideoSizeChanged(this@MpvPlayer, w, h)
+            }
         }
     }
 
@@ -839,6 +861,8 @@ class MpvPlayer private constructor(
     override fun setOnVideoSizeChangedListener(listener: OnVideoSizeChangedListener?) {
         onMain {
             mpvSizeListener = listener
+            lastNotifiedWidth = 0
+            lastNotifiedHeight = 0
             null
         }
     }
@@ -913,6 +937,12 @@ class MpvPlayer private constructor(
             val engine = mpv ?: throw IllegalStateException("MPV player released")
             val sourceUri = mediaUri ?: throw IllegalStateException("No media item")
             prepared = false
+            lastNotifiedWidth = 0
+            lastNotifiedHeight = 0
+            synchronized(bufferingNotifyLock) {
+                lastNotifiedBuffering = null
+                lastNotifiedBufferingPct = Int.MIN_VALUE
+            }
             resetSeekClockState()
             mpvSeeking = false
             mpvPendingSeekGen = 0L

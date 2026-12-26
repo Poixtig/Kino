@@ -36,6 +36,31 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private var lastSyncMs: Long = 0L
     private var pendingSync: Runnable? = null
     private var trendingJob: kotlinx.coroutines.Job? = null
+    private var batchDepth: Int = 0
+    private var batchSyncRequested: Boolean = false
+    private var batchSyncImmediate: Boolean = false
+
+    fun <T> runBatchedSync(block: () -> T): T {
+        batchDepth++
+        try {
+            return block()
+        } finally {
+            batchDepth--
+            if (batchDepth == 0 && batchSyncRequested) {
+                val immediate = batchSyncImmediate
+                batchSyncRequested = false
+                batchSyncImmediate = false
+                if (immediate) {
+                    val ui = host.a.ui
+                    pendingSync?.let { ui?.removeCallbacks(it) }
+                    pendingSync = null
+                    sync()
+                } else {
+                    requestSync(immediate = false)
+                }
+            }
+        }
+    }
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -53,34 +78,44 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         val actions = KinoComposeSearchActions(
             onInputKey = { key ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                kb.input(key.lowercase())
-                host.changed(true)
-                sync()
-            },
-            onSetQueryText = { text ->
-                val kb = host.keyboard ?: return@KinoComposeSearchActions
-                if (kb.query() != text) {
-                    kb.set(text)
+                runBatchedSync {
+                    kb.input(key.lowercase())
                     host.changed(true)
                     sync()
                 }
             },
+            onSetQueryText = { text ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                if (kb.query() != text) {
+                    runBatchedSync {
+                        kb.set(text)
+                        host.changed(true)
+                        sync()
+                    }
+                }
+            },
             onBackspace = {
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                kb.backspace()
-                host.changed(true)
-                sync()
+                runBatchedSync {
+                    kb.backspace()
+                    host.changed(true)
+                    sync()
+                }
             },
             onClear = {
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                kb.clear()
-                host.changed(true)
-                sync()
+                runBatchedSync {
+                    kb.clear()
+                    host.changed(true)
+                    sync()
+                }
             },
             onSubmit = {
-                historyDirty = true
-                host.submit(true)
-                sync()
+                runBatchedSync {
+                    historyDirty = true
+                    host.submit(true)
+                    sync()
+                }
             },
             onOpenQr = {
                 host.showQrDialog(false)
@@ -98,27 +133,35 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 }
             },
             onToggleExactMatch = {
-                host.setExactMatchMode(!host.exactMatchMode)
-                sync()
+                runBatchedSync {
+                    host.setExactMatchMode(!host.exactMatchMode)
+                    sync()
+                }
             },
             onPickCandidate = { candidate ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                kb.select(candidate)
-                host.changed(true)
-                sync()
+                runBatchedSync {
+                    kb.select(candidate)
+                    host.changed(true)
+                    sync()
+                }
             },
             onPickQueryAndSearch = { query ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
-                host.pendingSearch?.let { host.a.ui?.removeCallbacks(it) }
-                host.pendingSearch = null
-                kb.set(query)
-                historyDirty = true
-                host.submit(true)
-                sync()
+                runBatchedSync {
+                    host.pendingSearch?.let { host.a.ui?.removeCallbacks(it) }
+                    host.pendingSearch = null
+                    kb.set(query)
+                    historyDirty = true
+                    host.submit(true)
+                    sync()
+                }
             },
             onSelectFilter = { key ->
-                host.selectFilter(key)
-                sync()
+                runBatchedSync {
+                    host.selectFilter(key)
+                    sync()
+                }
             },
             onOpenResult = { site, video ->
                 TvEpisodeFirstPaint.fromClick {
@@ -134,8 +177,10 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                 sync()
             },
             onRetryFailed = {
-                host.retrySelected()
-                sync()
+                runBatchedSync {
+                    host.retrySelected()
+                    sync()
+                }
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
@@ -176,6 +221,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     }
 
     fun requestSync(immediate: Boolean = false) {
+        if (batchDepth > 0) {
+            batchSyncRequested = true
+            if (immediate) batchSyncImmediate = true
+            return
+        }
         val ui = host.a.ui ?: return
         if (immediate) {
             pendingSync?.let { ui.removeCallbacks(it) }
@@ -228,6 +278,11 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     }
 
     fun sync() {
+        if (batchDepth > 0) {
+            batchSyncRequested = true
+            batchSyncImmediate = true
+            return
+        }
         val a = host.a
         if (composeView == null) return
         lastSyncMs = SystemClock.uptimeMillis()

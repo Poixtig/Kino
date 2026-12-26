@@ -92,7 +92,8 @@ internal object TvCommunitySkipClient {
     private const val RACE_BUDGET_MS = 4200L
     private const val MAX_SKIP_BODY_BYTES = 512 * 1024
 
-    private val SKIP_POOL: ExecutorService = KinoExecutors.newBoundedPool("kino-skip-race", 4, 30L)
+    private val SKIP_POOL: ExecutorService
+        get() = KinoExecutors.racePool()
     @Volatile private var skipHttpClient: OkHttpClient? = null
 
     private fun isAllDigits(s: String): Boolean = s.isNotEmpty() && s.all { it in '0'..'9' }

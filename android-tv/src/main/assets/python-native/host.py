@@ -506,10 +506,10 @@ class NativePythonSource:
             self._patches.append((module, key, getattr(module, key)))
             setattr(module, key, value)
         base = types.ModuleType("base")
-        base.__path__ = ["marco://python-native/base"]
+        base.__path__ = ["kino://python-native/base"]
         base.__package__ = "base"
         spider = types.ModuleType("base.spider")
-        spider.__file__ = "marco://python-native/base/spider.py"
+        spider.__file__ = "kino://python-native/base/spider.py"
         spider.__package__ = "base"
         spider._HOST = self
         code = (Path(__file__).parent / "base" / "spider.py").read_bytes()

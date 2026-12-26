@@ -11,7 +11,6 @@ import com.poixtig.kino.media.KinoPlaybackStageTracker
 import com.poixtig.kino.media.KinoTransportMode
 import com.poixtig.kino.media.NetdiskRangeReadAhead
 import okhttp3.Call
-import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
@@ -340,7 +339,7 @@ class MediaDiskCache(
         val tok = ProxyAddress.token
         val sb = StringBuilder(ProxyAddress.base()).append("/kcache/").append(sid)
         if (!tok.isNullOrEmpty()) {
-            sb.append("?_mm_token=").append(tok)
+            sb.append("?_kino_token=").append(tok)
         }
         return sb.toString()
     }
@@ -1318,12 +1317,9 @@ class MediaDiskCache(
             sharedCloudParallelClient?.let { return it }
             synchronized(MediaDiskCache::class.java) {
                 if (sharedCloudParallelClient == null) {
-                    val disp = MoviePlayer.createSafeDispatcher("kino-cloud-ok", 32, 16)
                     sharedCloudParallelClient = MoviePlayer.mediaHttpClient()
                         .newBuilder()
                         .protocols(Collections.singletonList(Protocol.HTTP_1_1))
-                        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-                        .dispatcher(disp)
                         .build()
                 }
                 return sharedCloudParallelClient!!

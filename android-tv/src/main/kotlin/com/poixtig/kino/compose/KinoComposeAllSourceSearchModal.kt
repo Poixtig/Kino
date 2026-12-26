@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
@@ -494,7 +495,7 @@ private fun AllSourceResultCard(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_REDUCED_HUD_FADE_MS, easing = FastOutSlowInEasing),
         label = "allSourceCardScale",
     )
     Row(

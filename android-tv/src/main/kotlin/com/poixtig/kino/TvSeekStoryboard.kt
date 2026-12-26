@@ -1,18 +1,23 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.core.KinoHttpClient
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import com.poixtig.kino.core.KinoHttpClient
-import okhttp3.Call
-import okhttp3.Request
 import java.net.URI
+import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.regex.Pattern
+import okhttp3.Call
+import okhttp3.Request
+import okhttp3.Response
 
-/** The media source explicitly names this public, same-origin WebVTT image track. */
+/**
+ * Same-origin WebVTT thumbnail storyboard index and sprite-sheet downloader for
+ * TV seek-bar scrubbing previews. Retains only compressed sprite bytes in memory.
+ */
 internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
     internal class Cue(
         @JvmField val start: Int,
@@ -26,16 +31,14 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
 
     internal class HttpFailure(@JvmField val status: Int) : IOException("Preview unavailable")
 
-    private var cues: List<Cue>? = null
+    private var parsedCues: List<Cue>? = null
+    private var cachedSheetUri: URI? = null
+    private var cachedSheetBytes: ByteArray? = null
 
-    // Single worker only. Cache compressed bytes instead of retaining a full-size sprite bitmap.
-    private var sheetUri: URI? = null
-    private var lastSheet: ByteArray? = null
-
-    fun ready(): Boolean = cues != null
+    fun ready(): Boolean = parsedCues != null
 
     fun install(result: List<Cue>?) {
-        cues = result
+        parsedCues = result
     }
 
     @Throws(IOException::class)
@@ -43,59 +46,65 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
         parse(index, String(download(index, MAX_INDEX, budget), StandardCharsets.UTF_8))
 
     fun find(timeMs: Int): Int {
-        val list = cues ?: return -1
-        var lo = 0
-        var hi = list.size - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val cue = list[mid]
+        val cues = parsedCues ?: return -1
+        var low = 0
+        var high = cues.size - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val entry = cues[mid]
             when {
-                timeMs < cue.start -> hi = mid - 1
-                timeMs >= cue.end -> lo = mid + 1
+                timeMs < entry.start -> high = mid - 1
+                timeMs >= entry.end -> low = mid + 1
                 else -> return mid
             }
         }
         return -1
     }
 
-    fun cue(index: Int): Cue = cues!![index]
+    fun cue(index: Int): Cue = parsedCues!![index]
 
     @Throws(IOException::class)
     fun sheet(cue: Cue, budget: TvPreviewRangeFile.Budget): ByteArray {
-        val cached = lastSheet
-        if (cue.image != sheetUri || cached == null) {
-            val bytes = download(cue.image, MAX_SHEET, budget)
-            lastSheet = bytes
-            sheetUri = cue.image
-            return bytes
+        val cached = cachedSheetBytes
+        if (cue.image == cachedSheetUri && cached != null) {
+            return cached
         }
-        return cached
+        val fetched = download(cue.image, MAX_SHEET, budget)
+        cachedSheetUri = cue.image
+        cachedSheetBytes = fetched
+        return fetched
     }
 
     companion object {
-        private val RX_TIME_SEP: Pattern = Pattern.compile("[:.]")
-        private val WEBVTT_HEADER_PAT: Pattern =
-            Pattern.compile("(?s)^WEBVTT(?:[ \\t][^\\n]*)?\\n.*")
-        private val VTT_BLOCK_SPLIT_PAT: Pattern = Pattern.compile("\\n[ \\t]*\\n+")
-        private val TIMING: Pattern =
-            Pattern.compile(
-                "((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})\\s+-->\\s+((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})(?:\\s+.*)?",
-            )
-        private val CROP: Pattern =
-            Pattern.compile("xywh=(?:pixel:)?([0-9]{1,5}),([0-9]{1,5}),([0-9]{1,5}),([0-9]{1,5})")
-        private val PREFIX_RANGE: Pattern =
-            Pattern.compile("bytes 0-([0-9]{1,18})/([0-9]{1,18})")
-
         const val MAX_INDEX: Int = 512 * 1024
         const val MAX_SHEET: Int = 1536 * 1024
 
+        private const val MAX_CUES = 8_192
+        private const val MAX_SPRITE_DIM = 8_192
+        private const val MAX_REDIRECTS = 4
+
+        private val TIMESTAMP_SPLIT = Pattern.compile("[:.]")
+        private val VTT_HEADER = Pattern.compile("(?s)^WEBVTT(?:[ \\t][^\\n]*)?\\n.*")
+        private val VTT_BLOCK_DELIM = Pattern.compile("\\n[ \\t]*\\n+")
+        private val CUE_TIMING = Pattern.compile(
+            "((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})\\s+-->\\s+((?:[0-9]{2,8}:)?[0-5][0-9]:[0-5][0-9]\\.[0-9]{3})(?:\\s+.*)?",
+        )
+        private val XYWH_FRAGMENT =
+            Pattern.compile("xywh=(?:pixel:)?([0-9]{1,5}),([0-9]{1,5}),([0-9]{1,5}),([0-9]{1,5})")
+        private val CONTENT_RANGE_PREFIX =
+            Pattern.compile("bytes 0-([0-9]{1,18})/([0-9]{1,18})")
+
+        private val FORWARDED_HEADERS = setOf(
+            "user-agent", "referer", "origin", "authorization", "cookie", "accept",
+        )
+
         @JvmStatic
         fun from(mediaUrl: String?, declared: String?): TvSeekStoryboard? {
-            if (mediaUrl == null || declared == null || declared.trim().isEmpty()) return null
+            if (mediaUrl == null || declared.isNullOrBlank()) return null
             return try {
-                val base = URI.create(mediaUrl)
-                val url = resolve(base, declared.trim())
-                if (url == null || url.fragment != null) null else TvSeekStoryboard(url)
+                val baseUri = URI.create(mediaUrl)
+                val targetUri = resolve(baseUri, declared.trim())
+                if (targetUri == null || targetUri.fragment != null) null else TvSeekStoryboard(targetUri)
             } catch (_: IllegalArgumentException) {
                 null
             }
@@ -103,102 +112,84 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
 
         @JvmStatic
         fun resolve(base: URI, value: String): URI? {
-            val url = base.resolve(value)
-            val scheme = url.scheme
-            if (!(scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) ||
+            val resolved = base.resolve(value)
+            val scheme = resolved.scheme ?: return null
+            val isHttp = "http".equals(scheme, ignoreCase = true) || "https".equals(scheme, ignoreCase = true)
+            if (!isHttp ||
                 !scheme.equals(base.scheme, ignoreCase = true) ||
-                url.host == null ||
+                resolved.host == null ||
                 base.host == null ||
-                !url.host.equals(base.host, ignoreCase = true) ||
-                port(url) != port(base) ||
+                !resolved.host.equals(base.host, ignoreCase = true) ||
+                effectivePort(resolved) != effectivePort(base) ||
                 base.userInfo != null ||
-                url.userInfo != null ||
-                url.rawQuery != null
+                resolved.userInfo != null ||
+                resolved.rawQuery != null
             ) {
                 return null
             }
-            return url
+            return resolved
         }
-
-        private fun port(uri: URI): Int =
-            if (uri.port >= 0) {
-                uri.port
-            } else if ("https".equals(uri.scheme, ignoreCase = true)) {
-                443
-            } else {
-                80
-            }
 
         @JvmStatic
         @Throws(IOException::class)
         fun parse(index: URI, doc: String): List<Cue> {
-            var text = doc.replace("\r\n", "\n").replace('\r', '\n')
-            if (text.startsWith("\uFEFF")) text = text.substring(1)
-            if (text.length > MAX_INDEX || !WEBVTT_HEADER_PAT.matcher(text).matches()) {
+            var normalized = doc.replace("\r\n", "\n").replace('\r', '\n')
+            if (normalized.startsWith("\uFEFF")) {
+                normalized = normalized.substring(1)
+            }
+            if (normalized.length > MAX_INDEX || !VTT_HEADER.matcher(normalized).matches()) {
                 throw IOException("Invalid image track")
             }
+
             val cues = ArrayList<Cue>()
-            for (block in VTT_BLOCK_SPLIT_PAT.split(text)) {
-                val lines = block.trim().split('\n')
+            for (rawBlock in VTT_BLOCK_DELIM.split(normalized)) {
+                val lines = rawBlock.trim().split('\n')
                 if (lines.size < 2 || lines[0].startsWith("NOTE") || lines[0].startsWith("WEBVTT")) {
                     continue
                 }
-                val row = if (lines[0].contains("-->")) 0 else 1
-                if (lines.size != row + 2) continue
-                val match = TIMING.matcher(lines[row].trim())
-                if (!match.matches()) continue
+                val timingRow = if (lines[0].contains("-->")) 0 else 1
+                if (lines.size != timingRow + 2) continue
+
+                val matcher = CUE_TIMING.matcher(lines[timingRow].trim())
+                if (!matcher.matches()) continue
+
                 try {
-                    val startGroup = match.group(1) ?: continue
-                    val endGroup = match.group(2) ?: continue
-                    val start = timeMs(startGroup)
-                    val end = timeMs(endGroup)
-                    var uri = resolve(index, lines[row + 1].trim())
-                    if (uri == null || end <= start) continue
-                    var x = 0
-                    var y = 0
-                    var w = 0
-                    var h = 0
-                    val fragment = uri.rawFragment
-                    if (fragment != null) {
-                        val crop = CROP.matcher(fragment)
+                    val startMs = parseTimestampMs(matcher.group(1) ?: continue)
+                    val endMs = parseTimestampMs(matcher.group(2) ?: continue)
+                    var imageUri = resolve(index, lines[timingRow + 1].trim()) ?: continue
+                    if (endMs <= startMs) continue
+
+                    var cropX = 0
+                    var cropY = 0
+                    var cropW = 0
+                    var cropH = 0
+                    val rawFrag = imageUri.rawFragment
+                    if (rawFrag != null) {
+                        val crop = XYWH_FRAGMENT.matcher(rawFrag)
                         if (!crop.matches()) continue
-                        x = (crop.group(1) ?: continue).toInt()
-                        y = (crop.group(2) ?: continue).toInt()
-                        w = (crop.group(3) ?: continue).toInt()
-                        h = (crop.group(4) ?: continue).toInt()
-                        if (w == 0 || h == 0 || x + w > 8192 || y + h > 8192) continue
-                        val raw = uri.toASCIIString()
-                        uri = URI.create(raw.substring(0, raw.indexOf('#')))
+                        cropX = (crop.group(1) ?: continue).toInt()
+                        cropY = (crop.group(2) ?: continue).toInt()
+                        cropW = (crop.group(3) ?: continue).toInt()
+                        cropH = (crop.group(4) ?: continue).toInt()
+                        if (cropW == 0 || cropH == 0 || cropX + cropW > MAX_SPRITE_DIM || cropY + cropH > MAX_SPRITE_DIM) {
+                            continue
+                        }
+                        imageUri = URI.create(imageUri.toASCIIString().substringBefore('#'))
                     }
-                    val path = (uri.path ?: "").lowercase(Locale.ROOT)
-                    if (!(path.endsWith(".jpg") ||
-                            path.endsWith(".jpeg") ||
-                            path.endsWith(".png") ||
-                            path.endsWith(".webp"))
-                    ) {
-                        continue
-                    }
-                    if (cues.size >= 8192 || (cues.isNotEmpty() && start < cues[cues.size - 1].end)) {
+
+                    val lowerPath = imageUri.path.orEmpty().lowercase(Locale.ROOT)
+                    if (!isSupportedImageExt(lowerPath)) continue
+
+                    if (cues.size >= MAX_CUES || (cues.isNotEmpty() && startMs < cues.last().end)) {
                         throw IOException("Ambiguous image track")
                     }
-                    cues.add(Cue(start, end, uri, x, y, w, h))
+                    cues.add(Cue(startMs, endMs, imageUri, cropX, cropY, cropW, cropH))
                 } catch (_: IllegalArgumentException) {
-                    // Ignore malformed cue.
+                    // Skip malformed cue entries.
                 }
             }
             if (cues.isEmpty()) throw IOException("Empty image track")
             return cues
-        }
-
-        private fun timeMs(timestamp: String): Int {
-            val parts = RX_TIME_SEP.split(timestamp)
-            var result = 0L
-            for (i in 0 until parts.size - 1) {
-                result = result * 60L + parts[i].toLong()
-            }
-            result = result * 1000L + parts[parts.size - 1].toLong()
-            if (result > Int.MAX_VALUE) throw NumberFormatException()
-            return result.toInt()
         }
 
         @JvmStatic
@@ -212,100 +203,133 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
         ): ByteArray {
             if (uri == null) throw IOException("Preview unavailable")
             if (!budget.active()) throw IOException("Preview cancelled")
-            val deadline = System.nanoTime() + if (budget.seekHls) 3_750_000_000L else 3_000_000_000L
-            val timeout = if (budget.seekHls) 2500 else 1800
-            val client = KinoHttpClient.withTimeouts(timeout, timeout, 0, false)
-            fun openDownloadCall(target: java.net.URL): Call {
-                val rb = Request.Builder().url(target.toString()).get()
-                for ((name, value) in budget.headers) {
-                    if (name.equals("User-Agent", ignoreCase = true) ||
-                        name.equals("Referer", ignoreCase = true) ||
-                        name.equals("Origin", ignoreCase = true) ||
-                        name.equals("Authorization", ignoreCase = true) ||
-                        name.equals("Cookie", ignoreCase = true) ||
-                        name.equals("Accept", ignoreCase = true)
-                    ) {
-                        rb.header(name, value)
-                    }
-                }
-                rb.header("Accept-Encoding", "identity")
-                rb.header("Cache-Control", "no-cache")
-                if (prefix) rb.header("Range", "bytes=0-${maxBytes - 1}")
-                if (budget.userAgent != null) {
-                    rb.header("User-Agent", budget.userAgent)
-                }
-                return client.newCall(rb.build())
-            }
+
+            val deadlineNs = System.nanoTime() + if (budget.seekHls) 3_750_000_000L else 3_000_000_000L
+            val timeoutMs = if (budget.seekHls) 2_500 else 1_800
+            val httpClient = KinoHttpClient.withTimeouts(timeoutMs, timeoutMs, 0, false)
+
             var currentUrl = uri.toURL()
-            var activeCall: Call? = null
+            var inFlightCall: Call? = null
             try {
-                var resp: okhttp3.Response? = null
-                var hops = 0
-                var status = -1
-                while (hops < 4) {
-                    val call = openDownloadCall(currentUrl)
-                    activeCall = call
+                var finalResponse: Response? = null
+                var statusCode = -1
+
+                for (hop in 0 until MAX_REDIRECTS) {
+                    val call = buildRequestCall(httpClient, currentUrl, maxBytes, budget, prefix)
+                    inFlightCall = call
                     budget.attach(call)
-                    val step = call.execute()
-                    status = step.code
-                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                        val loc = step.header("Location")
-                        step.close()
+                    val stepResponse = call.execute()
+                    statusCode = stepResponse.code
+                    if (statusCode in intArrayOf(301, 302, 303, 307, 308)) {
+                        val location = stepResponse.header("Location")
+                        stepResponse.close()
                         budget.detach(call)
-                        activeCall = null
-                        if (loc == null) break
-                        currentUrl = java.net.URL(currentUrl, loc)
-                        hops++
+                        inFlightCall = null
+                        if (location == null) break
+                        currentUrl = URL(currentUrl, location)
                         continue
                     }
-                    resp = step
+                    finalResponse = stepResponse
                     break
                 }
-                val finalResp = resp ?: throw HttpFailure(status)
-                finalResp.use { r ->
-                    if (status != 200 && !(prefix && status == 206)) throw HttpFailure(status)
-                    val body = r.body ?: throw IOException("Incomplete preview")
-                    var length = body.contentLength().let { if (it in 0..Int.MAX_VALUE) it.toInt() else -1 }
-                    if (status == 206) {
-                        val range = r.header("Content-Range") ?: ""
-                        val m = PREFIX_RANGE.matcher(range)
+
+                val response = finalResponse ?: throw HttpFailure(statusCode)
+                response.use { res ->
+                    if (statusCode != 200 && !(prefix && statusCode == 206)) {
+                        throw HttpFailure(statusCode)
+                    }
+                    val body = res.body ?: throw IOException("Incomplete preview")
+                    var expectedLen = body.contentLength().let { if (it in 0..Int.MAX_VALUE) it.toInt() else -1 }
+
+                    if (statusCode == 206) {
+                        val rangeHeader = res.header("Content-Range").orEmpty()
+                        val m = CONTENT_RANGE_PREFIX.matcher(rangeHeader)
                         if (!m.matches()) throw IOException("Invalid preview range")
-                        val last = (m.group(1) ?: throw IOException("Invalid preview range")).toLong()
-                        val total = (m.group(2) ?: throw IOException("Invalid preview range")).toLong()
-                        if (last >= total || last >= maxBytes || (length >= 0 && length.toLong() != last + 1L)) {
+                        val lastByte = (m.group(1) ?: throw IOException("Invalid preview range")).toLong()
+                        val totalBytes = (m.group(2) ?: throw IOException("Invalid preview range")).toLong()
+                        if (lastByte >= totalBytes ||
+                            lastByte >= maxBytes ||
+                            (expectedLen >= 0 && expectedLen.toLong() != lastByte + 1L)
+                        ) {
                             throw IOException("Invalid preview range")
                         }
-                        length = last.toInt() + 1
+                        expectedLen = lastByte.toInt() + 1
                     }
-                    val coding = r.header("Content-Encoding")
-                    if ((!prefix && length > maxBytes) ||
-                        (coding != null && !"identity".equals(coding, ignoreCase = true))
+
+                    val contentEncoding = res.header("Content-Encoding")
+                    if ((!prefix && expectedLen > maxBytes) ||
+                        (contentEncoding != null && !"identity".equals(contentEncoding, ignoreCase = true))
                     ) {
                         throw IOException("Preview too large")
                     }
-                    val bytes = ByteArrayOutputStream(minOf(maxBytes, if (length > 0) length else 8192))
-                    val buf = ByteArray(8192)
-                    body.byteStream().use { input ->
-                        while (!prefix || bytes.size() < maxBytes) {
-                            val toRead =
-                                if (prefix) minOf(buf.size, maxBytes - bytes.size()) else buf.size
-                            val n = input.read(buf, 0, toRead)
-                            if (n <= 0) break
-                            budget.charge(n)
-                            if (System.nanoTime() > deadline) throw IOException("Preview deadline")
-                            if (n > maxBytes - bytes.size()) throw IOException("Preview limit")
-                            bytes.write(buf, 0, n)
+
+                    val initialCap = minOf(maxBytes, if (expectedLen > 0) expectedLen else 8_192)
+                    val out = ByteArrayOutputStream(initialCap)
+                    val buf = ByteArray(8_192)
+                    body.byteStream().use { stream ->
+                        while (!prefix || out.size() < maxBytes) {
+                            val want = if (prefix) minOf(buf.size, maxBytes - out.size()) else buf.size
+                            val read = stream.read(buf, 0, want)
+                            if (read <= 0) break
+                            budget.charge(read)
+                            if (System.nanoTime() > deadlineNs) throw IOException("Preview deadline")
+                            if (read > maxBytes - out.size()) throw IOException("Preview limit")
+                            out.write(buf, 0, read)
                         }
                     }
-                    val expected = if (prefix) minOf(maxBytes, length) else length
-                    if (length >= 0 && expected != bytes.size()) {
+
+                    val requiredSize = if (prefix) minOf(maxBytes, expectedLen) else expectedLen
+                    if (expectedLen >= 0 && requiredSize != out.size()) {
                         throw IOException("Incomplete preview")
                     }
-                    return bytes.toByteArray()
+                    return out.toByteArray()
                 }
             } finally {
-                activeCall?.let { budget.detach(it) }
+                inFlightCall?.let { budget.detach(it) }
             }
+        }
+
+        private fun buildRequestCall(
+            client: okhttp3.OkHttpClient,
+            targetUrl: URL,
+            maxBytes: Int,
+            budget: TvPreviewRangeFile.Budget,
+            prefix: Boolean,
+        ): Call {
+            val req = Request.Builder().url(targetUrl.toString()).get()
+            for ((name, value) in budget.headers) {
+                if (FORWARDED_HEADERS.contains(name.lowercase(Locale.ROOT))) {
+                    req.header(name, value)
+                }
+            }
+            req.header("Accept-Encoding", "identity")
+            req.header("Cache-Control", "no-cache")
+            if (prefix) req.header("Range", "bytes=0-${maxBytes - 1}")
+            budget.userAgent?.let { req.header("User-Agent", it) }
+            return client.newCall(req.build())
+        }
+
+        private fun effectivePort(uri: URI): Int = when {
+            uri.port >= 0 -> uri.port
+            "https".equals(uri.scheme, ignoreCase = true) -> 443
+            else -> 80
+        }
+
+        private fun isSupportedImageExt(lowerPath: String): Boolean =
+            lowerPath.endsWith(".jpg") ||
+                lowerPath.endsWith(".jpeg") ||
+                lowerPath.endsWith(".png") ||
+                lowerPath.endsWith(".webp")
+
+        private fun parseTimestampMs(ts: String): Int {
+            val segments = TIMESTAMP_SPLIT.split(ts)
+            var total = 0L
+            for (i in 0 until segments.size - 1) {
+                total = total * 60L + segments[i].toLong()
+            }
+            total = total * 1000L + segments.last().toLong()
+            if (total > Int.MAX_VALUE) throw NumberFormatException()
+            return total.toInt()
         }
     }
 }

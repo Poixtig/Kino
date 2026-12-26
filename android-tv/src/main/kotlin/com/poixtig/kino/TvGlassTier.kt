@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -9,13 +9,14 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.view.Window
 import android.view.WindowManager
-import java.util.Locale
 import com.poixtig.kino.core.KinoAppHost
+import java.util.Locale
+import kotlin.math.max
 
 /**
- * Tiered Apple TV (tvOS) Liquid Glass surface & frameless loading scrim factory tailored for Android
- * 6.0+ TVs (API 23+). Never forces expensive per-frame backdrop capture on low-RAM boxes or during
- * fullscreen video playback.
+ * Hardware-aware Liquid Glass tier resolver and drawable factory for Android TV (API 23+).
+ * Automatically downgrades cross-window blur on low-RAM devices, weak TV GPUs, and active
+ * fullscreen video playback to keep UI rendering locked at 60fps.
  */
 internal object TvGlassTier {
     const val PREF_AUTO: Int = 0
@@ -27,25 +28,25 @@ internal object TvGlassTier {
     const val TIER_BALANCED: Int = 1
     const val TIER_CINEMA: Int = 2
 
+    private val WEAK_GPU_SIGNATURES = arrayOf(
+        "mt96", "mt58", "m73", "m76", "mstar",
+        "amlogic", "meson", "mali-g52", "mali-g31", "mali-450", "g52",
+    )
+
     @Volatile
-    private var cachedWeakTvGpu: Boolean? = null
+    private var cachedWeakGpuFlag: Boolean? = null
 
     @JvmStatic
     fun clampPref(pref: Int): Int = pref.coerceIn(PREF_AUTO, PREF_MINIMAL)
 
-    /** Pure-JVM glass tier resolver deterministic across API levels, RAM classes, and prefs. */
     @JvmStatic
     fun resolveEffectiveTier(
         savedPref: Int,
         reduceTransparency: Boolean,
         isLowRam: Boolean,
         sdkInt: Int,
-    ): Int = resolveEffectiveTier(savedPref, reduceTransparency, isLowRam, sdkInt, false)
+    ): Int = resolveEffectiveTier(savedPref, reduceTransparency, isLowRam, sdkInt, weakTvGpu = false)
 
-    /**
-     * Extended resolver that also caps AUTO mode to TIER_BALANCED on weak single-core TV GPUs
-     * (e.g. Mali-G52 MC1 on entry/mid-tier TV SoCs) so 4K cross-window Gaussian blur never stalls UI frames.
-     */
     @JvmStatic
     fun resolveEffectiveTier(
         savedPref: Int,
@@ -55,83 +56,69 @@ internal object TvGlassTier {
         weakTvGpu: Boolean,
     ): Int {
         if (reduceTransparency) return TIER_MINIMAL
-        val pref = clampPref(savedPref)
-        if (pref == PREF_MINIMAL) return TIER_MINIMAL
-        if (pref == PREF_CINEMA) return if (isLowRam) TIER_BALANCED else TIER_CINEMA
-        if (pref == PREF_BALANCED) return TIER_BALANCED
-        if (isLowRam) return TIER_MINIMAL
-        if (weakTvGpu) return TIER_BALANCED
-        return if (sdkInt >= 31) TIER_CINEMA else TIER_BALANCED
+        return when (clampPref(savedPref)) {
+            PREF_MINIMAL -> TIER_MINIMAL
+            PREF_CINEMA -> if (isLowRam) TIER_BALANCED else TIER_CINEMA
+            PREF_BALANCED -> TIER_BALANCED
+            else -> when {
+                isLowRam -> TIER_MINIMAL
+                weakTvGpu -> TIER_BALANCED
+                sdkInt >= 31 -> TIER_CINEMA
+                else -> TIER_BALANCED
+            }
+        }
     }
 
-    /** Pure-JVM helper for weak TV GPU / 32-bit TV SoC detection. */
     @JvmStatic
     fun isWeakTvGpuSignature(hwLower: String?, has64BitAbi: Boolean): Boolean {
         if (!has64BitAbi) return true
         if (hwLower.isNullOrEmpty()) return false
-        return hwLower.contains("mt96") ||
-            hwLower.contains("mt58") ||
-            hwLower.contains("m73") ||
-            hwLower.contains("m76") ||
-            hwLower.contains("mstar") ||
-            hwLower.contains("amlogic") ||
-            hwLower.contains("meson") ||
-            hwLower.contains("mali-g52") ||
-            hwLower.contains("mali-g31") ||
-            hwLower.contains("mali-450") ||
-            hwLower.contains("g52")
+        return WEAK_GPU_SIGNATURES.any { hwLower.contains(it) }
     }
 
     @JvmStatic
     fun isWeakTvGpu(): Boolean {
-        val cached = cachedWeakTvGpu
-        if (cached != null) return cached
-        var hw = "${Build.HARDWARE} ${Build.BOARD} ${Build.DEVICE} ${Build.MODEL}".lowercase(Locale.US)
-        if (Build.VERSION.SDK_INT >= 31) {
-            hw = "$hw ${Build.SOC_MODEL.toString().lowercase(Locale.US)}"
-        }
-        val has64BitAbi =
-            Build.SUPPORTED_64_BIT_ABIS != null && Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
-        val weak = isWeakTvGpuSignature(hw, has64BitAbi)
-        cachedWeakTvGpu = weak
-        return weak
+        cachedWeakGpuFlag?.let { return it }
+        val hwInfo = buildString {
+            append(Build.HARDWARE).append(' ')
+            append(Build.BOARD).append(' ')
+            append(Build.DEVICE).append(' ')
+            append(Build.MODEL)
+            if (Build.VERSION.SDK_INT >= 31) {
+                append(' ').append(Build.SOC_MODEL)
+            }
+        }.lowercase(Locale.US)
+        val has64Bit = Build.SUPPORTED_64_BIT_ABIS?.isNotEmpty() == true
+        return isWeakTvGpuSignature(hwInfo, has64Bit).also { cachedWeakGpuFlag = it }
     }
 
     @JvmStatic
     fun tierSummaryLabel(savedPref: Int, effectiveTier: Int): String {
-        val pref = clampPref(savedPref)
-        val activeName =
-            when (effectiveTier) {
-                TIER_CINEMA -> "影院通透"
-                TIER_BALANCED -> "平衡柔光"
-                else -> "极简省电"
-            }
-        return when (pref) {
+        val currentLabel = when (effectiveTier) {
+            TIER_CINEMA -> "影院通透"
+            TIER_BALANCED -> "平衡柔光"
+            else -> "极简省电"
+        }
+        return when (clampPref(savedPref)) {
             PREF_CINEMA -> "影院通透玻璃 · 多层镜面高光"
             PREF_BALANCED -> "平衡柔光玻璃 · 60fps 流畅"
             PREF_MINIMAL -> "极简高对比 · 省电低占用"
-            else -> "自动推荐（当前：$activeName）"
+            else -> "自动推荐（当前：$currentLabel）"
         }
     }
 
     @JvmStatic
     fun currentTier(a: KinoAppHost?): Int {
         val prefs = a?.hostPrefs ?: return TIER_BALANCED
-        val pref = prefs.getInt(Prefs.TV_GLASS_TIER, PREF_AUTO)
-        val reduceTrans = prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
         return resolveEffectiveTier(
-            pref,
-            reduceTrans,
-            a.isLowRamTv(),
-            Build.VERSION.SDK_INT,
-            isWeakTvGpu(),
+            savedPref = prefs.getInt(Prefs.TV_GLASS_TIER, PREF_AUTO),
+            reduceTransparency = prefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false),
+            isLowRam = a.isLowRamTv(),
+            sdkInt = Build.VERSION.SDK_INT,
+            weakTvGpu = isWeakTvGpu(),
         )
     }
 
-    /**
-     * Multi-layer specular Liquid Glass capsule drawable for TV top nav, player HUD dock, and
-     * floating action pills. Layer 1 adds a crisp top specular rim over the tinted glass body.
-     */
     @JvmStatic
     fun createLiquidCapsule(
         a: KinoAppHost?,
@@ -139,57 +126,68 @@ internal object TvGlassTier {
         tier: Int,
         elevated: Boolean,
     ): Drawable {
-        val baseColors: IntArray
-        val rimColor: Int
-        val specularTop: Int
-        when (tier) {
-            TIER_MINIMAL -> {
-                baseColors = intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM)
-                rimColor = TvDesignTokens.STROKE_SPECULAR
-                specularTop = 0
-            }
-            TIER_CINEMA -> {
-                baseColors =
-                    if (elevated) {
-                        intArrayOf(TvDesignTokens.GLASS_CINEMA_ELEV_TOP, TvDesignTokens.GLASS_CINEMA_ELEV_BOTTOM)
-                    } else {
-                        intArrayOf(TvDesignTokens.GLASS_CINEMA_TOP, TvDesignTokens.GLASS_CINEMA_BOTTOM)
-                    }
-                rimColor = 0x52FFFFFF
-                specularTop = 0x2EFFFFFF
-            }
-            else -> {
-                baseColors =
-                    if (elevated) {
-                        intArrayOf(TvDesignTokens.GLASS_BALANCED_ELEV_TOP, TvDesignTokens.GLASS_BALANCED_ELEV_BOTTOM)
-                    } else {
-                        intArrayOf(TvDesignTokens.GLASS_BALANCED_TOP, TvDesignTokens.GLASS_BALANCED_BOTTOM)
-                    }
-                rimColor = TvDesignTokens.STROKE_SPECULAR
-                specularTop = 0x22FFFFFF
-            }
-        }
-
-        val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, baseColors)
-        base.cornerRadius = radiusPx
-        val strokePx = maxOf(1, a?.dpPx(0.95f) ?: 1)
-        base.setStroke(strokePx, rimColor)
-
-        if (specularTop == 0) {
-            return base
-        }
-
-        val highlight =
-            GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(specularTop, 0x06FFFFFF, Color.TRANSPARENT),
+        val (colors, rimColor, specularColor) = when (tier) {
+            TIER_MINIMAL -> Triple(
+                intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM),
+                TvDesignTokens.STROKE_SPECULAR,
+                0,
             )
-        highlight.cornerRadius = maxOf(0f, radiusPx - strokePx)
+            TIER_CINEMA -> Triple(
+                if (elevated) {
+                    intArrayOf(TvDesignTokens.GLASS_CINEMA_ELEV_TOP, TvDesignTokens.GLASS_CINEMA_ELEV_BOTTOM)
+                } else {
+                    intArrayOf(TvDesignTokens.GLASS_CINEMA_TOP, TvDesignTokens.GLASS_CINEMA_BOTTOM)
+                },
+                0x52FFFFFF,
+                0x2EFFFFFF,
+            )
+            else -> Triple(
+                if (elevated) {
+                    intArrayOf(TvDesignTokens.GLASS_BALANCED_ELEV_TOP, TvDesignTokens.GLASS_BALANCED_ELEV_BOTTOM)
+                } else {
+                    intArrayOf(TvDesignTokens.GLASS_BALANCED_TOP, TvDesignTokens.GLASS_BALANCED_BOTTOM)
+                },
+                TvDesignTokens.STROKE_SPECULAR,
+                0x22FFFFFF,
+            )
+        }
+        return buildLayeredGlass(
+            colors = colors,
+            radiusPx = radiusPx,
+            strokePx = max(1, a?.dpPx(0.95f) ?: 1),
+            rimColor = rimColor,
+            specularTop = specularColor,
+            specularMid = 0x06FFFFFF,
+        )
+    }
 
-        val layered = LayerDrawable(arrayOf<Drawable>(base, highlight))
-        val inset = maxOf(1, strokePx)
-        layered.setLayerInset(1, inset, inset, inset, inset)
-        return layered
+    @JvmStatic
+    fun createLiquidPanel(a: KinoAppHost?, radiusPx: Float, tier: Int): Drawable {
+        val (colors, rimColor, specularColor) = when (tier) {
+            TIER_MINIMAL -> Triple(
+                intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM),
+                TvDesignTokens.STROKE_SPECULAR,
+                0,
+            )
+            TIER_CINEMA -> Triple(
+                intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM),
+                0x4CFFFFFF,
+                0x28FFFFFF,
+            )
+            else -> Triple(
+                intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM),
+                TvDesignTokens.STROKE_SPECULAR,
+                0x16FFFFFF,
+            )
+        }
+        return buildLayeredGlass(
+            colors = colors,
+            radiusPx = radiusPx,
+            strokePx = max(1, a?.dpPx(1f) ?: 1),
+            rimColor = rimColor,
+            specularTop = specularColor,
+            specularMid = 0x05FFFFFF,
+        )
     }
 
     @JvmStatic
@@ -198,14 +196,50 @@ internal object TvGlassTier {
             window == null ||
             !a.isHostAlive() ||
             Build.VERSION.SDK_INT < 31 ||
-            currentTier(a) != TIER_CINEMA
-        ) return
-        // Never run 4K cross-window Gaussian blur on top of active fullscreen video decoding.
-        if (a.isFullscreenVideoActive) return
-        FrostApi31.apply(a, window)
+            currentTier(a) != TIER_CINEMA ||
+            a.isFullscreenVideoActive
+        ) {
+            return
+        }
+        Api31WindowBlur.apply(a, window)
     }
 
-    private object FrostApi31 {
+    @JvmStatic
+    fun framelessLoadingScrim(a: KinoAppHost?): GradientDrawable =
+        GradientDrawable().apply {
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0.5f, 0.5f)
+            gradientRadius = (a?.dpPx(84f) ?: 168).toFloat()
+            colors = intArrayOf(0x7808090D, 0x3A08090D, Color.TRANSPARENT)
+        }
+
+    private fun buildLayeredGlass(
+        colors: IntArray,
+        radiusPx: Float,
+        strokePx: Int,
+        rimColor: Int,
+        specularTop: Int,
+        specularMid: Int,
+    ): Drawable {
+        val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
+            cornerRadius = radiusPx
+            setStroke(strokePx, rimColor)
+        }
+        if (specularTop == 0) return base
+
+        val specular = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(specularTop, specularMid, Color.TRANSPARENT),
+        ).apply {
+            cornerRadius = max(0f, radiusPx - strokePx)
+        }
+        return LayerDrawable(arrayOf<Drawable>(base, specular)).apply {
+            val inset = max(1, strokePx)
+            setLayerInset(1, inset, inset, inset, inset)
+        }
+    }
+
+    private object Api31WindowBlur {
         fun apply(a: KinoAppHost, window: Window) {
             val wm = a.asActivity().windowManager ?: return
             if (!wm.isCrossWindowBlurEnabled) return
@@ -214,62 +248,5 @@ internal object TvGlassTier {
             attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
             window.attributes = attrs
         }
-    }
-
-    /** Liquid Glass surface for modal dialogs, playback error panels, and guide cards. */
-    @JvmStatic
-    fun createLiquidPanel(a: KinoAppHost?, radiusPx: Float, tier: Int): Drawable {
-        val baseColors: IntArray
-        val rimColor: Int
-        val specularTop: Int
-        when (tier) {
-            TIER_MINIMAL -> {
-                baseColors = intArrayOf(TvDesignTokens.GLASS_MINIMAL_TOP, TvDesignTokens.GLASS_MINIMAL_BOTTOM)
-                rimColor = TvDesignTokens.STROKE_SPECULAR
-                specularTop = 0
-            }
-            TIER_CINEMA -> {
-                baseColors = intArrayOf(TvDesignTokens.GLASS_PANEL_CINEMA_TOP, TvDesignTokens.GLASS_PANEL_CINEMA_BOTTOM)
-                rimColor = 0x4CFFFFFF
-                specularTop = 0x28FFFFFF
-            }
-            else -> {
-                baseColors = intArrayOf(TvDesignTokens.GLASS_PANEL_BALANCED_TOP, TvDesignTokens.GLASS_PANEL_BALANCED_BOTTOM)
-                rimColor = TvDesignTokens.STROKE_SPECULAR
-                specularTop = 0x16FFFFFF
-            }
-        }
-
-        val base = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, baseColors)
-        base.cornerRadius = radiusPx
-        val strokePx = maxOf(1, a?.dpPx(1f) ?: 1)
-        base.setStroke(strokePx, rimColor)
-        if (specularTop == 0) {
-            return base
-        }
-
-        val highlight =
-            GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(specularTop, 0x05FFFFFF, Color.TRANSPARENT),
-            )
-        highlight.cornerRadius = maxOf(0f, radiusPx - strokePx)
-        val layered = LayerDrawable(arrayOf<Drawable>(base, highlight))
-        layered.setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
-        return layered
-    }
-
-    /**
-     * Borderless soft radial vignette behind the centered playback loader — removes the awkward
-     * rectangular outline while preserving speed text readability on bright frames.
-     */
-    @JvmStatic
-    fun framelessLoadingScrim(a: KinoAppHost?): GradientDrawable {
-        val radial = GradientDrawable()
-        radial.gradientType = GradientDrawable.RADIAL_GRADIENT
-        radial.setGradientCenter(0.5f, 0.5f)
-        radial.gradientRadius = (a?.dpPx(84f) ?: 168).toFloat()
-        radial.colors = intArrayOf(0x7808090D, 0x3A08090D, Color.TRANSPARENT)
-        return radial
     }
 }

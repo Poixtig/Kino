@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -22,8 +22,9 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * Loads the configured playback page, applies config sniff rules & ad-host blocking, injects
- * optional click scripts & cookies, observes media requests, and preserves playback headers.
+ * Headless/inline WebView media sniffer: loads a playback page with configured headers and cookies,
+ * blocks ad hosts, runs optional page/click scripts, inspects network requests and DOM media nodes,
+ * and returns the resolved stream URL along with preserved playback headers.
  */
 class WebResolver(
     activity: Activity,
@@ -48,7 +49,7 @@ class WebResolver(
     @JvmField val rules: List<Cms.SniffRule> =
         if (sniffRules == null) emptyList() else ArrayList(sniffRules)
     @JvmField val ads: List<String> = if (adHosts == null) emptyList() else ArrayList(adHosts)
-    @JvmField val clickScript: String = clickJs?.trim() ?: ""
+    @JvmField val clickScript: String = clickJs?.trim().orEmpty()
     @JvmField var scriptExecuted: Boolean = false
     @JvmField var stopped: Boolean = false
 
@@ -59,14 +60,14 @@ class WebResolver(
         listener: Listener,
     ) : this(activity, address, headers, emptyList(), emptyList(), "", listener)
 
-    private open inner class Api21Client : WebViewClient() {
+    private open inner class SniffClient : WebViewClient() {
         override fun shouldInterceptRequest(
             web: WebView,
             request: WebResourceRequest,
         ): WebResourceResponse? {
-            val url = request.url.toString()
-            if (isBlockedAdUrl(url, ads)) return emptyResponse()
-            if (isMedia(url, origin, rules)) found(url, request.requestHeaders)
+            val reqUrl = request.url.toString()
+            if (isBlockedAdUrl(reqUrl, ads)) return blankResponse()
+            if (isMedia(reqUrl, origin, rules)) found(reqUrl, request.requestHeaders)
             return null
         }
 
@@ -75,17 +76,17 @@ class WebResolver(
             scan()
         }
 
-        override fun shouldOverrideUrlLoading(web: WebView, r: WebResourceRequest): Boolean {
-            val url = r.url.toString()
-            if (isDirectStreamScheme(url)) {
-                found(url, r.requestHeaders)
+        override fun shouldOverrideUrlLoading(web: WebView, request: WebResourceRequest): Boolean {
+            val target = request.url.toString()
+            if (isDirectStreamScheme(target)) {
+                found(target, request.requestHeaders)
                 return true
             }
-            return !Cms.isHttp(url)
+            return !Cms.isHttp(target)
         }
     }
 
-    private inner class Api26Client : Api21Client() {
+    private inner class ResilientSniffClient : SniffClient() {
         override fun onRenderProcessGone(
             web: WebView,
             detail: RenderProcessGoneDetail,
@@ -99,49 +100,9 @@ class WebResolver(
     }
 
     init {
-        var created: WebView? = null
-        try {
-            created = WebView(activity)
-            val settings = created.settings
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.databaseEnabled = true
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            val customUa = headerIgnoreCase(headers, "User-Agent")
-            if (!customUa.isNullOrEmpty()) {
-                settings.userAgentString = customUa
-            }
-            try {
-                val cm = CookieManager.getInstance()
-                cm.setAcceptCookie(true)
-                cm.setAcceptThirdPartyCookies(created, true)
-                val initialCookie = headerIgnoreCase(headers, "Cookie")
-                if (!initialCookie.isNullOrEmpty()) {
-                    for (piece in initialCookie.split(";")) {
-                        val trimmed = piece.trim()
-                        if (trimmed.isNotEmpty()) cm.setCookie(address, trimmed)
-                    }
-                    cm.flush()
-                }
-            } catch (_: Throwable) {
-            }
-            created.webViewClient =
-                if (Build.VERSION.SDK_INT >= 26) Api26Client() else Api21Client()
-        } catch (unavailable: Throwable) {
-            AppLog.w("WebResolver", "System WebView unavailable", unavailable)
-            if (created != null) {
-                try {
-                    created.destroy()
-                } catch (_: Throwable) {
-                }
-                created = null
-            }
-        }
+        val created = createConfiguredWebView(activity, address, headers)
         view = created
-        if (view == null) {
+        if (created == null) {
             stopped = true
             main.post { callback.failed("当前系统缺少 WebView 组件，无法网页嗅探此播放地址。") }
         } else {
@@ -151,12 +112,12 @@ class WebResolver(
                         callback.failed("页面未返回可直接播放的视频。可在下方网页完成登录或验证，再重试。")
                     }
                 },
-                30_000L,
+                RESOLVE_TIMEOUT_MS,
             )
             if (headers != null) {
-                view.loadUrl(address, headers)
+                created.loadUrl(address, headers)
             } else {
-                view.loadUrl(address)
+                created.loadUrl(address)
             }
         }
     }
@@ -166,57 +127,49 @@ class WebResolver(
     internal fun runPageScripts(pageUrl: String?) {
         val wv = view
         if (stopped || wv == null || scriptExecuted) return
-        val combined = StringBuilder()
-        if (clickScript.isNotEmpty()) {
-            combined.append(clickScript).append(";\n")
-        }
+
+        val scriptParts = ArrayList<String>()
+        if (clickScript.isNotEmpty()) scriptParts.add(clickScript)
         for (rule in rules) {
-            if (rule != null &&
-                !rule.script.isNullOrBlank() &&
-                rule.matchesHost(pageUrl)
-            ) {
-                combined.append(rule.script.trim()).append(";\n")
+            val ruleJs = rule.script?.trim()
+            if (!ruleJs.isNullOrEmpty() && rule.matchesHost(pageUrl)) {
+                scriptParts.add(ruleJs)
             }
         }
-        if (combined.isEmpty()) return
+        if (scriptParts.isEmpty()) return
+
         scriptExecuted = true
-        val js = "try{$combined}catch(e){}"
+        val wrappedJs = "try{${scriptParts.joinToString(";\n")};}catch(e){}"
         main.postDelayed(
             {
                 if (!stopped && view != null) {
-                    view.evaluateJavascript(js, null)
+                    view.evaluateJavascript(wrappedJs, null)
                 }
             },
-            600L,
+            SCRIPT_DELAY_MS,
         )
     }
 
     internal fun scan() {
         val wv = view
         if (stopped || wv == null) return
-        if (Build.VERSION.SDK_INT >= 19) {
-            wv.evaluateJavascript(
-                "(function(){var u=[];" +
-                    "document.querySelectorAll('video,audio,source').forEach(function(v){var s=v.currentSrc||v.src;if(s)u.push(s);});" +
-                    "return JSON.stringify(u);})()",
-            ) { value ->
-                if (stopped || view == null) return@evaluateJavascript
-                try {
-                    val decoded = JSONTokener(value).nextValue()
-                    val urls = JSONArray(decoded.toString())
-                    for (i in 0 until urls.length()) {
-                        val u = urls.optString(i)
-                        if ((Cms.isHttp(u) || isDirectStreamScheme(u)) &&
-                            !STATIC_ASSET_PATTERN.matcher(u).matches()
-                        ) {
-                            found(u, emptyMap())
-                            return@evaluateJavascript
-                        }
+        wv.evaluateJavascript(DOM_MEDIA_SCAN_JS) { rawResult ->
+            if (stopped || view == null) return@evaluateJavascript
+            try {
+                val decoded = JSONTokener(rawResult).nextValue()
+                val candidates = JSONArray(decoded.toString())
+                for (i in 0 until candidates.length()) {
+                    val url = candidates.optString(i)
+                    if ((Cms.isHttp(url) || isDirectStreamScheme(url)) &&
+                        !STATIC_ASSET_REGEX.matches(url)
+                    ) {
+                        found(url, emptyMap())
+                        return@evaluateJavascript
                     }
-                } catch (_: Exception) {
                 }
-                main.postDelayed({ scan() }, 1500L)
+            } catch (_: Exception) {
             }
+            main.postDelayed({ scan() }, SCAN_INTERVAL_MS)
         }
     }
 
@@ -224,23 +177,23 @@ class WebResolver(
         main.post {
             val wv = view
             if (stopped || wv == null) return@post
-            val headers = LinkedHashMap(initial)
-            if (captured != null) headers.putAll(captured)
-            headers.remove("Host")
-            headers.remove("host")
-            headers.remove("Range")
-            headers.remove("range")
-            headers["User-Agent"] = wv.settings.userAgentString
-            if (!headers.containsKey("Referer") && !headers.containsKey("referer")) {
-                headers["Referer"] = wv.url ?: origin
+            val resolvedHeaders = LinkedHashMap(initial)
+            if (captured != null) resolvedHeaders.putAll(captured)
+            resolvedHeaders.remove("Host")
+            resolvedHeaders.remove("host")
+            resolvedHeaders.remove("Range")
+            resolvedHeaders.remove("range")
+            resolvedHeaders["User-Agent"] = wv.settings.userAgentString
+            if (!resolvedHeaders.containsKey("Referer") && !resolvedHeaders.containsKey("referer")) {
+                resolvedHeaders["Referer"] = wv.url ?: origin
             }
             try {
                 val cookie = CookieManager.getInstance().getCookie(url)
-                if (!cookie.isNullOrEmpty()) headers["Cookie"] = cookie
+                if (!cookie.isNullOrEmpty()) resolvedHeaders["Cookie"] = cookie
             } catch (_: Throwable) {
             }
             stop()
-            callback.media(url, headers)
+            callback.media(url, resolvedHeaders)
         }
     }
 
@@ -255,33 +208,91 @@ class WebResolver(
         wv.destroy()
     }
 
-    companion object {
-        private val RX_QUERY_OR_HASH = Pattern.compile("[?#]")
-        private val MEDIA_EXT_PATTERN =
-            Pattern.compile("(?i).*\\.(m3u8|mp4|mpd|flv|m4v|webm|mkv|m4a|mp3|aac)([?&#].*)?$")
-        private val STATIC_ASSET_PATTERN =
-            Pattern.compile(
-                "(?i).*\\.(html?|css|js|mjs|json|xml|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|map)([?&#].*)?$",
-            )
-        private val EMBEDDED_URL_PARAM_PATTERN =
-            Pattern.compile("(?i)[?&](?:url|v|play|src|redirect|link|next)=https?(?::|%3a)")
+    private fun createConfiguredWebView(
+        activity: Activity,
+        address: String,
+        headers: Map<String, String>?,
+    ): WebView? {
+        var instance: WebView? = null
+        return try {
+            instance = WebView(activity)
+            instance.settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                allowFileAccess = false
+                allowContentAccess = false
+                mediaPlaybackRequiresUserGesture = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                findHeaderIgnoreCase(headers, "User-Agent")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { userAgentString = it }
+            }
+            seedCookies(instance, address, findHeaderIgnoreCase(headers, "Cookie"))
+            instance.webViewClient =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ResilientSniffClient()
+                } else {
+                    SniffClient()
+                }
+            instance
+        } catch (err: Throwable) {
+            AppLog.w("WebResolver", "System WebView unavailable", err)
+            if (instance != null) {
+                try {
+                    instance.destroy()
+                } catch (_: Throwable) {
+                }
+            }
+            null
+        }
+    }
 
-        private fun emptyResponse(): WebResourceResponse =
+    private fun seedCookies(webView: WebView, address: String, cookieHeader: String?) {
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(webView, true)
+            if (!cookieHeader.isNullOrEmpty()) {
+                for (segment in cookieHeader.split(';')) {
+                    val trimmed = segment.trim()
+                    if (trimmed.isNotEmpty()) cm.setCookie(address, trimmed)
+                }
+                cm.flush()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    companion object {
+        private const val RESOLVE_TIMEOUT_MS: Long = 30_000L
+        private const val SCRIPT_DELAY_MS: Long = 600L
+        private const val SCAN_INTERVAL_MS: Long = 1_500L
+
+        private const val DOM_MEDIA_SCAN_JS: String =
+            "(function(){var u=[];" +
+                "document.querySelectorAll('video,audio,source').forEach(function(v){var s=v.currentSrc||v.src;if(s)u.push(s);});" +
+                "return JSON.stringify(u);})()"
+
+        private val QUERY_OR_FRAGMENT = Regex("[?#]")
+        private val MEDIA_EXT_REGEX =
+            Regex("(?i).*\\.(m3u8|mp4|mpd|flv|m4v|webm|mkv|m4a|mp3|aac)([?&#].*)?$")
+        private val STATIC_ASSET_REGEX =
+            Regex("(?i).*\\.(html?|css|js|mjs|json|xml|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|map)([?&#].*)?$")
+        private val WRAPPER_URL_PARAM_REGEX =
+            Regex("(?i)[?&](?:url|v|play|src|redirect|link|next)=https?(?::|%3a)")
+
+        private fun blankResponse(): WebResourceResponse =
             WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
 
-        private fun headerIgnoreCase(headers: Map<String, String>?, key: String): String? {
-            if (headers == null) return null
-            for ((k, v) in headers) {
-                if (key.equals(k, ignoreCase = true)) return v
-            }
-            return null
-        }
+        private fun findHeaderIgnoreCase(headers: Map<String, String>?, target: String): String? =
+            headers?.entries?.firstOrNull { it.key.equals(target, ignoreCase = true) }?.value
 
         @JvmStatic
         internal fun extractHost(url: String?): String {
             if (url.isNullOrEmpty()) return ""
             return try {
-                URI(url).host?.lowercase(Locale.ROOT) ?: ""
+                URI(url).host?.lowercase(Locale.ROOT).orEmpty()
             } catch (_: Exception) {
                 ""
             }
@@ -299,14 +310,10 @@ class WebResolver(
             if (url == null || adHosts.isNullOrEmpty()) return false
             val host = extractHost(url)
             if (host.isEmpty()) return false
-            for (item in adHosts) {
-                if (item == null) continue
-                var pattern = item.trim().lowercase(Locale.ROOT)
+            for (rawPattern in adHosts) {
+                val pattern = rawPattern.trim().lowercase(Locale.ROOT).removePrefix("*.")
                 if (pattern.isEmpty()) continue
-                if (pattern.startsWith("*.")) pattern = pattern.substring(2)
-                if (host == pattern || host.endsWith(".$pattern")) {
-                    return true
-                }
+                if (host == pattern || host.endsWith(".$pattern")) return true
             }
             return false
         }
@@ -322,34 +329,24 @@ class WebResolver(
             if (isDirectStreamScheme(url)) return true
             if (!Cms.isHttp(url)) return false
 
-            // Apply matching host SniffRule exclude & regex first.
-            var matchedCustomRegex = false
+            var matchedRuleRegex = false
             if (!rules.isNullOrEmpty()) {
                 for (rule in rules) {
-                    if (rule == null || !rule.matchesHost(pageUrl)) continue
-                    for (ex in rule.exclude) {
-                        if (matchesSafeRegex(ex, url)) return false
-                    }
-                    for (rx in rule.regex) {
-                        if (matchesSafeRegex(rx, url)) {
-                            matchedCustomRegex = true
-                            break
-                        }
+                    if (!rule.matchesHost(pageUrl)) continue
+                    if (rule.exclude.any { matchesRulePattern(it, url) }) return false
+                    if (rule.regex.any { matchesRulePattern(it, url) }) {
+                        matchedRuleRegex = true
                     }
                 }
             }
-            if (matchedCustomRegex) return true
+            if (matchedRuleRegex) return true
 
-            // Reject query-embedded wrapper URLs (e.g. player.php?url=https://cdn.example/a.m3u8)
-            // and static assets.
-            if (EMBEDDED_URL_PARAM_PATTERN.matcher(url).find()) return false
-            if (STATIC_ASSET_PATTERN.matcher(url).matches()) return false
+            if (WRAPPER_URL_PARAM_REGEX.containsMatchIn(url)) return false
+            if (STATIC_ASSET_REGEX.matches(url)) return false
 
-            if (MEDIA_EXT_PATTERN.matcher(url).matches() ||
-                RX_QUERY_OR_HASH.split(url, 2)[0].lowercase(Locale.ROOT).endsWith(".iso")
-            ) {
-                return true
-            }
+            val pathPart = url.split(QUERY_OR_FRAGMENT, limit = 2)[0].lowercase(Locale.ROOT)
+            if (MEDIA_EXT_REGEX.matches(url) || pathPart.endsWith(".iso")) return true
+
             val lower = url.lowercase(Locale.ROOT)
             return lower.contains("/video/tos/") ||
                 lower.contains("mime=video") ||
@@ -358,12 +355,12 @@ class WebResolver(
                 lower.contains("playlist.m3u8")
         }
 
-        private fun matchesSafeRegex(regex: String?, target: String): Boolean {
-            if (regex.isNullOrBlank()) return false
+        private fun matchesRulePattern(pattern: String?, target: String): Boolean {
+            if (pattern.isNullOrBlank()) return false
             return try {
-                Pattern.compile(regex).matcher(target).find()
+                Pattern.compile(pattern).matcher(target).find()
             } catch (_: Exception) {
-                target.contains(regex)
+                target.contains(pattern)
             }
         }
     }

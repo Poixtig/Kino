@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.hud
 
@@ -16,12 +16,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * TV playback long-press (3s) DPAD_UP / DPAD_DOWN episode switch overlay.
- *
- * Short presses (< [Controller.HOLD_SHOW_DELAY_MS]) fall back seamlessly to the original
- * DPAD_UP / DPAD_DOWN action. Holding renders a sleek top-edge obsidian pearl pill with a
- * center-expanding symmetrical light filament so the main video area remains unobstructed.
- * Zero per-frame allocations and zero `Canvas.saveLayer` calls for API 23+ GPU safety.
+ * Top-edge pill overlay for 3-second DPAD_UP / DPAD_DOWN hold-to-switch episode gestures.
+ * Short taps under [Controller.HOLD_SHOW_DELAY_MS] fall back to normal navigation without
+ * showing the HUD. Uses preallocated paints/rects with zero per-frame allocations.
  */
 class EpisodeHoldSwitchOverlay(
     context: Context?,
@@ -31,19 +28,19 @@ class EpisodeHoldSwitchOverlay(
         fun onCommit(direction: Int)
     }
 
-    /** Pure-JVM testable state machine for 3-second hold-to-switch episode gestures. */
+    /** Deterministic state machine tracking hold timing, reveal threshold, and commit/cancel transitions. */
     class Controller {
         var state: Int = STATE_IDLE
             private set
-        private var keyCode: Int = 0
+        private var trackedKeyCode: Int = 0
         var direction: Int = 0
             private set
         var downTimeMs: Long = 0L
             private set
-        private var startUptimeMs: Long = 0L
+        private var pressStartMs: Long = 0L
         var elapsedMs: Long = 0L
             private set
-        private var hasTargetFlag: Boolean = false
+        private var targetAvailable: Boolean = false
         var targetLabel: String = ""
             private set
 
@@ -60,24 +57,22 @@ class EpisodeHoldSwitchOverlay(
             hasTarget: Boolean,
             targetLabel: String?,
         ): Boolean {
-            val dir = directionForKeyCode(keyCode)
-            if (dir == 0) return false
-            this.state = STATE_ARMED
-            this.keyCode = keyCode
-            this.direction = dir
+            val resolvedDir = directionForKeyCode(keyCode)
+            if (resolvedDir == 0) return false
+            state = STATE_ARMED
+            trackedKeyCode = keyCode
+            direction = resolvedDir
             this.downTimeMs = downTimeMs
-            this.startUptimeMs = nowUptimeMs
-            this.elapsedMs = 0L
-            this.hasTargetFlag = hasTarget
-            this.targetLabel = targetLabel?.trim() ?: ""
+            pressStartMs = nowUptimeMs
+            elapsedMs = 0L
+            targetAvailable = hasTarget
+            this.targetLabel = targetLabel?.trim().orEmpty()
             return true
         }
 
         fun onTick(nowUptimeMs: Long): Int {
-            if (state != STATE_ARMED && state != STATE_HOLDING) {
-                return TICK_NONE
-            }
-            elapsedMs = maxOf(0L, nowUptimeMs - startUptimeMs)
+            if (state != STATE_ARMED && state != STATE_HOLDING) return TICK_NONE
+            elapsedMs = maxOf(0L, nowUptimeMs - pressStartMs)
             if (elapsedMs >= HOLD_DURATION_MS) {
                 elapsedMs = HOLD_DURATION_MS
                 state = STATE_COMMITTED
@@ -91,46 +86,42 @@ class EpisodeHoldSwitchOverlay(
         }
 
         fun onKeyUp(keyCode: Int, canceled: Boolean, nowUptimeMs: Long): Int {
-            if (state == STATE_IDLE || this.keyCode != keyCode) {
-                return UP_IGNORED
-            }
-            val prevState = state
-            if (prevState == STATE_COMMITTED) {
+            if (state == STATE_IDLE || trackedKeyCode != keyCode) return UP_IGNORED
+            val priorState = state
+            if (priorState == STATE_COMMITTED) {
                 cancel()
                 return UP_ALREADY_COMMITTED
             }
-            val held = maxOf(0L, nowUptimeMs - startUptimeMs)
+            val heldDuration = maxOf(0L, nowUptimeMs - pressStartMs)
             cancel()
-            if (!canceled && prevState == STATE_ARMED && held < HOLD_SHOW_DELAY_MS) {
-                return UP_SHORT_PRESS
+            return if (!canceled && priorState == STATE_ARMED && heldDuration < HOLD_SHOW_DELAY_MS) {
+                UP_SHORT_PRESS
+            } else {
+                UP_CANCELLED
             }
-            return UP_CANCELLED
         }
 
         fun cancel() {
             state = STATE_IDLE
-            keyCode = 0
+            trackedKeyCode = 0
             direction = 0
             downTimeMs = 0L
-            startUptimeMs = 0L
+            pressStartMs = 0L
             elapsedMs = 0L
-            hasTargetFlag = false
+            targetAvailable = false
             targetLabel = ""
         }
 
-        fun isTrackingKey(keyCode: Int): Boolean = state != STATE_IDLE && this.keyCode == keyCode
+        fun isTrackingKey(keyCode: Int): Boolean = state != STATE_IDLE && trackedKeyCode == keyCode
 
-        fun hasTarget(): Boolean = hasTargetFlag
+        fun hasTarget(): Boolean = targetAvailable
 
-        /** Countdown seconds remaining: 3 -> 2 -> 1 during the 3-second hold. */
         fun countdownSeconds(): Int {
-            val rem = maxOf(0L, HOLD_DURATION_MS - elapsedMs)
-            if (rem <= 0L) return 0
-            val sec = ((rem + 999L) / 1000L).toInt()
-            return sec.coerceIn(1, 3)
+            val remaining = maxOf(0L, HOLD_DURATION_MS - elapsedMs)
+            if (remaining <= 0L) return 0
+            return ((remaining + 999L) / 1000L).toInt().coerceIn(1, 3)
         }
 
-        /** Smooth progress fraction [0..1] across the 3-second hold duration. */
         fun progressFraction(): Float =
             (elapsedMs / HOLD_DURATION_MS.toFloat()).coerceIn(0f, 1f)
 
@@ -159,18 +150,16 @@ class EpisodeHoldSwitchOverlay(
             const val UP_ALREADY_COMMITTED: Int = 3
 
             @JvmStatic
-            fun directionForKeyCode(keyCode: Int): Int =
-                when (keyCode) {
-                    KEYCODE_DPAD_UP -> DIR_PREV
-                    KEYCODE_DPAD_DOWN -> DIR_NEXT
-                    else -> 0
-                }
+            fun directionForKeyCode(keyCode: Int): Int = when (keyCode) {
+                KEYCODE_DPAD_UP -> DIR_PREV
+                KEYCODE_DPAD_DOWN -> DIR_NEXT
+                else -> 0
+            }
         }
     }
 
     private val controller = Controller()
-    private val density: Float =
-        context?.resources?.displayMetrics?.density ?: 1f
+    private val density: Float = context?.resources?.displayMetrics?.density ?: 1f
     private var reducedMotion: Boolean = false
 
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -186,62 +175,34 @@ class EpisodeHoldSwitchOverlay(
     private val cardRect = RectF()
     private val barRect = RectF()
     private val glowRect = RectF()
-    private val titleFm = Paint.FontMetrics()
-    private val revealInterpolator = DecelerateInterpolator(1.6f)
+    private val titleMetrics = Paint.FontMetrics()
+    private val enterInterpolator = DecelerateInterpolator(1.6f)
 
-    private var cachedPrimaryInput: String = ""
-    private var cachedPrimaryEllipsized: String = ""
-    private var cachedPrimaryMaxWidth: Float = -1f
+    private var cachedRawTitle: String = ""
+    private var cachedEllipsizedTitle: String = ""
+    private var cachedMaxTitleWidth: Float = -1f
 
-    private fun showPillAnimated() {
-        if (visibility == VISIBLE) return
-        animate().cancel()
-        visibility = VISIBLE
-        if (reducedMotion) {
-            alpha = 1f
-            translationY = 0f
-        } else {
-            alpha = 0f
-            translationY = -12f * density
-            animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(180L)
-                .setInterpolator(revealInterpolator)
-                .start()
-        }
-    }
-
-    private fun hidePillImmediate() {
-        animate().cancel()
-        alpha = 1f
-        translationY = 0f
-        if (visibility != GONE) {
-            visibility = GONE
-        }
-    }
-
-    private val frameLoop: Runnable =
-        object : Runnable {
-            override fun run() {
-                if (!controller.isTracking) {
-                    hidePillImmediate()
-                    return
-                }
-                val tick = controller.onTick(SystemClock.uptimeMillis())
-                if (tick == Controller.TICK_COMMIT) {
+    private val frameTick = object : Runnable {
+        override fun run() {
+            if (!controller.isTracking) {
+                hideImmediately()
+                return
+            }
+            when (controller.onTick(SystemClock.uptimeMillis())) {
+                Controller.TICK_COMMIT -> {
                     val dir = controller.direction
-                    hidePillImmediate()
+                    hideImmediately()
                     listener?.onCommit(dir)
                     return
                 }
-                if (tick == Controller.TICK_SHOWING) {
-                    showPillAnimated()
+                Controller.TICK_SHOWING -> {
+                    revealOverlay()
                     invalidate()
                 }
-                postOnAnimation(this)
             }
+            postOnAnimation(this)
         }
+    }
 
     init {
         tag = "player-episode-hold-switch"
@@ -278,49 +239,50 @@ class EpisodeHoldSwitchOverlay(
         hasTarget: Boolean,
         targetLabel: String?,
     ): Boolean {
-        removeCallbacks(frameLoop)
-        val now = SystemClock.uptimeMillis()
-        if (!controller.begin(keyCode, downTimeMs, now, hasTarget, targetLabel)) {
+        removeCallbacks(frameTick)
+        if (!controller.begin(keyCode, downTimeMs, SystemClock.uptimeMillis(), hasTarget, targetLabel)) {
             return false
         }
-        cachedPrimaryInput = ""
-        cachedPrimaryEllipsized = ""
-        hidePillImmediate()
-        postOnAnimation(frameLoop)
+        cachedRawTitle = ""
+        cachedEllipsizedTitle = ""
+        hideImmediately()
+        postOnAnimation(frameTick)
         return true
     }
 
     fun onKeyRepeat(keyCode: Int) {
         if (!controller.isTrackingKey(keyCode)) return
-        val tick = controller.onTick(SystemClock.uptimeMillis())
-        if (tick == Controller.TICK_COMMIT) {
-            removeCallbacks(frameLoop)
-            val dir = controller.direction
-            hidePillImmediate()
-            listener?.onCommit(dir)
-        } else if (tick == Controller.TICK_SHOWING) {
-            showPillAnimated()
-            invalidate()
+        when (controller.onTick(SystemClock.uptimeMillis())) {
+            Controller.TICK_COMMIT -> {
+                removeCallbacks(frameTick)
+                val dir = controller.direction
+                hideImmediately()
+                listener?.onCommit(dir)
+            }
+            Controller.TICK_SHOWING -> {
+                revealOverlay()
+                invalidate()
+            }
         }
     }
 
     fun handleKeyUp(keyCode: Int, canceled: Boolean): Int {
-        val result = controller.onKeyUp(keyCode, canceled, SystemClock.uptimeMillis())
-        if (result != Controller.UP_IGNORED) {
-            removeCallbacks(frameLoop)
-            hidePillImmediate()
+        val outcome = controller.onKeyUp(keyCode, canceled, SystemClock.uptimeMillis())
+        if (outcome != Controller.UP_IGNORED) {
+            removeCallbacks(frameTick)
+            hideImmediately()
         }
-        return result
+        return outcome
     }
 
     fun cancel() {
-        removeCallbacks(frameLoop)
+        removeCallbacks(frameTick)
         controller.cancel()
-        hidePillImmediate()
+        hideImmediately()
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(frameLoop)
+        removeCallbacks(frameTick)
         controller.cancel()
         animate().cancel()
         super.onDetachedFromWindow()
@@ -332,21 +294,26 @@ class EpisodeHoldSwitchOverlay(
         val h = height
         if (w <= 0 || h <= 0) return
 
-        val primaryRaw =
-            KinoEpisodeHoldRendererSupport.resolvePrimaryRaw(
-                controller.hasTarget(),
-                controller.direction,
-                controller.targetLabel,
-            )
-        val hintW = hintPaint.measureText(KinoEpisodeHoldRendererSupport.resolveHintText(controller.hasTarget()))
-        val maxPrimaryWidth = (w - 44f * density - hintW).coerceAtLeast(80f * density)
-        if (primaryRaw != cachedPrimaryInput || abs(maxPrimaryWidth - cachedPrimaryMaxWidth) > 0.5f) {
-            cachedPrimaryInput = primaryRaw
-            cachedPrimaryMaxWidth = maxPrimaryWidth
-            cachedPrimaryEllipsized =
-                TextUtils.ellipsize(primaryRaw, titlePaint, maxPrimaryWidth, TextUtils.TruncateAt.END)
-                    .toString()
+        val rawTitle = KinoEpisodeHoldRendererSupport.resolvePrimaryRaw(
+            controller.hasTarget(),
+            controller.direction,
+            controller.targetLabel,
+        )
+        val hintWidth = hintPaint.measureText(
+            KinoEpisodeHoldRendererSupport.resolveHintText(controller.hasTarget()),
+        )
+        val availableTitleW = (w - 44f * density - hintWidth).coerceAtLeast(80f * density)
+        if (rawTitle != cachedRawTitle || abs(availableTitleW - cachedMaxTitleWidth) > 0.5f) {
+            cachedRawTitle = rawTitle
+            cachedMaxTitleWidth = availableTitleW
+            cachedEllipsizedTitle = TextUtils.ellipsize(
+                rawTitle,
+                titlePaint,
+                availableTitleW,
+                TextUtils.TruncateAt.END,
+            ).toString()
         }
+
         KinoEpisodeHoldRendererSupport.drawOverlay(
             canvas,
             w,
@@ -365,9 +332,37 @@ class EpisodeHoldSwitchOverlay(
             cardRect,
             barRect,
             glowRect,
-            titleFm,
-            cachedPrimaryEllipsized,
+            titleMetrics,
+            cachedEllipsizedTitle,
         )
+    }
+
+    private fun revealOverlay() {
+        if (visibility == VISIBLE) return
+        animate().cancel()
+        visibility = VISIBLE
+        if (reducedMotion) {
+            alpha = 1f
+            translationY = 0f
+            return
+        }
+        alpha = 0f
+        translationY = -12f * density
+        animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .setInterpolator(enterInterpolator)
+            .start()
+    }
+
+    private fun hideImmediately() {
+        animate().cancel()
+        alpha = 1f
+        translationY = 0f
+        if (visibility != GONE) {
+            visibility = GONE
+        }
     }
 
     companion object {

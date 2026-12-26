@@ -806,10 +806,8 @@ class DandanplayProvider(
                 }
             }
 
-        private val MATCH_POOL: ExecutorService = createMatchPool()
-
-        private fun createMatchPool(): ExecutorService =
-            com.poixtig.kino.core.KinoExecutors.newBoundedPool("dandan-match", 4, 20L)
+        private val MATCH_POOL: ExecutorService
+            get() = com.poixtig.kino.core.KinoExecutors.racePool()
 
         private val JSON_ARRAY_KEYS = arrayOf("comments", "danmuku", "danmaku", "danmu", "data", "list")
         private val JSON_INNER_KEYS = arrayOf("comments", "danmuku", "danmaku", "danmu", "list")

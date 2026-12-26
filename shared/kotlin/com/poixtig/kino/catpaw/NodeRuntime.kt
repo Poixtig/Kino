@@ -1,4 +1,5 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.catpaw
 
 import android.content.Context
@@ -17,100 +18,57 @@ import java.util.Locale
 import java.util.zip.ZipFile
 import org.json.JSONObject
 
-/** One embedded Node engine for the application; subscriptions run in worker isolates. */
+/**
+ * Lifecycle supervisor and safety gate for the embedded Node.js worker runtime.
+ * Guards against incompatible 16 KB memory-page builds, ARM32 CPUs lacking NEON/VFPv3,
+ * and repeated native startup crashes across app launches.
+ */
 object NodeRuntime {
-    /** The runtime cannot start on this installation; no subscription code has executed. */
+    /** Raised when the embedded Node runtime cannot safely initialize on this device. */
     class RuntimeUnavailableException(message: String) : IOException(message)
 
-    private const val SENTINEL_FILE = "node_boot_attempt.json"
-    private val WS_REGEX = Regex("\\s+")
-    private val SHA256_HEX_REGEX = Regex("[a-f0-9]{64}")
+    private const val SENTINEL_FILENAME = "node_boot_attempt.json"
+    private const val MAX_SENTINEL_BYTES = 16_384
+    private const val MAX_CPUINFO_BYTES = 65_536
+    private const val NODE_THREAD_STACK_BYTES = 8L * 1024L * 1024L
+    private const val PAGE_SIZE_4K = 4_096L
+    private const val PAGE_SIZE_16K = 16_384L
 
-    private var started = false
-    private var exited = false
-    private var rootPath: String? = null
+    private val WHITESPACE_SPLIT = Regex("\\s+")
+    private val SHA256_HEX = Regex("[a-f0-9]{64}")
+    private val REQUIRED_NATIVE_LIBS = arrayOf("libnode.so", "libkino_node.so", "libc++_shared.so")
+
+    private var launched = false
+    private var terminated = false
+    private var activeRootDir: String? = null
 
     @JvmStatic
     private external fun run(script: String, root: String, ready: String): Int
 
-    private fun sentinelFile(context: Context?, root: String?): File? {
-        if (!root.isNullOrBlank()) {
-            return File(root, SENTINEL_FILE)
-        }
-        val files = context?.filesDir ?: return null
-        return File(File(files, "catpaw"), SENTINEL_FILE)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun currentVersionCode(context: Context?): Long {
-        if (context == null) return 0L
-        return try {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0) ?: return 0L
-            if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-        } catch (_: Throwable) {
-            0L
-        }
-    }
-
-    private fun readSentinel(file: File?): JSONObject? {
-        if (file == null || !file.isFile || file.length() <= 0 || file.length() > 16384) {
-            return null
-        }
-        return try {
-            FileInputStream(file).use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(1024)
-                var n: Int
-                while (input.read(buf).also { n = it } != -1) {
-                    if (out.size() + n > 16384) return null
-                    out.write(buf, 0, n)
-                }
-                JSONObject(String(out.toByteArray(), charset("UTF-8")))
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun writeSentinel(file: File?, payload: JSONObject?) {
-        if (file == null || payload == null) return
-        try {
-            val parent = file.parentFile
-            if (parent != null && !parent.isDirectory) parent.mkdirs()
-            FileOutputStream(file).use { out ->
-                out.write(payload.toString().toByteArray(charset("UTF-8")))
-                out.fd.sync()
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
     @JvmStatic
     @JvmOverloads
     fun isDisabledByCrashGuard(context: Context?, root: String? = null): Boolean {
-        val file = sentinelFile(context, root)
-        val obj = readSentinel(file) ?: return false
-        val recordedVersion = obj.optLong("versionCode", -1L)
-        val currentVersion = currentVersionCode(context)
-        if (currentVersion > 0L && recordedVersion > 0L && recordedVersion != currentVersion) {
+        val sentinel = readBootSentinel(resolveSentinelFile(context, root)) ?: return false
+        val savedVersion = sentinel.optLong("versionCode", -1L)
+        val appVersion = resolveAppVersionCode(context)
+        if (appVersion > 0L && savedVersion > 0L && savedVersion != appVersion) {
             return false
         }
-        val state = obj.optString("state", "")
+        val state = sentinel.optString("state", "")
         return state == "starting" || state == "disabled"
     }
 
     @JvmStatic
     fun crashGuardReason(context: Context?): String {
-        val file = sentinelFile(context, null)
-        val obj = readSentinel(file) ?: return ""
+        val sentinel = readBootSentinel(resolveSentinelFile(context, null)) ?: return ""
         if (!isDisabledByCrashGuard(context, null)) return ""
-        return obj.optString("reason", "native_boot_crash")
+        return sentinel.optString("reason", "native_boot_crash")
     }
 
     @JvmStatic
     @Synchronized
     fun resetCrashGuard(context: Context?) {
-        val file = sentinelFile(context, null)
+        val file = resolveSentinelFile(context, null)
         if (file != null && file.isFile) {
             file.delete()
         }
@@ -118,102 +76,67 @@ object NodeRuntime {
 
     @JvmStatic
     fun markHealthy(context: Context?, root: String?) {
-        val file = sentinelFile(context, root) ?: return
-        try {
-            val obj = JSONObject()
-            obj.put("state", "healthy")
-            obj.put("versionCode", currentVersionCode(context))
-            obj.put("ts", System.currentTimeMillis())
-            writeSentinel(file, obj)
-        } catch (_: Throwable) {
+        val file = resolveSentinelFile(context, root) ?: return
+        runCatching {
+            val payload = JSONObject()
+                .put("state", "healthy")
+                .put("versionCode", resolveAppVersionCode(context))
+                .put("ts", System.currentTimeMillis())
+            writeBootSentinel(file, payload)
         }
     }
 
     @JvmStatic
     fun checkArm32CpuFeaturesSupported(cpuInfoText: String?): Boolean {
         if (cpuInfoText.isNullOrBlank()) return true
-        var sawFeaturesLine = false
-        var hasNeon = false
-        var hasVfpv3 = false
-        for (line in cpuInfoText.split('\n')) {
-            val lower = line.trim().lowercase(Locale.US)
-            if (!lower.startsWith("features")) continue
-            val colon = lower.indexOf(':')
-            if (colon < 0) continue
-            sawFeaturesLine = true
-            val tokens = lower.substring(colon + 1).trim().split(WS_REGEX)
-            for (token in tokens) {
-                if (token == "neon" || token == "asimd") hasNeon = true
-                if (token == "vfpv3" || token == "vfpv4" || token == "asimd") hasVfpv3 = true
-            }
-        }
-        return !sawFeaturesLine || (hasNeon && hasVfpv3)
-    }
+        var foundFeaturesHeader = false
+        var supportsNeon = false
+        var supportsVfpv3 = false
 
-    private fun isCurrentProcessArm32(): Boolean {
-        try {
-            if (Build.VERSION.SDK_INT >= 23 && Process.is64Bit()) {
-                return false
+        for (rawLine in cpuInfoText.split('\n')) {
+            val line = rawLine.trim().lowercase(Locale.US)
+            if (!line.startsWith("features")) continue
+            val colonIdx = line.indexOf(':')
+            if (colonIdx < 0) continue
+            foundFeaturesHeader = true
+            for (flag in line.substring(colonIdx + 1).trim().split(WHITESPACE_SPLIT)) {
+                if (flag == "neon" || flag == "asimd") supportsNeon = true
+                if (flag == "vfpv3" || flag == "vfpv4" || flag == "asimd") supportsVfpv3 = true
             }
-        } catch (_: Throwable) {
         }
-        try {
-            val abis = Build.SUPPORTED_ABIS
-            if (abis != null) {
-                for (abi in abis) {
-                    if (abi != null && abi.startsWith("armeabi")) return true
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        return false
-    }
-
-    private fun readProcCpuInfo(): String {
-        val cpuInfo = File("/proc/cpuinfo")
-        if (!cpuInfo.isFile) return ""
-        return try {
-            FileInputStream(cpuInfo).use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(2048)
-                var n: Int
-                while (input.read(buf).also { n = it } != -1) {
-                    if (out.size() + n > 65536) break
-                    out.write(buf, 0, n)
-                }
-                String(out.toByteArray(), charset("UTF-8"))
-            }
-        } catch (_: Throwable) {
-            ""
-        }
+        return !foundFeaturesHeader || (supportsNeon && supportsVfpv3)
     }
 
     @JvmStatic
     @Throws(RuntimeUnavailableException::class)
     fun recordBootAttemptOrThrow(context: Context?, root: String?) {
-        val file = sentinelFile(context, root)
-        val version = currentVersionCode(context)
+        val file = resolveSentinelFile(context, root)
+        val versionCode = resolveAppVersionCode(context)
+
         if (isDisabledByCrashGuard(context, root)) {
-            try {
-                val disabled = JSONObject()
-                disabled.put("state", "disabled")
-                disabled.put("versionCode", version)
-                disabled.put("reason", "native_boot_crash")
-                disabled.put("ts", System.currentTimeMillis())
-                writeSentinel(file, disabled)
-            } catch (_: Throwable) {
+            runCatching {
+                writeBootSentinel(
+                    file,
+                    JSONObject()
+                        .put("state", "disabled")
+                        .put("versionCode", versionCode)
+                        .put("reason", "native_boot_crash")
+                        .put("ts", System.currentTimeMillis()),
+                )
             }
             throw RuntimeUnavailableException(
                 "检测到本机 CatPaw Node 组件上次启动异常，已自动回退到原生插件引擎",
             )
         }
-        try {
-            val starting = JSONObject()
-            starting.put("state", "starting")
-            starting.put("versionCode", version)
-            starting.put("ts", System.currentTimeMillis())
-            writeSentinel(file, starting)
-        } catch (_: Throwable) {
+
+        runCatching {
+            writeBootSentinel(
+                file,
+                JSONObject()
+                    .put("state", "starting")
+                    .put("versionCode", versionCode)
+                    .put("ts", System.currentTimeMillis()),
+            )
         }
     }
 
@@ -221,27 +144,31 @@ object NodeRuntime {
     @Synchronized
     @Throws(IOException::class)
     fun start(context: Context, script: String, root: String, ready: String) {
-        if (exited || (started && root != rootPath)) {
+        if (terminated || (launched && root != activeRootDir)) {
             throw IOException("请重新打开应用以启动 CatPaw")
         }
-        if (started) return
+        if (launched) return
+
         val pageSize = Os.sysconf(OsConstants._SC_PAGESIZE)
-        if (pageSize > 4096 && !verifiedPageSize(context, pageSize)) {
+        if (pageSize > PAGE_SIZE_4K && !verifiedPageSize(context, pageSize)) {
             throw RuntimeUnavailableException("当前 CatPaw 运行组件尚不支持此设备的 16 KB 内存页，请使用其他片源")
         }
-        if (isCurrentProcessArm32() && !checkArm32CpuFeaturesSupported(readProcCpuInfo())) {
+        if (isArm32Process() && !checkArm32CpuFeaturesSupported(readCpuInfoText())) {
             throw RuntimeUnavailableException("当前设备处理器指令集不兼容 CatPaw Node 组件，已自动改用原生插件引擎")
         }
+
         try {
             System.loadLibrary("node")
             System.loadLibrary("kino_node")
         } catch (_: UnsatisfiedLinkError) {
             throw RuntimeUnavailableException("安装包缺少兼容的 CatPaw 本机运行组件")
         }
+
         recordBootAttemptOrThrow(context, root)
         File(ready).delete()
-        rootPath = root
-        started = true
+        activeRootDir = root
+        launched = true
+
         Thread(
             null,
             Runnable {
@@ -249,84 +176,153 @@ object NodeRuntime {
                     run(script, root, ready)
                 } finally {
                     synchronized(NodeRuntime::class.java) {
-                        exited = true
+                        terminated = true
                     }
                 }
             },
             "catpaw-node",
-            8L * 1024L * 1024L,
+            NODE_THREAD_STACK_BYTES,
         ).start()
     }
 
-    /** Only the exact source-built libraries named by the APK's build evidence may opt in. */
+    /** Verifies APK build attestation hashes before opting into 16 KB page-size execution. */
     @JvmStatic
     internal fun verifiedPageSize(context: Context, pageSize: Long): Boolean {
-        if (pageSize > 16384L || pageSize <= 0L) return false
-        try {
-            val text = context.assets.open("catpaw/runtime-capabilities.json").use { input ->
-                val bytes = ByteArrayOutputStream()
-                val buffer = ByteArray(2048)
-                var n: Int
-                while (input.read(buffer).also { n = it } != -1) {
-                    if (bytes.size() + n > 16384) return false
-                    bytes.write(buffer, 0, n)
-                }
-                String(bytes.toByteArray(), charset("UTF-8"))
-            }
-            val manifest = JSONObject(text)
-            if (manifest.optInt("version") != 1 || manifest.optInt("maxPageSize") != 16384) {
+        if (pageSize <= 0L || pageSize > PAGE_SIZE_16K) return false
+        return runCatching {
+            val manifestText = context.assets.open("catpaw/runtime-capabilities.json").use { input ->
+                readBoundedUtf8(input, MAX_SENTINEL_BYTES)
+            } ?: return false
+
+            val manifest = JSONObject(manifestText)
+            if (manifest.optInt("version") != 1 || manifest.optInt("maxPageSize") != PAGE_SIZE_16K.toInt()) {
                 return false
             }
-            val abis = manifest.getJSONObject("abis")
-            val app = context.applicationInfo
-            val libraries = arrayOf("libnode.so", "libkino_node.so", "libc++_shared.so")
+
+            val abiTable = manifest.getJSONObject("abis")
+            val appInfo = context.applicationInfo
             for (abi in Build.SUPPORTED_ABIS) {
-                val hashes = abis.optJSONObject(abi) ?: continue
-                var matches = true
-                for (name in libraries) {
-                    val expected = hashes.optString(name)
-                    if (!SHA256_HEX_REGEX.matches(expected)) {
-                        matches = false
-                        break
-                    }
-                    val installed = File(app.nativeLibraryDir, name)
-                    val actual = if (installed.isFile) {
-                        FileInputStream(installed).use { digest(it) }
-                    } else {
-                        ZipFile(app.sourceDir).use { apk ->
-                            val entry = apk.getEntry("lib/$abi/$name")
-                            if (entry == null) {
-                                matches = false
-                                ""
-                            } else {
-                                apk.getInputStream(entry).use { digest(it) }
-                            }
-                        }
-                    }
-                    if (!matches || expected != actual) {
-                        matches = false
-                        break
-                    }
+                val expectedHashes = abiTable.optJSONObject(abi) ?: continue
+                if (verifyAbiNativeLibraries(appInfo.nativeLibraryDir, appInfo.sourceDir, abi, expectedHashes)) {
+                    return true
                 }
-                if (matches) return true
             }
-        } catch (_: Exception) {
+            false
+        }.getOrDefault(false)
+    }
+
+    private fun verifyAbiNativeLibraries(
+        nativeLibDir: String,
+        apkSourcePath: String,
+        abi: String,
+        expectedHashes: JSONObject,
+    ): Boolean {
+        for (libName in REQUIRED_NATIVE_LIBS) {
+            val expected = expectedHashes.optString(libName)
+            if (!SHA256_HEX.matches(expected)) return false
+
+            val installedLib = File(nativeLibDir, libName)
+            val actual = if (installedLib.isFile) {
+                FileInputStream(installedLib).use { computeSha256Hex(it) }
+            } else {
+                ZipFile(apkSourcePath).use { apk ->
+                    val entry = apk.getEntry("lib/$abi/$libName") ?: return false
+                    apk.getInputStream(entry).use { computeSha256Hex(it) }
+                }
+            }
+            if (actual != expected) return false
         }
-        return false
+        return true
+    }
+
+    private fun resolveSentinelFile(context: Context?, root: String?): File? {
+        if (!root.isNullOrBlank()) return File(root, SENTINEL_FILENAME)
+        val filesDir = context?.filesDir ?: return null
+        return File(File(filesDir, "catpaw"), SENTINEL_FILENAME)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveAppVersionCode(context: Context?): Long {
+        if (context == null) return 0L
+        return runCatching {
+            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0) ?: return 0L
+            if (Build.VERSION.SDK_INT >= 28) pkgInfo.longVersionCode else pkgInfo.versionCode.toLong()
+        }.getOrDefault(0L)
+    }
+
+    private fun readBootSentinel(file: File?): JSONObject? {
+        if (file == null || !file.isFile || file.length() <= 0L || file.length() > MAX_SENTINEL_BYTES) {
+            return null
+        }
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val text = readBoundedUtf8(input, MAX_SENTINEL_BYTES) ?: return null
+                JSONObject(text)
+            }
+        }.getOrNull()
+    }
+
+    private fun writeBootSentinel(file: File?, payload: JSONObject?) {
+        if (file == null || payload == null) return
+        runCatching {
+            file.parentFile?.let { parent ->
+                if (!parent.isDirectory) parent.mkdirs()
+            }
+            FileOutputStream(file).use { out ->
+                out.write(payload.toString().toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+        }
+    }
+
+    private fun isArm32Process(): Boolean {
+        val is64 = runCatching { Build.VERSION.SDK_INT >= 23 && Process.is64Bit() }.getOrDefault(false)
+        if (is64) return false
+        return runCatching {
+            Build.SUPPORTED_ABIS?.any { it?.startsWith("armeabi") == true } == true
+        }.getOrDefault(false)
+    }
+
+    private fun readCpuInfoText(): String {
+        val cpuInfo = File("/proc/cpuinfo")
+        if (!cpuInfo.isFile) return ""
+        return runCatching {
+            FileInputStream(cpuInfo).use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(2_048)
+                var read: Int
+                while (input.read(buf).also { read = it } != -1) {
+                    if (out.size() + read > MAX_CPUINFO_BYTES) break
+                    out.write(buf, 0, read)
+                }
+                String(out.toByteArray(), Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+    }
+
+    private fun readBoundedUtf8(input: InputStream, maxBytes: Int): String? {
+        val sink = ByteArrayOutputStream()
+        val buf = ByteArray(2_048)
+        var read: Int
+        while (input.read(buf).also { read = it } != -1) {
+            if (sink.size() + read > maxBytes) return null
+            sink.write(buf, 0, read)
+        }
+        return String(sink.toByteArray(), Charsets.UTF_8)
     }
 
     @Throws(Exception::class)
-    private fun digest(input: InputStream): String {
-        val hash = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(65536)
-        var n: Int
-        while (input.read(buffer).also { n = it } != -1) {
-            hash.update(buffer, 0, n)
+    private fun computeSha256Hex(input: InputStream): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(65_536)
+        var read: Int
+        while (input.read(buf).also { read = it } != -1) {
+            md.update(buf, 0, read)
         }
-        val result = StringBuilder()
-        for (value in hash.digest()) {
-            result.append(String.format(Locale.US, "%02x", value.toInt() and 255))
+        val sb = StringBuilder(64)
+        for (byte in md.digest()) {
+            sb.append(String.format(Locale.US, "%02x", byte.toInt() and 0xff))
         }
-        return result.toString()
+        return sb.toString()
     }
 }

@@ -1,14 +1,15 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoSearchAggregator
+import com.poixtig.kino.core.KinoSearchDispatcher
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Future
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -17,14 +18,18 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 
-/** Bounded global search. A late or cancelled native plugin can never post a new result. */
+/**
+ * Dual-lane bounded global search coordinator separating cancelable HTTP/Emby/Alist queries
+ * from native plugin spiders so wedged plugins cannot starve healthy sources or leak stale
+ * callbacks after close.
+ */
 class SearchCoordinator @JvmOverloads constructor(
     private val runner: Runner,
     private val listener: Listener,
-    private val requestMs: Long = 20000L,
-    private val sessionMs: Long = 90000L,
+    private val requestMs: Long = 20_000L,
+    private val sessionMs: Long = 90_000L,
     resultLimit: Int = 24,
-    maxConcurrency: Int = 0
+    maxConcurrency: Int = 0,
 ) : AutoCloseable {
 
     enum class Outcome {
@@ -33,7 +38,7 @@ class SearchCoordinator @JvmOverloads constructor(
         FAILED,
         VERIFICATION_REQUIRED,
         TIMEOUT,
-        BUSY
+        BUSY,
     }
 
     class VerificationRequiredException : IOException("此片源需要完成网站验证码")
@@ -51,14 +56,11 @@ class SearchCoordinator @JvmOverloads constructor(
     private val resultLimit: Int = max(1, resultLimit)
     private val maxConcurrency: Int = max(0, maxConcurrency)
 
-    @Volatile
-    private var closed = false
+    @Volatile private var closed = false
+    @Volatile private var oomAborted = false
 
-    @Volatile
-    private var oomAborted = false
-
-    private var deadline: com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle? = null
-    private var exhaustionGraceFuture: com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle? = null
+    private var deadline: KinoSearchAggregator.DeadlineHandle? = null
+    private var exhaustionGraceFuture: KinoSearchAggregator.DeadlineHandle? = null
     private var nextHttpJob = 0
     private var nextPluginJob = 0
     private var inFlightHttp = 0
@@ -69,12 +71,9 @@ class SearchCoordinator @JvmOverloads constructor(
         if (closed || jobs.isNotEmpty()) throw IllegalStateException("Search already started")
         for (site in sites) jobs.add(Job(site, query))
         ACTIVE_COORDINATORS.add(this)
-        deadline = com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(sessionMs) {
+        deadline = KinoSearchAggregator.scheduleDeadline(sessionMs) {
             for (job in jobs) {
-                job.finish(
-                    Collections.emptyList(),
-                    if (job.started) Outcome.TIMEOUT else Outcome.BUSY
-                )
+                job.finish(Collections.emptyList(), if (job.started) Outcome.TIMEOUT else Outcome.BUSY)
             }
             unregisterCoordinator()
         }
@@ -103,40 +102,33 @@ class SearchCoordinator @JvmOverloads constructor(
         val existing = exhaustionGraceFuture
         if (existing != null && !existing.isDone()) return
         val graceMs = computeExhaustionGraceMs(requestMs, sessionMs)
-        exhaustionGraceFuture =
-            com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(graceMs) {
-                var toBusy: ArrayList<Job>? = null
-                synchronized(this@SearchCoordinator) {
-                    exhaustionGraceFuture = null
-                    if (closed || oomAborted) return@scheduleDeadline
-                    if (inFlightPlugin == 0 && isPluginPoolExhausted()) {
-                        toBusy = ArrayList()
-                        while (nextPluginJob < jobs.size) {
-                            val j = jobs[nextPluginJob++]
-                            if (!usesHttpPool(j.site) && !j.done.get()) {
-                                toBusy!!.add(j)
-                            }
-                        }
+        exhaustionGraceFuture = KinoSearchAggregator.scheduleDeadline(graceMs) {
+            var busyJobs: ArrayList<Job>? = null
+            synchronized(this@SearchCoordinator) {
+                exhaustionGraceFuture = null
+                if (closed || oomAborted) return@scheduleDeadline
+                if (inFlightPlugin == 0 && isPluginPoolExhausted()) {
+                    busyJobs = ArrayList()
+                    while (nextPluginJob < jobs.size) {
+                        val j = jobs[nextPluginJob++]
+                        if (!usesHttpPool(j.site) && !j.done.get()) busyJobs!!.add(j)
                     }
-                }
-                if (toBusy != null) {
-                    for (j in toBusy!!) {
-                        j.finish(Collections.emptyList(), Outcome.BUSY)
-                    }
-                } else {
-                    pump()
                 }
             }
+            if (busyJobs != null) {
+                for (j in busyJobs!!) j.finish(Collections.emptyList(), Outcome.BUSY)
+            } else {
+                pump()
+            }
+        }
     }
 
     @Synchronized
     private fun pump() {
         if (closed) return
         if (oomAborted) {
-            for (remaining in jobs) {
-                if (!remaining.done.get()) {
-                    remaining.finish(Collections.emptyList(), Outcome.BUSY)
-                }
+            for (j in jobs) {
+                if (!j.done.get()) j.finish(Collections.emptyList(), Outcome.BUSY)
             }
             nextHttpJob = jobs.size
             nextPluginJob = jobs.size
@@ -144,14 +136,14 @@ class SearchCoordinator @JvmOverloads constructor(
             return
         }
 
-        // Lane 1: Host-controlled HTTP / Emby / Alist sources (never starved by wedged spiders).
+        // Lane 1: cancelable HTTP / Emby / Alist sources.
         while (!closed && !oomAborted && nextHttpJob < jobs.size) {
-            val maxHttp = if (maxConcurrency > 0) {
+            val room = if (maxConcurrency > 0) {
                 max(0, maxConcurrency - (inFlightHttp + inFlightPlugin))
             } else {
                 max(0, HTTP_CONCURRENCY - inFlightHttp)
             }
-            if (maxHttp <= 0) break
+            if (room <= 0) break
             val job = jobs[nextHttpJob++]
             if (!usesHttpPool(job.site) || job.done.get()) continue
             if (isSiteWedged(job.site.key) || isSiteInErrorCooldown(job.site.key)) {
@@ -167,8 +159,8 @@ class SearchCoordinator @JvmOverloads constructor(
             }
         }
 
-        // Lane 2: Native JS / Python / Dex plugin spiders.
-        var stalledByExhaustion = false
+        // Lane 2: JS / Python / Dex plugin spiders.
+        var stalled = false
         while (!closed && !oomAborted && nextPluginJob < jobs.size) {
             val job = jobs[nextPluginJob]
             if (usesHttpPool(job.site) || job.done.get()) {
@@ -180,24 +172,18 @@ class SearchCoordinator @JvmOverloads constructor(
                 job.finish(Collections.emptyList(), Outcome.BUSY)
                 continue
             }
-            val freeWorkers = computeFreePluginWorkers()
-            if (freeWorkers <= 0) {
-                stalledByExhaustion = true
+            val free = computeFreePluginWorkers()
+            if (free <= 0) {
+                stalled = true
                 break
             }
-            val effectivePluginLimit = min(baseThreads, freeWorkers)
-            val pluginHeadroom = if (maxConcurrency > 0) {
-                max(
-                    0,
-                    min(
-                        maxConcurrency - (inFlightHttp + inFlightPlugin),
-                        effectivePluginLimit - inFlightPlugin
-                    )
-                )
+            val limit = min(baseThreads, free)
+            val headroom = if (maxConcurrency > 0) {
+                max(0, min(maxConcurrency - (inFlightHttp + inFlightPlugin), limit - inFlightPlugin))
             } else {
-                max(0, effectivePluginLimit - inFlightPlugin)
+                max(0, limit - inFlightPlugin)
             }
-            if (pluginHeadroom <= 0) break
+            if (headroom <= 0) break
             nextPluginJob++
             exhaustionGraceFuture?.cancel()
             exhaustionGraceFuture = null
@@ -209,50 +195,24 @@ class SearchCoordinator @JvmOverloads constructor(
                 job.finish(Collections.emptyList(), Outcome.BUSY)
             }
         }
-        if (stalledByExhaustion) {
-            scheduleExhaustionGraceIfNeeded()
-        }
-        var allDone = true
-        for (i in 0 until jobs.size) {
-            if (!jobs[i].done.get()) {
-                allDone = false
-                break
-            }
-        }
-        if (allDone) {
-            unregisterCoordinator()
-        }
+        if (stalled) scheduleExhaustionGraceIfNeeded()
+        if (jobs.all { it.done.get() }) unregisterCoordinator()
     }
 
     internal inner class Job(
         @JvmField val site: Cms.Site,
-        @JvmField val query: String
+        @JvmField val query: String,
     ) : Runnable {
-        @JvmField
-        val done = AtomicBoolean()
-        @JvmField
-        val exited = AtomicBoolean()
-        @JvmField
-        val wedged = AtomicBoolean()
-        @JvmField
-        @Volatile
-        var started = false
-        @JvmField
-        @Volatile
-        var startedAtNanos = 0L
-        @JvmField
-        @Volatile
-        var runningThread: Thread? = null
-        @JvmField
-        var allocatedHttp = false
-        @JvmField
-        var allocatedPlugin = false
-        @JvmField
-        @Volatile
-        var future: Future<*>? = null
-        @JvmField
-        @Volatile
-        var timeout: com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle? = null
+        @JvmField val done = AtomicBoolean()
+        @JvmField val exited = AtomicBoolean()
+        @JvmField val wedged = AtomicBoolean()
+        @JvmField @Volatile var started = false
+        @JvmField @Volatile var startedAtNanos = 0L
+        @JvmField @Volatile var runningThread: Thread? = null
+        @JvmField var allocatedHttp = false
+        @JvmField var allocatedPlugin = false
+        @JvmField @Volatile var future: Future<*>? = null
+        @JvmField @Volatile var timeout: KinoSearchAggregator.DeadlineHandle? = null
 
         override fun run() {
             if (closed || done.get()) {
@@ -267,7 +227,7 @@ class SearchCoordinator @JvmOverloads constructor(
             runningThread = Thread.currentThread()
             startedAtNanos = System.nanoTime()
             started = true
-            timeout = com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(requestMs) {
+            timeout = KinoSearchAggregator.scheduleDeadline(requestMs) {
                 finish(Collections.emptyList(), Outcome.TIMEOUT)
             }
             try {
@@ -276,12 +236,8 @@ class SearchCoordinator @JvmOverloads constructor(
                 val seen = HashSet<String>()
                 if (raw != null) {
                     for (v in raw) {
-                        if (v != null
-                            && v.id != null
-                            && v.id.isNotEmpty()
-                            && !v.id.startsWith("msearch:")
-                            && seen.add(v.id)
-                        ) {
+                        val id = v?.id
+                        if (!id.isNullOrEmpty() && !id.startsWith("msearch:") && seen.add(id)) {
                             videos.add(v)
                             if (videos.size == resultLimit) break
                         }
@@ -289,39 +245,29 @@ class SearchCoordinator @JvmOverloads constructor(
                 }
                 clearSiteErrorCooldown(site.key)
                 finish(videos, if (videos.isEmpty()) Outcome.EMPTY else Outcome.RESULT)
-            } catch (error: Throwable) {
-                recordSiteErrorIfNeeded(site.key, error)
-                if (error is OutOfMemoryError) {
+            } catch (err: Throwable) {
+                recordSiteErrorIfNeeded(site.key, err)
+                if (err is OutOfMemoryError) {
                     oomAborted = true
-                    val hook = onLowMemoryHook
-                    if (hook != null) {
-                        try {
-                            hook.run()
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    try { onLowMemoryHook?.run() } catch (_: Throwable) { }
                 }
                 val outcome = when {
                     Thread.currentThread().isInterrupted -> Outcome.TIMEOUT
-                    error is VerificationRequiredException -> Outcome.VERIFICATION_REQUIRED
+                    err is VerificationRequiredException -> Outcome.VERIFICATION_REQUIRED
                     else -> Outcome.FAILED
                 }
                 finish(Collections.emptyList(), outcome)
             } finally {
                 exited.set(true)
                 runningThread = null
-                if (wedged.compareAndSet(true, false)) {
-                    onWedgedJobExited(site.key)
-                }
+                if (wedged.compareAndSet(true, false)) onWedgedJobExited(site.key)
             }
         }
 
         fun markWedgedIfRunning() {
             if (started && !exited.get() && wedged.compareAndSet(false, true)) {
                 onJobWedged(site.key)
-                if (exited.get() && wedged.compareAndSet(true, false)) {
-                    onWedgedJobExited(site.key)
-                }
+                if (exited.get() && wedged.compareAndSet(true, false)) onWedgedJobExited(site.key)
             }
         }
 
@@ -333,19 +279,15 @@ class SearchCoordinator @JvmOverloads constructor(
                 markWedgedIfRunning()
             }
             if (!site.key.isNullOrEmpty()) {
-                val elapsedMs = if (startedAtNanos > 0L) {
+                val elapsed = if (startedAtNanos > 0L) {
                     max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos))
                 } else {
                     1L
                 }
-                if (outcome == Outcome.RESULT || outcome == Outcome.EMPTY) {
-                    com.poixtig.kino.core.KinoSearchAggregator.recordSiteOutcome(
-                        site.key, elapsedMs, true, ""
-                    )
-                } else if (outcome == Outcome.TIMEOUT || outcome == Outcome.FAILED) {
-                    com.poixtig.kino.core.KinoSearchAggregator.recordSiteOutcome(
-                        site.key, elapsedMs, false, outcome.name
-                    )
+                when (outcome) {
+                    Outcome.RESULT, Outcome.EMPTY -> KinoSearchAggregator.recordSiteOutcome(site.key, elapsed, true, "")
+                    Outcome.TIMEOUT, Outcome.FAILED -> KinoSearchAggregator.recordSiteOutcome(site.key, elapsed, false, outcome.name)
+                    else -> Unit
                 }
             }
             synchronized(this@SearchCoordinator) {
@@ -360,11 +302,8 @@ class SearchCoordinator @JvmOverloads constructor(
             }
             if (!closed) {
                 listener.source(site, Collections.unmodifiableList(videos), outcome)
-                com.poixtig.kino.core.KinoSearchAggregator.dispatchControl {
-                    try {
-                        pump()
-                    } catch (_: Throwable) {
-                    }
+                KinoSearchAggregator.dispatchControl {
+                    try { pump() } catch (_: Throwable) { }
                 }
             }
         }
@@ -373,12 +312,8 @@ class SearchCoordinator @JvmOverloads constructor(
             done.set(true)
             timeout?.cancel()
             future?.cancel(true)
-            // Do not synchronously flag a site as wedged on user-initiated close(): an
-            // interruptible HTTP or plugin worker needs a brief moment to unwind after
-            // future.cancel(true), otherwise an immediate second search on the same page
-            // falsely marks healthy sites BUSY.
             if (started && !exited.get() && !usesHttpPool(site)) {
-                com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(4500L) {
+                KinoSearchAggregator.scheduleDeadline(4500L) {
                     if (!exited.get()) markWedgedIfRunning()
                 }
             }
@@ -403,9 +338,7 @@ class SearchCoordinator @JvmOverloads constructor(
         private var maxPoolThreads = 16
         private var wedgedWorkers = 0
 
-        @JvmField
-        @Volatile
-        var onLowMemoryHook: Runnable? = null
+        @JvmField @Volatile var onLowMemoryHook: Runnable? = null
 
         private val WEDGED_SITES = ConcurrentHashMap<String, AtomicInteger>()
         private val WEDGED_AT_NANOS = ConcurrentHashMap<String, Long>()
@@ -414,6 +347,22 @@ class SearchCoordinator @JvmOverloads constructor(
         private val ACTIVE_COORDINATORS = CopyOnWriteArraySet<SearchCoordinator>()
         private val WEDGED_SITE_TTL_NANOS = TimeUnit.SECONDS.toNanos(15)
         private val ERROR_COOLDOWN_TTL_NANOS = TimeUnit.SECONDS.toNanos(45)
+
+        private val NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
+            namePrefix = "kino-global-search",
+            coreThreads = 6,
+            maxThreads = 6,
+            keepAliveSeconds = 30L,
+            numbered = false,
+        )
+
+        private val HTTP_NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
+            namePrefix = "kino-http-search",
+            coreThreads = HTTP_CONCURRENCY,
+            maxThreads = HTTP_CONCURRENCY,
+            keepAliveSeconds = 30L,
+            numbered = false,
+        )
 
         private fun isSiteInErrorCooldown(key: String?): Boolean {
             if (key.isNullOrEmpty()) return false
@@ -432,41 +381,20 @@ class SearchCoordinator @JvmOverloads constructor(
         private fun recordSiteErrorIfNeeded(key: String?, error: Throwable) {
             if (key.isNullOrEmpty()) return
             val msg = error.message.orEmpty()
-            val isServerOrSpiderFault = error is ArrayIndexOutOfBoundsException ||
+            val fault = error is ArrayIndexOutOfBoundsException ||
                 error is IndexOutOfBoundsException ||
                 msg.contains("HTTP 500") ||
                 msg.contains("HTTP 502") ||
                 msg.contains("HTTP 503") ||
                 msg.contains("status 500")
-            if (!isServerOrSpiderFault) return
-            var counter = CONSECUTIVE_ERRORS[key]
-            if (counter == null) {
-                val created = AtomicInteger(0)
-                counter = CONSECUTIVE_ERRORS.putIfAbsent(key, created) ?: created
+            if (!fault) return
+            val counter = CONSECUTIVE_ERRORS[key] ?: AtomicInteger(0).let { created ->
+                CONSECUTIVE_ERRORS.putIfAbsent(key, created) ?: created
             }
-            val hits = counter.incrementAndGet()
-            if (hits >= 2) {
+            if (counter.incrementAndGet() >= 2) {
                 ERROR_COOLDOWN_UNTIL_NANOS[key] = System.nanoTime() + ERROR_COOLDOWN_TTL_NANOS
             }
         }
-
-        private val NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
-            namePrefix = "movie-global-search",
-            coreThreads = 6,
-            maxThreads = 6,
-            keepAliveSeconds = 30L,
-            numbered = false,
-        )
-
-        // Host-managed HTTP requests can be cancelled. Keep them out of the pool
-        // used by native plugins, which may ignore both interruption and timeouts.
-        private val HTTP_NETWORK: ThreadPoolExecutor = KinoExecutors.newThreadPool(
-            namePrefix = "movie-http-search",
-            coreThreads = HTTP_CONCURRENCY,
-            maxThreads = HTTP_CONCURRENCY,
-            keepAliveSeconds = 30L,
-            numbered = false,
-        )
 
         @JvmStatic
         fun configureThreads(count: Int) {
@@ -480,27 +408,22 @@ class SearchCoordinator @JvmOverloads constructor(
         fun configureMaxPoolThreads(cap: Int) {
             synchronized(POOL_LOCK) {
                 val lowRam = Runtime.getRuntime().maxMemory() <= 132L * 1024L * 1024L
-                maxPoolThreads = com.poixtig.kino.core.KinoSearchDispatcher.clampMaxPoolThreads(cap, lowRam)
+                maxPoolThreads = KinoSearchDispatcher.clampMaxPoolThreads(cap, lowRam)
                 syncPoolCapacityLocked()
             }
         }
 
         @JvmStatic
         fun computePoolCapacity(base: Int, wedged: Int, maxCap: Int): Int =
-            com.poixtig.kino.core.KinoSearchDispatcher.computePoolCapacity(base, wedged, maxCap)
+            KinoSearchDispatcher.computePoolCapacity(base, wedged, maxCap)
 
         @JvmStatic
-        fun computeSessionTimeoutMs(
-            sourceCount: Int,
-            perSourceTimeoutMs: Long,
-            pluginThreads: Int
-        ): Long = com.poixtig.kino.core.KinoSearchDispatcher.computeSessionTimeoutMs(
-            sourceCount, perSourceTimeoutMs, pluginThreads
-        )
+        fun computeSessionTimeoutMs(sourceCount: Int, perSourceTimeoutMs: Long, pluginThreads: Int): Long =
+            KinoSearchDispatcher.computeSessionTimeoutMs(sourceCount, perSourceTimeoutMs, pluginThreads)
 
         @JvmStatic
         fun computeExhaustionGraceMs(requestMs: Long, sessionMs: Long): Long =
-            com.poixtig.kino.core.KinoSearchDispatcher.computeExhaustionGraceMs(requestMs, sessionMs)
+            KinoSearchDispatcher.computeExhaustionGraceMs(requestMs, sessionMs)
 
         private fun syncPoolCapacityLocked() {
             val target = computePoolCapacity(baseThreads, wedgedWorkers, maxPoolThreads)
@@ -517,11 +440,8 @@ class SearchCoordinator @JvmOverloads constructor(
             synchronized(POOL_LOCK) {
                 wedgedWorkers++
                 if (!siteKey.isNullOrEmpty()) {
-                    var counter = WEDGED_SITES[siteKey]
-                    if (counter == null) {
-                        val created = AtomicInteger()
-                        val prev = WEDGED_SITES.putIfAbsent(siteKey, created)
-                        counter = prev ?: created
+                    val counter = WEDGED_SITES[siteKey] ?: AtomicInteger(0).let { created ->
+                        WEDGED_SITES.putIfAbsent(siteKey, created) ?: created
                     }
                     counter.incrementAndGet()
                     WEDGED_AT_NANOS[siteKey] = System.nanoTime()
@@ -534,21 +454,18 @@ class SearchCoordinator @JvmOverloads constructor(
             synchronized(POOL_LOCK) {
                 if (wedgedWorkers > 0) wedgedWorkers--
                 if (!siteKey.isNullOrEmpty()) {
-                    val count = WEDGED_SITES[siteKey]
-                    if (count != null && count.decrementAndGet() <= 0) {
-                        WEDGED_SITES.remove(siteKey, count)
+                    val counter = WEDGED_SITES[siteKey]
+                    if (counter != null && counter.decrementAndGet() <= 0) {
+                        WEDGED_SITES.remove(siteKey, counter)
                         WEDGED_AT_NANOS.remove(siteKey)
                     }
                 }
                 syncPoolCapacityLocked()
             }
             if (ACTIVE_COORDINATORS.isNotEmpty()) {
-                com.poixtig.kino.core.KinoSearchAggregator.dispatchControl {
+                KinoSearchAggregator.dispatchControl {
                     for (coord in ACTIVE_COORDINATORS) {
-                        try {
-                            coord.pump()
-                        } catch (_: Throwable) {
-                        }
+                        try { coord.pump() } catch (_: Throwable) { }
                     }
                 }
             }
@@ -557,21 +474,18 @@ class SearchCoordinator @JvmOverloads constructor(
         @JvmStatic
         fun isSiteWedged(siteKey: String?): Boolean {
             if (siteKey.isNullOrEmpty()) return false
-            val count = WEDGED_SITES[siteKey]
-            if (count == null || count.get() <= 0) return false
+            val counter = WEDGED_SITES[siteKey]
+            if (counter == null || counter.get() <= 0) return false
             val since = WEDGED_AT_NANOS[siteKey]
             if (since != null && System.nanoTime() - since > WEDGED_SITE_TTL_NANOS) {
                 synchronized(POOL_LOCK) {
                     val latest = WEDGED_SITES[siteKey]
                     val latestSince = WEDGED_AT_NANOS[siteKey]
-                    if (latest != null
-                        && latestSince != null
-                        && System.nanoTime() - latestSince > WEDGED_SITE_TTL_NANOS
-                    ) {
-                        val expiredCount = max(0, latest.get())
+                    if (latest != null && latestSince != null && System.nanoTime() - latestSince > WEDGED_SITE_TTL_NANOS) {
+                        val expired = max(0, latest.get())
                         WEDGED_SITES.remove(siteKey, latest)
                         WEDGED_AT_NANOS.remove(siteKey)
-                        wedgedWorkers = max(0, wedgedWorkers - expiredCount)
+                        wedgedWorkers = max(0, wedgedWorkers - expired)
                         syncPoolCapacityLocked()
                         return false
                     }
@@ -589,10 +503,8 @@ class SearchCoordinator @JvmOverloads constructor(
         }
 
         private fun usesHttpPool(site: Cms.Site): Boolean =
-            site.supported()
-                || HttpT4Engine.eligible(site)
-                || (site.api != null
-                    && (site.api.startsWith("emby://account/")
-                        || site.api.startsWith("alist://mount/")))
+            site.supported() ||
+                HttpT4Engine.eligible(site) ||
+                (site.api != null && (site.api.startsWith("emby://account/") || site.api.startsWith("alist://mount/")))
     }
 }

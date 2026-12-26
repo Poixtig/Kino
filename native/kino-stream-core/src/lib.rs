@@ -98,9 +98,13 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSt
         } else {
             48 * 1024 * 1024
         };
+        let client = match build_http_client() {
+            Ok(c) => c,
+            Err(_) => return -5,
+        };
         let state = Arc::new(ServerState {
             auth_token: token,
-            client: build_http_client(),
+            client,
             sessions: DashMap::new(),
             iso_sessions: DashMap::new(),
             cache: Arc::new(RingBlockCache::new(cache_bytes)),

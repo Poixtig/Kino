@@ -48,8 +48,14 @@ internal object KinoDohDnsResolver {
 
     private val DOH_CACHE = ConcurrentHashMap<String, DohCacheEntry>()
 
-    private val DOH_EXECUTOR: ExecutorService =
-        com.poixtig.kino.core.KinoExecutors.newBoundedPool("cms-doh", 4, 30L)
+    private val DOH_EXECUTOR: ExecutorService
+        get() = com.poixtig.kino.core.KinoExecutors.racePool()
+
+    private val dohNoProxyClient: okhttp3.OkHttpClient by lazy {
+        KinoHttpClient.withTimeouts(3500, 3500, 0, true).newBuilder()
+            .proxy(Proxy.NO_PROXY)
+            .build()
+    }
 
     private class DohCacheEntry(
         val addresses: List<InetAddress>,
@@ -242,9 +248,10 @@ internal object KinoDohDnsResolver {
         }
         val allowLoopback = isLoopbackEndpoint(endpoint)
         Cms.ensureApi23RootTrust()
-        val clientBuilder = KinoHttpClient.withTimeouts(3500, 3500, 0, true).newBuilder()
-        if (allowLoopback || Cms.isLoopbackUrlHost(URL(urlStr).host)) {
-            clientBuilder.proxy(Proxy.NO_PROXY)
+        val dohClient = if (allowLoopback || Cms.isLoopbackUrlHost(URL(urlStr).host)) {
+            dohNoProxyClient
+        } else {
+            KinoHttpClient.withTimeouts(3500, 3500, 0, true)
         }
         val headers = LinkedHashMap<String, String>(2)
         headers["Accept"] = if (jsonResolve) {
@@ -255,7 +262,7 @@ internal object KinoDohDnsResolver {
         headers["User-Agent"] = Cms.USER_AGENT
         val resp = try {
             KinoHttpClient.getWithClient(
-                client = clientBuilder.build(),
+                client = dohClient,
                 url = urlStr,
                 headers = headers,
                 maxBytes = 65536,

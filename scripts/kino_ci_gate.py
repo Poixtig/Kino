@@ -286,7 +286,12 @@ def check_tv_ux_and_stability_invariants() -> None:
         (
             "android-tv/src/main/kotlin/com/poixtig/kino/PlaybackControls.kt",
             "openEpisodesMenu(",
-            "Menu key directly opens episodes drawer during playback",
+            "DPAD Up directly opens episodes drawer during playback (zero Menu-key dependency)",
+        ),
+        (
+            "android-tv/src/main/kotlin/com/poixtig/kino/MainActivity.kt",
+            "prefs.getBoolean(Prefs.COMPANION_AUTO_START, false)",
+            "LAN companion server defaults to off on cold start (on-demand only)",
         ),
         (
             "android-tv/src/main/kotlin/com/poixtig/kino/PlayerChrome.kt",
@@ -651,6 +656,95 @@ def check_compose_stateflow_bridges() -> None:
             fail("COMPOSE_STATEFLOW", f"{rel} must observe StateFlow via collectAsState()")
 
 
+
+
+def check_rust_production_zero_panic() -> None:
+    """Enforce zero unwrap()/expect()/panic!() in Rust production code (outside #[cfg(test)])."""
+    rs_root = os.path.join(ROOT, "native", "kino-stream-core", "src")
+    if not os.path.isdir(rs_root):
+        return
+    panic_pat = re.compile(r"\.(?:unwrap|expect)\s*\(|\b(?:panic|todo|unimplemented)!\s*\(")
+    for dirpath, _, filenames in os.walk(rs_root):
+        for fn in sorted(filenames):
+            if not fn.endswith(".rs"):
+                continue
+            fp = os.path.join(dirpath, fn)
+            rel = os.path.relpath(fp, ROOT)
+            in_test = False
+            with open(fp, encoding="utf-8", errors="replace") as f:
+                for lineno, line in enumerate(f, 1):
+                    if "#[cfg(test)]" in line:
+                        in_test = True
+                    if in_test:
+                        continue
+                    stripped = line.strip()
+                    if stripped.startswith("//"):
+                        continue
+                    if panic_pat.search(stripped):
+                        fail("RUST_ZERO_PANIC", f"{rel}:{lineno}: production panic/unwrap/expect forbidden -> {stripped[:100]}")
+
+
+def check_no_new_marco_traces() -> None:
+    """Prevent regression of removed MarcoMovie/Pilipala/mm_* identifiers and legacy upstream notice assets."""
+    forbidden_res_or_id = re.compile(
+        r"(?i)\b(?:mm_tv_[a-z0-9_]*|mm_background|mm_tv_background|mm_monochrome|mm_cloud_share|com\.pilipala\.marcomovie)\b|\.mm_perm_probe|Copyright\s*\(C\)\s*2026\s+Pilipala"
+    )
+    forbidden_filename = re.compile(r"(?i)^MarcoMovie-")
+    legacy_token_pat = re.compile(r"(?i)_mm_token")
+    legacy_proto_pat = re.compile(r"(?i)marco:catvod-crypto|marco://python-native")
+
+    token_compat_whitelist = {
+        "android-tv/src/main/kotlin/com/poixtig/kino/LocalProxy.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/ProxyAddress.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/TvLanConfigBridge.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEngineMenus.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/JsEngine.kt",
+        "scripts/kino_ci_gate.py",
+    }
+    proto_compat_whitelist = {
+        "android-tv/src/main/kotlin/com/poixtig/kino/JsEngine.kt",
+        "scripts/kino_ci_gate.py",
+    }
+    skip_dirs = {".git", "build", "target", "dist", "__pycache__"}
+
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        for fn in sorted(filenames):
+            rel = os.path.relpath(os.path.join(dirpath, fn), ROOT)
+            if forbidden_res_or_id.search(fn) or forbidden_filename.search(fn):
+                fail("MARCO_TRACE_GATE", f"Forbidden legacy filename: {rel}")
+            if not fn.endswith((".kt", ".xml", ".py", ".mjs", ".js", ".cjs", ".rs", ".md", ".txt")) and fn != "NOTICE":
+                continue
+            if rel == "scripts/kino_ci_gate.py":
+                continue
+            fp = os.path.join(dirpath, fn)
+            with open(fp, encoding="utf-8", errors="replace") as f:
+                for lineno, line in enumerate(f, 1):
+                    if forbidden_res_or_id.search(line):
+                        fail("MARCO_TRACE_GATE", f"{rel}:{lineno}: forbidden legacy identifier -> {line.strip()[:100]}")
+                    if legacy_token_pat.search(line) and rel not in token_compat_whitelist:
+                        fail("MARCO_TRACE_GATE", f"{rel}:{lineno}: use _kino_token instead of _mm_token")
+                    if legacy_proto_pat.search(line) and rel not in proto_compat_whitelist:
+                        fail("MARCO_TRACE_GATE", f"{rel}:{lineno}: use kino: protocol instead of marco:")
+
+
+def check_compose_motion_tokens() -> None:
+    """Enforce MotionTokens usage for interactive Compose tween durations (spinner loops excluded)."""
+    compose_dir = os.path.join(ROOT, "android-tv", "src", "main", "kotlin", "com", "poixtig", "kino", "compose")
+    if not os.path.isdir(compose_dir):
+        return
+    hardcoded_tween = re.compile(r"animationSpec\s*=\s*tween\(\s*durationMillis\s*=\s*\d+")
+    for fn in sorted(os.listdir(compose_dir)):
+        if not fn.endswith(".kt"):
+            continue
+        fp = os.path.join(compose_dir, fn)
+        rel = os.path.relpath(fp, ROOT)
+        with open(fp, encoding="utf-8", errors="replace") as f:
+            for lineno, line in enumerate(f, 1):
+                if hardcoded_tween.search(line):
+                    fail("MOTION_TOKENS", f"{rel}:{lineno}: use MotionTokens.DURATION_* instead of hardcoded durationMillis")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -669,6 +763,9 @@ def main() -> int:
     check_zero_recyclerview_legacy()
     check_domain_subpackages()
     check_compose_stateflow_bridges()
+    check_rust_production_zero_panic()
+    check_no_new_marco_traces()
+    check_compose_motion_tokens()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

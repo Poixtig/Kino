@@ -31,7 +31,7 @@ import org.json.JSONObject
  * plugin-internal loopback ports (`127.0.0.1:6677`).
  */
 internal object TvCloudShareResolver {
-    internal const val ACTION = "mm_cloud_share"
+    internal const val ACTION = "kino_cloud_share"
 
     private const val QUARK_DRIVE_BASE = "https://drive-pc.quark.cn"
     private const val QUARK_REFERER = "https://pan.quark.cn/"

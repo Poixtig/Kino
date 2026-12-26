@@ -1,4 +1,5 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.emby
 
 import android.app.Activity
@@ -18,14 +19,35 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.util.UUID
 import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** The subscription holds only the account reference. Tokens stay in app-private preferences. */
+/**
+ * Manages Emby account sessions stored in app-private SharedPreferences so that
+ * exported subscriptions only reference opaque account keys rather than tokens.
+ */
 object EmbyAccounts {
+    private const val PREFS_NAME = "emby.accounts"
+    private const val KEY_DEVICE_ID = "device"
+
+    // Neutral dark liquid-glass dialog tokens aligned with Kino's TV theme.
+    private const val COLOR_CARD_TOP = 0xf516161a.toInt()
+    private const val COLOR_CARD_BOTTOM = 0xf80e0e11.toInt()
+    private const val COLOR_CARD_STROKE = 0x2cffffff
+    private const val COLOR_TEXT_PRIMARY = 0xfff5f5f7.toInt()
+    private const val COLOR_TEXT_SECONDARY = 0xa8ebebf5.toInt()
+    private const val COLOR_STATUS_WARN = 0xffff9f0a.toInt()
+    private const val COLOR_FIELD_FILL = 0x1effffff
+    private const val COLOR_FIELD_STROKE = 0x2effffff
+    private const val COLOR_FIELD_HINT = 0x73ebebf5
+    private const val COLOR_PILL_ACTIVE = 0xfff5f5f7.toInt()
+    private const val COLOR_PILL_ACTIVE_INK = 0xff0e0e11.toInt()
+    private const val COLOR_PILL_REST = 0x22ffffff
+
     fun interface OnConnected {
         @Throws(Exception::class)
         fun save(site: JSONObject)
@@ -34,202 +56,243 @@ object EmbyAccounts {
     @JvmStatic
     @Throws(Exception::class)
     fun open(context: Context, api: String?): EmbyLibrary {
-        if (api == null || !api.startsWith(EmbyLibrary.PREFIX)) throw IOException("Emby 来源无效")
-        val raw = context.getSharedPreferences("emby.accounts", 0).getString(api, "") ?: ""
-        if (raw.isEmpty()) throw IOException("请在本机重新登录 Emby")
-        return EmbyLibrary(JSONObject(raw))
+        if (api == null || !api.startsWith(EmbyLibrary.PREFIX)) {
+            throw IOException("Emby 来源无效")
+        }
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(api, "")
+            .orEmpty()
+        if (stored.isEmpty()) {
+            throw IOException("请在本机重新登录 Emby")
+        }
+        return EmbyLibrary(JSONObject(stored))
     }
-
-    private fun dp(a: Activity, v: Float): Int = (v * a.resources.displayMetrics.density).roundToInt()
 
     @Suppress("DEPRECATION")
     @JvmStatic
     fun connect(a: Activity, callback: OnConnected) {
-        val dlg = Dialog(a)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialog = Dialog(a).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+        }
 
-        val card = LinearLayout(a)
-        card.orientation = LinearLayout.VERTICAL
-        card.setPadding(dp(a, 20f), dp(a, 20f), dp(a, 20f), dp(a, 16f))
-        val cardBg = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xf5192220.toInt(), 0xf8111716.toInt()),
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(a, 20f), dp(a, 20f), dp(a, 20f), dp(a, 16f))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(COLOR_CARD_TOP, COLOR_CARD_BOTTOM),
+            ).apply {
+                cornerRadius = dp(a, 24f).toFloat()
+                setStroke(max(1, dp(a, 1f)), COLOR_CARD_STROKE)
+            }
+        }
+
+        root.addView(
+            TextView(a).apply {
+                text = "连接 Emby 媒体库"
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(COLOR_TEXT_PRIMARY)
+            },
         )
-        cardBg.cornerRadius = dp(a, 26f).toFloat()
-        cardBg.setStroke(max(1, dp(a, 1f)), 0x2cffffff)
-        card.setBackgroundDrawable(cardBg)
+        root.addView(
+            TextView(a).apply {
+                text = "默认使用 HTTP（8096），也支持直接粘贴完整 HTTPS 地址"
+                textSize = 12.5f
+                setTextColor(COLOR_TEXT_SECONDARY)
+                setPadding(0, dp(a, 4f), 0, dp(a, 12f))
+            },
+        )
 
-        val title = TextView(a)
-        title.text = "连接 Emby 媒体库"
-        title.textSize = 18f
-        title.setTypeface(null, Typeface.BOLD)
-        title.setTextColor(0xfff5f5f7.toInt())
-        card.addView(title)
+        var httpsSelected = false
+        val httpButton = createPillButton(a, "HTTP（默认）", emphasized = true)
+        val httpsButton = createPillButton(a, "HTTPS", emphasized = false)
 
-        val subtitle = TextView(a)
-        subtitle.text = "默认使用 HTTP（8096），也支持直接粘贴完整 HTTPS 地址"
-        subtitle.textSize = 12.5f
-        subtitle.setTextColor(0xa8ebebf5.toInt())
-        subtitle.setPadding(0, dp(a, 4f), 0, dp(a, 12f))
-        card.addView(subtitle)
+        val schemeRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                httpButton,
+                LinearLayout.LayoutParams(0, dp(a, 36f), 1f).apply { rightMargin = dp(a, 8f) },
+            )
+            addView(httpsButton, LinearLayout.LayoutParams(0, dp(a, 36f), 1f))
+        }
 
-        val scroller = ScrollView(a)
-        val form = LinearLayout(a)
-        form.orientation = LinearLayout.VERTICAL
+        val form = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                schemeRow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(a, 10f) },
+            )
+        }
 
-        val useHttps = booleanArrayOf(false)
-        val protoRow = LinearLayout(a)
-        protoRow.orientation = LinearLayout.HORIZONTAL
-        protoRow.gravity = Gravity.CENTER_VERTICAL
-        val httpBtn = actionButton(a, "HTTP（默认）", true)
-        val httpsBtn = actionButton(a, "HTTPS", false)
-        val protoLp = LinearLayout.LayoutParams(0, dp(a, 34f), 1f)
-        protoLp.rightMargin = dp(a, 8f)
-        protoRow.addView(httpBtn, protoLp)
-        protoRow.addView(httpsBtn, LinearLayout.LayoutParams(0, dp(a, 34f), 1f))
-        val rowLp = LinearLayout.LayoutParams(-1, -2)
-        rowLp.bottomMargin = dp(a, 10f)
-        form.addView(protoRow, rowLp)
-
-        val server = field(
+        val hostInput = addFormField(
             a,
             form,
             "服务器域名或 IP（如 emby.example）",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
         )
-        val portField = field(
+        val portInput = addFormField(
             a,
             form,
             "端口号（HTTP 默认 8096，HTTPS 默认 443）",
             InputType.TYPE_CLASS_NUMBER,
-        )
-        portField.setText("8096")
-        val pathField = field(
+        ).apply { setText("8096") }
+        val pathInput = addFormField(
             a,
             form,
             "路径（选填，如 /path，留空自动识别）",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
         )
-        val user = field(a, form, "用户名", InputType.TYPE_CLASS_TEXT)
-        val pass = field(
+        val userInput = addFormField(a, form, "用户名", InputType.TYPE_CLASS_TEXT)
+        val passwordInput = addFormField(
             a,
             form,
             "密码（可留空）",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
         )
 
-        httpBtn.setOnClickListener {
-            useHttps[0] = false
-            styleToggle(a, httpBtn, true)
-            styleToggle(a, httpsBtn, false)
-            if (portField.text.toString().trim().isEmpty()) {
-                portField.setText("8096")
+        httpButton.setOnClickListener {
+            httpsSelected = false
+            applyPillStyle(a, httpButton, active = true)
+            applyPillStyle(a, httpsButton, active = false)
+            if (portInput.text.toString().trim().isEmpty()) {
+                portInput.setText("8096")
             }
         }
-        httpsBtn.setOnClickListener {
-            useHttps[0] = true
-            styleToggle(a, httpBtn, false)
-            styleToggle(a, httpsBtn, true)
-            if ("8096" == portField.text.toString().trim()) {
-                portField.setText("")
+        httpsButton.setOnClickListener {
+            httpsSelected = true
+            applyPillStyle(a, httpButton, active = false)
+            applyPillStyle(a, httpsButton, active = true)
+            if (portInput.text.toString().trim() == "8096") {
+                portInput.setText("")
             }
         }
 
-        scroller.addView(form)
-        card.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        val scrollContainer = ScrollView(a).apply { addView(form) }
+        root.addView(
+            scrollContainer,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
 
-        val status = TextView(a)
-        status.textSize = 12.5f
-        status.setTextColor(0xffff9f0a.toInt())
-        status.setPadding(dp(a, 2f), dp(a, 2f), dp(a, 2f), dp(a, 10f))
-        card.addView(status)
+        val statusLabel = TextView(a).apply {
+            textSize = 12.5f
+            setTextColor(COLOR_STATUS_WARN)
+            setPadding(dp(a, 2f), dp(a, 2f), dp(a, 2f), dp(a, 10f))
+        }
+        root.addView(statusLabel)
 
-        val btnRow = LinearLayout(a)
-        btnRow.orientation = LinearLayout.HORIZONTAL
-        btnRow.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        val cancelButton = createPillButton(a, "取消", emphasized = false).apply {
+            setOnClickListener { dialog.dismiss() }
+        }
+        val submitButton = createPillButton(a, "连接并保存", emphasized = true)
 
-        val cancel = actionButton(a, "取消", false)
-        cancel.setOnClickListener { dlg.dismiss() }
-        val cancelLp = LinearLayout.LayoutParams(-2, dp(a, 38f))
-        cancelLp.rightMargin = dp(a, 10f)
-        btnRow.addView(cancel, cancelLp)
+        val footer = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            addView(
+                cancelButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(a, 38f),
+                ).apply { rightMargin = dp(a, 10f) },
+            )
+            addView(
+                submitButton,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(a, 38f),
+                ),
+            )
+        }
+        root.addView(
+            footer,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
-        val submit = actionButton(a, "连接并保存", true)
-        btnRow.addView(submit, LinearLayout.LayoutParams(-2, dp(a, 38f)))
-        card.addView(btnRow, LinearLayout.LayoutParams(-1, -2))
-
-        dlg.setContentView(card)
-        dlg.window?.let { win ->
+        dialog.setContentView(root)
+        dialog.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             val dm = a.resources.displayMetrics
-            val w = min(dm.widthPixels - dp(a, 32f), dp(a, 420f))
-            win.setLayout(w, WindowManager.LayoutParams.WRAP_CONTENT)
+            val dialogWidth = min(dm.widthPixels - dp(a, 32f), dp(a, 420f))
+            win.setLayout(dialogWidth, WindowManager.LayoutParams.WRAP_CONTENT)
             win.setGravity(Gravity.CENTER)
             win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            val attrs = win.attributes
-            attrs.dimAmount = 0.64f
-            win.attributes = attrs
+            win.attributes = win.attributes.apply { dimAmount = 0.64f }
             win.setSoftInputMode(
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN,
             )
         }
-        dlg.show()
-        submit.setOnClickListener {
-            val rawHost = server.text.toString().trim()
-            val portText = portField.text.toString().trim()
-            val pathText = pathField.text.toString().trim()
-            val name = user.text.toString().trim()
-            val pw = pass.text.toString()
-            val httpsMode = useHttps[0]
-            if (rawHost.isEmpty() || name.isEmpty()) {
-                status.text = "请填写服务器地址和用户名"
+        dialog.show()
+
+        submitButton.setOnClickListener {
+            val host = hostInput.text.toString().trim()
+            val port = portInput.text.toString().trim()
+            val path = pathInput.text.toString().trim()
+            val username = userInput.text.toString().trim()
+            val password = passwordInput.text.toString()
+
+            if (host.isEmpty() || username.isEmpty()) {
+                statusLabel.text = "请填写服务器地址和用户名"
                 return@setOnClickListener
             }
-            submit.isEnabled = false
-            status.text = "正在连接…"
-            val prefs = a.getSharedPreferences("emby.accounts", 0)
-            var existing = prefs.getString("device", "") ?: ""
-            if (existing.isEmpty()) {
-                existing = UUID.randomUUID().toString()
-                prefs.edit().putString("device", existing).apply()
+
+            submitButton.isEnabled = false
+            statusLabel.text = "正在连接…"
+
+            val prefs = a.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val deviceId = prefs.getString(KEY_DEVICE_ID, "").orEmpty().ifEmpty {
+                UUID.randomUUID().toString().also { generated ->
+                    prefs.edit().putString(KEY_DEVICE_ID, generated).apply()
+                }
             }
-            val device = existing
-            val activityRef = java.lang.ref.WeakReference(a)
+            val useHttpsNow = httpsSelected
+            val activityRef = WeakReference(a)
+
             Thread(
                 {
                     try {
-                        val address = EmbyLibrary.composeServerAddress(httpsMode, rawHost, portText, pathText)
-                        val session = EmbyLibrary.login(address, name, pw, device)
-                        val key = EmbyLibrary.accountKey(session)
-                        val api = EmbyLibrary.PREFIX + key
-                        val site = JSONObject()
-                            .put("key", "emby_$key")
-                            .put("name", "Emby · $name")
+                        val endpoint = EmbyLibrary.composeServerAddress(useHttpsNow, host, port, path)
+                        val session = EmbyLibrary.login(endpoint, username, password, deviceId)
+                        val accountKey = EmbyLibrary.accountKey(session)
+                        val apiUri = EmbyLibrary.PREFIX + accountKey
+                        val siteEntry = JSONObject()
+                            .put("key", "emby_$accountKey")
+                            .put("name", "Emby · $username")
                             .put("type", 1)
-                            .put("api", api)
-                        val act = activityRef.get() ?: return@Thread
-                        act.runOnUiThread {
-                            if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
+                            .put("api", apiUri)
+
+                        val hostActivity = activityRef.get() ?: return@Thread
+                        hostActivity.runOnUiThread {
+                            if (hostActivity.isFinishing || hostActivity.isDestroyed || !dialog.isShowing) {
+                                return@runOnUiThread
+                            }
                             try {
-                                if (!prefs.edit().putString(api, session.toString()).commit()) {
+                                if (!prefs.edit().putString(apiUri, session.toString()).commit()) {
                                     throw IOException("无法保存 Emby 登录状态")
                                 }
-                                callback.save(site)
-                                pass.setText("")
-                                dlg.dismiss()
+                                callback.save(siteEntry)
+                                passwordInput.setText("")
+                                dialog.dismiss()
                             } catch (ex: Exception) {
-                                submit.isEnabled = true
-                                status.text = ex.message
+                                submitButton.isEnabled = true
+                                statusLabel.text = ex.message
                             }
                         }
                     } catch (ex: Exception) {
-                        val act = activityRef.get() ?: return@Thread
-                        act.runOnUiThread {
-                            if (!act.isFinishing && !act.isDestroyed && dlg.isShowing) {
-                                submit.isEnabled = true
-                                status.text = ex.message
+                        val hostActivity = activityRef.get() ?: return@Thread
+                        hostActivity.runOnUiThread {
+                            if (!hostActivity.isFinishing && !hostActivity.isDestroyed && dialog.isShowing) {
+                                submitButton.isEnabled = true
+                                statusLabel.text = ex.message
                             }
                         }
                     }
@@ -239,52 +302,59 @@ object EmbyAccounts {
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun styleToggle(a: Activity, b: Button, active: Boolean) {
-        b.setTextColor(if (active) Color.WHITE else 0xe6f5f5f7.toInt())
-        val gd = GradientDrawable()
-        gd.cornerRadius = dp(a, 999f).toFloat()
-        gd.setColor(if (active) 0xff0a84ff.toInt() else 0x22ffffff)
-        if (!active) gd.setStroke(max(1, dp(a, 1f)), 0x2cffffff)
-        b.setBackgroundDrawable(gd)
+    private fun dp(activity: Activity, value: Float): Int =
+        (value * activity.resources.displayMetrics.density).roundToInt()
+
+    private fun addFormField(
+        activity: Activity,
+        container: LinearLayout,
+        hintText: String,
+        inputTypeFlags: Int,
+    ): EditText {
+        val input = EditText(activity).apply {
+            setSingleLine(true)
+            inputType = inputTypeFlags
+            hint = hintText
+            setTextColor(COLOR_TEXT_PRIMARY)
+            setHintTextColor(COLOR_FIELD_HINT)
+            textSize = 14f
+            setPadding(dp(activity, 14f), dp(activity, 11f), dp(activity, 14f), dp(activity, 11f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(activity, 14f).toFloat()
+                setColor(COLOR_FIELD_FILL)
+                setStroke(max(1, dp(activity, 1f)), COLOR_FIELD_STROKE)
+            }
+        }
+        container.addView(
+            input,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(activity, 10f) },
+        )
+        return input
     }
 
-    @Suppress("DEPRECATION")
-    private fun field(a: Activity, parent: LinearLayout, hint: String, type: Int): EditText {
-        val field = EditText(a)
-        field.setSingleLine(true)
-        field.inputType = type
-        field.hint = hint
-        field.setTextColor(Color.WHITE)
-        field.setHintTextColor(0x73ebebf5)
-        field.textSize = 14f
-        field.setPadding(dp(a, 14f), dp(a, 11f), dp(a, 14f), dp(a, 11f))
-        val bg = GradientDrawable()
-        bg.cornerRadius = dp(a, 14f).toFloat()
-        bg.setColor(0x20ffffff)
-        bg.setStroke(max(1, dp(a, 1f)), 0x2effffff)
-        field.setBackgroundDrawable(bg)
-        val lp = LinearLayout.LayoutParams(-1, -2)
-        lp.bottomMargin = dp(a, 10f)
-        parent.addView(field, lp)
-        return field
+    private fun createPillButton(activity: Activity, label: String, emphasized: Boolean): Button {
+        return Button(activity).apply {
+            text = label
+            isAllCaps = false
+            includeFontPadding = false
+            setTypeface(null, Typeface.BOLD)
+            textSize = 13.5f
+            setPadding(dp(activity, 18f), 0, dp(activity, 18f), 0)
+            applyPillStyle(activity, this, emphasized)
+        }
     }
 
-    @Suppress("DEPRECATION")
-    private fun actionButton(a: Activity, text: String, primary: Boolean): Button {
-        val b = Button(a)
-        b.text = text
-        b.isAllCaps = false
-        b.includeFontPadding = false
-        b.setTypeface(null, Typeface.BOLD)
-        b.textSize = 13.5f
-        b.setTextColor(if (primary) Color.WHITE else 0xe6f5f5f7.toInt())
-        b.setPadding(dp(a, 18f), 0, dp(a, 18f), 0)
-        val gd = GradientDrawable()
-        gd.cornerRadius = dp(a, 999f).toFloat()
-        gd.setColor(if (primary) 0xff0a84ff.toInt() else 0x22ffffff)
-        if (!primary) gd.setStroke(max(1, dp(a, 1f)), 0x2cffffff)
-        b.setBackgroundDrawable(gd)
-        return b
+    private fun applyPillStyle(activity: Activity, button: Button, active: Boolean) {
+        button.setTextColor(if (active) COLOR_PILL_ACTIVE_INK else COLOR_TEXT_PRIMARY)
+        button.background = GradientDrawable().apply {
+            cornerRadius = dp(activity, 999f).toFloat()
+            setColor(if (active) COLOR_PILL_ACTIVE else COLOR_PILL_REST)
+            if (!active) {
+                setStroke(max(1, dp(activity, 1f)), COLOR_CARD_STROKE)
+            }
+        }
     }
 }

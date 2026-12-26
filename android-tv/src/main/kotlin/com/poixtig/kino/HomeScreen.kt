@@ -613,7 +613,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun resumeVisibleMissingPosters(rootView: View?) {
-        if (rootView == null) return
+        if (rootView == null || composeBridge.isMounted()) return
         if (navigationBusy) {
             viewportPostersDeferred = true
             return
@@ -645,6 +645,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun resumeMissingPosters(view: View?) {
+        if (composeBridge.isMounted()) return
         if (view is ImageView && view.drawable == null) {
             val tag = view.tag as? String
             if (tag != null) {
@@ -814,6 +815,12 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     @JvmOverloads
     fun renderSnapshot(allowSourceRequest: Boolean = true) {
+        composeBridge.runBatchedSync {
+            renderSnapshotInternal(allowSourceRequest)
+        }
+    }
+
+    private fun renderSnapshotInternal(allowSourceRequest: Boolean) {
         if (a.loadingGuard.releaseIfSiteMatches(site.key, ticket)) {
             a.prefs.edit().putString(Prefs.LOADING_SITE, "").apply()
         }
@@ -1094,6 +1101,12 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun choose(category: String, user: Boolean) {
+        composeBridge.runBatchedSync {
+            chooseInternal(category, user)
+        }
+    }
+
+    private fun chooseInternal(category: String, user: Boolean) {
         val st = state ?: return
         if (category == st.category && (st.ready || busy)) return
         a.cancelPageRequests()
@@ -1424,6 +1437,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
 
     /** Late home data must not pull focus back once the user has moved it (dock, account panel). */
     fun restoreFocus() {
+        if (composeBridge.isMounted()) return
         a.ui.post {
             val current = a.current ?: return@post
             if (!active()) return@post

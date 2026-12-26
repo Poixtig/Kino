@@ -367,7 +367,7 @@ def run_transport_contract_tests() -> None:
     )
     check(
         "v0.1.54 seek resilience: HLS prefetch TS sync strip, discontinuity splice, cloud single-lane fallback, post-seek nudge",
-        ("int syncOff = findTsSyncOffset(bytes, bytes.length);" in hls_src or "val syncOff = findTsSyncOffset(bytes, bytes.size)" in hls_src)
+        ("int syncOff = findTsSyncOffset(bytes, bytes.length);" in hls_src or "val syncOff = findTsSyncOffset(bytes, bytes.size)" in hls_src or "val offset = findTsSyncOffset(data, data.size)" in hls_src)
         and ('rebuilt.add("#EXT-X-DISCONTINUITY");' in hls_src or 'rebuilt.add("#EXT-X-DISCONTINUITY")' in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoHlsPlaylistRewriter.kt"))
         and "Cloud slice fallback HTTP" in mdc
         and ("Post-seek recovery #" in mp or "Post-seek recovery #" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMovieErrorRecovery.kt")),
@@ -787,8 +787,8 @@ def main() -> int:
         and ("guard.order.retain(|k| k != &key);" in rust_ring_s1 or "cache.insert(key, data);" in rust_ring_s1)
         and ("public interface LinkRewriter" in hls_j_s1 or "interface LinkRewriter" in hls_j_s1)
         and "KinoHlsPlaylistRewriter.rewritePlaylist(" in hls_j_s1
-        and ("boolean completedFullBody = true;" in hls_j_s1 or "var completedFullBody = true" in hls_j_s1)
-        and ("expectedLen > 0 && bytes.length < expectedLen" in hls_j_s1 or "expectedLen > 0 && bytes.size < expectedLen" in hls_j_s1)
+        and ("boolean completedFullBody = true;" in hls_j_s1 or "var completedFullBody = true" in hls_j_s1 or "var complete = true" in hls_j_s1)
+        and ("expectedLen > 0 && bytes.length < expectedLen" in hls_j_s1 or "expectedLen > 0 && bytes.size < expectedLen" in hls_j_s1 or "expectedLen > 0L && data.size < expectedLen" in hls_j_s1)
         and "private val DIGITS_REGEX = Regex(" in hls_k_s1
         and "private fun stripQueryAndFragment(" in hls_k_s1
         and '"_isoMpvFallback"' in mo_s1

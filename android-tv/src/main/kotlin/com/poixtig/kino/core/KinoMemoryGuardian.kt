@@ -32,7 +32,6 @@ object KinoMemoryGuardian {
             KinoCmsHttpClient.clearCaches()
             KinoSiteHealthTracker.clear()
             KinoPosterPipeline.cancelAll()
-            KinoEpgRuntime.clearCaches()
         }
     }
 

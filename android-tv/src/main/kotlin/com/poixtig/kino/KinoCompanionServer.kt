@@ -39,6 +39,8 @@ object KinoCompanionServer {
     private const val MAX_EXPORT_SLOTS = 8
     private const val PAIR_TOKEN_TTL_SEC = 24L * 3600L
     private const val PAIR_COOKIE_NAME = "kino_pair"
+    private const val IDLE_AUTO_STOP_MS = 15L * 60L * 1000L
+    private const val ACCEPT_POLL_TIMEOUT_MS = 60_000
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -61,6 +63,9 @@ object KinoCompanionServer {
 
     @Volatile
     private var lastClientConnectedAtMs: Long = 0L
+
+    @Volatile
+    private var startedAtMs: Long = 0L
 
     @Volatile
     private var activityRef: WeakReference<MainActivity>? = null
@@ -333,6 +338,7 @@ object KinoCompanionServer {
         activityRef = WeakReference(activity)
         val existingSocket = serverSocket
         if (running && existingSocket != null && !existingSocket.isClosed) {
+            startedAtMs = System.currentTimeMillis()
             if (pairToken.isEmpty() || System.currentTimeMillis() >= pairTokenExpiresAtMs) {
                 pairToken = generatePairToken()
                 pairTokenExpiresAtMs = System.currentTimeMillis() + PAIR_TOKEN_TTL_SEC * 1000L
@@ -364,6 +370,8 @@ object KinoCompanionServer {
             AppLog.w("KinoCompanion", "Unable to bind persistent companion 0.0.0.0:$BASE_PORT..$MAX_PORT")
             return
         }
+        try { bound.soTimeout = ACCEPT_POLL_TIMEOUT_MS } catch (_: IOException) {}
+        startedAtMs = System.currentTimeMillis()
         serverSocket = bound
         running = true
         val socketRef = bound
@@ -473,10 +481,28 @@ object KinoCompanionServer {
         KinoCompanionQrDialog.show(a, urls)
     }
 
+    private fun maybeAutoStopWhenIdle() {
+        if (!running) return
+        if (activePrompt != null || activeRoute != null) return
+        val a = activityRef?.get()
+        val keepAlive = a != null && !a.isFinishing && !a.isDestroyed &&
+            runCatching { a.prefs.getBoolean(Prefs.COMPANION_AUTO_START, false) }.getOrDefault(false)
+        if (keepAlive) return
+        val lastActive = maxOf(startedAtMs, lastClientConnectedAtMs)
+        if (lastActive > 0L && System.currentTimeMillis() - lastActive >= IDLE_AUTO_STOP_MS) {
+            AppLog.i("KinoCompanion", "Companion server idle for 15m; stopping automatically")
+            stop()
+        }
+    }
+
     private fun acceptLoop(ss: ServerSocket) {
         while (running && !ss.isClosed) {
             val client = try {
                 ss.accept()
+            } catch (_: java.net.SocketTimeoutException) {
+                if (!running || ss.isClosed) break
+                maybeAutoStopWhenIdle()
+                continue
             } catch (_: IOException) {
                 if (!running || ss.isClosed) break
                 continue

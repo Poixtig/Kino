@@ -1,44 +1,51 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
-// App-owned CatPaw host. Imported bundles are user code, never bundled with the app.
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
+
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
-const HASH = /^[a-f0-9]{64}$/;
+
+const SHA256_RE = /^[a-f0-9]{64}$/;
 
 if (!isMainThread) {
-  // Node 18's built-in fetch initializes a WASM HTTP parser even under --jitless.
-  // Use a pinned, pure-JS Fetch implementation on iOS; preserve the standard API.
   if (typeof WebAssembly === 'undefined') {
-    // Node 22 lazily initializes Undici even when its global accessor is
-    // redefined. Delete those accessors before installing the no-WASM shim.
-    for (const name of ['Headers', 'Request', 'Response', 'FormData', 'Blob', 'File', 'fetch']) {
-      delete globalThis[name];
+    for (const sym of ['Headers', 'Request', 'Response', 'FormData', 'Blob', 'File', 'fetch']) {
+      delete globalThis[sym];
     }
-    const fetch = require('./fetch.cjs');
-    for (const name of ['Headers', 'Request', 'Response', 'FormData', 'Blob', 'File']) {
-      Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: fetch[name] });
+    const pureFetch = require('./fetch.cjs');
+    for (const sym of ['Headers', 'Request', 'Response', 'FormData', 'Blob', 'File']) {
+      Object.defineProperty(globalThis, sym, { configurable: true, writable: true, value: pureFetch[sym] });
     }
-    Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: fetch.default });
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: pureFetch.default });
   }
-  // A separate Node isolate gives each subscription its own globals and module cache.
+
   const net = require('node:net');
-  // Bundles must advertise this device's loopback listener, not a LAN address.
-  require('node:os').networkInterfaces = () => ({ lo: [{ address: '127.0.0.1',
-    netmask: '255.0.0.0', family: 'IPv4', mac: '00:00:00:00:00:00', internal: true,
-    cidr: '127.0.0.1/8' }] });
-  const listen = net.Server.prototype.listen;
+  require('node:os').networkInterfaces = () => ({
+    lo: [{
+      address: '127.0.0.1',
+      netmask: '255.0.0.0',
+      family: 'IPv4',
+      mac: '00:00:00:00:00:00',
+      internal: true,
+      cidr: '127.0.0.1/8'
+    }]
+  });
+
+  const origListen = net.Server.prototype.listen;
   net.Server.prototype.listen = function (...args) {
-    const callback = args.find(v => typeof v === 'function');
-    return listen.call(this, { host: '127.0.0.1', port: 0 }, callback);
+    const cb = args.find(arg => typeof arg === 'function');
+    return origListen.call(this, { host: '127.0.0.1', port: 0 }, cb);
   };
+
   process.env.NODE_PATH = workerData.state;
-  let main;
-  global.catServerFactory = handler => (main = http.createServer(handler));
+  let primaryServer = null;
+  global.catServerFactory = handler => (primaryServer = http.createServer(handler));
   global.catDartServerPort = () => 0;
   global.messageToDart = async () => null;
+
   (async () => {
     const bundle = require(workerData.script);
     if (typeof bundle.start !== 'function') throw Error('entry');
@@ -46,410 +53,628 @@ if (!isMainThread) {
     const configPath = path.join(path.dirname(workerData.script), 'index.config.cjs');
     if (fs.existsSync(configPath)) {
       try {
-        const loaded = require(configPath);
-        if (loaded && typeof loaded === 'object') {
-          config = (loaded.default && typeof loaded.default === 'object') ? loaded.default : loaded;
+        const mod = require(configPath);
+        if (mod && typeof mod === 'object') {
+          config = (mod.default && typeof mod.default === 'object') ? mod.default : mod;
         }
       } catch (_) {}
     }
     await bundle.start(config);
-    if (main && !main.listening) await new Promise((resolve, reject) => {
-      main.once('listening', resolve); main.once('error', reject);
-    });
-    const endpoint = main?.address();
-    if (!endpoint || endpoint.address !== '127.0.0.1') throw Error('listen');
-    main.on('error', () => {});
-    parentPort.postMessage({ port: endpoint.port });
-  })().catch(() => { parentPort.postMessage({ error: 'bundle_start_failed' }); });
+    if (primaryServer && !primaryServer.listening) {
+      await new Promise((resolve, reject) => {
+        primaryServer.once('listening', resolve);
+        primaryServer.once('error', reject);
+      });
+    }
+    const addr = primaryServer?.address();
+    if (!addr || addr.address !== '127.0.0.1') throw Error('listen');
+    primaryServer.on('error', () => {});
+    parentPort.postMessage({ port: addr.port });
+  })().catch(() => {
+    parentPort.postMessage({ error: 'bundle_start_failed' });
+  });
 } else {
   const net = require('node:net');
   const embedded = process.argv.includes('--embedded');
-  process.on('uncaughtException', (err) => {
-    try { process.stderr.write('[catpaw-host] uncaughtException: ' + (err && err.message ? err.message : String(err)) + '\n'); } catch (_) {}
+
+  process.on('uncaughtException', err => {
+    try {
+      process.stderr.write('[catpaw-host] uncaughtException: ' + (err && err.message ? err.message : String(err)) + '\n');
+    } catch (_) {}
   });
-  process.on('unhandledRejection', (reason) => {
-    try { process.stderr.write('[catpaw-host] unhandledRejection: ' + (reason && reason.message ? reason.message : String(reason)) + '\n'); } catch (_) {}
+  process.on('unhandledRejection', reason => {
+    try {
+      process.stderr.write('[catpaw-host] unhandledRejection: ' + (reason && reason.message ? reason.message : String(reason)) + '\n');
+    } catch (_) {}
   });
+
   const MAX_RUNTIMES = 6;
-  const root = path.resolve(process.argv[2]);
+  const OPTIONAL_EXT_ADAPTERS = new Set([
+    'jpys-v1', 'jpj-v1', 'nmyswv-v1', 'hmys-v1', 'app99-v1', 'appsx-v1', 'newcz-v1', 'libvio-v1',
+    'ygp-v1', 'kanqiu-v1', 'doubao-v1', 'livegz-v1', 'alllive-v1', 'tingshu275-v1', 'yueting-v1',
+    'seedhub-v1', 'szps-v1', 'ypanso-v1', 'bpanso-v1', 'kkss-v1', 'uuss-v1', 'jumitv-v1',
+    'wexappv7-v1', 'wexguazi-v1', 'wexduboku-v1', 'wexwencai-v1', 'wexfengye-v1', 'wexjianpian-v1',
+    'wexjuxiafan-v1', 'wexrebo-v1', 'wexbobo-v1', 'wexikanbot-v1', 'wexyiys-v1', 'wexhanxiaoquan-v1',
+    'wexduoduo-v1', 'wexhuban-v1', 'wexkuaiying-v1', 'wexlabi-v1', 'wexmuou-v1', 'wexshandian-v1',
+    'wexxiaopan-v1', 'wexzhizhen-v1', 'wexwogg-v1', 'wexhuajuan-v1', 'wexjutou-v1', 'wexzhinan-v1',
+    'wexwoniu-v1', 'wexpianku-v1', 'wexqiwei-v1', 'wexyidong-v1', 'wexaipanso-v1', 'wexhaiyin-v1',
+    'wexquanpan-v1', 'wexkaka-v1', 'wexmodu-v1', 'wexhaokan-v1', 'wexqimiao-v1', 'wexkuwoa-v1',
+    'wexqingting-v1', 'wexsportguazi-v1', 'wexkafei-v1', 'wexkanqiutong-v1', 'wexkanqiu-v1', 'wexwwe-v1'
+  ]);
+  const CORE_ADAPTERS = new Set(['dm84-v1', 'auete-v1', 'bttwoo-v1', 'appgz-v1', 't4-v1', 'apptt-v1', 'fy-v1']);
+  const REQUIRED_EXT_ADAPTERS = new Set(['t4-v1', 'apptt-v1']);
+  const BOOTSTRAP_CODES = new Set([
+    'guard_artifact_unsupported', 'guard_artifact_integrity', 'guard_artifact_invalid',
+    'bootstrap_timeout', 'bootstrap_request'
+  ]);
+  const SKIP_T4_KEYS = new Set(['nodejs_baseset', 'nodejs_gengxin', 'nodejs_mypan']);
+
+  const rootDir = path.resolve(process.argv[2]);
   const readyFile = path.resolve(process.argv[3]);
-  const rebindFile = path.join(root, 'rebind.json');
-  const secret = crypto.randomBytes(32).toString('hex');
-  const runtimes = new Map();
-  const loading = new Map();
-  const releases = new Map();
-  let loadQueue = Promise.resolve();
-  let rebindQueue = Promise.resolve();
-  let bootstrap = null;
-  let idleBootstrapWorker = null;
-  async function dropIdleBootstrapWorker() {
-    const w = idleBootstrapWorker;
-    idleBootstrapWorker = null;
-    if (w) { try { await w.terminate(); } catch (_) {} }
-  }
-  let server = null;
-  let writeCounter = 0;
+  const rebindFile = path.join(rootDir, 'rebind.json');
+  const authSecret = crypto.randomBytes(32).toString('hex');
+
+  const activeRuntimes = new Map();
+  const pendingLoads = new Map();
+  const releaseEpochs = new Map();
+  let creationChain = Promise.resolve();
+  let rebindChain = Promise.resolve();
+  let activeBootstrap = null;
+  let warmBootstrapWorker = null;
+  let httpServer = null;
+  let readySeqCounter = 0;
   let lastRebindSeq = 0;
-  let closing = false, resetting = false;
-  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  let shuttingDown = false;
+  let resetting = false;
+
+  fs.mkdirSync(rootDir, { recursive: true, mode: 0o700 });
   try { fs.unlinkSync(rebindFile); } catch (_) {}
-  const respond = (res, status, body) => {
+
+  async function terminateWarmBootstrap() {
+    const w = warmBootstrapWorker;
+    warmBootstrapWorker = null;
+    if (w) {
+      try { await w.terminate(); } catch (_) {}
+    }
+  }
+
+  function sendJson(res, status, payload) {
     if (res.destroyed || res.writableEnded) return;
     try {
       if (!res.headersSent) {
         res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       }
-      res.end(JSON.stringify(body));
+      res.end(JSON.stringify(payload));
     } catch (_) {
       try { res.destroy(); } catch (_) {}
     }
-  };
-  async function portBootstrap(req, res) {
-    if (resetting || closing) { req.resume(); return respond(res, 409, { error: 'runtime_reset' }); }
-    if (bootstrap) { req.resume(); return respond(res, 429, { error: 'bootstrap_busy' }); }
-    let finish;
-    const task = { worker: null, cancel: null, done: new Promise(resolve => { finish = resolve; }) };
-    bootstrap = task;
-    const cancelled = () => { task.cancel?.(); };
-    res.once('close', cancelled);
-    let status = 200, payload = null;
+  }
+
+  async function handlePortBootstrap(req, res) {
+    if (resetting || shuttingDown) {
+      req.resume();
+      return sendJson(res, 409, { error: 'runtime_reset' });
+    }
+    if (activeBootstrap) {
+      req.resume();
+      return sendJson(res, 429, { error: 'bootstrap_busy' });
+    }
+
+    let markDone;
+    const task = {
+      worker: null,
+      cancel: null,
+      done: new Promise(resolve => { markDone = resolve; })
+    };
+    activeBootstrap = task;
+    const onClientClose = () => { task.cancel?.(); };
+    res.once('close', onClientClose);
+
+    let status = 200;
+    let reply = null;
     try {
       const body = await new Promise((resolve, reject) => {
-        const chunks = []; let size = 0, finished = false;
-        const done = (error, value) => {
-          if (finished) return; finished = true;
-          clearTimeout(timer); req.off('data', data); req.off('end', end); req.off('error', failed);
+        const chunks = [];
+        let bytes = 0;
+        let settled = false;
+        const finish = (err, val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          req.off('data', onData);
+          req.off('end', onEnd);
+          req.off('error', onErr);
           task.cancel = null;
-          if (error) reject(error); else resolve(value);
+          if (err) reject(err);
+          else resolve(val);
         };
-        const data = chunk => { size += chunk.length; if (size > 17 * 1024) { req.resume(); done(Error('bootstrap_request')); } else chunks.push(chunk); };
-        const end = () => { try { done(null, JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (_) { done(Error('bootstrap_request')); } };
-        const failed = () => done(Error('bootstrap_cancelled'));
-        const timer = setTimeout(() => { req.resume(); done(Error('bootstrap_timeout')); }, 2000);
-        task.cancel = failed;
-        req.on('data', data); req.once('end', end); req.once('error', failed);
+        const onData = chunk => {
+          bytes += chunk.length;
+          if (bytes > 17 * 1024) {
+            req.resume();
+            finish(Error('bootstrap_request'));
+          } else {
+            chunks.push(chunk);
+          }
+        };
+        const onEnd = () => {
+          try {
+            finish(null, JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch (_) {
+            finish(Error('bootstrap_request'));
+          }
+        };
+        const onErr = () => finish(Error('bootstrap_cancelled'));
+        const timer = setTimeout(() => {
+          req.resume();
+          finish(Error('bootstrap_timeout'));
+        }, 2000);
+        task.cancel = onErr;
+        req.on('data', onData);
+        req.once('end', onEnd);
+        req.once('error', onErr);
       });
-      const ftyAdapters = ['jpys-v1', 'jpj-v1', 'nmyswv-v1', 'hmys-v1', 'app99-v1', 'appsx-v1', 'newcz-v1', 'libvio-v1', 'ygp-v1', 'kanqiu-v1', 'doubao-v1', 'livegz-v1', 'alllive-v1', 'tingshu275-v1', 'yueting-v1', 'seedhub-v1', 'szps-v1', 'ypanso-v1', 'bpanso-v1', 'kkss-v1', 'uuss-v1', 'jumitv-v1', 'wexappv7-v1', 'wexguazi-v1', 'wexduboku-v1', 'wexwencai-v1', 'wexfengye-v1', 'wexjianpian-v1', 'wexjuxiafan-v1', 'wexrebo-v1', 'wexbobo-v1', 'wexikanbot-v1', 'wexyiys-v1', 'wexhanxiaoquan-v1', 'wexduoduo-v1', 'wexhuban-v1', 'wexkuaiying-v1', 'wexlabi-v1', 'wexmuou-v1', 'wexshandian-v1', 'wexxiaopan-v1', 'wexzhizhen-v1', 'wexwogg-v1', 'wexhuajuan-v1', 'wexjutou-v1', 'wexzhinan-v1', 'wexwoniu-v1', 'wexpianku-v1', 'wexqiwei-v1', 'wexyidong-v1', 'wexaipanso-v1', 'wexhaiyin-v1', 'wexquanpan-v1', 'wexkaka-v1', 'wexmodu-v1', 'wexhaokan-v1', 'wexqimiao-v1', 'wexkuwoa-v1', 'wexqingting-v1', 'wexsportguazi-v1', 'wexkafei-v1', 'wexkanqiutong-v1', 'wexkanqiu-v1', 'wexwwe-v1'];
-      const needsExtension = ['t4-v1', 'apptt-v1'].includes(body?.adapter);
-      const optionalExtension = ftyAdapters.includes(body?.adapter);
-      const bodyKeys = body && !Array.isArray(body) ? Object.keys(body).sort().join(',') : '';
-      const validKeys = needsExtension
-        ? bodyKeys === 'adapter,artifactHash,extension,version'
-        : optionalExtension
-          ? (bodyKeys === 'adapter,artifactHash,version' || bodyKeys === 'adapter,artifactHash,extension,version')
-          : bodyKeys === 'adapter,artifactHash,version';
-      if (!validKeys ||
-          body.version !== 1 || (!optionalExtension && !['dm84-v1', 'auete-v1', 'bttwoo-v1', 'appgz-v1', 't4-v1', 'apptt-v1', 'fy-v1'].includes(body.adapter)) || typeof body.artifactHash !== 'string' || !HASH.test(body.artifactHash) ||
-          (needsExtension && (typeof body.extension !== 'string' || !body.extension.trim() || Buffer.byteLength(body.extension) > 16 * 1024)) ||
-          (optionalExtension && Object.prototype.hasOwnProperty.call(body, 'extension') && (typeof body.extension !== 'string' || Buffer.byteLength(body.extension) > 16 * 1024))) throw Error('bootstrap_request');
-      if (res.destroyed || closing || resetting) throw Error('bootstrap_cancelled');
-      const imports = path.join(root, 'imports');
-      try { if (fs.lstatSync(imports).isSymbolicLink() || !fs.lstatSync(imports).isDirectory()) throw Error(); }
-      catch (_) { throw Error('guard_artifact_invalid'); }
-      const job = { file: path.join(imports, body.artifactHash + '.jar'), hash: body.artifactHash, adapter: body.adapter, extension: body.extension, reusable: true };
-      let worker = idleBootstrapWorker;
-      const reused = Boolean(worker);
-      idleBootstrapWorker = null;
+
+      const needsExt = REQUIRED_EXT_ADAPTERS.has(body?.adapter);
+      const optExt = OPTIONAL_EXT_ADAPTERS.has(body?.adapter);
+      const sortedKeys = body && !Array.isArray(body) ? Object.keys(body).sort().join(',') : '';
+      const keysOk = needsExt
+        ? sortedKeys === 'adapter,artifactHash,extension,version'
+        : optExt
+          ? (sortedKeys === 'adapter,artifactHash,version' || sortedKeys === 'adapter,artifactHash,extension,version')
+          : sortedKeys === 'adapter,artifactHash,version';
+
+      if (
+        !keysOk ||
+        body.version !== 1 ||
+        (!optExt && !CORE_ADAPTERS.has(body.adapter)) ||
+        typeof body.artifactHash !== 'string' ||
+        !SHA256_RE.test(body.artifactHash) ||
+        (needsExt && (typeof body.extension !== 'string' || !body.extension.trim() || Buffer.byteLength(body.extension) > 16 * 1024)) ||
+        (optExt && Object.prototype.hasOwnProperty.call(body, 'extension') &&
+          (typeof body.extension !== 'string' || Buffer.byteLength(body.extension) > 16 * 1024))
+      ) {
+        throw Error('bootstrap_request');
+      }
+      if (res.destroyed || shuttingDown || resetting) throw Error('bootstrap_cancelled');
+
+      const importsDir = path.join(rootDir, 'imports');
+      try {
+        const st = fs.lstatSync(importsDir);
+        if (st.isSymbolicLink() || !st.isDirectory()) throw Error();
+      } catch (_) {
+        throw Error('guard_artifact_invalid');
+      }
+
+      const job = {
+        file: path.join(importsDir, body.artifactHash + '.jar'),
+        hash: body.artifactHash,
+        adapter: body.adapter,
+        extension: body.extension,
+        reusable: true
+      };
+
+      let worker = warmBootstrapWorker;
+      const isReused = Boolean(worker);
+      warmBootstrapWorker = null;
       if (!worker) {
         worker = new Worker(path.join(__dirname, 'drpy-bootstrap-worker.cjs'), {
           workerData: job,
           resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 16, stackSizeMb: 2 },
-          stdout: true, stderr: true,
+          stdout: true,
+          stderr: true
         });
-        worker.stdout.resume(); worker.stderr.resume();
+        worker.stdout.resume();
+        worker.stderr.resume();
       }
       task.worker = worker;
-      let keepWarm = false;
-      const result = await new Promise((resolve, reject) => {
+
+      const out = await new Promise((resolve, reject) => {
         let settled = false;
-        const cleanupListeners = () => {
+        const detach = () => {
           worker.off('message', onMsg);
-          worker.off('error', onErr);
-          worker.off('exit', onExit);
+          worker.off('error', onFail);
+          worker.off('exit', onFail);
         };
-        const done = (error, value) => {
-          if (settled) return; settled = true; clearTimeout(timer); task.cancel = null;
-          cleanupListeners();
-          if (error) reject(error); else resolve(value);
+        const finish = (err, val) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          task.cancel = null;
+          detach();
+          if (err) reject(err);
+          else resolve(val);
         };
-        const onMsg = value => done(null, value);
-        const onErr = () => done(Error('guard_artifact_invalid'));
-        const onExit = () => done(Error('guard_artifact_invalid'));
-        const timer = setTimeout(() => done(Error('bootstrap_timeout')), 3800);
-        task.cancel = () => done(Error('bootstrap_cancelled'));
+        const onMsg = val => finish(null, val);
+        const onFail = () => finish(Error('guard_artifact_invalid'));
+        const timer = setTimeout(() => finish(Error('bootstrap_timeout')), 3800);
+        task.cancel = () => finish(Error('bootstrap_cancelled'));
         worker.once('message', onMsg);
-        worker.once('error', onErr);
-        worker.once('exit', onExit);
-        if (reused) worker.postMessage(job);
+        worker.once('error', onFail);
+        worker.once('exit', onFail);
+        if (isReused) worker.postMessage(job);
       });
-      if (result && result.reusable && !closing && !resetting) {
-        keepWarm = true;
-        delete result.reusable;
+
+      let retainWorker = false;
+      if (out && out.reusable && !shuttingDown && !resetting) {
+        retainWorker = true;
+        delete out.reusable;
       }
-      if (result.error) throw Error(result.error);
-      payload = result;
-      if (keepWarm && task.worker === worker) {
-        worker.once('exit', () => { if (idleBootstrapWorker === worker) idleBootstrapWorker = null; });
-        worker.once('error', () => { if (idleBootstrapWorker === worker) idleBootstrapWorker = null; });
-        idleBootstrapWorker = worker;
+      if (out.error) throw Error(out.error);
+      reply = out;
+      if (retainWorker && task.worker === worker) {
+        worker.once('exit', () => { if (warmBootstrapWorker === worker) warmBootstrapWorker = null; });
+        worker.once('error', () => { if (warmBootstrapWorker === worker) warmBootstrapWorker = null; });
+        warmBootstrapWorker = worker;
         task.worker = null;
       }
-    } catch (error) {
-      const code = ['guard_artifact_unsupported', 'guard_artifact_integrity', 'guard_artifact_invalid', 'bootstrap_timeout', 'bootstrap_request'].includes(error.message) ? error.message : 'guard_artifact_invalid';
+    } catch (err) {
+      const code = BOOTSTRAP_CODES.has(err.message) ? err.message : 'guard_artifact_invalid';
       status = code === 'bootstrap_request' ? 400 : code === 'bootstrap_timeout' ? 504 : 422;
-      payload = { error: code };
+      reply = { error: code };
     } finally {
-      res.off('close', cancelled);
+      res.off('close', onClientClose);
       try { await task.worker?.terminate(); } catch (_) {}
-      if (bootstrap === task) bootstrap = null;
-      finish();
+      if (activeBootstrap === task) activeBootstrap = null;
+      markDone();
     }
-    if (!res.destroyed && !closing && payload) respond(res, status, payload);
+
+    if (!res.destroyed && !shuttingDown && reply) {
+      sendJson(res, status, reply);
+    }
   }
-  async function stop(instance) {
-    try { instance.http?.close(); } catch (_) {}
-    clearTimeout(instance.callTimer);
-    try { instance.manager?.close(); } catch (_) {}
-    try { await instance.worker.terminate(); } catch (_) {}
+
+  async function stopInstance(inst) {
+    try { inst.http?.close(); } catch (_) {}
+    clearTimeout(inst.callTimer);
+    try { inst.manager?.close(); } catch (_) {}
+    try { await inst.worker.terminate(); } catch (_) {}
   }
-  function load(hash) {
-    if (resetting || closing) return Promise.reject(Error('runtime_reset'));
-    if (runtimes.has(hash)) return runtimes.get(hash).ready;
-    if (loading.has(hash)) return loading.get(hash);
-    // Serialize only creation/eviction, not worker startup or source requests.
-    // Otherwise simultaneous loads can each see a spare slot and exceed cap.
-    const epoch = releases.get(hash) || 0;
-    const queuedUntil = Date.now()+20000;
-    const created = loadQueue.then(()=>createRuntime(hash,epoch,queuedUntil));
-    loadQueue = created.then(()=>{},()=>{});
-    const ready = created.then(instance=>instance.ready).finally(()=>loading.delete(hash));
-    loading.set(hash,ready);
-    return ready;
+
+  function loadRuntime(hash) {
+    if (resetting || shuttingDown) return Promise.reject(Error('runtime_reset'));
+    if (activeRuntimes.has(hash)) return activeRuntimes.get(hash).ready;
+    if (pendingLoads.has(hash)) return pendingLoads.get(hash);
+
+    const epoch = releaseEpochs.get(hash) || 0;
+    const deadline = Date.now() + 20000;
+    const created = creationChain.then(() => spawnRuntime(hash, epoch, deadline));
+    creationChain = created.then(() => {}, () => {});
+    const readyPromise = created.then(inst => inst.ready).finally(() => pendingLoads.delete(hash));
+    pendingLoads.set(hash, readyPromise);
+    return readyPromise;
   }
-  async function createRuntime(hash,epoch,queuedUntil) {
-    if (!HASH.test(hash)) throw Error('bundle_id');
-    if ((releases.get(hash)||0)!==epoch || closing || resetting) throw Error('bundle_released');
-    if (runtimes.has(hash)) return runtimes.get(hash);
-    // Do not evict an active playback to make room for a background source search.
-    // Cap protected idle played runtimes to the 2 most recent so concurrent search
-    // batches never starve all slots.
-    while (runtimes.size >= MAX_RUNTIMES) {
+
+  async function spawnRuntime(hash, epoch, deadline) {
+    if (!SHA256_RE.test(hash)) throw Error('bundle_id');
+    if ((releaseEpochs.get(hash) || 0) !== epoch || shuttingDown || resetting) throw Error('bundle_released');
+    if (activeRuntimes.has(hash)) return activeRuntimes.get(hash);
+
+    while (activeRuntimes.size >= MAX_RUNTIMES) {
       const now = Date.now();
-      const protectedPlayed = new Set(
-        [...runtimes.entries()]
+      const recentPlayed = new Set(
+        Array.from(activeRuntimes.entries())
           .filter(([, r]) => r.played > 0 && now - r.played <= 15 * 60 * 1000)
           .sort((a, b) => b[1].played - a[1].played)
           .slice(0, 2)
           .map(([k]) => k)
       );
-      const idle = [...runtimes.entries()].filter(([k, r]) => r.port && !r.active && !r.manager &&
-        !protectedPlayed.has(k)).sort((a,b) => a[1].used - b[1].used)[0];
-      if (!idle) {
-        if (closing || resetting || Date.now()>=queuedUntil || (releases.get(hash)||0)!==epoch) throw Error('runtime_limit');
-        // Existing CatPaw playback remains protected. A running/starting DRPY
-        // query can free a slot; wait asynchronously instead of dropping
-        // the app's six-source concurrent search batch.
-        if (![...runtimes.values()].some(r=>r.kind==='drpy'||!r.port)) throw Error('runtime_limit');
-        await new Promise(resolve=>setTimeout(resolve,20));
+      const victim = Array.from(activeRuntimes.entries())
+        .filter(([k, r]) => r.port && !r.active && !r.manager && !recentPlayed.has(k))
+        .sort((a, b) => a[1].used - b[1].used)[0];
+
+      if (!victim) {
+        if (shuttingDown || resetting || Date.now() >= deadline || (releaseEpochs.get(hash) || 0) !== epoch) {
+          throw Error('runtime_limit');
+        }
+        if (!Array.from(activeRuntimes.values()).some(r => r.kind === 'drpy' || !r.port)) {
+          throw Error('runtime_limit');
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
         continue;
       }
-      runtimes.delete(idle[0]); await stop(idle[1]);
+      activeRuntimes.delete(victim[0]);
+      await stopInstance(victim[1]);
     }
-    if (Date.now()>=queuedUntil) throw Error('runtime_queue_timeout');
-    const folder = path.join(root, hash);
-    let script = path.join(folder, 'index.cjs');
-    const manifestFile = path.join(folder, 'drpy.json');
-    const kind = fs.existsSync(script) ? 'catpaw' : 'drpy';
-    if (kind === 'catpaw' && fs.existsSync(manifestFile)) throw Error('bundle_ambiguous');
-    if (kind === 'drpy') script = manifestFile;
-    let state = path.join(folder, 'state');
-    const stat = fs.statSync(script);
+
+    if (Date.now() >= deadline) throw Error('runtime_queue_timeout');
+
+    const bundleDir = path.join(rootDir, hash);
+    let entryFile = path.join(bundleDir, 'index.cjs');
+    const drpyFile = path.join(bundleDir, 'drpy.json');
+    const kind = fs.existsSync(entryFile) ? 'catpaw' : 'drpy';
+    if (kind === 'catpaw' && fs.existsSync(drpyFile)) throw Error('bundle_ambiguous');
+    if (kind === 'drpy') entryFile = drpyFile;
+
+    let stateDir = path.join(bundleDir, 'state');
+    const stat = fs.statSync(entryFile);
     if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw Error('bundle_size');
-    const bytes = fs.readFileSync(script);
-    if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) throw Error('bundle_changed');
+    const rawBytes = fs.readFileSync(entryFile);
+    if (crypto.createHash('sha256').update(rawBytes).digest('hex') !== hash) throw Error('bundle_changed');
+
     let manifest;
     if (kind === 'drpy') {
-      manifest = require('./drpy-schema.cjs').validateManifest(JSON.parse(bytes.toString('utf8')));
-      state = path.join(root, 'drpy-state', manifest.sourceId);
-      // A rule refresh keeps its storage ID; never run two stale copies against
-      // the same persistent state file at once.
-      for (const [otherHash,other] of runtimes) {
+      manifest = require('./drpy-schema.cjs').validateManifest(JSON.parse(rawBytes.toString('utf8')));
+      stateDir = path.join(rootDir, 'drpy-state', manifest.sourceId);
+      for (const [otherHash, other] of activeRuntimes) {
         if (other.kind !== 'drpy' || other.sourceId !== manifest.sourceId) continue;
         if (other.active) throw Error('drpy_source_busy');
-        runtimes.delete(otherHash); await stop(other);
+        activeRuntimes.delete(otherHash);
+        await stopInstance(other);
       }
     }
-    if ((releases.get(hash)||0)!==epoch || closing || resetting) throw Error('bundle_released');
-    fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    if (kind === 'catpaw') syncPanConfigToState(state);
-    const worker = new Worker(kind === 'drpy' ? path.join(__dirname,'drpy-worker.cjs') : __filename, {
-      workerData: kind === 'drpy' ? {manifest,state} : { script, state }, stdout: true, stderr: true,
-      resourceLimits: { maxOldGenerationSizeMb: kind === 'drpy' ? 128 : 256 },
+
+    if ((releaseEpochs.get(hash) || 0) !== epoch || shuttingDown || resetting) throw Error('bundle_released');
+    fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    if (kind === 'catpaw') syncPanConfigToState(stateDir);
+
+    const worker = new Worker(kind === 'drpy' ? path.join(__dirname, 'drpy-worker.cjs') : __filename, {
+      workerData: kind === 'drpy' ? { manifest, state: stateDir } : { script: entryFile, state: stateDir },
+      stdout: true,
+      stderr: true,
+      resourceLimits: { maxOldGenerationSizeMb: kind === 'drpy' ? 128 : 256 }
     });
-    // Source logs can contain cookies, query strings and media tokens.
-    worker.stdout.resume(); worker.stderr.resume();
-    const instance = { worker, kind, sourceId:manifest?.sourceId, ready: null, port: 0, active: 0, used: Date.now(), played: 0, manager: null,
+    worker.stdout.resume();
+    worker.stderr.resume();
+
+    const inst = {
+      worker,
+      kind,
+      sourceId: manifest?.sourceId,
+      ready: null,
+      port: 0,
+      active: 0,
+      used: Date.now(),
+      played: 0,
+      manager: null,
       playedPaths: new Set(),
-      http: kind === 'drpy' ? new (require('./drpy-http.cjs').SourceHttp)(manifest) : null, callTimer:null };
-    instance.ready = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { stop(instance); reject(Error('bundle_timeout')); }, 25000);
-      const ready = value => {
-        clearTimeout(timer);
-        if (Number.isInteger(value.port) && value.port > 0 && value.port < 65536) {
-          instance.port = value.port; resolve(instance);
-        } else { stop(instance); reject(Error('bundle_start_failed')); }
+      http: kind === 'drpy' ? new (require('./drpy-http.cjs').SourceHttp)(manifest) : null,
+      callTimer: null
+    };
+
+    inst.ready = new Promise((resolve, reject) => {
+      const startTimer = setTimeout(() => {
+        stopInstance(inst);
+        reject(Error('bundle_timeout'));
+      }, 25000);
+
+      const markReady = msg => {
+        clearTimeout(startTimer);
+        if (Number.isInteger(msg.port) && msg.port > 0 && msg.port < 65536) {
+          inst.port = msg.port;
+          resolve(inst);
+        } else {
+          stopInstance(inst);
+          reject(Error('bundle_start_failed'));
+        }
       };
-      if (kind === 'catpaw') worker.once('message',ready);
-      else worker.on('message',value=>{
-        if(value.kind==='ready')ready(value);
-        else if(value.kind==='fatal')ready({});
-        else if(value.kind==='http'||value.kind==='cancel')instance.http.receive(value);
-        else if(value.kind==='playback')instance.played=Date.now();
-        else if(value.kind==='call-start') {
-          clearTimeout(instance.callTimer);
-          instance.callTimer=setTimeout(()=>stop(instance),Math.max(1,Math.min(21000,value.deadline-Date.now()+500)));
-        } else if(value.kind==='call-end'){clearTimeout(instance.callTimer);instance.callTimer=null;}
+
+      if (kind === 'catpaw') {
+        worker.once('message', markReady);
+      } else {
+        worker.on('message', msg => {
+          if (msg.kind === 'ready') markReady(msg);
+          else if (msg.kind === 'fatal') markReady({});
+          else if (msg.kind === 'http' || msg.kind === 'cancel') inst.http.receive(msg);
+          else if (msg.kind === 'playback') inst.played = Date.now();
+          else if (msg.kind === 'call-start') {
+            clearTimeout(inst.callTimer);
+            const waitMs = Math.max(1, Math.min(21000, msg.deadline - Date.now() + 500));
+            inst.callTimer = setTimeout(() => stopInstance(inst), waitMs);
+          } else if (msg.kind === 'call-end') {
+            clearTimeout(inst.callTimer);
+            inst.callTimer = null;
+          }
+        });
+      }
+
+      worker.on('error', () => {
+        clearTimeout(startTimer);
+        reject(Error('bundle_start_failed'));
       });
-      worker.on('error', () => { clearTimeout(timer); reject(Error('bundle_start_failed')); });
       worker.once('exit', () => {
-        try { instance.http?.close(); } catch (_) {}
-        clearTimeout(instance.callTimer);
-        try { instance.manager?.close(); } catch (_) {}
-        clearTimeout(timer);
-        if (runtimes.get(hash) === instance) runtimes.delete(hash);
+        try { inst.http?.close(); } catch (_) {}
+        clearTimeout(inst.callTimer);
+        try { inst.manager?.close(); } catch (_) {}
+        clearTimeout(startTimer);
+        if (activeRuntimes.get(hash) === inst) activeRuntimes.delete(hash);
         reject(Error('bundle_exited'));
       });
     });
-    runtimes.set(hash, instance);
-    return instance;
+
+    activeRuntimes.set(hash, inst);
+    return inst;
   }
 
-  // A separate loopback origin preserves the source author's settings UI paths.
-  // Only an explicit app request creates it; a one-time ticket establishes a
-  // per-origin HttpOnly session. The playback endpoint never exposes admin paths.
-  async function manage(instance) {
-    if (instance.kind === 'drpy') throw Error('settings_unavailable');
-    if (instance.manager) return instance.manager.open();
-    const cookie = 'kino_' + crypto.randomBytes(12).toString('hex');
-    const value = crypto.randomBytes(32).toString('hex');
-    let ticket = '', expires = Date.now() + 15 * 60 * 1000;
-    const backend = `http://127.0.0.1:${instance.port}`;
-    const manager = http.createServer((req, res) => {
-      req.on('error', () => {}); res.on('error', () => {});
-      const addr = manager.address();
-      if (!addr || typeof addr !== 'object' || !addr.port) return respond(res,503,{error:'settings_unavailable'});
-      const origin = `http://127.0.0.1:${addr.port}`;
-      if (req.headers.host !== `127.0.0.1:${addr.port}` ||
-          (req.headers.origin && req.headers.origin !== origin)) return respond(res,403,{error:'forbidden'});
-      res.setHeader('Referrer-Policy','no-referrer');
-      res.setHeader('X-Frame-Options','DENY');
-      res.setHeader('Cache-Control','no-store');
-      if (ticket && req.method === 'GET' && req.url === '/authorize/' + ticket) {
-        ticket = '';
-        res.writeHead(303,{Location:'/website', 'Set-Cookie': `${cookie}=${value}; Path=/; HttpOnly; SameSite=Strict`});
-        res.end(); return;
+  async function openSettingsSession(inst) {
+    if (inst.kind === 'drpy') throw Error('settings_unavailable');
+    if (inst.manager) return inst.manager.open();
+
+    const cookieName = 'kino_' + crypto.randomBytes(12).toString('hex');
+    const cookieToken = crypto.randomBytes(32).toString('hex');
+    let oneTimeTicket = '';
+    let sessionExpiresAt = Date.now() + 15 * 60 * 1000;
+    const backendOrigin = `http://127.0.0.1:${inst.port}`;
+
+    const mgrServer = http.createServer((req, res) => {
+      req.on('error', () => {});
+      res.on('error', () => {});
+      const addr = mgrServer.address();
+      if (!addr || typeof addr !== 'object' || !addr.port) {
+        return sendJson(res, 503, { error: 'settings_unavailable' });
       }
-      if (Date.now() > expires || !(req.headers.cookie || '').split(';').some(v=>v.trim()===`${cookie}=${value}`)) {
-        return respond(res,403,{error:'settings_session_expired'});
+      const mgrOrigin = `http://127.0.0.1:${addr.port}`;
+      if (req.headers.host !== `127.0.0.1:${addr.port}` || (req.headers.origin && req.headers.origin !== mgrOrigin)) {
+        return sendJson(res, 403, { error: 'forbidden' });
       }
-      expires = Date.now() + 15 * 60 * 1000;
-      if (!req.url.startsWith('/') || req.url.startsWith('//')) return respond(res,400,{error:'path'});
-      const headers = {...req.headers,host:`127.0.0.1:${instance.port}`};
-      delete headers.cookie; delete headers.origin; delete headers['accept-encoding'];
-      const upstream = http.request(backend+req.url,{method:req.method,headers},source=>{
-        const output={...source.headers};
-        delete output['set-cookie']; delete output['access-control-allow-origin'];
-        const rewrite=text=>text.split(backend).join(origin);
-        if(output.location) output.location=rewrite(output.location);
-        const transformed=/json|text\/|javascript/i.test(String(output['content-type']||''));
-        if(!transformed) {res.writeHead(source.statusCode,output);source.pipe(res);}
-        else {
-          delete output['content-length'];delete output['content-encoding'];
-          let size=0;const chunks=[];
-          source.on('data',chunk=>{size+=chunk.length;if(size>24*1024*1024){source.destroy();res.destroy();}else chunks.push(chunk);});
-          source.on('end',()=>{if(!res.destroyed){res.writeHead(source.statusCode,output);res.end(rewrite(Buffer.concat(chunks).toString('utf8')));}});
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.setHeader('Cache-Control', 'no-store');
+
+      if (oneTimeTicket && req.method === 'GET' && req.url === '/authorize/' + oneTimeTicket) {
+        oneTimeTicket = '';
+        res.writeHead(303, {
+          Location: '/website',
+          'Set-Cookie': `${cookieName}=${cookieToken}; Path=/; HttpOnly; SameSite=Strict`
+        });
+        return res.end();
+      }
+      const hasValidCookie = (req.headers.cookie || '')
+        .split(';')
+        .some(part => part.trim() === `${cookieName}=${cookieToken}`);
+      if (Date.now() > sessionExpiresAt || !hasValidCookie) {
+        return sendJson(res, 403, { error: 'settings_session_expired' });
+      }
+      sessionExpiresAt = Date.now() + 15 * 60 * 1000;
+      if (!req.url.startsWith('/') || req.url.startsWith('//')) {
+        return sendJson(res, 400, { error: 'path' });
+      }
+
+      const fwdHeaders = { ...req.headers, host: `127.0.0.1:${inst.port}` };
+      delete fwdHeaders.cookie;
+      delete fwdHeaders.origin;
+      delete fwdHeaders['accept-encoding'];
+
+      const upstream = http.request(backendOrigin + req.url, { method: req.method, headers: fwdHeaders }, src => {
+        const outHeaders = { ...src.headers };
+        delete outHeaders['set-cookie'];
+        delete outHeaders['access-control-allow-origin'];
+        const rewriteText = str => str.split(backendOrigin).join(mgrOrigin);
+        if (outHeaders.location) outHeaders.location = rewriteText(outHeaders.location);
+        const isText = /json|text\/|javascript/i.test(String(outHeaders['content-type'] || ''));
+        if (!isText) {
+          res.writeHead(src.statusCode, outHeaders);
+          src.pipe(res);
+        } else {
+          delete outHeaders['content-length'];
+          delete outHeaders['content-encoding'];
+          let size = 0;
+          const chunks = [];
+          src.on('data', chunk => {
+            size += chunk.length;
+            if (size > 24 * 1024 * 1024) {
+              src.destroy();
+              res.destroy();
+            } else {
+              chunks.push(chunk);
+            }
+          });
+          src.on('end', () => {
+            if (!res.destroyed) {
+              res.writeHead(src.statusCode, outHeaders);
+              res.end(rewriteText(Buffer.concat(chunks).toString('utf8')));
+            }
+          });
         }
-        source.on('error',()=>res.destroy());
+        src.on('error', () => res.destroy());
       });
-      upstream.setTimeout(30000,()=>upstream.destroy());
-      upstream.on('error',()=>{if(!res.headersSent)respond(res,502,{error:'settings_request_failed'});else res.destroy();});
-      res.on('close',()=>upstream.destroy());req.pipe(upstream);
+      upstream.setTimeout(30000, () => upstream.destroy());
+      upstream.on('error', () => {
+        if (!res.headersSent) sendJson(res, 502, { error: 'settings_request_failed' });
+        else res.destroy();
+      });
+      res.on('close', () => upstream.destroy());
+      req.pipe(upstream);
     });
-    manager.on('error', () => {});
-    await new Promise((resolve,reject)=>{manager.once('error',reject);manager.listen(0,'127.0.0.1',resolve);});
-    const expiry = setInterval(()=>{if(Date.now()>expires) session.close();},60000);
-    expiry.unref();
-    const session = instance.manager = {
-      open() {ticket=crypto.randomBytes(32).toString('hex');expires=Date.now()+15*60*1000;
-        const addr=manager.address();
-        if(!addr||typeof addr!=='object'||!addr.port)throw Error('settings_unavailable');
-        return `http://127.0.0.1:${addr.port}/authorize/${ticket}`;},
-      close() {clearInterval(expiry);try{manager.close();manager.closeAllConnections?.();}catch(_){}instance.manager=null;},
+
+    mgrServer.on('error', () => {});
+    await new Promise((resolve, reject) => {
+      mgrServer.once('error', reject);
+      mgrServer.listen(0, '127.0.0.1', resolve);
+    });
+
+    const reaper = setInterval(() => {
+      if (Date.now() > sessionExpiresAt) handle.close();
+    }, 60000);
+    reaper.unref();
+
+    const handle = inst.manager = {
+      open() {
+        oneTimeTicket = crypto.randomBytes(32).toString('hex');
+        sessionExpiresAt = Date.now() + 15 * 60 * 1000;
+        const addr = mgrServer.address();
+        if (!addr || typeof addr !== 'object' || !addr.port) throw Error('settings_unavailable');
+        return `http://127.0.0.1:${addr.port}/authorize/${oneTimeTicket}`;
+      },
+      close() {
+        clearInterval(reaper);
+        try {
+          mgrServer.close();
+          mgrServer.closeAllConnections?.();
+        } catch (_) {}
+        inst.manager = null;
+      }
     };
-    return session.open();
+    return handle.open();
   }
 
   function syncPanConfigToState(stateDir) {
     try {
-      const srcFile = path.join(root, 'wexfnwconfig.json');
-      if (!fs.existsSync(srcFile)) return null;
-      const incoming = JSON.parse(fs.readFileSync(srcFile, 'utf8'));
+      const srcPath = path.join(rootDir, 'wexfnwconfig.json');
+      if (!fs.existsSync(srcPath)) return null;
+      const incoming = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
       const pan = incoming?.pan;
       if (!pan || typeof pan !== 'object') return null;
-      const dstFile = path.join(stateDir, 'wexfnwconfig.json');
+
+      const dstPath = path.join(stateDir, 'wexfnwconfig.json');
       let existing = {};
-      if (fs.existsSync(dstFile)) {
-        try { existing = JSON.parse(fs.readFileSync(dstFile, 'utf8')) || {}; } catch (_) {}
+      if (fs.existsSync(dstPath)) {
+        try { existing = JSON.parse(fs.readFileSync(dstPath, 'utf8')) || {}; } catch (_) {}
       }
       if (!existing.pan || typeof existing.pan !== 'object') existing.pan = {};
-      const isUnsafeKey = (name) => name === '__proto__' || name === 'constructor' || name === 'prototype';
+      const forbidden = key => key === '__proto__' || key === 'constructor' || key === 'prototype';
       for (const [k, v] of Object.entries(pan)) {
-        if (isUnsafeKey(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+        if (forbidden(k) || !v || typeof v !== 'object' || Array.isArray(v)) continue;
         const base = existing.pan[k] && typeof existing.pan[k] === 'object' ? existing.pan[k] : Object.create(null);
         const merged = Object.assign(Object.create(null), base);
         for (const [fk, fv] of Object.entries(v)) {
-          if (!isUnsafeKey(fk)) merged[fk] = fv;
+          if (!forbidden(fk)) merged[fk] = fv;
         }
         existing.pan[k] = merged;
       }
-      fs.writeFileSync(dstFile, JSON.stringify(existing, null, 2) + '\n', 'utf8');
+      fs.writeFileSync(dstPath, JSON.stringify(existing, null, 2) + '\n', 'utf8');
       return pan;
     } catch (_) {
       return null;
     }
   }
 
-  function requestBackend(backend, method, reqPath, bodyObj) {
+  function callBackendJson(backendOrigin, method, reqPath, bodyObj) {
     return new Promise((resolve, reject) => {
-      const payload = bodyObj !== undefined ? Buffer.from(JSON.stringify(bodyObj), 'utf8') : null;
-      const headers = { host: new URL(backend).host };
-      if (payload) {
+      const encoded = bodyObj !== undefined ? Buffer.from(JSON.stringify(bodyObj), 'utf8') : null;
+      const headers = { host: new URL(backendOrigin).host };
+      if (encoded) {
         headers['content-type'] = 'application/json; charset=utf-8';
-        headers['content-length'] = String(payload.length);
+        headers['content-length'] = String(encoded.length);
       }
-      const r = http.request(backend + reqPath, { method, headers }, resp => {
-        let size = 0; const chunks = [];
-        resp.on('data', c => {
-          size += c.length;
-          if (size > 16 * 1024 * 1024) { resp.destroy(); reject(Error('too_large')); }
-          else chunks.push(c);
+      const req = http.request(backendOrigin + reqPath, { method, headers }, resp => {
+        let size = 0;
+        const chunks = [];
+        resp.on('data', chunk => {
+          size += chunk.length;
+          if (size > 16 * 1024 * 1024) {
+            resp.destroy();
+            reject(Error('too_large'));
+          } else {
+            chunks.push(chunk);
+          }
         });
         resp.on('end', () => resolve({
           status: resp.statusCode || 500,
           headers: resp.headers,
-          text: Buffer.concat(chunks).toString('utf8'),
+          text: Buffer.concat(chunks).toString('utf8')
         }));
         resp.on('error', reject);
       });
-      r.setTimeout(35000, () => r.destroy(Error('timeout')));
-      r.on('error', err => {
-        if (err && ['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED'].includes(err.code)) {
+      req.setTimeout(35000, () => req.destroy(Error('timeout')));
+      req.on('error', err => {
+        if (err && (err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED')) {
           err.deadBackend = true;
         }
         reject(err);
       });
-      if (payload) r.write(payload);
-      r.end();
+      if (encoded) req.write(encoded);
+      req.end();
     });
   }
 
@@ -468,7 +693,7 @@ if (!isMainThread) {
     return true;
   }
 
-  function isAdminOrInternalPath(pathname) {
+  function isAdminPath(pathname) {
     if (typeof pathname !== 'string' || !pathname.startsWith('/')) return true;
     if (/^\/(?:website|config|full-config|admin|authorize|_)(?:\/|$)/i.test(pathname)) return true;
     if (/^\/spider\/[^/]+\/[^/]+\/(?:website|config|admin)(?:\/|$)/i.test(pathname)) return true;
@@ -484,196 +709,232 @@ if (!isMainThread) {
   function isStandardProxyPath(pathname) {
     const m = /^\/(?:api\/)?proxy(?:\/(.*))?$/.exec(pathname);
     if (m) return m[1] === undefined || isSafeProxyTail(m[1]);
-    const apiSpider = /^\/api\/spider\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/proxy(?:\/(.*))?$/.exec(pathname);
-    if (!apiSpider || apiSpider[1] === '.' || apiSpider[1] === '..' || apiSpider[2] === '.' || apiSpider[2] === '..') return false;
-    return apiSpider[3] === undefined || isSafeProxyTail(apiSpider[3]);
+    const apiMatch = /^\/api\/spider\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/proxy(?:\/(.*))?$/.exec(pathname);
+    if (!apiMatch || apiMatch[1] === '.' || apiMatch[1] === '..' || apiMatch[2] === '.' || apiMatch[2] === '..') {
+      return false;
+    }
+    return apiMatch[3] === undefined || isSafeProxyTail(apiMatch[3]);
   }
 
-  function canonicalProxyPath(pathname) {
+  function normalizeProxyPath(pathname) {
     if (typeof pathname !== 'string' || !pathname.startsWith('/')) return null;
-    const out = [];
+    const parts = [];
     for (const seg of pathname.split('/')) {
       let decoded;
       try { decoded = decodeURIComponent(seg); } catch (_) { return null; }
-      out.push(encodeURIComponent(decoded));
+      parts.push(encodeURIComponent(decoded));
     }
-    return out.join('/');
+    return parts.join('/');
   }
 
-  function grantPlayedPath(instance, rawUrl, publicBase) {
-    if (!instance?.playedPaths || typeof rawUrl !== 'string' || !rawUrl.startsWith(publicBase + '/')) return;
+  function registerPlayedPath(inst, rawUrl, publicBase) {
+    if (!inst?.playedPaths || typeof rawUrl !== 'string' || !rawUrl.startsWith(publicBase + '/')) return;
     let clean = rawUrl.trim();
-    const pipe = clean.indexOf('|');
-    if (pipe > publicBase.length && /(?:^|&)\s*(?:cookie|referer|user-agent|origin|authorization)\s*=/i.test(clean.slice(pipe + 1))) {
-      clean = clean.slice(0, pipe).trim();
+    const pipeIdx = clean.indexOf('|');
+    if (
+      pipeIdx > publicBase.length &&
+      /(?:^|&)\s*(?:cookie|referer|user-agent|origin|authorization)\s*=/i.test(clean.slice(pipeIdx + 1))
+    ) {
+      clean = clean.slice(0, pipeIdx).trim();
     }
-    const at = clean.search(/@(?:Referer|User-Agent|Cookie|Origin|Authorization)=/i);
-    if (at > publicBase.length) clean = clean.slice(0, at).trim();
+    const atIdx = clean.search(/@(?:Referer|User-Agent|Cookie|Origin|Authorization)=/i);
+    if (atIdx > publicBase.length) clean = clean.slice(0, atIdx).trim();
     const rel = clean.slice(publicBase.length);
     let pathname;
     try { pathname = new URL('http://127.0.0.1' + rel).pathname; } catch (_) { return; }
-    if (isAdminOrInternalPath(pathname) || !isSafeProxyTail(pathname.slice(1))) return;
-    const key = canonicalProxyPath(pathname);
+    if (isAdminPath(pathname) || !isSafeProxyTail(pathname.slice(1))) return;
+    const key = normalizeProxyPath(pathname);
     if (!key) return;
-    if (instance.playedPaths.size >= 256 && !instance.playedPaths.has(key)) {
-      const oldest = instance.playedPaths.values().next().value;
-      if (oldest !== undefined) instance.playedPaths.delete(oldest);
+    if (inst.playedPaths.size >= 256 && !inst.playedPaths.has(key)) {
+      const oldest = inst.playedPaths.values().next().value;
+      if (oldest !== undefined) inst.playedPaths.delete(oldest);
     }
-    instance.playedPaths.add(key);
+    inst.playedPaths.add(key);
   }
 
-  function recordPlayedUrls(instance, text, publicBase) {
-    if (!instance?.playedPaths || typeof text !== 'string') return;
-    const normalizedText = text.includes('\\/') ? text.replace(/\\\//g, '/') : text;
-    if (!normalizedText.includes(publicBase)) return;
-    const trimmed = text.trimStart();
+  function harvestPlayedUrls(inst, bodyText, publicBase) {
+    if (!inst?.playedPaths || typeof bodyText !== 'string') return;
+    const unescaped = bodyText.includes('\\/') ? bodyText.replace(/\\\//g, '/') : bodyText;
+    if (!unescaped.includes(publicBase)) return;
+
+    const trimmed = bodyText.trimStart();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try {
-        const parsed = JSON.parse(text);
-        const stack = [parsed];
+        const stack = [JSON.parse(bodyText)];
         let visited = 0;
         while (stack.length > 0 && visited < 512) {
           visited++;
-          const current = stack.pop();
-          if (typeof current === 'string') {
-            if (current.startsWith(publicBase + '/')) {
-              grantPlayedPath(instance, current, publicBase);
-            } else if (current.startsWith('[') || current.startsWith('{')) {
+          const cur = stack.pop();
+          if (typeof cur === 'string') {
+            if (cur.startsWith(publicBase + '/')) {
+              registerPlayedPath(inst, cur, publicBase);
+            } else if (cur.startsWith('[') || cur.startsWith('{')) {
               try {
-                const nested = JSON.parse(current);
-                if (nested && typeof nested === 'object') stack.push(nested);
+                const inner = JSON.parse(cur);
+                if (inner && typeof inner === 'object') stack.push(inner);
               } catch (_) {}
             }
-          } else if (Array.isArray(current)) {
-            for (const item of current) stack.push(item);
-          } else if (current && typeof current === 'object') {
-            for (const val of Object.values(current)) stack.push(val);
+          } else if (Array.isArray(cur)) {
+            for (const item of cur) stack.push(item);
+          } else if (cur && typeof cur === 'object') {
+            for (const val of Object.values(cur)) stack.push(val);
           }
         }
       } catch (_) {}
     }
-    let idx = 0;
-    while (idx < normalizedText.length) {
-      const pos = normalizedText.indexOf(publicBase + '/', idx);
-      if (pos < 0) break;
-      let end = pos + publicBase.length + 1;
-      while (end < normalizedText.length) {
-        const ch = normalizedText[end];
-        if (ch === '"' || ch === "'" || ch === '\\' || ch === '\r' || ch === '\n' || ch === ' ' || ch === '\t' || ch === '<' || ch === '>') break;
+
+    let cursor = 0;
+    while (cursor < unescaped.length) {
+      const start = unescaped.indexOf(publicBase + '/', cursor);
+      if (start < 0) break;
+      let end = start + publicBase.length + 1;
+      while (end < unescaped.length) {
+        const ch = unescaped[end];
+        if (ch === '"' || ch === "'" || ch === '\\' || ch === '\r' || ch === '\n' || ch === ' ' || ch === '\t' || ch === '<' || ch === '>') {
+          break;
+        }
         end++;
       }
-      grantPlayedPath(instance, normalizedText.slice(pos, end), publicBase);
-      idx = end;
+      registerPlayedPath(inst, unescaped.slice(start, end), publicBase);
+      cursor = end;
     }
   }
 
-  async function handleRequest(req, res) {
-    req.on('error', () => {}); res.on('error', () => {});
+  async function onHostRequest(req, res) {
+    req.on('error', () => {});
+    res.on('error', () => {});
     try {
-      if (closing || req.headers.origin || !req.url || !req.url.startsWith('/' + secret + '/')) {
-        return respond(res, 403, { error: 'forbidden' });
+      if (shuttingDown || req.headers.origin || !req.url || !req.url.startsWith('/' + authSecret + '/')) {
+        return sendJson(res, 403, { error: 'forbidden' });
       }
-      const route = req.url.slice(secret.length + 2);
-      if (route === 'health' && req.method === 'GET') return respond(res, 200, { version: 1, runtime:process.versions.node });
+      const route = req.url.slice(authSecret.length + 2);
+      if (route === 'health' && req.method === 'GET') {
+        return sendJson(res, 200, { version: 1, runtime: process.versions.node });
+      }
       if (route === '_reset' && req.method === 'POST') {
-        if (resetting) return respond(res,409,{error:'runtime_reset'});
-        resetting=true;
+        if (resetting) return sendJson(res, 409, { error: 'runtime_reset' });
+        resetting = true;
         try {
-          const pendingBootstrap=bootstrap;
-          pendingBootstrap?.cancel?.();
-          await dropIdleBootstrapWorker();
-          for(const hash of new Set([...runtimes.keys(),...loading.keys()]))releases.set(hash,(releases.get(hash)||0)+1);
-          const instances=[...runtimes.values()];runtimes.clear();
-          await Promise.all(instances.map(stop));
-          await loadQueue;
-          await Promise.allSettled([...loading.values()]);
-          await pendingBootstrap?.done;
-          return respond(res,200,{reset:true});
-        }finally{resetting=false;}
+          const pending = activeBootstrap;
+          pending?.cancel?.();
+          await terminateWarmBootstrap();
+          for (const h of new Set([...activeRuntimes.keys(), ...pendingLoads.keys()])) {
+            releaseEpochs.set(h, (releaseEpochs.get(h) || 0) + 1);
+          }
+          const running = Array.from(activeRuntimes.values());
+          activeRuntimes.clear();
+          await Promise.all(running.map(stopInstance));
+          await creationChain;
+          await Promise.allSettled(Array.from(pendingLoads.values()));
+          await pending?.done;
+          return sendJson(res, 200, { reset: true });
+        } finally {
+          resetting = false;
+        }
       }
-      if (route === '_port-bootstrap' && req.method === 'POST') return portBootstrap(req, res);
-      const match = /^([a-f0-9]{64})(\/.*)$/.exec(route);
-      if (!match) return respond(res, 404, { error: 'route' });
-      const hash = match[1], resource = match[2];
+      if (route === '_port-bootstrap' && req.method === 'POST') {
+        return handlePortBootstrap(req, res);
+      }
+
+      const routeMatch = /^([a-f0-9]{64})(\/.*)$/.exec(route);
+      if (!routeMatch) return sendJson(res, 404, { error: 'route' });
+      const hash = routeMatch[1];
+      const resource = routeMatch[2];
+
       if (resource === '/_release' && req.method === 'POST') {
-        releases.set(hash,(releases.get(hash)||0)+1);
-        const instance = runtimes.get(hash);
-        if (instance) { runtimes.delete(hash); await stop(instance); }
-        return respond(res, 200, { released: true });
+        releaseEpochs.set(hash, (releaseEpochs.get(hash) || 0) + 1);
+        const inst = activeRuntimes.get(hash);
+        if (inst) {
+          activeRuntimes.delete(hash);
+          await stopInstance(inst);
+        }
+        return sendJson(res, 200, { released: true });
       }
       if (resource === '/_manage' && req.method === 'POST') {
-        try { return respond(res,200,{url:await manage(await load(hash))}); }
-        catch (_) { return respond(res,503,{error:'settings_unavailable'}); }
+        try {
+          return sendJson(res, 200, { url: await openSettingsSession(await loadRuntime(hash)) });
+        } catch (_) {
+          return sendJson(res, 503, { error: 'settings_unavailable' });
+        }
       }
-      // Only data/playback routes are exposed to the player, never the source's admin panel.
-      // CatPaw also returns signed HLS/netdisk proxies under /spider/<site>/<version>/proxy/,
-      // /proxy/, or play-minted media proxy routes. Validate normalized/decoded segments so
-      // dot traversal or admin paths are always rejected.
+
       let normalizedPath;
-      try { normalizedPath = new URL('http://127.0.0.1' + resource).pathname; }
-      catch (_) { return respond(res, 400, { error: 'route' }); }
-      const rawPath = resource.split(/[?#]/)[0];
-      const rawPathSafe = rawPath.startsWith('/') && isSafeProxyTail(rawPath.slice(1));
-      const isReadMethod = ['GET', 'HEAD'].includes(req.method);
-      const spiderProxy = isReadMethod && rawPathSafe && isSpiderProxyPath(normalizedPath);
-      const standardProxy = isReadMethod && rawPathSafe && isStandardProxyPath(normalizedPath);
-      const canonicalPath = canonicalProxyPath(normalizedPath);
-      const grantedPlayback = isReadMethod &&
-        rawPathSafe &&
-        !isAdminOrInternalPath(normalizedPath) &&
-        isSafeProxyTail(normalizedPath.slice(1)) &&
-        Boolean(canonicalPath && runtimes.get(hash)?.playedPaths?.has(canonicalPath));
-      const mediaProxy = spiderProxy || standardProxy || grantedPlayback;
-      if (!mediaProxy && !/^\/(t4(?:\?|$)|api\/|videos\/|stream\.)/.test(resource)) {
-        return respond(res, 403, { error: 'route_not_exposed' });
+      try {
+        normalizedPath = new URL('http://127.0.0.1' + resource).pathname;
+      } catch (_) {
+        return sendJson(res, 400, { error: 'route' });
       }
-      let instance;
-      try { instance = await load(hash); }
-      catch (_) { return respond(res, 503, { error: 'source_runtime_unavailable' }); }
+      const rawPath = resource.split(/[?#]/)[0];
+      const safeRawPath = rawPath.startsWith('/') && isSafeProxyTail(rawPath.slice(1));
+      const isRead = req.method === 'GET' || req.method === 'HEAD';
+      const spiderProxy = isRead && safeRawPath && isSpiderProxyPath(normalizedPath);
+      const standardProxy = isRead && safeRawPath && isStandardProxyPath(normalizedPath);
+      const canonPath = normalizeProxyPath(normalizedPath);
+      const grantedPlay = isRead &&
+        safeRawPath &&
+        !isAdminPath(normalizedPath) &&
+        isSafeProxyTail(normalizedPath.slice(1)) &&
+        Boolean(canonPath && activeRuntimes.get(hash)?.playedPaths?.has(canonPath));
+      const isMediaProxy = spiderProxy || standardProxy || grantedPlay;
+
+      if (!isMediaProxy && !/^\/(t4(?:\?|$)|api\/|videos\/|stream\.)/.test(resource)) {
+        return sendJson(res, 403, { error: 'route_not_exposed' });
+      }
+
+      let inst;
+      try {
+        inst = await loadRuntime(hash);
+      } catch (_) {
+        return sendJson(res, 503, { error: 'source_runtime_unavailable' });
+      }
       if (res.destroyed) {
-        if (instance.kind==='drpy' && !instance.active) {
-          if(runtimes.get(hash)===instance)runtimes.delete(hash);
-          await stop(instance);
+        if (inst.kind === 'drpy' && !inst.active) {
+          if (activeRuntimes.get(hash) === inst) activeRuntimes.delete(hash);
+          await stopInstance(inst);
         }
         return;
       }
-      const activeAddr = server?.address();
-      if (!activeAddr || typeof activeAddr !== 'object' || !activeAddr.port) {
-        return respond(res, 503, { error: 'source_runtime_unavailable' });
+
+      const hostAddr = httpServer?.address();
+      if (!hostAddr || typeof hostAddr !== 'object' || !hostAddr.port) {
+        return sendJson(res, 503, { error: 'source_runtime_unavailable' });
       }
-      instance.active++; instance.used=Date.now();
-      if (mediaProxy||/[?&]play=/.test(resource)) instance.played=Date.now();
-      res.once('close',()=>{
-        instance.active--;
-        if(instance.kind==='drpy' && resource==='/api/drpy' && !res.writableFinished && !instance.active) {
-          if(runtimes.get(hash)===instance)runtimes.delete(hash);
-          stop(instance);
+
+      inst.active++;
+      inst.used = Date.now();
+      if (isMediaProxy || /[?&]play=/.test(resource)) inst.played = Date.now();
+      res.once('close', () => {
+        inst.active--;
+        if (inst.kind === 'drpy' && resource === '/api/drpy' && !res.writableFinished && !inst.active) {
+          if (activeRuntimes.get(hash) === inst) activeRuntimes.delete(hash);
+          stopInstance(inst);
         }
       });
-      const backend = `http://127.0.0.1:${instance.port}`;
-      const publicBase = `http://127.0.0.1:${activeAddr.port}/${secret}/${hash}`;
-      const escapedBackend = backend.replace(/\//g, '\\/');
-      const escapedPublic = publicBase.replace(/\//g, '\\/');
-      const rewrite = text => text
-        .split(backend).join(publicBase)
-        .split(`http://localhost:${instance.port}`).join(publicBase)
-        .split(escapedBackend).join(escapedPublic)
-        .split(`http:\\/\\/localhost:${instance.port}`).join(escapedPublic);
+
+      const backendOrigin = `http://127.0.0.1:${inst.port}`;
+      const publicBase = `http://127.0.0.1:${hostAddr.port}/${authSecret}/${hash}`;
+      const escBackend = backendOrigin.replace(/\//g, '\\/');
+      const escPublic = publicBase.replace(/\//g, '\\/');
+      const rewriteUrls = text => text
+        .split(backendOrigin).join(publicBase)
+        .split(`http://localhost:${inst.port}`).join(publicBase)
+        .split(escBackend).join(escPublic)
+        .split(`http:\\/\\/localhost:${inst.port}`).join(escPublic);
+
       if (req.method === 'GET' && /^\/t4(?:\?|$)/.test(resource)) {
         try {
-          const t4Resp = await requestBackend(backend, 'GET', resource);
+          const t4Resp = await callBackendJson(backendOrigin, 'GET', resource);
           if (t4Resp.status === 404) {
-            let cfgResp = await requestBackend(backend, 'GET', '/config');
-            if (cfgResp.status !== 200) cfgResp = await requestBackend(backend, 'GET', '/full-config');
+            let cfgResp = await callBackendJson(backendOrigin, 'GET', '/config');
+            if (cfgResp.status !== 200) cfgResp = await callBackendJson(backendOrigin, 'GET', '/full-config');
             if (cfgResp.status === 200) {
               const cfg = JSON.parse(cfgResp.text);
               const rawSites = Array.isArray(cfg?.video?.sites)
                 ? cfg.video.sites
                 : (Array.isArray(cfg?.sites) ? cfg.sites : null);
               if (rawSites) {
-                const skipKeys = new Set(['nodejs_baseset', 'nodejs_gengxin', 'nodejs_mypan']);
                 const sites = rawSites
-                  .filter(s => s && typeof s === 'object' && typeof s.api === 'string' && s.api.startsWith('/spider/') && !skipKeys.has(s.key))
+                  .filter(s => s && typeof s === 'object' && typeof s.api === 'string' && s.api.startsWith('/spider/') && !SKIP_T4_KEYS.has(s.key))
                   .map(s => {
                     const isDouban = s.key === 'nodejs_douban' || /\/douban\//i.test(s.api);
                     return {
@@ -681,11 +942,11 @@ if (!isMainThread) {
                       type: 4,
                       searchable: isDouban ? 0 : (s.searchable ?? 1),
                       quickSearch: isDouban ? 0 : (s.quickSearch ?? 1),
-                      api: `${publicBase}/api${s.api}`,
+                      api: `${publicBase}/api${s.api}`
                     };
                   });
                 if (sites.length > 0 && !res.destroyed) {
-                  return respond(res, 200, { sites });
+                  return sendJson(res, 200, { sites });
                 }
               }
             }
@@ -693,65 +954,69 @@ if (!isMainThread) {
           if (!res.destroyed) {
             res.writeHead(t4Resp.status, {
               'Content-Type': t4Resp.headers['content-type'] || 'application/json; charset=utf-8',
-              'Cache-Control': 'no-store',
+              'Cache-Control': 'no-store'
             });
-            res.end(rewrite(t4Resp.text));
+            res.end(rewriteUrls(t4Resp.text));
           }
         } catch (err) {
-          if (err?.deadBackend && runtimes.get(hash) === instance) {
-            runtimes.delete(hash); stop(instance);
+          if (err?.deadBackend && activeRuntimes.get(hash) === inst) {
+            activeRuntimes.delete(hash);
+            stopInstance(inst);
           }
-          if (!res.headersSent) respond(res, 502, { error: 'source_request_failed' });
+          if (!res.headersSent) sendJson(res, 502, { error: 'source_request_failed' });
           else res.destroy();
         }
         return;
       }
+
       if (req.method === 'GET' && /^\/api\/spider\/[A-Za-z0-9_-]+\/[0-9]+(?:\?|$)/.test(resource)) {
-        const parsedUrl = new URL('http://127.0.0.1' + resource);
-        const spiderPath = parsedUrl.pathname.slice(4);
-        const params = parsedUrl.searchParams;
+        const parsed = new URL('http://127.0.0.1' + resource);
+        const spiderPath = parsed.pathname.slice(4);
+        const qp = parsed.searchParams;
         try {
-          const srcFile = path.join(root, 'wexfnwconfig.json');
-          const mtime = fs.existsSync(srcFile) ? fs.statSync(srcFile).mtimeMs : 0;
-          if (mtime > 0 && instance.syncedPanMtime !== mtime) {
-            instance.syncedPanMtime = mtime;
-            const pan = syncPanConfigToState(path.join(root, hash, 'state'));
+          const panSrc = path.join(rootDir, 'wexfnwconfig.json');
+          const mtime = fs.existsSync(panSrc) ? fs.statSync(panSrc).mtimeMs : 0;
+          if (mtime > 0 && inst.syncedPanMtime !== mtime) {
+            inst.syncedPanMtime = mtime;
+            const pan = syncPanConfigToState(path.join(rootDir, hash, 'state'));
             if (pan) {
-              for (const p of ['quark', 'uc', 'baidu']) {
-                const ck = String(pan[p]?.cookie || '');
-                await requestBackend(backend, 'PUT', `/website/api/credential/${p}/cookie`, { value: ck }).catch(() => {});
+              for (const provider of ['quark', 'uc', 'baidu']) {
+                const ck = String(pan[provider]?.cookie || '');
+                await callBackendJson(backendOrigin, 'PUT', `/website/api/credential/${provider}/cookie`, { value: ck }).catch(() => {});
               }
             }
           }
         } catch (_) {}
-        if (!instance.initedSpiders) instance.initedSpiders = new Set();
-        if (!instance.initedSpiders.has(spiderPath)) {
-          instance.initedSpiders.add(spiderPath);
-          try { await requestBackend(backend, 'POST', spiderPath + '/init', {}); } catch (_) {}
+
+        if (!inst.initedSpiders) inst.initedSpiders = new Set();
+        if (!inst.initedSpiders.has(spiderPath)) {
+          inst.initedSpiders.add(spiderPath);
+          try { await callBackendJson(backendOrigin, 'POST', spiderPath + '/init', {}); } catch (_) {}
         }
+
         try {
           let resp;
-          if (params.has('play')) {
-            resp = await requestBackend(backend, 'POST', spiderPath + '/play', {
-              flag: params.get('flag') || '',
-              id: params.get('play') || '',
-              flags: [],
+          if (qp.has('play')) {
+            resp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/play', {
+              flag: qp.get('flag') || '',
+              id: qp.get('play') || '',
+              flags: []
             });
-          } else if (params.has('ids')) {
-            resp = await requestBackend(backend, 'POST', spiderPath + '/detail', {
-              id: params.get('ids') || '',
+          } else if (qp.has('ids')) {
+            resp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/detail', {
+              id: qp.get('ids') || ''
             });
-          } else if (params.has('wd')) {
-            const pg = parseInt(params.get('pg') || '1', 10) || 1;
-            const wd = params.get('wd') || '';
-            resp = await requestBackend(backend, 'POST', spiderPath + '/search', {
-              wd, key: wd, quick: false, page: pg, pg,
+          } else if (qp.has('wd')) {
+            const pg = parseInt(qp.get('pg') || '1', 10) || 1;
+            const wd = qp.get('wd') || '';
+            resp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/search', {
+              wd, key: wd, quick: false, page: pg, pg
             });
-          } else if (params.has('t') || params.has('pg')) {
-            const tid = params.get('t') || '';
-            const pg = parseInt(params.get('pg') || '1', 10) || 1;
+          } else if (qp.has('t') || qp.has('pg')) {
+            const tid = qp.get('t') || '';
+            const pg = parseInt(qp.get('pg') || '1', 10) || 1;
             const extend = {};
-            const rawExt = params.get('ext') || '';
+            const rawExt = qp.get('ext') || '';
             if (rawExt && rawExt.length <= 8192) {
               let parsedExt = null;
               try {
@@ -774,17 +1039,17 @@ if (!isMainThread) {
               }
             }
             for (const k of ['class', 'area', 'year', 'by', 'lang', 'cateId', 'type', 'tid']) {
-              if (params.get(k)) extend[k] = params.get(k);
+              if (qp.get(k)) extend[k] = qp.get(k);
             }
-            resp = await requestBackend(backend, 'POST', spiderPath + '/category', {
-              id: tid, tid, page: pg, pg, filter: true, extend,
+            resp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/category', {
+              id: tid, tid, page: pg, pg, filter: true, extend
             });
           } else {
-            resp = await requestBackend(backend, 'POST', spiderPath + '/home', { filter: true });
+            resp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/home', { filter: true });
             try {
               const homeObj = JSON.parse(resp.text);
               if (homeObj && typeof homeObj === 'object' && (!Array.isArray(homeObj.list) || homeObj.list.length === 0)) {
-                const vodResp = await requestBackend(backend, 'POST', spiderPath + '/homeVod', {});
+                const vodResp = await callBackendJson(backendOrigin, 'POST', spiderPath + '/homeVod', {});
                 if (vodResp.status === 200) {
                   const vodObj = JSON.parse(vodResp.text);
                   if (Array.isArray(vodObj?.list) && vodObj.list.length > 0) {
@@ -795,164 +1060,184 @@ if (!isMainThread) {
               }
             } catch (_) {}
           }
+
           if (!res.destroyed) {
-            const rewritten = rewrite(resp.text);
-            if (params.has('play')) recordPlayedUrls(instance, rewritten, publicBase);
+            const rewritten = rewriteUrls(resp.text);
+            if (qp.has('play')) harvestPlayedUrls(inst, rewritten, publicBase);
             res.writeHead(resp.status, {
               'Content-Type': 'application/json; charset=utf-8',
-              'Cache-Control': 'no-store',
+              'Cache-Control': 'no-store'
             });
             res.end(rewritten);
           }
         } catch (err) {
-          if (err?.deadBackend && runtimes.get(hash) === instance) {
-            runtimes.delete(hash); stop(instance);
+          if (err?.deadBackend && activeRuntimes.get(hash) === inst) {
+            activeRuntimes.delete(hash);
+            stopInstance(inst);
           }
-          if (!res.headersSent) respond(res, 502, { error: 'source_request_failed' });
+          if (!res.headersSent) sendJson(res, 502, { error: 'source_request_failed' });
           else res.destroy();
         }
         return;
       }
-      const headers = { ...req.headers, host: `127.0.0.1:${instance.port}` };
-      delete headers.origin;
-      delete headers['accept-encoding'];
-      if (!mediaProxy) {
-        delete headers.authorization;
-        delete headers.cookie;
+
+      const fwdHeaders = { ...req.headers, host: `127.0.0.1:${inst.port}` };
+      delete fwdHeaders.origin;
+      delete fwdHeaders['accept-encoding'];
+      if (!isMediaProxy) {
+        delete fwdHeaders.authorization;
+        delete fwdHeaders.cookie;
       }
-      const upstream = http.request(backend + resource, { method: req.method, headers }, source => {
-        const type = String(source.headers['content-type'] || '');
-        const isPartial = source.statusCode === 206 || Boolean(req.headers.range);
-        const transformed = /json|mpegurl/i.test(type) || (/text\//i.test(type) && !isPartial);
-        const outputHeaders = { ...source.headers };
-        delete outputHeaders['set-cookie']; delete outputHeaders['access-control-allow-origin'];
-        if (outputHeaders.location) {
-          // Relative redirects must remain under this subscription's capability path.
+
+      const upstream = http.request(backendOrigin + resource, { method: req.method, headers: fwdHeaders }, src => {
+        const contentType = String(src.headers['content-type'] || '');
+        const isPartial = src.statusCode === 206 || Boolean(req.headers.range);
+        const shouldRewrite = /json|mpegurl/i.test(contentType) || (/text\//i.test(contentType) && !isPartial);
+        const outHeaders = { ...src.headers };
+        delete outHeaders['set-cookie'];
+        delete outHeaders['access-control-allow-origin'];
+
+        if (outHeaders.location) {
           try {
-            const location = new URL(outputHeaders.location, backend + resource).href;
-            outputHeaders.location = rewrite(location);
-            if (mediaProxy) grantPlayedPath(instance, outputHeaders.location, publicBase);
+            const absLoc = new URL(outHeaders.location, backendOrigin + resource).href;
+            outHeaders.location = rewriteUrls(absLoc);
+            if (isMediaProxy) registerPlayedPath(inst, outHeaders.location, publicBase);
           } catch (_) {
-            delete outputHeaders.location;
+            delete outHeaders.location;
           }
         }
-        if (transformed) {
-          delete outputHeaders['content-length']; delete outputHeaders['content-encoding'];
-          let size = 0; const chunks = [];
-          source.on('data', chunk => {
+
+        if (shouldRewrite) {
+          delete outHeaders['content-length'];
+          delete outHeaders['content-encoding'];
+          let size = 0;
+          const chunks = [];
+          src.on('data', chunk => {
             size += chunk.length;
-            if (size > 16 * 1024 * 1024) { source.destroy(); res.destroy(); }
-            else chunks.push(chunk);
+            if (size > 16 * 1024 * 1024) {
+              src.destroy();
+              res.destroy();
+            } else {
+              chunks.push(chunk);
+            }
           });
-          source.on('end', () => {
+          src.on('end', () => {
             if (res.destroyed) return;
-            let body = rewrite(Buffer.concat(chunks).toString('utf8'));
-            if (/[?&]play=/.test(resource) && /json/i.test(type)) {
-              recordPlayedUrls(instance, body, publicBase);
+            let body = rewriteUrls(Buffer.concat(chunks).toString('utf8'));
+            if (/[?&]play=/.test(resource) && /json/i.test(contentType)) {
+              harvestPlayedUrls(inst, body, publicBase);
             }
-            if (/mpegurl/i.test(type)) {
-              const absolute = value => {
-                if (!value || /^(data:|https?:)/i.test(value)) return rewrite(value);
-                try { return rewrite(new URL(value, backend + resource).href); }
-                catch (_) { return rewrite(value); }
+            if (/mpegurl/i.test(contentType)) {
+              const resolvePlaylistUri = val => {
+                if (!val || /^(data:|https?:)/i.test(val)) return rewriteUrls(val);
+                try { return rewriteUrls(new URL(val, backendOrigin + resource).href); }
+                catch (_) { return rewriteUrls(val); }
               };
-              body = body.split('\n').map(line => line.startsWith('#')
-                ? line.replace(/URI="([^"]+)"/g, (_, value) => `URI="${absolute(value)}"`)
-                : absolute(line.trim())).join('\n');
-              if (mediaProxy) recordPlayedUrls(instance, body, publicBase);
+              body = body
+                .split('\n')
+                .map(line => line.startsWith('#')
+                  ? line.replace(/URI="([^"]+)"/g, (_, v) => `URI="${resolvePlaylistUri(v)}"`)
+                  : resolvePlaylistUri(line.trim()))
+                .join('\n');
+              if (isMediaProxy) harvestPlayedUrls(inst, body, publicBase);
             }
-            if (!res.headersSent) res.writeHead(source.statusCode, outputHeaders);
+            if (!res.headersSent) res.writeHead(src.statusCode, outHeaders);
             res.end(body);
           });
-          source.on('error', () => res.destroy());
+          src.on('error', () => res.destroy());
         } else {
-          if (!res.headersSent) res.writeHead(source.statusCode, outputHeaders);
-          source.pipe(res);
-          source.on('error', () => res.destroy());
+          if (!res.headersSent) res.writeHead(src.statusCode, outHeaders);
+          src.pipe(res);
+          src.on('error', () => res.destroy());
         }
       });
-      if (!mediaProxy) upstream.setTimeout(30000, () => upstream.destroy());
+
+      if (!isMediaProxy) upstream.setTimeout(30000, () => upstream.destroy());
       upstream.on('error', err => {
-        if (err && ['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED'].includes(err.code) && runtimes.get(hash) === instance) {
-          runtimes.delete(hash); stop(instance);
+        if (err && (err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET' || err.code === 'ECONNABORTED') && activeRuntimes.get(hash) === inst) {
+          activeRuntimes.delete(hash);
+          stopInstance(inst);
         }
-        if (!res.headersSent) respond(res, 502, { error: 'source_request_failed' });
+        if (!res.headersSent) sendJson(res, 502, { error: 'source_request_failed' });
         else res.destroy();
       });
       res.on('close', () => upstream.destroy());
       req.pipe(upstream);
     } catch (_) {
-      if (!res.headersSent) respond(res, 500, { error: 'internal_error' });
+      if (!res.headersSent) sendJson(res, 500, { error: 'internal_error' });
       else try { res.destroy(); } catch (_) {}
     }
   }
 
-  function writeReady(port, seq) {
-    const temporary = `${readyFile}.tmp.${process.pid}.${++writeCounter}`;
-    const payload = seq > 0
-      ? { version: 1, port, secret, seq }
-      : { version: 1, port, secret };
-    fs.writeFileSync(temporary, JSON.stringify(payload), { mode: 0o600 });
-    fs.renameSync(temporary, readyFile);
+  function writeReadyFile(port, seq) {
+    const tmpPath = `${readyFile}.tmp.${process.pid}.${++readySeqCounter}`;
+    const doc = seq > 0 ? { version: 1, port, secret: authSecret, seq } : { version: 1, port, secret: authSecret };
+    fs.writeFileSync(tmpPath, JSON.stringify(doc), { mode: 0o600 });
+    fs.renameSync(tmpPath, readyFile);
   }
 
-  function createHostServer() {
-    const srv = http.createServer(handleRequest);
+  function buildHostServer() {
+    const srv = http.createServer(onHostRequest);
     srv.requestTimeout = 0;
     srv.headersTimeout = 10000;
     srv.on('error', () => {
-      if (!closing && srv === server) triggerRebind(0);
+      if (!shuttingDown && srv === httpServer) scheduleRebind(0);
     });
     return srv;
   }
 
-  async function performRebind(seq) {
-    if (closing) return;
-    const nextServer = createHostServer();
+  async function rebindHost(seq) {
+    if (shuttingDown) return;
+    const replacement = buildHostServer();
     try {
       await new Promise((resolve, reject) => {
-        const onErr = err => { nextServer.off('listening', onListen); reject(err); };
-        const onListen = () => { nextServer.off('error', onErr); resolve(); };
-        nextServer.once('error', onErr);
-        nextServer.once('listening', onListen);
-        nextServer.listen(0, '127.0.0.1');
+        const onErr = err => { replacement.off('listening', onOk); reject(err); };
+        const onOk = () => { replacement.off('error', onErr); resolve(); };
+        replacement.once('error', onErr);
+        replacement.once('listening', onOk);
+        replacement.listen(0, '127.0.0.1');
       });
     } catch (_) {
-      try { nextServer.close(); } catch (_) {}
+      try { replacement.close(); } catch (_) {}
       return;
     }
-    if (closing) {
-      try { nextServer.close(); } catch (_) {}
+    if (shuttingDown) {
+      try { replacement.close(); } catch (_) {}
       return;
     }
-    const prevServer = server;
-    server = nextServer;
-    try { prevServer?.close(); prevServer?.closeAllConnections?.(); } catch (_) {}
-    const pendingBootstrap = bootstrap;
-    pendingBootstrap?.cancel?.();
-    for (const hash of new Set([...runtimes.keys(), ...loading.keys()])) {
-      releases.set(hash, (releases.get(hash) || 0) + 1);
+
+    const oldServer = httpServer;
+    httpServer = replacement;
+    try {
+      oldServer?.close();
+      oldServer?.closeAllConnections?.();
+    } catch (_) {}
+
+    activeBootstrap?.cancel?.();
+    for (const h of new Set([...activeRuntimes.keys(), ...pendingLoads.keys()])) {
+      releaseEpochs.set(h, (releaseEpochs.get(h) || 0) + 1);
     }
-    const instances = [...runtimes.values()];
-    runtimes.clear();
+    const oldInstances = Array.from(activeRuntimes.values());
+    activeRuntimes.clear();
     await Promise.race([
-      Promise.allSettled(instances.map(stop)),
-      new Promise(resolve => setTimeout(resolve, 1500)),
+      Promise.allSettled(oldInstances.map(stopInstance)),
+      new Promise(resolve => setTimeout(resolve, 1500))
     ]);
+
     if (seq > lastRebindSeq) lastRebindSeq = seq;
-    const addr = nextServer.address();
-    if (addr && typeof addr === 'object' && addr.port && !closing) {
-      try { writeReady(addr.port, lastRebindSeq); } catch (_) {}
+    const addr = replacement.address();
+    if (addr && typeof addr === 'object' && addr.port && !shuttingDown) {
+      try { writeReadyFile(addr.port, lastRebindSeq); } catch (_) {}
     }
   }
 
-  function triggerRebind(seq = 0) {
-    rebindQueue = rebindQueue.then(() => performRebind(seq), () => performRebind(seq));
-    return rebindQueue;
+  function scheduleRebind(seq = 0) {
+    rebindChain = rebindChain.then(() => rebindHost(seq), () => rebindHost(seq));
+    return rebindChain;
   }
 
-  function checkRebindFile() {
-    if (closing) return;
+  function pollRebindTrigger() {
+    if (shuttingDown) return;
     let raw;
     try {
       if (!fs.existsSync(rebindFile)) return;
@@ -966,15 +1251,15 @@ if (!isMainThread) {
       const parsed = JSON.parse(raw);
       if (Number.isSafeInteger(parsed?.seq) && parsed.seq > 0) seq = parsed.seq;
     } catch (_) {}
-    triggerRebind(seq || (lastRebindSeq + 1));
+    scheduleRebind(seq || (lastRebindSeq + 1));
   }
 
-  function probeCurrentServer() {
+  function probeListenerAlive() {
     return new Promise(resolve => {
-      const addr = server?.address();
+      const addr = httpServer?.address();
       if (!addr || typeof addr !== 'object' || !addr.port) return resolve(false);
       let settled = false;
-      const finish = ok => {
+      const done = ok => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -982,64 +1267,71 @@ if (!isMainThread) {
         resolve(ok);
       };
       const sock = net.connect({ host: '127.0.0.1', port: addr.port });
-      const timer = setTimeout(() => finish(false), 400);
-      sock.once('connect', () => finish(true));
-      sock.once('error', () => finish(false));
+      const timer = setTimeout(() => done(false), 400);
+      sock.once('connect', () => done(true));
+      sock.once('error', () => done(false));
     });
   }
 
-  server = createHostServer();
-  server.listen(0, '127.0.0.1', () => {
-    const addr = server?.address();
+  httpServer = buildHostServer();
+  httpServer.listen(0, '127.0.0.1', () => {
+    const addr = httpServer?.address();
     if (addr && typeof addr === 'object' && addr.port) {
-      writeReady(addr.port, 0);
+      writeReadyFile(addr.port, 0);
     }
   });
 
-  let lastTick = Date.now();
-  let probing = false;
-  const monitor = setInterval(() => {
-    if (closing) return;
-    checkRebindFile();
+  let prevTick = Date.now();
+  let probeInFlight = false;
+  const heartbeat = setInterval(() => {
+    if (shuttingDown) return;
+    pollRebindTrigger();
     const now = Date.now();
-    const elapsed = now - lastTick;
-    lastTick = now;
-    if (embedded && elapsed > 3000 && !probing) {
-      probing = true;
-      probeCurrentServer().then(ok => {
-        probing = false;
-        if (!ok && !closing) triggerRebind(0);
-      }, () => { probing = false; });
+    const gap = now - prevTick;
+    prevTick = now;
+    if (embedded && gap > 3000 && !probeInFlight) {
+      probeInFlight = true;
+      probeListenerAlive().then(
+        alive => {
+          probeInFlight = false;
+          if (!alive && !shuttingDown) scheduleRebind(0);
+        },
+        () => { probeInFlight = false; }
+      );
     }
   }, 400);
-  if (!embedded) monitor.unref();
+  if (!embedded) heartbeat.unref();
 
-  let watcher = null;
+  let dirWatcher = null;
   try {
-    watcher = fs.watch(root, (_, filename) => {
-      if (!filename || filename === 'rebind.json') checkRebindFile();
+    dirWatcher = fs.watch(rootDir, (_, filename) => {
+      if (!filename || filename === 'rebind.json') pollRebindTrigger();
     });
-    watcher.on('error', () => {});
-    watcher.unref();
+    dirWatcher.on('error', () => {});
+    dirWatcher.unref();
   } catch (_) {}
 
-  const close = async () => {
-    if (closing) return;
-    closing = true;
-    clearInterval(monitor);
-    try { watcher?.close(); } catch (_) {}
-    bootstrap?.cancel?.();
-    await dropIdleBootstrapWorker();
-    try { server?.close(); server?.closeAllConnections?.(); } catch (_) {}
-    await Promise.allSettled([...runtimes.values()].map(stop));
-    try { fs.unlinkSync(readyFile); } catch (_) { }
-    try { fs.unlinkSync(rebindFile); } catch (_) { }
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    clearInterval(heartbeat);
+    try { dirWatcher?.close(); } catch (_) {}
+    activeBootstrap?.cancel?.();
+    await terminateWarmBootstrap();
+    try {
+      httpServer?.close();
+      httpServer?.closeAllConnections?.();
+    } catch (_) {}
+    await Promise.allSettled(Array.from(activeRuntimes.values()).map(stopInstance));
+    try { fs.unlinkSync(readyFile); } catch (_) {}
+    try { fs.unlinkSync(rebindFile); } catch (_) {}
     process.exit(0);
   };
+
   if (!embedded) {
-    process.on('SIGTERM', close);
-    process.on('SIGINT', close);
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
     process.stdin.resume();
-    process.stdin.on('end', close);
+    process.stdin.on('end', shutdown);
   }
 }

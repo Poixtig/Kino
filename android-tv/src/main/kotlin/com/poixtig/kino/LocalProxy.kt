@@ -344,7 +344,7 @@ class LocalProxy internal constructor(
                 }
             }
         }
-        var requestToken = params.remove("_mm_token")
+        var requestToken = params.remove("_kino_token") ?: params.remove("_mm_token")
         val isJs = "js".equals(params["do"], ignoreCase = true) || "py".equals(params["do"], ignoreCase = true)
         if (isJs) {
             val route = queryParams["do"]
@@ -357,7 +357,7 @@ class LocalProxy internal constructor(
                 simple(out, 400, "Invalid script route")
                 return false
             }
-            requestToken = queryParams["_mm_token"]
+            requestToken = queryParams["_kino_token"] ?: queryParams["_mm_token"]
         }
         if (isLocalTvFileRoute) {
             return serveLocalTvFile(path, method, headers, requestToken, out)
@@ -509,7 +509,7 @@ class LocalProxy internal constructor(
             cleanDanmuParams["http-client-ip"] = "127.0.0.1"
             headers["user-agent"]?.let { cleanDanmuParams["user-agent"] = it }
             for ((qk, qv) in queryParams) {
-                if ("_mm_token".equals(qk, ignoreCase = true)) continue
+                if ("_kino_token".equals(qk, ignoreCase = true) || "_mm_token".equals(qk, ignoreCase = true)) continue
                 cleanDanmuParams[qk] = qv
             }
             resolveParams = cleanDanmuParams
@@ -796,7 +796,7 @@ class LocalProxy internal constructor(
         private val LOCAL_CONTENT_URIS = ConcurrentHashMap<String, Uri>()
         private val LOCAL_CONTENT_ORDER = ConcurrentLinkedQueue<String>()
         private val SCRIPT_RESERVED_KEYS: Set<String> = Collections.unmodifiableSet(
-            HashSet(listOf("do", "site", "sitekey", "_mm_token"))
+            HashSet(listOf("do", "site", "sitekey", "_kino_token", "_mm_token"))
         )
         private val BASE_SCRIPT_HOP_HEADERS: Set<String> = Collections.unmodifiableSet(
             HashSet(
@@ -824,7 +824,7 @@ class LocalProxy internal constructor(
                 val oldest = LOCAL_CONTENT_ORDER.poll() ?: break
                 LOCAL_CONTENT_URIS.remove(oldest)
             }
-            return "http://127.0.0.1:${ProxyAddress.port}/local-content/$id?_mm_token=${ProxyAddress.token}"
+            return "http://127.0.0.1:${ProxyAddress.port}/local-content/$id?_kino_token=${ProxyAddress.token}"
         }
 
         @Throws(Exception::class)

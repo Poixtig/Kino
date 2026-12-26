@@ -1,40 +1,79 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
+
 const crypto = require('node:crypto');
 
-// Legacy imported-source protocol only. Keys come from the caller, never from
-// host credentials. This exposes two bounded RSA operations, not Node APIs.
-function bytes(value, maximum) {
-  if (typeof value !== 'string' || !value || value.length > maximum * 2 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) throw Error();
-  const result = Buffer.from(value, 'base64');
-  if (!result.length || result.length > maximum || result.toString('base64') !== value) throw Error();
-  return result;
+const B64_CANONICAL = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const BLOCK_LEN = 128;
+const MAX_KEY_BYTES = 2048;
+const MAX_ENCRYPT_BYTES = 117;
+const MAX_DECRYPT_BYTES = 1024;
+const MAX_PLAINTEXT_BYTES = 512;
+
+function decodeStrictBase64(text, limit) {
+  if (typeof text !== 'string' || !text || text.length > limit * 2 || !B64_CANONICAL.test(text)) {
+    throw new Error('invalid_b64');
+  }
+  const buf = Buffer.from(text, 'base64');
+  if (!buf.length || buf.length > limit || buf.toString('base64') !== text) {
+    throw new Error('invalid_b64');
+  }
+  return buf;
 }
-module.exports = function rsaPkcs1(operation, key, input) {
+
+function unpadPkcs1Type2(block) {
+  if (block.length !== BLOCK_LEN || block[0] !== 0x00 || block[1] !== 0x02) {
+    throw new Error('invalid_padding');
+  }
+  const sep = block.indexOf(0x00, 2);
+  if (sep < 10 || sep >= BLOCK_LEN - 1) {
+    throw new Error('invalid_padding');
+  }
+  return block.subarray(sep + 1);
+}
+
+module.exports = function rsaPkcs1(operation, keyB64, inputB64) {
   try {
-    const encrypt = operation === 'encrypt';
-    if (!encrypt && operation !== 'decrypt') throw Error();
-    const der = bytes(key, 2048), data = bytes(input, encrypt ? 117 : 1024);
-    const parsed = encrypt ? crypto.createPublicKey({key:der,format:'der',type:'spki'}) :
-      crypto.createPrivateKey({key:der,format:'der',type:'pkcs8'});
-    // The reviewed response key has a 1023-bit modulus, still a 128-byte block.
-    // Keep that precise legacy size; do not silently accept arbitrary RSA keys.
-    if (parsed.asymmetricKeyType !== 'rsa' || ![1023,1024].includes(parsed.asymmetricKeyDetails.modulusLength)) throw Error();
-    if (encrypt) return crypto.publicEncrypt({key:parsed,padding:crypto.constants.RSA_PKCS1_PADDING},data).toString('base64');
-    if (data.length % 128) throw Error();
-    const output = [];
-    for (let offset = 0; offset < data.length; offset += 128) {
-      // Node 22 may disable OpenSSL PKCS#1 v1.5 privateDecrypt. Decode exactly
-      // the protocol's type-2 block after the RSA primitive; never accept an
-      // unpadded block, short PS, embedded zero in PS, or a different block type.
-      const block = crypto.privateDecrypt({key:parsed,padding:crypto.constants.RSA_NO_PADDING},data.subarray(offset,offset+128));
-      const end = block.indexOf(0, 2);
-      if (block.length !== 128 || block[0] !== 0 || block[1] !== 2 || end < 10 || end === 127) throw Error();
-      output.push(block.subarray(end + 1));
+    if (operation !== 'encrypt' && operation !== 'decrypt') {
+      throw new Error('bad_op');
     }
-    const result = Buffer.concat(output);
-    if (result.length > 512) throw Error();
-    return result.toString('base64');
-  } catch (_) { throw Error('drpy_crypto_invalid'); }
+    const isEncrypt = operation === 'encrypt';
+    const keyDer = decodeStrictBase64(keyB64, MAX_KEY_BYTES);
+    const payload = decodeStrictBase64(inputB64, isEncrypt ? MAX_ENCRYPT_BYTES : MAX_DECRYPT_BYTES);
+
+    const keyObj = isEncrypt
+      ? crypto.createPublicKey({ key: keyDer, format: 'der', type: 'spki' })
+      : crypto.createPrivateKey({ key: keyDer, format: 'der', type: 'pkcs8' });
+
+    const modBits = keyObj.asymmetricKeyDetails && keyObj.asymmetricKeyDetails.modulusLength;
+    if (keyObj.asymmetricKeyType !== 'rsa' || (modBits !== 1023 && modBits !== 1024)) {
+      throw new Error('bad_key');
+    }
+
+    if (isEncrypt) {
+      return crypto
+        .publicEncrypt({ key: keyObj, padding: crypto.constants.RSA_PKCS1_PADDING }, payload)
+        .toString('base64');
+    }
+
+    if (payload.length % BLOCK_LEN !== 0) {
+      throw new Error('bad_block_len');
+    }
+    const chunks = [];
+    for (let pos = 0; pos < payload.length; pos += BLOCK_LEN) {
+      const raw = crypto.privateDecrypt(
+        { key: keyObj, padding: crypto.constants.RSA_NO_PADDING },
+        payload.subarray(pos, pos + BLOCK_LEN),
+      );
+      chunks.push(unpadPkcs1Type2(raw));
+    }
+    const combined = Buffer.concat(chunks);
+    if (combined.length > MAX_PLAINTEXT_BYTES) {
+      throw new Error('plaintext_too_large');
+    }
+    return combined.toString('base64');
+  } catch (_) {
+    throw new Error('drpy_crypto_invalid');
+  }
 };

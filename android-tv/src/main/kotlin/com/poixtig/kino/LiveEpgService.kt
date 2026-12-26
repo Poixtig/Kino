@@ -875,8 +875,7 @@ object LiveEpgService {
             throw IOException("EPG 节目单地址无效")
         }
         val raceCount = minOf(3, xmlCandidates.size)
-        val pool =
-            com.poixtig.kino.core.KinoExecutors.newBoundedPool("live-epg-race", raceCount, 15L)
+        val pool = com.poixtig.kino.core.KinoExecutors.racePool()
         val ecs = ExecutorCompletionService<LoadedGuideBytes>(pool)
         val futures = ArrayList<Future<LoadedGuideBytes>>(raceCount)
         var lastError: IOException? = null
@@ -935,7 +934,6 @@ object LiveEpgService {
             }
         } finally {
             for (f in futures) f.cancel(true)
-            pool.shutdownNow()
         }
         if (xmlCandidates.size > raceCount) {
             try {

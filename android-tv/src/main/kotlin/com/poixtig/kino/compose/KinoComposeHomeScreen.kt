@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -726,7 +727,7 @@ internal fun KinoComposeHomeScreen(
                                             val isSelected = i == safeHeroIndex
                                             val pillW by animateDpAsState(
                                                 targetValue = if (isSelected) 22.dp else 6.dp,
-                                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                                                animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
                                                 label = "heroIndicatorW",
                                             )
                                             Box(
@@ -1363,7 +1364,7 @@ private fun CinemaColdStartCurtain() {
         initialValue = 0.22f,
         targetValue = 0.56f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = MotionTokens.DURATION_LOGO_LOOP_MS, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "startupGlow",

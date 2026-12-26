@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -677,7 +678,7 @@ private fun SettingsToggleRowCard(
 ) {
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "settingsSwitchThumb",
     )
     Row(

@@ -25,6 +25,8 @@ internal object TvArtworkHttp {
 
     @Volatile
     private var sharedClient: OkHttpClient? = null
+    private val timeoutClients = ConcurrentHashMap<String, OkHttpClient>()
+    private const val MAX_TIMEOUT_CLIENTS = 16
 
     private val HOST_FAIL_STREAK = ConcurrentHashMap<String, Int>()
     private val HOST_COOLDOWN_UNTIL = ConcurrentHashMap<String, Long>()
@@ -60,12 +62,22 @@ internal object TvArtworkHttp {
     }
 
     @JvmStatic
-    fun withTimeouts(connectMs: Int, readMs: Int, callMs: Int): OkHttpClient =
-        client().newBuilder()
-            .connectTimeout(maxOf(400, connectMs).toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(maxOf(500, readMs).toLong(), TimeUnit.MILLISECONDS)
-            .callTimeout(maxOf(800, callMs).toLong(), TimeUnit.MILLISECONDS)
+    fun withTimeouts(connectMs: Int, readMs: Int, callMs: Int): OkHttpClient {
+        val cMs = maxOf(400, connectMs)
+        val rMs = maxOf(500, readMs)
+        val kMs = maxOf(800, callMs)
+        val key = "$cMs:$rMs:$kMs"
+        timeoutClients[key]?.let { return it }
+        val built = client().newBuilder()
+            .connectTimeout(cMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(rMs.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(kMs.toLong(), TimeUnit.MILLISECONDS)
             .build()
+        if (timeoutClients.size >= MAX_TIMEOUT_CLIENTS) {
+            timeoutClients.clear()
+        }
+        return timeoutClients.putIfAbsent(key, built) ?: built
+    }
 
     @JvmStatic
     fun canUsePooledClient(url: String?): Boolean {

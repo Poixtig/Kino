@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -36,17 +36,16 @@ import java.util.ArrayList
 import java.util.Locale
 
 /**
- * iOS Software Update (`通用 -> 软件更新`) inspired update center for Android Mobile and Android TV.
- * Prioritizes the mirror station for both metadata feeds and APK packages with automatic GitHub
- * fallback and SHA-256 + signature verification before installation.
+ * Software Update screen backed by Compose UI, supporting mirror-first metadata/APK fetching,
+ * SHA-256 + signature verification, system installer dispatch, and public Downloads export fallback.
  */
 internal class UpdateScreen(
     @JvmField val a: MainActivity,
 ) {
     @JvmField val updates: UpdateManager = UpdateManager.get(a)
-    private var currentRawNotes: String = ""
-    private var composeUiState: MutableState<KinoComposeUpdateUiState>? = null
-    private var composeHostView: View? = null
+    private var rawNotesCache: String = ""
+    private var uiStateHolder: MutableState<KinoComposeUpdateUiState>? = null
+    private var hostView: View? = null
 
     internal class PreviewNotes(
         overview: String?,
@@ -60,144 +59,131 @@ internal class UpdateScreen(
     fun show() {
         a.renderPage("", "")
         a.updateScreen = this
-        val stateHolder = mutableStateOf(buildComposeUiState())
-        composeUiState = stateHolder
+        val holder = mutableStateOf(snapshotUiState())
+        uiStateHolder = holder
         a.scroll?.visibility = View.GONE
-        val composeView =
-            KinoComposeHostBridge.createComposeView(a.asActivity()) {
-                KinoComposeUpdateScreen(
-                    state = stateHolder.value,
-                    onPrimaryClick = {
-                        when {
-                            updates.busy -> updates.cancel()
-                            updates.ready() -> install()
-                            updates.available != null -> updates.download()
-                            else -> updates.check(true)
-                        }
-                    },
-                    onSecondaryClick = {
-                        if (updates.busy) updates.cancel() else updates.check(true)
-                    },
-                    onViewAllNotesClick = { showFullReleaseNotesDialog() },
-                    onModeClick = { mode() },
-                    onInstallClick = { install() },
-                    onChannelClick = { channelDialog() },
-                )
-            }
-        composeHostView = composeView
+        val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
+            KinoComposeUpdateScreen(
+                state = holder.value,
+                onPrimaryClick = { handlePrimaryAction() },
+                onSecondaryClick = { if (updates.busy) updates.cancel() else updates.check(true) },
+                onViewAllNotesClick = { openFullNotesDialog() },
+                onModeClick = { mode() },
+                onInstallClick = { install() },
+                onChannelClick = { channelDialog() },
+            )
+        }
+        hostView = composeView
         a.root?.addView(composeView, FrameLayout.LayoutParams(-1, -1))
         a.tvInitialFocus = composeView
         refresh()
     }
 
-    private fun buildComposeUiState(): KinoComposeUpdateUiState {
-        val installedVer = UpdateManager.installedVersion(a)
-        val tv = a.isTvDevice()
-        val platformLabel = if (tv) "Android TV 端" else "Android 手机端"
-        val rel = updates.available
+    private fun handlePrimaryAction() {
+        when {
+            updates.busy -> updates.cancel()
+            updates.ready() -> install()
+            updates.available != null -> updates.download()
+            else -> updates.check(true)
+        }
+    }
+
+    private fun snapshotUiState(): KinoComposeUpdateUiState {
+        val installed = UpdateManager.installedVersion(a)
+        val isTv = a.isTvDevice()
+        val platformText = if (isTv) "Android TV 端" else "Android 手机端"
+        val release = updates.available
         val chShort = KinoUpdateScreenPolicySupport.channelShortName(updates.channel())
         val chFull = KinoUpdateScreenPolicySupport.channelName(updates.channel())
 
-        val heroVer = if (rel != null) "版本 ${rel.version}" else "版本 $installedVer"
-        val heroMeta =
-            if (rel != null && rel.size > 0) {
-                val sizeMb = String.format(Locale.US, "%.1f MB", rel.size / (1024f * 1024f))
-                val relTag = if (rel.preview) "测试版可用" else "新版本可用"
-                "$platformLabel · $relTag · $sizeMb"
-            } else {
-                "$platformLabel · $chFull · 已安装 $installedVer"
-            }
-
-        val statusStr =
-            "当前版本 $installedVer · $chShort\n" +
-                updates.message +
-                (if (updates.percent >= 0) " · ${updates.percent}%" else "") +
-                "\n" +
-                modeName(updates.mode())
-
-        val relVer = rel?.version
-        val primaryLabel =
-            if (!updates.busy && rel == null && updates.lastCheckFailed) {
-                "重试检查更新"
-            } else {
-                resolvePrimaryButtonLabel(updates.busy, updates.downloading, updates.ready(), relVer, tv)
-            }
-        val showSecondary = !updates.busy && rel != null
-
-        currentRawNotes = rel?.notes ?: ""
-        val notesHead: String
-        val notesBadge: String
-        val notesList: List<String>
-        val viewAllLabel: String
-        if (rel != null && !rel.notes.isNullOrBlank()) {
-            val preview = buildPreviewData(rel.notes, TV_PREVIEW_MAX_ITEMS)
-            notesHead = "版本 ${rel.version} 更新亮点"
-            notesBadge = if (preview.totalItems > 0) "共 ${preview.totalItems} 项" else ""
-            val items = ArrayList<String>()
-            if (preview.overview.isNotBlank()) items.add(preview.overview)
-            for (p in preview.previewItems) items.add("• $p")
-            notesList = items
-            viewAllLabel =
-                if (preview.hiddenItems > 0) {
-                    "查看全部更新内容（共 ${preview.totalItems} 项） ›"
-                } else {
-                    "查看完整更新日志  ›"
-                }
+        val heroTitle = if (release != null) "版本 ${release.version}" else "版本 $installed"
+        val heroSub = if (release != null && release.size > 0) {
+            val sizeMb = String.format(Locale.US, "%.1f MB", release.size / (1024f * 1024f))
+            val tag = if (release.preview) "测试版可用" else "新版本可用"
+            "$platformText · $tag · $sizeMb"
         } else {
-            notesHead = "版本特性与安全保障"
+            "$platformText · $chFull · 已安装 $installed"
+        }
+
+        val percentSuffix = if (updates.percent >= 0) " · ${updates.percent}%" else ""
+        val statusText = "当前版本 $installed · $chShort\n${updates.message}$percentSuffix\n${modeName(updates.mode())}"
+
+        val primaryText = if (!updates.busy && release == null && updates.lastCheckFailed) {
+            "重试检查更新"
+        } else {
+            resolvePrimaryButtonLabel(updates.busy, updates.downloading, updates.ready(), release?.version, isTv)
+        }
+
+        rawNotesCache = release?.notes ?: ""
+        val notesHeading: String
+        val notesBadge: String
+        val notesItems: List<String>
+        val viewAllText: String
+        if (release != null && !release.notes.isNullOrBlank()) {
+            val preview = buildPreviewData(release.notes, TV_PREVIEW_MAX_ITEMS)
+            notesHeading = "版本 ${release.version} 更新亮点"
+            notesBadge = if (preview.totalItems > 0) "共 ${preview.totalItems} 项" else ""
+            val list = ArrayList<String>(preview.previewItems.size + 1)
+            if (preview.overview.isNotBlank()) list.add(preview.overview)
+            for (item in preview.previewItems) list.add("• $item")
+            notesItems = list
+            viewAllText = if (preview.hiddenItems > 0) {
+                "查看全部更新内容（共 ${preview.totalItems} 项） ›"
+            } else {
+                "查看完整更新日志  ›"
+            }
+        } else {
+            notesHeading = "版本特性与安全保障"
             notesBadge = ""
-            notesList =
-                listOf(
-                    "• 镜像站优先加速：检查更新与下载 APK 均优先拉取镜像站资源，异常时自动切换 GitHub",
-                    "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号",
-                    "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部来源配置与历史记录",
-                )
-            viewAllLabel = "查看更新说明详情  ›"
+            notesItems = listOf(
+                "• 镜像站优先加速：检查更新与下载 APK 均优先拉取镜像站资源，异常时自动切换 GitHub",
+                "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号",
+                "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部来源配置与历史记录",
+            )
+            viewAllText = "查看更新说明详情  ›"
         }
 
         return KinoComposeUpdateUiState(
-            heroVersionTitle = heroVer,
-            heroMetaSubtitle = heroMeta,
-            statusText = statusStr,
+            heroVersionTitle = heroTitle,
+            heroMetaSubtitle = heroSub,
+            statusText = statusText,
             showProgress = updates.busy && updates.percent >= 0,
-            progressPercent = Math.max(0, Math.min(100, updates.percent)),
-            primaryButtonLabel = primaryLabel,
-            showSecondaryButton = showSecondary,
+            progressPercent = updates.percent.coerceIn(0, 100),
+            primaryButtonLabel = primaryText,
+            showSecondaryButton = !updates.busy && release != null,
             secondaryButtonLabel = "重新检查",
-            notesHeading = notesHead,
+            notesHeading = notesHeading,
             notesCountBadge = notesBadge,
-            notesItems = notesList,
-            viewAllNotesLabel = viewAllLabel,
+            notesItems = notesItems,
+            viewAllNotesLabel = viewAllText,
             modeLabel = "${modeName(updates.mode())}  ›",
             channelLabel = "$chShort  ›",
         )
     }
 
-    private fun showFullReleaseNotesDialog() {
-        val rel = updates.available
-        val versionTitle =
-            if (rel != null && !rel.version.isNullOrBlank()) {
-                "版本 ${rel.version} 完整更新内容"
-            } else {
-                "版本特性与安全保障"
-            }
-        val fullNotes: CharSequence =
-            if (currentRawNotes.trim().isNotEmpty()) {
-                buildStyledNotes(currentRawNotes)
-            } else {
-                "• 镜像站优先加速：检查更新与下载 APK 均优先拉取镜像站资源，异常时自动切换 GitHub\n" +
-                    "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号\n" +
-                    "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部片源配置与历史记录"
-            }
+    private fun openFullNotesDialog() {
+        val release = updates.available
+        val title = if (release != null && !release.version.isNullOrBlank()) {
+            "版本 ${release.version} 完整更新内容"
+        } else {
+            "版本特性与安全保障"
+        }
+        val content: CharSequence = if (rawNotesCache.trim().isNotEmpty()) {
+            buildStyledNotes(rawNotesCache)
+        } else {
+            "• 镜像站优先加速：检查更新与下载 APK 均优先拉取镜像站资源，异常时自动切换 GitHub\n" +
+                "• 平台独立演进：手机端与电视端按各自平台节奏独立发布版本号\n" +
+                "• 完整性与签名保护：安装前严格校验 SHA-256 与应用签名，覆盖升级保留全部片源配置与历史记录"
+        }
         val body = a.text("", 14f, 0xffe7e7ea.toInt())
         body.tag = "update-full-notes"
-        body.text = fullNotes
+        body.text = content
         body.setLineSpacing(a.dp(5f).toFloat(), 1f)
         body.isFocusable = a.isTvDevice()
         body.isFocusableInTouchMode = a.isTvDevice()
         body.setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(8f))
         AppDialog.Builder(a)
-            .setTitle(versionTitle)
+            .setTitle(title)
             .setWide(true)
             .setReadingView(body)
             .setPositiveButton("关闭", null)
@@ -205,7 +191,7 @@ internal class UpdateScreen(
     }
 
     fun refresh() {
-        composeUiState?.value = buildComposeUiState()
+        uiStateHolder?.value = snapshotUiState()
     }
 
     fun channelDialog() {
@@ -216,8 +202,8 @@ internal class UpdateScreen(
             .setSingleChoiceItems(
                 arrayOf<String?>("正式版（稳定发布）", "测试版（抢先体验）"),
                 channels.indexOf(updates.channel()),
-            ) { _, n ->
-                updates.setChannel(channels[n])
+            ) { _, idx ->
+                updates.setChannel(channels[idx])
                 refresh()
             }
             .setNegativeButton("返回", null)
@@ -232,8 +218,8 @@ internal class UpdateScreen(
             .setSingleChoiceItems(
                 arrayOf<String?>("自动检查并提醒", "自动下载后提醒", "仅手动检查"),
                 modes.indexOf(updates.mode()),
-            ) { _, n ->
-                updates.setMode(modes[n])
+            ) { _, idx ->
+                updates.setMode(modes[idx])
                 refresh()
             }
             .setNegativeButton("返回", null)
@@ -244,9 +230,10 @@ internal class UpdateScreen(
         val candidates = unknownSourcesSettingsFallbacks(a.packageName, a.isTvDevice())
         for (intent in candidates) {
             try {
-                if (a.packageManager.resolveActivity(intent, 0) == null) continue
-                a.startActivity(intent)
-                return true
+                if (a.packageManager.resolveActivity(intent, 0) != null) {
+                    a.startActivity(intent)
+                    return true
+                }
             } catch (_: RuntimeException) {
             }
         }
@@ -270,51 +257,45 @@ internal class UpdateScreen(
             return
         }
         if (!canRequestPackageInstallsCompat(a)) {
-            val hasPerAppSettings = hasUnknownSourcesSettingsActivity(a.packageManager, a.packageName)
-            val dlg =
-                AppDialog.Builder(a)
-                    .setTitle("需要安装权限")
-                    .setMessage(
-                        if (hasPerAppSettings) {
-                            "尚未开启允许安装未知应用的权限。请先前往系统授权页面开启，返回后再点击安装。"
-                        } else {
-                            "尚未开启未知来源安装权限。请前往「设置 → 账号与安全 → 安装未知来源的应用」开启允许，返回后再点击安装。"
-                        },
-                    )
-                    .setPositiveButton(if (hasPerAppSettings) "打开授权页面" else "打开安全设置") { _, _ ->
-                        if (!openUnknownSourcesSettings()) {
-                            a.notice("请前往系统「设置 → 账号与安全 → 安装未知来源的应用」开启允许。")
-                        }
+            val perAppSupported = hasUnknownSourcesSettingsActivity(a.packageManager, a.packageName)
+            val dlg = AppDialog.Builder(a)
+                .setTitle("需要安装权限")
+                .setMessage(
+                    if (perAppSupported) {
+                        "尚未开启允许安装未知应用的权限。请先前往系统授权页面开启，返回后再点击安装。"
+                    } else {
+                        "尚未开启未知来源安装权限。请前往「设置 → 账号与安全 → 安装未知来源的应用」开启允许，返回后再点击安装。"
+                    },
+                )
+                .setPositiveButton(if (perAppSupported) "打开授权页面" else "打开安全设置") { _, _ ->
+                    if (!openUnknownSourcesSettings()) {
+                        a.notice("请前往系统「设置 → 账号与安全 → 安装未知来源的应用」开启允许。")
                     }
-                    .setNegativeButton("取消", null)
-                    .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-                    .show()
-            dlg.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
-            return
-        }
-        val confirmDlg =
-            AppDialog.Builder(a)
-                .setTitle("安装 ${updates.available?.version ?: ""}？")
-                .setMessage("覆盖升级将保留所有配置、收藏与观看记录。")
-                .setPositiveButton("确定") { _, _ -> prepareInstall() }
+                }
                 .setNegativeButton("取消", null)
                 .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
                 .show()
-        confirmDlg.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
+            dlg.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
+            return
+        }
+        val confirm = AppDialog.Builder(a)
+            .setTitle("安装 ${updates.available?.version ?: ""}？")
+            .setMessage("覆盖升级将保留所有配置、收藏与观看记录。")
+            .setPositiveButton("确定") { _, _ -> prepareInstall() }
+            .setNegativeButton("取消", null)
+            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
+            .show()
+        confirm.getButton(DialogInterface.BUTTON_POSITIVE)?.requestFocus()
     }
 
     private fun grantInstallerUriPermissions(intent: Intent) {
         try {
-            val resolved = a.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            for (info in resolved) {
+            val handlers = a.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            for (info in handlers) {
                 val pkg = info.activityInfo?.packageName
                 if (!pkg.isNullOrBlank()) {
                     try {
-                        a.grantUriPermission(
-                            pkg,
-                            UpdateApkProvider.URI,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                        )
+                        a.grantUriPermission(pkg, UpdateApkProvider.URI, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     } catch (_: RuntimeException) {
                     }
                 }
@@ -324,9 +305,8 @@ internal class UpdateScreen(
     }
 
     private fun launchSystemInstaller(): Boolean {
-        val order = installActionOrder(Build.VERSION.SDK_INT)
-        for (action in order) {
-            val intent = if (Intent.ACTION_VIEW == action) viewInstallIntent() else installIntent()
+        for (action in installActionOrder(Build.VERSION.SDK_INT)) {
+            val intent = if (action == Intent.ACTION_VIEW) viewInstallIntent() else installIntent()
             grantInstallerUriPermissions(intent)
             try {
                 @Suppress("DEPRECATION")
@@ -349,7 +329,8 @@ internal class UpdateScreen(
         AppDialog.Builder(a)
             .setTitle("电视系统限制了应用内直接安装")
             .setMessage(
-                "当前电视系统拒绝直接拉起安装器。请确认已在「设置 → 账号与安全」开启「安装未知来源的应用」；也可将已校验的新版安装包保存到本机 Download 目录，直接在电视自带的「媒体中心 / 高清播放器 / 电视管家」中点击安装（无需 U 盘或电脑）。",
+                "当前电视系统拒绝直接拉起安装器。请确认已在「设置 → 账号与安全」开启「安装未知来源的应用」；" +
+                    "也可将已校验的新版安装包保存到本机 Download 目录，直接在电视自带的「媒体中心 / 高清播放器 / 电视管家」中点击安装（无需 U 盘或电脑）。",
             )
             .setPositiveButton("保存到本机下载") { _, _ -> exportVerifiedApkToDownloads() }
             .setNeutralButton("打开安全设置") { _, _ ->
@@ -374,7 +355,7 @@ internal class UpdateScreen(
                 val apkFile = updates.apk()
                 UpdateManager.verifyApk(a, apkFile, release)
                 val fileName = exportApkFileName(release.version, a.isTvDevice())
-                val savedPath = saveApkToPublicDownloads(a, apkFile, fileName)
+                val savedPath = writeApkToPublicDownloads(a, apkFile, fileName)
                 a.ui.post {
                     updates.busy = false
                     updates.message = "安装包已保存到 $savedPath"
@@ -383,18 +364,19 @@ internal class UpdateScreen(
                         AppDialog.Builder(a)
                             .setTitle("已保存到本机下载目录")
                             .setMessage(
-                                "保存位置：$savedPath\n\n请打开电视自带的「媒体中心 / 高清播放器 / 文件管理 / 电视管家」，在「下载 (Download)」文件夹中点击该安装包即可覆盖升级（无需 U 盘或电脑，配置与观看记录全部保留）。",
+                                "保存位置：$savedPath\n\n请打开电视自带的「媒体中心 / 高清播放器 / 文件管理 / 电视管家」，" +
+                                    "在「下载 (Download)」文件夹中点击该安装包即可覆盖升级（无需 U 盘或电脑，配置与观看记录全部保留）。",
                             )
                             .setPositiveButton("知道了", null)
                             .show()
                     }
                 }
-            } catch (error: Exception) {
+            } catch (err: Exception) {
                 a.ui.post {
                     updates.busy = false
                     updates.message = "保存安装包失败，请检查存储权限或使用 U 盘 / 局域网安装"
                     refresh()
-                    a.notice("保存到本机下载目录失败：${a.message(error)}")
+                    a.notice("保存到本机下载目录失败：${a.message(err)}")
                 }
             }
         }
@@ -413,14 +395,8 @@ internal class UpdateScreen(
                 UpdateManager.verifyApk(a, updates.apk(), release)
                 a.ui.post {
                     updates.busy = false
-                    val hostAttached = composeHostView?.isAttachedToWindow == true
-                    if (!a.foreground ||
-                        a.isFinishing ||
-                        a.isDestroyed ||
-                        epoch != a.generation ||
-                        updates.cancelled() ||
-                        !hostAttached
-                    ) {
+                    val attached = hostView?.isAttachedToWindow == true
+                    if (!a.foreground || a.isFinishing || a.isDestroyed || epoch != a.generation || updates.cancelled() || !attached) {
                         updates.message = "校验完成，回到软件更新页后可继续安装"
                         return@post
                     }
@@ -448,34 +424,25 @@ internal class UpdateScreen(
         const val INSTALL: Int = 1401
         const val TV_PREVIEW_MAX_ITEMS: Int = 4
         const val XIAOMI_TV_SECURITY_ACTION: String = "com.xiaomi.mitv.settings.SECURITY_SETTINGS"
+        private const val APK_MIME = "application/vnd.android.package-archive"
 
         @JvmStatic
         fun buildPreviewData(rawNotes: String?, maxItems: Int): PreviewNotes {
-            val cap = Math.max(1, maxItems)
+            val limit = maxItems.coerceAtLeast(1)
             val summary = ReleaseNotesFormatter.summarize(rawNotes)
-            val all = ArrayList<String>()
+            val flattened = ArrayList<String>()
             for (sec in summary.sections) {
                 for (item in sec.items) {
-                    if (!item.isNullOrBlank()) {
-                        all.add(item.trim())
-                    }
+                    if (!item.isNullOrBlank()) flattened.add(item.trim())
                 }
             }
-            if (all.isEmpty()) {
-                val fallback =
-                    if (summary.overview.isNotEmpty()) {
-                        summary.overview
-                    } else {
-                        rawNotes?.trim() ?: ""
-                    }
-                if (fallback.isNotEmpty()) {
-                    all.add(fallback)
-                }
+            if (flattened.isEmpty()) {
+                val fallback = if (summary.overview.isNotEmpty()) summary.overview else (rawNotes?.trim() ?: "")
+                if (fallback.isNotEmpty()) flattened.add(fallback)
             }
-            val total = all.size
-            val shown = Math.min(cap, total)
-            val preview = ArrayList(all.subList(0, shown))
-            return PreviewNotes(summary.overview, preview, total, Math.max(0, total - shown))
+            val total = flattened.size
+            val shown = total.coerceAtMost(limit)
+            return PreviewNotes(summary.overview, ArrayList(flattened.subList(0, shown)), total, (total - shown).coerceAtLeast(0))
         }
 
         @JvmStatic
@@ -486,56 +453,21 @@ internal class UpdateScreen(
             ready: Boolean,
             releaseVersion: String?,
             tvDevice: Boolean,
-        ): String {
-            return KinoUpdateScreenPolicySupport.resolvePrimaryButtonLabel(
-                busy,
-                downloading,
-                ready,
-                releaseVersion,
-                tvDevice,
-            )
-        }
+        ): String = KinoUpdateScreenPolicySupport.resolvePrimaryButtonLabel(busy, downloading, ready, releaseVersion, tvDevice)
 
         @JvmStatic
         fun buildStyledPreviewNotes(preview: PreviewNotes?): CharSequence {
-            if (preview == null || preview.previewItems.isEmpty()) {
-                return preview?.overview ?: ""
-            }
+            if (preview == null || preview.previewItems.isEmpty()) return preview?.overview ?: ""
             val sb = SpannableStringBuilder()
             for (i in preview.previewItems.indices) {
-                val item = preview.previewItems[i]
-                sb.append("• ")
-                val colon = item.indexOf('：')
-                if (colon in 1..24) {
-                    val bStart = sb.length
-                    sb.append(item.substring(0, colon + 1))
-                    sb.setSpan(StyleSpan(Typeface.BOLD), bStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    sb.setSpan(
-                        ForegroundColorSpan(MainActivity.WHITE),
-                        bStart,
-                        sb.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                    )
-                    sb.append(item.substring(colon + 1))
-                } else {
-                    sb.append(item)
-                }
-                if (i + 1 < preview.previewItems.size) {
-                    sb.append("\n")
-                }
+                appendBulletLine(sb, preview.previewItems[i])
+                if (i + 1 < preview.previewItems.size) sb.append('\n')
             }
             if (preview.hiddenItems > 0) {
                 sb.append("\n\n")
-                val hStart = sb.length
-                sb.append("已收纳其余 ")
-                    .append(preview.hiddenItems.toString())
-                    .append(" 项更新内容，点击下方按钮查看完整日志")
-                sb.setSpan(
-                    ForegroundColorSpan(0xffa4a4a7.toInt()),
-                    hStart,
-                    sb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
+                val start = sb.length
+                sb.append("已收纳其余 ").append(preview.hiddenItems.toString()).append(" 项更新内容，点击下方按钮查看完整日志")
+                sb.setSpan(ForegroundColorSpan(0xffa4a4a7.toInt()), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             return sb
         }
@@ -550,66 +482,48 @@ internal class UpdateScreen(
             if (summary.overview.isNotEmpty()) {
                 val start = sb.length
                 sb.append(summary.overview)
-                sb.setSpan(
-                    ForegroundColorSpan(0xffe7e7ea.toInt()),
-                    start,
-                    sb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
+                sb.setSpan(ForegroundColorSpan(0xffe7e7ea.toInt()), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.append("\n\n")
             } else if (summary.totalItems >= 2) {
                 val start = sb.length
                 sb.append("共整理 ").append(summary.totalItems.toString()).append(" 项重点升级改进")
-                sb.setSpan(
-                    ForegroundColorSpan(0xffa4a4a7.toInt()),
-                    start,
-                    sb.length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
+                sb.setSpan(ForegroundColorSpan(0xffa4a4a7.toInt()), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 sb.append("\n\n")
             }
-            val showHeaders = summary.sections.size > 1 || summary.totalItems >= 3
+            val showSectionTitles = summary.sections.size > 1 || summary.totalItems >= 3
             for (i in summary.sections.indices) {
-                val sec = summary.sections[i]
-                if (showHeaders) {
-                    val hStart = sb.length
-                    sb.append("▎ ").append(sec.title)
-                    sb.setSpan(StyleSpan(Typeface.BOLD), hStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    sb.setSpan(
-                        ForegroundColorSpan(0xfff5f5f7.toInt()),
-                        hStart,
-                        sb.length,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                    )
-                    sb.append("\n")
+                val section = summary.sections[i]
+                if (showSectionTitles) {
+                    val start = sb.length
+                    sb.append("▎ ").append(section.title)
+                    sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(0xfff5f5f7.toInt()), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.append('\n')
                 }
-                for (item in sec.items) {
-                    sb.append("• ")
-                    val colon = item.indexOf('：')
-                    if (colon in 1..24) {
-                        val bStart = sb.length
-                        sb.append(item.substring(0, colon + 1))
-                        sb.setSpan(StyleSpan(Typeface.BOLD), bStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        sb.setSpan(
-                            ForegroundColorSpan(MainActivity.WHITE),
-                            bStart,
-                            sb.length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                        )
-                        sb.append(item.substring(colon + 1))
-                    } else {
-                        sb.append(item)
-                    }
-                    sb.append("\n")
+                for (item in section.items) {
+                    appendBulletLine(sb, item)
+                    sb.append('\n')
                 }
-                if (i + 1 < summary.sections.size) {
-                    sb.append("\n")
-                }
+                if (i + 1 < summary.sections.size) sb.append('\n')
             }
             while (sb.isNotEmpty() && sb[sb.length - 1] == '\n') {
                 sb.delete(sb.length - 1, sb.length)
             }
             return sb
+        }
+
+        private fun appendBulletLine(sb: SpannableStringBuilder, item: String) {
+            sb.append("• ")
+            val colonIdx = item.indexOf('：')
+            if (colonIdx in 1..24) {
+                val start = sb.length
+                sb.append(item.substring(0, colonIdx + 1))
+                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(MainActivity.WHITE), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.append(item.substring(colonIdx + 1))
+            } else {
+                sb.append(item)
+            }
         }
 
         @JvmStatic
@@ -618,17 +532,13 @@ internal class UpdateScreen(
         @Suppress("DEPRECATION")
         @JvmStatic
         fun hasGlobalUnknownSourcesEnabled(c: Context?): Boolean {
-            if (c?.contentResolver == null) return false
+            val resolver = c?.contentResolver ?: return false
             try {
-                if (Settings.Secure.getInt(c.contentResolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1) {
-                    return true
-                }
+                if (Settings.Secure.getInt(resolver, Settings.Secure.INSTALL_NON_MARKET_APPS, 0) == 1) return true
             } catch (_: Throwable) {
             }
             try {
-                if (Settings.Global.getInt(c.contentResolver, Settings.Global.INSTALL_NON_MARKET_APPS, 0) == 1) {
-                    return true
-                }
+                if (Settings.Global.getInt(resolver, Settings.Global.INSTALL_NON_MARKET_APPS, 0) == 1) return true
             } catch (_: Throwable) {
             }
             return false
@@ -637,40 +547,30 @@ internal class UpdateScreen(
         @JvmStatic
         fun canRequestPackageInstallsCompat(c: Context?): Boolean {
             if (Build.VERSION.SDK_INT < 26) return true
-            if (c?.packageManager == null) return false
+            val pm = c?.packageManager ?: return false
             try {
-                if (c.packageManager.canRequestPackageInstalls()) return true
+                if (pm.canRequestPackageInstalls()) return true
             } catch (_: RuntimeException) {
             }
             return hasGlobalUnknownSourcesEnabled(c)
         }
 
         @JvmStatic
-        fun unknownSourcesSettingsActionOrder(tvDevice: Boolean): List<String> {
-            return KinoUpdateScreenPolicySupport.unknownSourcesSettingsActionOrder(
-                tvDevice,
-                XIAOMI_TV_SECURITY_ACTION,
-            )
-        }
+        fun unknownSourcesSettingsActionOrder(tvDevice: Boolean): List<String> =
+            KinoUpdateScreenPolicySupport.unknownSourcesSettingsActionOrder(tvDevice, XIAOMI_TV_SECURITY_ACTION)
 
         @JvmStatic
         fun unknownSourcesSettingsFallbacks(packageName: String?, tvDevice: Boolean): List<Intent> {
             val pkg = packageName?.trim() ?: ""
             val pkgUri = if (pkg.isEmpty()) null else Uri.parse("package:$pkg")
-            val out = ArrayList<Intent>()
-            if (pkgUri != null) {
-                out.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri))
-            }
-            out.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
-            if (tvDevice) {
-                out.add(Intent(XIAOMI_TV_SECURITY_ACTION))
-            }
-            out.add(Intent(Settings.ACTION_SECURITY_SETTINGS))
-            if (pkgUri != null) {
-                out.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
-            }
-            out.add(Intent(Settings.ACTION_SETTINGS))
-            return out
+            val intents = ArrayList<Intent>(6)
+            if (pkgUri != null) intents.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri))
+            intents.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+            if (tvDevice) intents.add(Intent(XIAOMI_TV_SECURITY_ACTION))
+            intents.add(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            if (pkgUri != null) intents.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            intents.add(Intent(Settings.ACTION_SETTINGS))
+            return intents
         }
 
         @JvmStatic
@@ -678,12 +578,10 @@ internal class UpdateScreen(
             if (pm == null) return false
             val pkg = packageName?.trim() ?: ""
             if (pkg.isNotEmpty()) {
-                val withPkg =
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$pkg"))
-                if (pm.resolveActivity(withPkg, 0) != null) return true
+                val scoped = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$pkg"))
+                if (pm.resolveActivity(scoped, 0) != null) return true
             }
-            val generic = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-            return pm.resolveActivity(generic, 0) != null
+            return pm.resolveActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES), 0) != null
         }
 
         @JvmStatic
@@ -695,128 +593,103 @@ internal class UpdateScreen(
             KinoUpdateScreenPolicySupport.exportApkFileName(version, tvDevice)
 
         @JvmStatic
-        fun shouldPreferDirectInstallOnTv(
-            tvDevice: Boolean,
-            canRequestPackageInstalls: Boolean,
-        ): Boolean =
-            KinoUpdateScreenPolicySupport.shouldPreferDirectInstallOnTv(
-                tvDevice,
-                canRequestPackageInstalls,
-            )
+        fun shouldPreferDirectInstallOnTv(tvDevice: Boolean, canRequestPackageInstalls: Boolean): Boolean =
+            KinoUpdateScreenPolicySupport.shouldPreferDirectInstallOnTv(tvDevice, canRequestPackageInstalls)
 
         @JvmStatic
-        fun installIntent(): Intent {
-            return Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(UpdateApkProvider.URI, "application/vnd.android.package-archive")
+        fun installIntent(): Intent =
+            Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(UpdateApkProvider.URI, APK_MIME)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .putExtra(Intent.EXTRA_RETURN_RESULT, true)
                 .apply { clipData = ClipData.newRawUri("Kino update", UpdateApkProvider.URI) }
-        }
 
         @JvmStatic
-        fun viewInstallIntent(): Intent {
-            return Intent(Intent.ACTION_VIEW)
-                .setDataAndType(UpdateApkProvider.URI, "application/vnd.android.package-archive")
+        fun viewInstallIntent(): Intent =
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(UpdateApkProvider.URI, APK_MIME)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .apply { clipData = ClipData.newRawUri("Kino update", UpdateApkProvider.URI) }
-        }
 
         @Throws(IOException::class)
-        private fun saveApkToPublicDownloads(ctx: Context, srcApk: File, fileName: String): String {
+        private fun writeApkToPublicDownloads(ctx: Context, srcApk: File, fileName: String): String {
             if (Build.VERSION.SDK_INT >= 29) {
                 try {
-                    val cv =
-                        ContentValues().apply {
-                            put(OpenableColumns.DISPLAY_NAME, fileName)
-                            put("mime_type", "application/vnd.android.package-archive")
-                            put("relative_path", "${Environment.DIRECTORY_DOWNLOADS}/Kino")
-                        }
-                    val target =
-                        ctx.contentResolver.insert(Uri.parse("content://media/external/downloads"), cv)
-                    if (target != null) {
+                    val values = ContentValues().apply {
+                        put(OpenableColumns.DISPLAY_NAME, fileName)
+                        put("mime_type", APK_MIME)
+                        put("relative_path", "${Environment.DIRECTORY_DOWNLOADS}/Kino")
+                    }
+                    val uri = ctx.contentResolver.insert(Uri.parse("content://media/external/downloads"), values)
+                    if (uri != null) {
                         try {
                             FileInputStream(srcApk).use { input ->
-                                val out =
-                                    ctx.contentResolver.openOutputStream(target)
-                                        ?: throw IOException("无法写入系统下载目录")
-                                out.use { copyStream(input, it) }
+                                val out = ctx.contentResolver.openOutputStream(uri)
+                                    ?: throw IOException("无法写入系统下载目录")
+                                out.use { transferBytes(input, it) }
                             }
                             return "Download/Kino/$fileName"
-                        } catch (e: IOException) {
+                        } catch (err: Exception) {
                             try {
-                                ctx.contentResolver.delete(target, null, null)
+                                ctx.contentResolver.delete(uri, null, null)
                             } catch (_: RuntimeException) {
                             }
-                            throw e
-                        } catch (e: RuntimeException) {
-                            try {
-                                ctx.contentResolver.delete(target, null, null)
-                            } catch (_: RuntimeException) {
-                            }
-                            throw e
+                            throw err
                         }
                     }
                 } catch (_: Exception) {
-                    // Fall through to legacy Download directory on OEM TVs without MediaStore Downloads
                 }
             }
             @Suppress("DEPRECATION")
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloadsDir != null && (downloadsDir.isDirectory || downloadsDir.mkdirs())) {
-                val outFile = File(downloadsDir, fileName)
+            val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (publicDir != null && (publicDir.isDirectory || publicDir.mkdirs())) {
+                val dest = File(publicDir, fileName)
                 try {
                     FileInputStream(srcApk).use { input ->
-                        FileOutputStream(outFile).use { out -> copyStream(input, out) }
+                        FileOutputStream(dest).use { out -> transferBytes(input, out) }
                     }
                     try {
-                        MediaScannerConnection.scanFile(
-                            ctx,
-                            arrayOf(outFile.absolutePath),
-                            arrayOf("application/vnd.android.package-archive"),
-                            null,
-                        )
+                        MediaScannerConnection.scanFile(ctx, arrayOf(dest.absolutePath), arrayOf(APK_MIME), null)
                     } catch (_: RuntimeException) {
                     }
                     return "Download/$fileName"
                 } catch (_: IOException) {
-                    // Fall back to app-scoped external Download directory when legacy storage is denied
                 } catch (_: SecurityException) {
                 }
             }
-            val appExternal = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-            if (appExternal != null && (appExternal.isDirectory || appExternal.mkdirs())) {
-                val outFile = File(appExternal, fileName)
+            val appDir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+            if (appDir != null && (appDir.isDirectory || appDir.mkdirs())) {
+                val dest = File(appDir, fileName)
                 FileInputStream(srcApk).use { input ->
-                    FileOutputStream(outFile).use { out -> copyStream(input, out) }
+                    FileOutputStream(dest).use { out -> transferBytes(input, out) }
                 }
-                return outFile.absolutePath
+                return dest.absolutePath
             }
             throw IOException("系统 Download 目录不可写")
         }
 
         @Throws(IOException::class)
-        private fun copyStream(input: InputStream, out: OutputStream) {
-            val buf = ByteArray(32768)
+        private fun transferBytes(input: InputStream, output: OutputStream) {
+            val buffer = ByteArray(32_768)
             while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                out.write(buf, 0, n)
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
             }
-            out.flush()
+            output.flush()
         }
 
         @JvmStatic
         fun result(a: MainActivity) {
             val updates = UpdateManager.get(a)
             updates.prefs.edit().remove("pending_code").apply()
-            val tvUnverifiedInstall =
-                a.isTvDevice() && !canRequestPackageInstallsCompat(a) && updates.ready()
-            if (tvUnverifiedInstall) {
+            val blockedOnTv = a.isTvDevice() && !canRequestPackageInstallsCompat(a) && updates.ready()
+            if (blockedOnTv) {
                 updates.message =
                     "系统未完成安装。可确认「电视设置 → 账号与安全 → 安装未知来源的应用」已开启，或选择「保存到本机下载」后在电视媒体中心安装"
-                a.updateScreen?.let {
-                    it.refresh()
-                    it.showInstallBlockedDialog()
+                a.updateScreen?.let { screen ->
+                    screen.refresh()
+                    screen.showInstallBlockedDialog()
                     return
                 }
             } else {

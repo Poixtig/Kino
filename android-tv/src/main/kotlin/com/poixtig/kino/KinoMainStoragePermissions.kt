@@ -50,7 +50,7 @@ internal object KinoMainStoragePermissions {
             val tvDir = File(Environment.getExternalStorageDirectory(), "TV")
             if (!tvDir.exists()) tvDir.mkdirs()
             if (!tvDir.isDirectory || !tvDir.canWrite()) return false
-            val probe = File(tvDir, ".mm_perm_probe")
+            val probe = File(tvDir, ".kino_perm_probe")
             if (probe.createNewFile() || probe.exists()) {
                 probe.delete()
                 return true

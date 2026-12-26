@@ -1,4 +1,5 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.source
 
 import java.io.IOException
@@ -7,9 +8,11 @@ import java.net.MalformedURLException
 import java.net.URL
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.min
 
-/** Bounded nested catalog traversal shared by standard Android and API 14 Lite. */
+/**
+ * Resolves multi-depot (nested warehouse) subscription catalogs with bounded
+ * depth, request count, and wall-clock budget.
+ */
 object Warehouse {
     fun interface Reader {
         @Throws(Exception::class)
@@ -30,62 +33,43 @@ object Warehouse {
     const val ORIGIN: String = "_kino_origin"
     const val ROOT: String = "_kino_warehouse"
 
-    private val RELATIVE_FILE_EXT_REGEX = Regex("[^\\s]+\\.[a-zA-Z0-9]{1,8}(?:[?#].*)?")
+    private const val MAX_ROWS_PER_FIELD = 256
+    private const val MAX_NESTING_DEPTH = 6
+    private const val MAX_FETCH_REQUESTS = 32
+    private const val RESOLUTION_TIMEOUT_NS = 60_000_000_000L
+
+    private val DEPOT_ARRAY_KEYS = arrayOf("urls", "storeHouse", "depots")
+    private val RELATIVE_FILE_PATTERN = Regex("""[^\s]+\.[A-Za-z0-9]{1,8}(?:[?#].*)?""")
 
     @JvmStatic
     @Throws(Exception::class)
     fun depots(root: JSONObject, origin: String?): JSONArray {
-        val out = JSONArray()
-        val seen = HashSet<String>()
-        val fields = arrayOf("urls", "storeHouse", "depots")
-        for (field in fields) {
-            val rows = root.optJSONArray(field) ?: continue
-            for (i in 0 until min(256, rows.length())) {
-                val row = rows.optJSONObject(i) ?: continue
-                val raw =
-                    Json.str(row, "url", "")
-                        .ifEmpty { Json.str(row, "sourceUrl", "") }
-                        .ifEmpty { Json.str(row, "api", "") }
-                if (raw.isEmpty() ||
-                    !(raw.startsWith("http://") ||
-                        raw.startsWith("https://") ||
-                        raw.startsWith("/") ||
-                        raw.startsWith("./") ||
-                        raw.startsWith("../") ||
-                        RELATIVE_FILE_EXT_REGEX.matches(raw))
-                ) {
-                    continue
-                }
-                try {
-                    val u = if (origin.isNullOrEmpty()) URL(raw) else URL(URL(origin), raw)
-                    if (!("http" == u.protocol || "https" == u.protocol) ||
-                        u.userInfo != null ||
-                        u.host.isEmpty()
-                    ) {
-                        continue
-                    }
-                    val url = URL(u.protocol, IDN.toASCII(u.host), u.port, u.file).toString()
-                    if (!seen.add(url)) continue
-                    val name =
-                        Json.str(row, "name", "")
-                            .ifEmpty { Json.str(row, "sourceName", "仓库 ${out.length() + 1}") }
-                    out.put(JSONObject().put("name", name).put("url", url))
-                } catch (_: IllegalArgumentException) {
-                } catch (_: MalformedURLException) {
-                }
+        val result = JSONArray()
+        val dedup = HashSet<String>()
+        val baseUrl = origin?.takeIf { it.isNotEmpty() }?.let { runCatching { URL(it) }.getOrNull() }
+
+        for (key in DEPOT_ARRAY_KEYS) {
+            val list = root.optJSONArray(key) ?: continue
+            val count = list.length().coerceAtMost(MAX_ROWS_PER_FIELD)
+            for (idx in 0 until count) {
+                val item = list.optJSONObject(idx) ?: continue
+                val candidate = extractRawUrl(item)
+                if (!isSupportedUrlRef(candidate)) continue
+                val normalized = normalizeHttpUrl(candidate, baseUrl) ?: continue
+                if (!dedup.add(normalized)) continue
+                val displayName = extractDisplayName(item, result.length() + 1)
+                result.put(JSONObject().put("name", displayName).put("url", normalized))
             }
         }
-        return out
+        return result
     }
 
     @JvmStatic
     fun isCatalog(json: JSONObject): Boolean {
-        val sites = json.optJSONArray("sites")
-        val lives = json.optJSONArray("lives")
-        return (sites == null || sites.length() == 0) &&
-            (lives == null || lives.length() == 0) &&
-            !json.has("api") &&
-            (json.has("urls") || json.has("storeHouse") || json.has("depots"))
+        val hasSites = (json.optJSONArray("sites")?.length() ?: 0) > 0
+        val hasLives = (json.optJSONArray("lives")?.length() ?: 0) > 0
+        if (hasSites || hasLives || json.has("api")) return false
+        return DEPOT_ARRAY_KEYS.any { json.has(it) }
     }
 
     @JvmStatic
@@ -97,20 +81,24 @@ object Warehouse {
         decoder: Decoder,
         validator: Validator,
     ): String {
-        val json = decoder.decode(raw)
-        if (!isCatalog(json)) {
+        val parsedRoot = decoder.decode(raw)
+        if (!isCatalog(parsedRoot)) {
             validator.validate(raw, origin)
             return raw
         }
-        val walk = Walk(reader, decoder, validator)
-        if (origin != null) walk.seen.add(origin)
-        val leaf = walk.visit(json, origin, "", 0)
-        val directories = JSONArray()
-        for (entry in walk.entries.values) directories.put(entry)
-        return leaf.put(DEPOTS, directories).put(ROOT, origin ?: "").toString()
+        val traversal = CatalogTraversal(reader, decoder, validator)
+        if (origin != null) traversal.visitedUrls.add(origin)
+        val resolvedLeaf = traversal.descend(parsedRoot, origin, prefixLabel = "", depth = 0)
+        val mergedDepots = JSONArray().apply {
+            traversal.collectedDepots.values.forEach { put(it) }
+        }
+        return resolvedLeaf
+            .put(DEPOTS, mergedDepots)
+            .put(ROOT, origin ?: "")
+            .toString()
     }
 
-    /** Preserve the root and other branches when the user selects a child warehouse. */
+    /** Preserves the full warehouse directory and root reference when switching to a child depot. */
     @JvmStatic
     @Throws(Exception::class)
     fun retainDirectory(
@@ -119,67 +107,116 @@ object Warehouse {
         previousRaw: String,
         decoder: Decoder,
     ): String {
-        val old = decoder.decode(previousRaw)
-        val selected = decoder.decode(selectedRaw)
-        val entries = LinkedHashMap<String, JSONObject>()
-        for (document in arrayOf(old, selected)) {
-            val rows = document.optJSONArray(DEPOTS) ?: continue
-            for (i in 0 until rows.length()) {
-                val entry = rows.optJSONObject(i) ?: continue
-                entries[entry.optString("url")] = entry
+        val previousDoc = decoder.decode(previousRaw)
+        val selectedDoc = decoder.decode(selectedRaw)
+        val mergedByUrl = LinkedHashMap<String, JSONObject>()
+
+        for (doc in arrayOf(previousDoc, selectedDoc)) {
+            val depotList = doc.optJSONArray(DEPOTS) ?: continue
+            for (idx in 0 until depotList.length()) {
+                val item = depotList.optJSONObject(idx) ?: continue
+                mergedByUrl[item.optString("url")] = item
             }
         }
-        val rows = JSONArray()
-        for (entry in entries.values) rows.put(entry)
-        return selected.put(DEPOTS, rows)
-            .put(ROOT, old.optString(ROOT))
-            .put(ORIGIN, selected.optString(ORIGIN, selectedOrigin ?: ""))
+
+        val combined = JSONArray().apply {
+            mergedByUrl.values.forEach { put(it) }
+        }
+        return selectedDoc
+            .put(DEPOTS, combined)
+            .put(ROOT, previousDoc.optString(ROOT))
+            .put(ORIGIN, selectedDoc.optString(ORIGIN, selectedOrigin ?: ""))
             .toString()
     }
 
-    private class Walk(
-        val reader: Reader,
-        val decoder: Decoder,
-        val validator: Validator,
+    private fun extractRawUrl(row: JSONObject): String =
+        Json.str(row, "url", "")
+            .ifEmpty { Json.str(row, "sourceUrl", "") }
+            .ifEmpty { Json.str(row, "api", "") }
+
+    private fun extractDisplayName(row: JSONObject, fallbackIndex: Int): String =
+        Json.str(row, "name", "")
+            .ifEmpty { Json.str(row, "sourceName", "仓库 $fallbackIndex") }
+
+    private fun isSupportedUrlRef(raw: String): Boolean {
+        if (raw.isEmpty()) return false
+        return raw.startsWith("http://") ||
+            raw.startsWith("https://") ||
+            raw.startsWith("/") ||
+            raw.startsWith("./") ||
+            raw.startsWith("../") ||
+            RELATIVE_FILE_PATTERN.matches(raw)
+    }
+
+    private fun normalizeHttpUrl(raw: String, baseUrl: URL?): String? {
+        return try {
+            val resolved = if (baseUrl == null) URL(raw) else URL(baseUrl, raw)
+            val proto = resolved.protocol
+            if ((proto != "http" && proto != "https") ||
+                resolved.userInfo != null ||
+                resolved.host.isEmpty()
+            ) {
+                return null
+            }
+            URL(proto, IDN.toASCII(resolved.host), resolved.port, resolved.file).toString()
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: MalformedURLException) {
+            null
+        }
+    }
+
+    private class CatalogTraversal(
+        private val reader: Reader,
+        private val decoder: Decoder,
+        private val validator: Validator,
     ) {
-        val seen = HashSet<String>()
-        val entries = LinkedHashMap<String, JSONObject>()
-        val deadline: Long = System.nanoTime() + 60_000_000_000L
-        var requests: Int = 0
+        val visitedUrls = HashSet<String>()
+        val collectedDepots = LinkedHashMap<String, JSONObject>()
+        private val deadlineNs: Long = System.nanoTime() + RESOLUTION_TIMEOUT_NS
+        private var fetchCount: Int = 0
 
         @Throws(Exception::class)
-        fun visit(root: JSONObject, origin: String?, parent: String, depth: Int): JSONObject {
-            if (depth >= 6) throw IOException("多仓嵌套超过 6 层")
-            val rows = depots(root, origin)
-            for (i in 0 until rows.length()) {
-                val row = rows.getJSONObject(i)
-                if (parent.isNotEmpty()) row.put("name", "$parent / ${row.optString("name")}")
-                val u = row.optString("url")
-                if (!entries.containsKey(u)) entries[u] = row
+        fun descend(node: JSONObject, origin: String?, prefixLabel: String, depth: Int): JSONObject {
+            if (depth >= MAX_NESTING_DEPTH) {
+                throw IOException("多仓嵌套超过 6 层")
             }
-            for (i in 0 until rows.length()) {
-                if (requests >= 32 ||
-                    System.nanoTime() >= deadline ||
-                    Thread.currentThread().isInterrupted
-                ) {
-                    break
+            val children = depots(node, origin)
+            for (idx in 0 until children.length()) {
+                val entry = children.getJSONObject(idx)
+                if (prefixLabel.isNotEmpty()) {
+                    entry.put("name", "$prefixLabel / ${entry.optString("name")}")
                 }
-                val row = rows.getJSONObject(i)
-                val url = row.optString("url")
-                if (!seen.add(url)) continue
-                requests++
+                val entryUrl = entry.optString("url")
+                if (!collectedDepots.containsKey(entryUrl)) {
+                    collectedDepots[entryUrl] = entry
+                }
+            }
+
+            for (idx in 0 until children.length()) {
+                if (isBudgetExhausted()) break
+                val entry = children.getJSONObject(idx)
+                val targetUrl = entry.optString("url")
+                if (!visitedUrls.add(targetUrl)) continue
+                fetchCount++
                 try {
-                    val raw = reader.read(url)
-                    val parsed = decoder.decode(raw)
+                    val payload = reader.read(targetUrl)
+                    val parsed = decoder.decode(payload)
                     if (isCatalog(parsed)) {
-                        return visit(parsed, url, row.optString("name"), depth + 1)
+                        return descend(parsed, targetUrl, entry.optString("name"), depth + 1)
                     }
-                    validator.validate(raw, url)
-                    return parsed.put(ORIGIN, url)
+                    validator.validate(payload, targetUrl)
+                    return parsed.put(ORIGIN, targetUrl)
                 } catch (_: Exception) {
+                    // Try the next sibling depot when this branch is unreachable or malformed.
                 }
             }
             throw IOException("多仓没有可读取的子仓库，地址失效或存在循环引用")
         }
+
+        private fun isBudgetExhausted(): Boolean =
+            fetchCount >= MAX_FETCH_REQUESTS ||
+                System.nanoTime() >= deadlineNs ||
+                Thread.currentThread().isInterrupted
     }
 }

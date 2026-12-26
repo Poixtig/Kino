@@ -1,22 +1,25 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import android.content.DialogInterface
 import android.os.SystemClock
+import com.poixtig.kino.compose.KinoComposeHistoryScreen
+import com.poixtig.kino.data.KinoWatchHistoryRepository
 
 /**
- * TV Watch History page subsystem: single-track Jetpack Compose entry and formatting helpers.
+ * Watch History entry coordinator for Android TV, routing directly to the Compose history screen.
  */
 internal object TvHistoryPage {
 
-    private fun confirmClearHistory(a: MainActivity) {
-        KinoHistoryDialogAndEllipsizeSupport.confirmClearHistory(a, DialogInterface.BUTTON_NEGATIVE)
+    internal class HistoryOpenProfile(@JvmField val enterNs: Long) {
+        @JvmField var entriesReadNs: Long = 0L
+        @JvmField var entryCount: Int = 0
     }
 
-    private fun manageHistoryEntry(a: MainActivity, e: WatchHistory.Entry) {
-        KinoHistoryDialogAndEllipsizeSupport.manageHistoryEntry(a, e)
-    }
+    @JvmField
+    @Volatile
+    var lastHistoryOpenProfile: HistoryOpenProfile? = null
 
     @JvmStatic
     fun formatRemainingShort(remainingMs: Int): String =
@@ -34,43 +37,32 @@ internal object TvHistoryPage {
     fun historyEntriesFingerprint(entries: List<WatchHistory.Entry>?): String =
         KinoHistoryTextAndFormatSupport.historyEntriesFingerprint(entries)
 
-    internal class HistoryOpenProfile(@JvmField val enterNs: Long) {
-        @JvmField var entriesReadNs = 0L
-        @JvmField var entryCount = 0
-    }
-
-    @JvmField
-    @Volatile
-    var lastHistoryOpenProfile: HistoryOpenProfile? = null
-
     @JvmStatic
     fun invalidateTvHistoryHost(a: MainActivity?) {
         a?.tvHistoryHostCache = null
     }
 
     @JvmStatic
-    fun prewarmTvHistoryThemeAsync(activity: MainActivity?) {
-        // No-op: Watch History is single-track Jetpack Compose.
-    }
+    fun prewarmTvHistoryThemeAsync(activity: MainActivity?) = Unit
 
     @JvmStatic
-    fun prewarmTvHistoryOnIdle(activity: MainActivity?) {
-        // No-op: Watch History is single-track Jetpack Compose.
-    }
+    fun prewarmTvHistoryOnIdle(activity: MainActivity?) = Unit
 
     @JvmStatic
     fun historyPage(a: MainActivity) {
         val profile = HistoryOpenProfile(SystemClock.elapsedRealtimeNanos())
         lastHistoryOpenProfile = profile
-        val entries = com.poixtig.kino.data.KinoWatchHistoryRepository.getAll(a)
+        val historyEntries = KinoWatchHistoryRepository.getAll(a)
         profile.entriesReadNs = SystemClock.elapsedRealtimeNanos()
-        profile.entryCount = entries.size
-        com.poixtig.kino.compose.KinoComposeHistoryScreen.show(
+        profile.entryCount = historyEntries.size
+        KinoComposeHistoryScreen.show(
             a = a,
-            entries = entries,
+            entries = historyEntries,
             onOpenEntry = { entry -> CatalogScreen.resumeHistory(a, entry) },
-            onManageEntry = { entry -> manageHistoryEntry(a, entry) },
-            onClearAll = { confirmClearHistory(a) },
+            onManageEntry = { entry -> KinoHistoryDialogAndEllipsizeSupport.manageHistoryEntry(a, entry) },
+            onClearAll = {
+                KinoHistoryDialogAndEllipsizeSupport.confirmClearHistory(a, DialogInterface.BUTTON_NEGATIVE)
+            },
         )
     }
 }

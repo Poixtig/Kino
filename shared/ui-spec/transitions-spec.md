@@ -8,8 +8,8 @@
 ## 1. 原创视觉概念、既有组件复用与净室设计原则
 
 1. **「影院视窗（Cinema Portal）」进退场设计**：
-   - 采用 Marco 原创的矩形影院幕布纵深过渡，**绝不仿照任何圆盘/光盘造型**：当用户在详情页点击播放时，当前详情页截图沿纵深方向轻微后退并伴随暗角收拢为纯黑影院底色（`#000000`），同时详情页圆角海报卡片保持等比裁剪（`BoxFit.cover` 无横向拉伸）平滑展开至视频目标视口，并在中后段（`uProgress: 0.45 -> 0.80`）柔和融入纯黑视窗，随后在 `0.68 -> 1.0` 无缝交接给底层正在起播的真实视频帧，消除生硬黑屏闪切。
-2. **「四色低频流光（Marco Aurora）」背景与既有氛围系统融合**：
+   - 采用 Kino 原创的矩形影院幕布纵深过渡，**绝不仿照任何圆盘/光盘造型**：当用户在详情页点击播放时，当前详情页截图沿纵深方向轻微后退并伴随暗角收拢为纯黑影院底色（`#000000`），同时详情页圆角海报卡片保持等比裁剪（`BoxFit.cover` 无横向拉伸）平滑展开至视频目标视口，并在中后段（`uProgress: 0.45 -> 0.80`）柔和融入纯黑视窗，随后在 `0.68 -> 1.0` 无缝交接给底层正在起播的真实视频帧，消除生硬黑屏闪切。
+2. **「四色低频流光（Kino Aurora）」背景与既有氛围系统融合**：
    - 仅用于新手引导页、关于页与空状态装饰（**播放中严禁运行**）；采用纯数学低频正弦波带叠加（零纹理采样），四色取自 `apple_theme.dart` 系统色板（`#0A84FF`、`#5AC8FA`、`#5E5CE6`、`#BF5AF2`）叠于 `#09090C` 深色画布之上。
    - **严禁重复造轮子**：Flutter 端已有 `AppleAmbientBackground`（`apple_theme.dart:2393` `'aurora'` 预设）与 Windows 专属高速静态 `WindowsBackdrop`；Android 电视与手机已有 `HomeAmbient.java`（含 `"极光青翠"` 等 6 档预设与封面取色）。Wave 1（M4a）先构建独立的 `aurora.frag` / `AuroraBackground` / `AuroraSurfaceView` 底层渲染器，Wave 2（M4b）将其按平台能力无感接入既有 `AppleAmbientBackground` 与引导/关于页，Android TV 端直接保留现有 `HomeAmbient.java` 与静态暗色渐变，不新建多余电视背景类。
 3. **预乘 Alpha（Premultiplied Alpha）铁律**：
@@ -136,7 +136,7 @@
 ## 4. 品牌丝带 M 加载动画（F8）与桌面端 Anime4K（F9）规范
 
 ### 4.1 品牌金属胶片丝带 M 加载组件（F8 — Wave 1 · M4a 实现，Wave 2 挂载）
-1. **既有几何资产复用**：直接复用 Android `StartupIntro.BrandView` 与 Flutter `MarcoBrandLogo`（`apple_theme.dart`）既有的「金属胶片丝带 M」矢量轮廓，**严禁参考任何外部吉祥物形象**。
+1. **既有几何资产复用**：直接复用 Android `StartupIntro.BrandView` 与 Flutter `KinoBrandLogo`（`apple_theme.dart`）既有的「金属胶片丝带 M」矢量轮廓，**严禁参考任何外部吉祥物形象**。
 2. **动画节奏与降级**：
    - 新建 `BrandLogoLoaderView.java`（Android 自定义轻量矢量绘制 View，零每帧对象分配）与 `flutter/lib/ui/motion/brand_logo_loader.dart`（Flutter `CustomPainter`）：周期固定为 **`1600ms`（`durationsMs.logoLoop`）**，前半段做丝带连续路径描边延伸，后半段叠加一道斜向金属高光扫过，用于播放器起播缓冲等待与详情加载态（替代生硬的系统默认菊花转圈）；
    - 当开启「减少动态效果」（`Prefs.REDUCED` / `MediaQuery.disableAnimationsOf(context)`）或处于不可见后台时，自动切换为 `accessibilitySubstitutions.reduceMotion.rules.brandLogoLoader` 定义的静态丝带 + 柔和透明度呼吸（`0.72 .. 1.0`），后台时完全停止计时器。

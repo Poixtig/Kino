@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import java.lang.ref.WeakReference
+import android.os.Looper
+import android.os.Handler
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -645,6 +648,53 @@ internal object KinoObsidianBadges {
         return bmp
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val inFlightAssets = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val pendingAssetViews =
+        java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<WeakReference<ImageView>>>()
+
+    private fun decodeOfficialAssetAsync(
+        appContext: Context,
+        assetPath: String,
+        cacheKey: String,
+        renderH: Int,
+        targetView: WeakReference<ImageView>? = null,
+    ) {
+        if (targetView != null) {
+            var list = pendingAssetViews[cacheKey]
+            if (list == null) {
+                val created = java.util.concurrent.CopyOnWriteArrayList<WeakReference<ImageView>>()
+                list = pendingAssetViews.putIfAbsent(cacheKey, created) ?: created
+            }
+            list.add(targetView)
+        }
+        if (!inFlightAssets.add(cacheKey)) return
+        KinoExecutors.ioPool.execute {
+            try {
+                val decoded = renderOfficialAssetBitmap(appContext, assetPath, renderH)
+                val waiters = pendingAssetViews.remove(cacheKey)
+                if (decoded != null && !decoded.isRecycled) {
+                    CACHE.put(cacheKey, decoded)
+                    if (!waiters.isNullOrEmpty()) {
+                        mainHandler.post {
+                            if (decoded.isRecycled) return@post
+                            for (ref in waiters) {
+                                val iv = ref.get()
+                                if (iv != null && iv.isAttachedToWindow) {
+                                    iv.setImageBitmap(decoded)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                pendingAssetViews.remove(cacheKey)
+            } finally {
+                inFlightAssets.remove(cacheKey)
+            }
+        }
+    }
+
     @JvmStatic
     fun loadBitmap(context: Context?, idOrLabel: String?, heightPx: Int = 56): Bitmap? {
         if (context == null) return null
@@ -654,6 +704,13 @@ internal object KinoObsidianBadges {
         val cached = CACHE.get(cacheKey)
         if (cached != null && !cached.isRecycled) return cached
         val assetPath = OFFICIAL_ASSETS[spec.key]
+        if (assetPath != null && Looper.myLooper() == Looper.getMainLooper()) {
+            // Avoid synchronous Asset I/O + BitmapFactory.decodeStream on the TV UI thread:
+            // return crisp zero-I/O vector fallback immediately and warm the official bitmap async.
+            val fallback = renderVectorBitmap(spec, renderH)
+            decodeOfficialAssetAsync(context.applicationContext, assetPath, cacheKey, renderH)
+            return fallback
+        }
         val bmp = if (assetPath != null) {
             renderOfficialAssetBitmap(context, assetPath, renderH) ?: renderVectorBitmap(spec, renderH)
         } else {
@@ -667,15 +724,28 @@ internal object KinoObsidianBadges {
     fun createBadgeView(context: Context?, idOrLabel: String?, heightPx: Int): ImageView? {
         val ctx = context ?: return null
         val safeH = max(1, heightPx)
-        val bmp = loadBitmap(ctx, idOrLabel, safeH) ?: return null
+        val spec = resolveSpec(idOrLabel) ?: return null
+        val renderH = max(32, min(96, safeH * 2))
+        val cacheKey = "${spec.key}@$renderH"
+        val cached = CACHE.get(cacheKey)
+        val bmp = if (cached != null && !cached.isRecycled) {
+            cached
+        } else {
+            loadBitmap(ctx, idOrLabel, safeH) ?: return null
+        }
         val aspect = bmp.width.toFloat() / max(1, bmp.height).toFloat()
         val targetW = max(safeH, (safeH * aspect).roundToInt())
-        return ImageView(ctx).apply {
+        val iv = ImageView(ctx).apply {
             setImageBitmap(bmp)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             layoutParams = ViewGroup.LayoutParams(targetW, safeH)
         }
+        val assetPath = OFFICIAL_ASSETS[spec.key]
+        if (assetPath != null && (cached == null || cached.isRecycled) && Looper.myLooper() == Looper.getMainLooper()) {
+            decodeOfficialAssetAsync(ctx.applicationContext, assetPath, cacheKey, renderH, WeakReference(iv))
+        }
+        return iv
     }
 
     /**

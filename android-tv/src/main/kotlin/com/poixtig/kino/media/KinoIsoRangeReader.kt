@@ -69,15 +69,8 @@ private class PendingBlock {
 }
 
 internal val sharedIsoHttpClient: OkHttpClient by lazy {
-    val disp = okhttp3.Dispatcher().apply {
-        maxRequests = 80
-        maxRequestsPerHost = 32
-    }
-    OkHttpClient.Builder()
+    com.poixtig.kino.MoviePlayerSupport.mediaHttpClient().newBuilder()
         .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
-        .dispatcher(disp)
-        .connectionPool(okhttp3.ConnectionPool(24, 5, TimeUnit.MINUTES))
-        .dns(com.poixtig.kino.core.KinoNetworkDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)

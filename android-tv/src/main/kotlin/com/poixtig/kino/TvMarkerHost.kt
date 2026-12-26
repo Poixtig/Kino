@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -7,13 +7,15 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import java.io.IOException
 
-/** TV-only bridge. Reuses the existing player and never writes legacy skip seconds. */
+/**
+ * TV intro/outro marker host bridging [PlaybackControls], [VideoMarkerRepository],
+ * [TvMarkerTransaction], and [TvMarkerOverlay] without disturbing legacy skip records.
+ */
 internal class TvMarkerHost(
     @JvmField val a: MainActivity,
     @JvmField val controls: PlaybackControls,
 ) {
-    @JvmField val context: TvSearchContext =
-        TvSearchContext(a.config, a.privateMode, a.engineEpoch)
+    @JvmField val context: TvSearchContext = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
     @JvmField val line: Cms.Line? = a.activeLine
     @JvmField val episode: Cms.Episode? = a.activeEpisode
     @JvmField var repository: VideoMarkerRepository? = null
@@ -34,31 +36,15 @@ internal class TvMarkerHost(
             !a.switchingPrivacy &&
             context.matches(a.config, a.privateMode, a.engineEpoch)
 
-    @Throws(IOException::class)
-    private fun load(): VideoMarkerStore.Document {
-        if (!valid()) throw IOException("播放上下文已改变")
-        var repo = repository
-        if (repo == null) {
-            repo = VideoMarkerRepository.open(a, controls) { valid() }
-            repository = repo
-        }
-        var doc = document
-        if (doc == null) {
-            doc = repo.read()
-            document = doc
-        }
-        return doc
-    }
-
     fun effective(intro: Boolean, duration: Long, legacyPosition: Long): Long {
         if (!valid()) return 0L
         if (legacyFallback) return legacyPosition
         if (readFailed) return 0L
         return try {
-            val doc = load()
+            val doc = ensureDocumentLoaded()
             val repo = repository ?: return 0L
-            val position = VideoMarkerStore.effective(doc.field(repo.identity, intro), duration)
-            if (position < 0) legacyPosition else position
+            val resolved = VideoMarkerStore.effective(doc.field(repo.identity, intro), duration)
+            if (resolved < 0L) legacyPosition else resolved
         } catch (_: IOException) {
             readFailed = true
             a.toast("新标记无法读取，已保留原记录；片头/片尾工具可选择本次使用旧模式")
@@ -71,8 +57,7 @@ internal class TvMarkerHost(
             a.isTvDevice() &&
             !a.isLive() &&
             !a.isCast() &&
-            a.current != null &&
-            a.current!!.player &&
+            a.current?.player == true &&
             !a.miniMode &&
             a.prepared &&
             a.player != null &&
@@ -84,7 +69,7 @@ internal class TvMarkerHost(
             !controls.isUserSeeking() &&
             !controls.transitioning &&
             !controls.dialogOpen &&
-            (a.appDialog == null || !a.appDialog!!.isShowing)
+            a.appDialog?.isShowing != true
 
     fun open(event: KeyEvent?): Boolean {
         if (event == null ||
@@ -95,151 +80,59 @@ internal class TvMarkerHost(
         ) {
             return false
         }
-        val player = a.player ?: return false
-        val screen = a.current
-        val generation = a.generation
-        val owner =
-            TvMarkerTransaction.Valid {
-                valid() &&
-                    a.player === player &&
-                    a.current === screen &&
-                    a.generation == generation &&
-                    a.foreground &&
-                    a.hasWindowFocus() &&
-                    a.prepared &&
-                    !a.miniMode &&
-                    a.playbackLoading == null &&
-                    !controls.transitioning &&
-                    !controls.dialogOpen &&
-                    (a.appDialog == null || !a.appDialog!!.isShowing)
-            }
-        try {
-            val revision = load().revision
+        val activePlayer = a.player ?: return false
+        val capturedScreen = a.current
+        val capturedGeneration = a.generation
+
+        val sessionGuard = TvMarkerTransaction.Valid {
+            valid() &&
+                a.player === activePlayer &&
+                a.current === capturedScreen &&
+                a.generation == capturedGeneration &&
+                a.foreground &&
+                a.hasWindowFocus() &&
+                a.prepared &&
+                !a.miniMode &&
+                a.playbackLoading == null &&
+                !controls.transitioning &&
+                !controls.dialogOpen &&
+                a.appDialog?.isShowing != true
+        }
+
+        return try {
+            val revision = ensureDocumentLoaded().revision
             val repo = repository ?: throw IOException("标记仓库未就绪")
-            val tx =
-                TvMarkerTransaction(
-                    object : TvMarkerTransaction.Player {
-                        override fun position(): Long = player.getCurrentPosition().toLong()
-
-                        override fun duration(): Long = player.getDuration().toLong()
-
-                        override fun playing(): Boolean = player.isPlaying()
-
-                        override fun pause() {
-                            player.pause()
-                            a.playing = false
-                        }
-
-                        override fun seek(position: Long) {
-                            if (position > Int.MAX_VALUE) {
-                                throw IllegalArgumentException("播放器时间范围不足")
-                            }
-                            controls.recordUserSeek(position.toInt())
-                            player.seekTo(position.toInt())
-                        }
-
-                        override fun start() {
-                            player.start()
-                            a.playing = true
-                        }
-                    },
-                    owner,
-                )
+            val tx = TvMarkerTransaction(buildPlayerAdapter(activePlayer), sessionGuard)
             transaction = tx
             openingDownTime = event.downTime
-            val ov =
-                TvMarkerOverlay(
-                    a,
-                    object : TvMarkerOverlay.Listener {
-                        override fun preview(position: Long) {
-                            try {
-                                transaction?.preview(position)
-                            } catch (_: Exception) {
-                                abort()
-                                a.toast("预览位置失败，已保持暂停")
-                            }
-                        }
 
-                        override fun confirm(intro: Boolean, position: Long, duration: Long) {
-                            try {
-                                val currentTx = transaction ?: throw IOException("标记会话已关闭")
-                                currentTx.confirm(intro, position) { head, selected, observed ->
-                                    repo.write(
-                                        revision,
-                                        head,
-                                        VideoMarkerStore.Field(
-                                            VideoMarkerStore.NODE,
-                                            selected,
-                                            observed,
-                                        ),
-                                    )
-                                    document = repo.read()
-                                    // Propagate series-level intro/outro seconds so subsequent
-                                    // episodes inherit automatically!
-                                    val seriesSec =
-                                        computeSeriesCarryOverSeconds(head, selected, observed)
-                                    if (seriesSec > 0) {
-                                        PlaybackControls.setVideoSkip(
-                                            a,
-                                            controls.site,
-                                            controls.video,
-                                            head,
-                                            seriesSec,
-                                        )
-                                    }
-                                    controls.refreshMarkerPlaybackMode()
-                                    controls.updateLabels()
-                                }
-                                a.toast("已保存${if (intro) "片头" else "片尾"}标记（本剧后续剧集自动延续）")
-                                remove()
-                            } catch (failure: Exception) {
-                                if (transaction?.closed == true) {
-                                    remove()
-                                    a.toast("标记已保存，播放恢复失败，请手动继续")
-                                    return
-                                }
-                                overlay?.failed("保存失败：${failure.message}")
-                            }
-                        }
-
-                        override fun cancel() {
-                            this@TvMarkerHost.cancel()
-                        }
-                    },
-                )
-            overlay = ov
+            val markerOverlay = TvMarkerOverlay(a, buildOverlayListener(repo, revision))
+            overlay = markerOverlay
             a.markerHost = this
-            a.root!!.addView(ov, FrameLayout.LayoutParams(-1, -1))
-            ov.frozen(tx.entry, tx.duration)
-            ov.scopeLabel(repo.persistent)
-            ov.requestFocus()
-            return true
+            a.root?.addView(markerOverlay, FrameLayout.LayoutParams(-1, -1))
+            markerOverlay.frozen(tx.entry, tx.duration)
+            markerOverlay.scopeLabel(repo.persistent)
+            markerOverlay.requestFocus()
+            true
         } catch (_: Exception) {
             abort()
             a.toast("暂不能标记，原记录已保留；请从片头/片尾工具查看状态")
-            return true
+            true
         }
     }
 
     fun key(event: KeyEvent?): Boolean {
         if (event == null) return false
-        val ov = overlay ?: return false
+        val activeOverlay = overlay ?: return false
         if (!valid()) {
             abort()
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && event.downTime == openingDownTime) {
-            return true // Opening key/repeats/release belong to the opening gesture only.
+            return true
         }
-        val key = event.keyCode
-        if (key == KeyEvent.KEYCODE_VOLUME_UP ||
-            key == KeyEvent.KEYCODE_VOLUME_DOWN ||
-            key == KeyEvent.KEYCODE_VOLUME_MUTE ||
-            key == KeyEvent.KEYCODE_HOME
-        ) {
-            return false
-        }
-        ov.handleKey(event)
+        if (event.keyCode in PASSTHROUGH_KEYS) return false
+        activeOverlay.handleKey(event)
         return true
     }
 
@@ -249,39 +142,21 @@ internal class TvMarkerHost(
         } catch (_: Exception) {
             a.toast("已取消标记，播放恢复失败，请手动继续")
         } finally {
-            remove()
+            detachOverlay()
         }
     }
 
     fun abort() {
         transaction?.abort()
-        remove()
+        detachOverlay()
     }
 
-    private fun remove() {
-        val ov = overlay
-        if (ov != null && ov.parent is ViewGroup) {
-            (ov.parent as ViewGroup).removeView(ov)
-        }
-        overlay = null
-        transaction = null
-        if (a.markerHost === this) a.markerHost = null
-        if (valid() && a.foreground && a.hasWindowFocus() && a.current != null && a.current!!.player) {
-            a.root!!.requestFocus()
-        }
-    }
-
-    /**
-     * Clears any per-episode v2 node/disabled override back to INHERIT so newly saved per-video
-     * intro/outro skip seconds take effect immediately on the current episode as well.
-     */
     fun inheritLegacy(intro: Boolean) {
         if (!valid()) return
         try {
-            val snapshot = load()
+            val snapshot = ensureDocumentLoaded()
             val repo = repository ?: throw IOException("标记仓库未就绪")
-            val field = snapshot.field(repo.identity, intro)
-            if (field.mode != VideoMarkerStore.INHERIT) {
+            if (snapshot.field(repo.identity, intro).mode != VideoMarkerStore.INHERIT) {
                 repo.write(snapshot.revision, intro, VideoMarkerStore.Field.inherit())
                 document = repo.read()
             }
@@ -297,96 +172,201 @@ internal class TvMarkerHost(
         if (!valid()) return
         val snapshot =
             try {
-                load()
+                ensureDocumentLoaded()
             } catch (_: IOException) {
-                AppDialog.Builder(a)
-                    .setTitle("标记记录无法读取")
-                    .setMessage("原文件保留，未用空数据覆盖。可仅在本次播放使用旧的剩余秒数记录。")
-                    .setPositiveButton("本次使用旧模式") { _, _ ->
-                        if (valid()) {
-                            legacyFallback = true
-                            controls.refreshMarkerPlaybackMode()
-                        }
-                    }
-                    .setNegativeButton("关闭", null)
-                    .show()
+                showReadFailureDialog()
                 return
             }
         val repo = repository ?: return
         val field = snapshot.field(repo.identity, intro)
-        val duration = if (a.player == null) 0L else a.player!!.getDuration().toLong()
-        val mode =
-            when (field.mode) {
-                VideoMarkerStore.NODE -> "绝对节点 ${field.position} 毫秒"
-                VideoMarkerStore.DISABLED -> "已禁用，不使用旧值"
-                else ->
-                    "旧来源记录，待确认 · " +
-                        (if (intro) {
-                            "片头 ${PlaybackControls.getVideoIntro(a, controls.site, controls.video)}"
-                        } else {
-                            "结束前 ${PlaybackControls.getVideoOutro(a, controls.site, controls.video)}"
-                        }) +
-                        " 秒"
-            }
-        val choices = ArrayList<String>()
-        choices.add("旧${if (intro) "片头持续秒数" else "片尾剩余秒数"}微调…")
-        choices.add("禁用此字段（旧记录不回流）")
-        choices.add("恢复使用旧字段（旧数据不改）")
-        val confirmDuration =
-            field.mode == VideoMarkerStore.NODE &&
+        val duration = a.player?.getDuration()?.toLong() ?: 0L
+        val modeSummary = describeFieldMode(intro, field)
+
+        val options = ArrayList<String>(4).apply {
+            add("旧${if (intro) "片头持续秒数" else "片尾剩余秒数"}微调…")
+            add("禁用此字段（旧记录不回流）")
+            add("恢复使用旧字段（旧数据不改）")
+            if (field.mode == VideoMarkerStore.NODE &&
                 duration > field.position &&
                 field.automaticPosition(duration) == 0L
-        if (confirmDuration) choices.add("确认此节点适用于当前时长")
+            ) {
+                add("确认此节点适用于当前时长")
+            }
+        }
+
+        val scopeSuffix = if (repo.persistent) " · 仅存本机" else " · 当前会话"
         AppDialog.Builder(a)
-            .setTitle(
-                "${if (intro) "片头" else "片尾"} · $mode${if (repo.persistent) " · 仅存本机" else " · 当前会话"}",
-            )
-            .setItems(choices.toTypedArray()) { _, w ->
+            .setTitle("${if (intro) "片头" else "片尾"} · $modeSummary$scopeSuffix")
+            .setItems(options.toTypedArray()) { _, which ->
                 if (!valid()) return@setItems
-                if (w == 0) {
+                if (which == 0) {
                     a.toast("旧记录仍为秒；如需生效，请选择恢复使用旧字段")
                     PlaybackControls.showSkipAdjuster(
                         a,
                         controls.site,
                         controls.video,
                         intro,
-                        if (a.player == null) 0 else a.player!!.getCurrentPosition(),
-                        if (a.player == null) 0 else a.player!!.getDuration(),
+                        a.player?.getCurrentPosition() ?: 0,
+                        a.player?.getDuration() ?: 0,
                         controls::updateLabels,
                     )
                 } else {
-                    try {
-                        val next =
-                            when (w) {
-                                1 -> VideoMarkerStore.Field(VideoMarkerStore.DISABLED, 0, 0)
-                                2 -> VideoMarkerStore.Field.inherit()
-                                else ->
-                                    VideoMarkerStore.Field(
-                                        VideoMarkerStore.NODE,
-                                        field.position,
-                                        duration,
-                                    )
-                            }
-                        repo.write(snapshot.revision, intro, next)
-                        document = repo.read()
-                        legacyFallback = false
-                        readFailed = false
-                        controls.refreshMarkerPlaybackMode()
-                        controls.updateLabels()
-                    } catch (failure: Exception) {
-                        a.notice("未更改标记：${failure.message}")
-                    }
+                    applyManagedFieldChoice(repo, snapshot.revision, intro, field, duration, which)
                 }
             }
             .setNegativeButton("关闭", null)
             .show()
     }
 
+    @Throws(IOException::class)
+    private fun ensureDocumentLoaded(): VideoMarkerStore.Document {
+        if (!valid()) throw IOException("播放上下文已改变")
+        val repo = repository ?: VideoMarkerRepository.open(a, controls) { valid() }.also {
+            repository = it
+        }
+        return document ?: repo.read().also { document = it }
+    }
+
+    private fun buildPlayerAdapter(player: PlayerEngine): TvMarkerTransaction.Player =
+        object : TvMarkerTransaction.Player {
+            override fun position(): Long = player.getCurrentPosition().toLong()
+            override fun duration(): Long = player.getDuration().toLong()
+            override fun playing(): Boolean = player.isPlaying()
+            override fun pause() {
+                player.pause()
+                a.playing = false
+            }
+            override fun seek(position: Long) {
+                if (position > Int.MAX_VALUE) throw IllegalArgumentException("播放器时间范围不足")
+                controls.recordUserSeek(position.toInt())
+                player.seekTo(position.toInt())
+            }
+            override fun start() {
+                player.start()
+                a.playing = true
+            }
+        }
+
+    private fun buildOverlayListener(
+        repo: VideoMarkerRepository,
+        revision: Long,
+    ): TvMarkerOverlay.Listener =
+        object : TvMarkerOverlay.Listener {
+            override fun preview(position: Long) {
+                try {
+                    transaction?.preview(position)
+                } catch (_: Exception) {
+                    abort()
+                    a.toast("预览位置失败，已保持暂停")
+                }
+            }
+
+            override fun confirm(intro: Boolean, position: Long, duration: Long) {
+                try {
+                    val activeTx = transaction ?: throw IOException("标记会话已关闭")
+                    activeTx.confirm(intro, position) { isIntro, selectedMs, observedMs ->
+                        repo.write(
+                            revision,
+                            isIntro,
+                            VideoMarkerStore.Field(VideoMarkerStore.NODE, selectedMs, observedMs),
+                        )
+                        document = repo.read()
+                        val carryOverSec = computeSeriesCarryOverSeconds(isIntro, selectedMs, observedMs)
+                        if (carryOverSec > 0) {
+                            PlaybackControls.setVideoSkip(a, controls.site, controls.video, isIntro, carryOverSec)
+                        }
+                        controls.refreshMarkerPlaybackMode()
+                        controls.updateLabels()
+                    }
+                    a.toast("已保存${if (intro) "片头" else "片尾"}标记（本剧后续剧集自动延续）")
+                    detachOverlay()
+                } catch (err: Exception) {
+                    if (transaction?.closed == true) {
+                        detachOverlay()
+                        a.toast("标记已保存，播放恢复失败，请手动继续")
+                        return
+                    }
+                    overlay?.failed("保存失败：${err.message}")
+                }
+            }
+
+            override fun cancel() {
+                this@TvMarkerHost.cancel()
+            }
+        }
+
+    private fun detachOverlay() {
+        val currentOverlay = overlay
+        if (currentOverlay != null && currentOverlay.parent is ViewGroup) {
+            (currentOverlay.parent as ViewGroup).removeView(currentOverlay)
+        }
+        overlay = null
+        transaction = null
+        if (a.markerHost === this) a.markerHost = null
+        if (valid() && a.foreground && a.hasWindowFocus() && a.current?.player == true) {
+            a.root?.requestFocus()
+        }
+    }
+
+    private fun showReadFailureDialog() {
+        AppDialog.Builder(a)
+            .setTitle("标记记录无法读取")
+            .setMessage("原文件保留，未用空数据覆盖。可仅在本次播放使用旧的剩余秒数记录。")
+            .setPositiveButton("本次使用旧模式") { _, _ ->
+                if (valid()) {
+                    legacyFallback = true
+                    controls.refreshMarkerPlaybackMode()
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun describeFieldMode(intro: Boolean, field: VideoMarkerStore.Field): String =
+        when (field.mode) {
+            VideoMarkerStore.NODE -> "绝对节点 ${field.position} 毫秒"
+            VideoMarkerStore.DISABLED -> "已禁用，不使用旧值"
+            else -> {
+                val legacyDetail =
+                    if (intro) "片头 ${PlaybackControls.getVideoIntro(a, controls.site, controls.video)}"
+                    else "结束前 ${PlaybackControls.getVideoOutro(a, controls.site, controls.video)}"
+                "旧来源记录，待确认 · $legacyDetail 秒"
+            }
+        }
+
+    private fun applyManagedFieldChoice(
+        repo: VideoMarkerRepository,
+        revision: Long,
+        intro: Boolean,
+        field: VideoMarkerStore.Field,
+        duration: Long,
+        choiceIndex: Int,
+    ) {
+        try {
+            val nextField = when (choiceIndex) {
+                1 -> VideoMarkerStore.Field(VideoMarkerStore.DISABLED, 0L, 0L)
+                2 -> VideoMarkerStore.Field.inherit()
+                else -> VideoMarkerStore.Field(VideoMarkerStore.NODE, field.position, duration)
+            }
+            repo.write(revision, intro, nextField)
+            document = repo.read()
+            legacyFallback = false
+            readFailed = false
+            controls.refreshMarkerPlaybackMode()
+            controls.updateLabels()
+        } catch (err: Exception) {
+            a.notice("未更改标记：${err.message}")
+        }
+    }
+
     companion object {
-        /**
-         * Converts a confirmed TV marker position into series-level intro/outro skip seconds so
-         * subsequent episodes of the same series automatically inherit the user's skip timing.
-         */
+        private val PASSTHROUGH_KEYS = setOf(
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_HOME,
+        )
+
         @JvmStatic
         fun computeSeriesCarryOverSeconds(
             intro: Boolean,
@@ -395,15 +375,15 @@ internal class TvMarkerHost(
         ): Int {
             if (selectedMs <= 0L) return 0
             if (intro) {
-                val sec = maxOf(1L, selectedMs / 1000L)
-                if (sec > VideoSkipStore.MAX_SKIP_SECONDS) return 0
-                return VideoSkipStore.clampSkipSeconds(sec.toInt())
+                val seconds = maxOf(1L, selectedMs / 1000L)
+                return if (seconds > VideoSkipStore.MAX_SKIP_SECONDS) 0
+                else VideoSkipStore.clampSkipSeconds(seconds.toInt())
             }
             if (observedDurationMs > selectedMs) {
-                val remainSec = (observedDurationMs - selectedMs) / 1000L
-                if (remainSec <= 0L) return 1
-                if (remainSec > VideoSkipStore.MAX_SKIP_SECONDS) return 0
-                return VideoSkipStore.clampSkipSeconds(remainSec.toInt())
+                val remaining = (observedDurationMs - selectedMs) / 1000L
+                if (remaining <= 0L) return 1
+                return if (remaining > VideoSkipStore.MAX_SKIP_SECONDS) 0
+                else VideoSkipStore.clampSkipSeconds(remaining.toInt())
             }
             return 0
         }

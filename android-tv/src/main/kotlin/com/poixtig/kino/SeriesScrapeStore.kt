@@ -1,26 +1,29 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
-import com.poixtig.kino.scrape.KinoSeriesScrapeStoreCodecSupport
 
 import android.content.Context
+import com.poixtig.kino.core.KinoJsonCodec
+import com.poixtig.kino.data.KinoSeriesScrapeRepository
+import com.poixtig.kino.scrape.KinoSeriesScrapeStoreCodecSupport
+import org.json.JSONException
+import org.json.JSONObject
 import java.util.LinkedHashMap
 import kotlin.math.max
 import kotlin.math.min
-import org.json.JSONException
-import org.json.JSONObject
 
 /**
- * Persistent per-series scraping overrides (stored in its own `series_scrape_overrides`
- * SharedPreferences file so [Prefs.KEYS] stays untouched). Applies across ALL sources:
- * subscription CMS/plugins, cloud drives, AList, Emby, and local USB hard drives.
+ * Persistent per-series metadata, artwork, episode-numbering, and danmu override store.
+ *
+ * Persists via [KinoSeriesScrapeRepository] with SharedPreferences fallback, bounded to
+ * [MAX_ENTRIES] LRU records and synchronized with [ImmersivePoster] artwork caches.
  */
-public object SeriesScrapeStore {
-    private const val PREF_FILE: String = "series_scrape_overrides"
-    private const val PREF_KEY: String = "records_v1"
-    private const val MAX_ENTRIES: Int = 300
+object SeriesScrapeStore {
+    private const val PREF_FILE = "series_scrape_overrides"
+    private const val PREF_KEY = "records_v1"
+    private const val MAX_ENTRIES = 300
 
-    public class OverrideRecord {
+    class OverrideRecord {
         @JvmField var key: String = ""
         @JvmField var matchedTitle: String = ""
         @JvmField var metadataSource: String = ""
@@ -28,10 +31,8 @@ public object SeriesScrapeStore {
         @JvmField var posterUrl: String = ""
         @JvmField var backdropUrl: String = ""
         @JvmField var logoUrl: String = ""
-        // 0.7.6 checked the language, but did not check the public regional gallery.
         internal var previousScreenedLogoUrl: String = ""
         internal var loadedBinding: OverrideRecord? = null
-        // Pre-0.7.6 bindings stored automatic picks without a language check.
         internal var legacyLogoUrl: String = ""
         internal var logoOwnerKey: String = ""
         @JvmField var synopsis: String = ""
@@ -69,173 +70,153 @@ public object SeriesScrapeStore {
                 officialEpisodeTitles.isEmpty() &&
                 danmuEpisodeIdOverrides.isEmpty()
 
-        fun copy(): OverrideRecord {
-            val c = OverrideRecord()
-            c.key = key
-            c.matchedTitle = matchedTitle
-            c.metadataSource = metadataSource
-            c.subjectId = subjectId
-            c.posterUrl = posterUrl
-            c.backdropUrl = backdropUrl
-            c.logoUrl = logoUrl
-            c.previousScreenedLogoUrl = previousScreenedLogoUrl
-            c.loadedBinding = loadedBinding
-            c.legacyLogoUrl = legacyLogoUrl
-            c.logoOwnerKey = logoOwnerKey
-            c.synopsis = synopsis
-            c.year = year
-            c.doubanScore = doubanScore
-            c.totalEpisodes = totalEpisodes
-            c.episodeOffset = episodeOffset
-            c.sortByScrapedEpisode = sortByScrapedEpisode
-            c.sortPreferenceExplicit = sortPreferenceExplicit
-            c.hideSpecials = hideSpecials
-            c.preferRawEpisodeNames = preferRawEpisodeNames
-            c.danmuTitleOverride = danmuTitleOverride
-            c.danmuAnimeId = danmuAnimeId
-            c.danmuOrigin = danmuOrigin
-            c.updatedAt = updatedAt
-            c.episodeNumberOverrides.putAll(episodeNumberOverrides)
-            c.officialEpisodeTitles.putAll(officialEpisodeTitles)
-            c.danmuEpisodeIdOverrides.putAll(danmuEpisodeIdOverrides)
-            return c
-        }
+        fun copy(): OverrideRecord =
+            OverrideRecord().also { dst ->
+                dst.key = key
+                dst.matchedTitle = matchedTitle
+                dst.metadataSource = metadataSource
+                dst.subjectId = subjectId
+                dst.posterUrl = posterUrl
+                dst.backdropUrl = backdropUrl
+                dst.logoUrl = logoUrl
+                dst.previousScreenedLogoUrl = previousScreenedLogoUrl
+                dst.loadedBinding = loadedBinding
+                dst.legacyLogoUrl = legacyLogoUrl
+                dst.logoOwnerKey = logoOwnerKey
+                dst.synopsis = synopsis
+                dst.year = year
+                dst.doubanScore = doubanScore
+                dst.totalEpisodes = totalEpisodes
+                dst.episodeOffset = episodeOffset
+                dst.sortByScrapedEpisode = sortByScrapedEpisode
+                dst.sortPreferenceExplicit = sortPreferenceExplicit
+                dst.hideSpecials = hideSpecials
+                dst.preferRawEpisodeNames = preferRawEpisodeNames
+                dst.danmuTitleOverride = danmuTitleOverride
+                dst.danmuAnimeId = danmuAnimeId
+                dst.danmuOrigin = danmuOrigin
+                dst.updatedAt = updatedAt
+                dst.episodeNumberOverrides.putAll(episodeNumberOverrides)
+                dst.officialEpisodeTitles.putAll(officialEpisodeTitles)
+                dst.danmuEpisodeIdOverrides.putAll(danmuEpisodeIdOverrides)
+            }
 
         @Throws(JSONException::class)
-        fun toJson(): JSONObject {
-            val obj = JSONObject()
-            obj.put("key", key)
-            if (matchedTitle.isNotEmpty()) obj.put("matchedTitle", matchedTitle)
-            if (metadataSource.isNotEmpty()) obj.put("metadataSource", metadataSource)
-            if (subjectId.isNotEmpty()) obj.put("subjectId", subjectId)
-            if (posterUrl.isNotEmpty()) obj.put("posterUrl", posterUrl)
-            if (backdropUrl.isNotEmpty()) obj.put("backdropUrl", backdropUrl)
-            if (logoUrl.isNotEmpty()) obj.put("catalogTitleLogoUrl", logoUrl)
-            if (previousScreenedLogoUrl.isNotEmpty()) {
-                obj.put("screenedTitleLogoUrl", previousScreenedLogoUrl)
-            }
-            if (legacyLogoUrl.isNotEmpty()) obj.put("logoUrl", legacyLogoUrl)
-            if (logoOwnerKey.isNotEmpty()) obj.put("logoOwnerKey", logoOwnerKey)
-            if (synopsis.isNotEmpty()) obj.put("synopsis", synopsis)
-            if (year.isNotEmpty()) obj.put("year", year)
-            if (doubanScore > 0) obj.put("doubanScore", doubanScore)
-            if (totalEpisodes > 0) obj.put("totalEpisodes", totalEpisodes)
-            if (episodeOffset != 0) obj.put("episodeOffset", episodeOffset)
-            if (sortPreferenceExplicit) {
-                obj.put("sortByScrapedEpisode", sortByScrapedEpisode)
-                obj.put("sortPreferenceExplicit", true)
-            }
-            if (hideSpecials) obj.put("hideSpecials", true)
-            if (preferRawEpisodeNames) obj.put("preferRawEpisodeNames", true)
-            if (danmuTitleOverride.isNotEmpty()) obj.put("danmuTitleOverride", danmuTitleOverride)
-            if (danmuAnimeId.isNotEmpty()) obj.put("danmuAnimeId", danmuAnimeId)
-            if (danmuOrigin.isNotEmpty()) obj.put("danmuOrigin", danmuOrigin)
-            obj.put("updatedAt", updatedAt)
-            if (episodeNumberOverrides.isNotEmpty()) {
-                val map = JSONObject()
-                for ((k, v) in episodeNumberOverrides) {
-                    map.put(k.toString(), v)
+        fun toJson(): JSONObject =
+            JSONObject().apply {
+                put("key", key)
+                if (matchedTitle.isNotEmpty()) put("matchedTitle", matchedTitle)
+                if (metadataSource.isNotEmpty()) put("metadataSource", metadataSource)
+                if (subjectId.isNotEmpty()) put("subjectId", subjectId)
+                if (posterUrl.isNotEmpty()) put("posterUrl", posterUrl)
+                if (backdropUrl.isNotEmpty()) put("backdropUrl", backdropUrl)
+                if (logoUrl.isNotEmpty()) put("catalogTitleLogoUrl", logoUrl)
+                if (previousScreenedLogoUrl.isNotEmpty()) {
+                    put("screenedTitleLogoUrl", previousScreenedLogoUrl)
                 }
-                obj.put("episodeNumberOverrides", map)
-            }
-            if (officialEpisodeTitles.isNotEmpty()) {
-                val map = JSONObject()
-                for ((k, v) in officialEpisodeTitles) {
-                    map.put(k.toString(), v)
+                if (legacyLogoUrl.isNotEmpty()) put("logoUrl", legacyLogoUrl)
+                if (logoOwnerKey.isNotEmpty()) put("logoOwnerKey", logoOwnerKey)
+                if (synopsis.isNotEmpty()) put("synopsis", synopsis)
+                if (year.isNotEmpty()) put("year", year)
+                if (doubanScore > 0.0) put("doubanScore", doubanScore)
+                if (totalEpisodes > 0) put("totalEpisodes", totalEpisodes)
+                if (episodeOffset != 0) put("episodeOffset", episodeOffset)
+                if (sortPreferenceExplicit) {
+                    put("sortByScrapedEpisode", sortByScrapedEpisode)
+                    put("sortPreferenceExplicit", true)
                 }
-                obj.put("officialEpisodeTitles", map)
-            }
-            if (danmuEpisodeIdOverrides.isNotEmpty()) {
-                val map = JSONObject()
-                for ((k, v) in danmuEpisodeIdOverrides) {
-                    map.put(k.toString(), v)
+                if (hideSpecials) put("hideSpecials", true)
+                if (preferRawEpisodeNames) put("preferRawEpisodeNames", true)
+                if (danmuTitleOverride.isNotEmpty()) put("danmuTitleOverride", danmuTitleOverride)
+                if (danmuAnimeId.isNotEmpty()) put("danmuAnimeId", danmuAnimeId)
+                if (danmuOrigin.isNotEmpty()) put("danmuOrigin", danmuOrigin)
+                put("updatedAt", updatedAt)
+                if (episodeNumberOverrides.isNotEmpty()) {
+                    put("episodeNumberOverrides", JSONObject().apply {
+                        for ((k, v) in episodeNumberOverrides) put(k.toString(), v)
+                    })
                 }
-                obj.put("danmuEpisodeIdOverrides", map)
+                if (officialEpisodeTitles.isNotEmpty()) {
+                    put("officialEpisodeTitles", JSONObject().apply {
+                        for ((k, v) in officialEpisodeTitles) put(k.toString(), v)
+                    })
+                }
+                if (danmuEpisodeIdOverrides.isNotEmpty()) {
+                    put("danmuEpisodeIdOverrides", JSONObject().apply {
+                        for ((k, v) in danmuEpisodeIdOverrides) put(k.toString(), v)
+                    })
+                }
             }
-            return obj
-        }
 
         companion object {
             @JvmStatic
             fun fromJson(key: String?, obj: JSONObject?): OverrideRecord? {
                 if (obj == null) return null
-                val r = OverrideRecord()
-                r.key = safeStr(obj, "key", key ?: "")
-                r.matchedTitle = safeStr(obj, "matchedTitle", "")
-                r.metadataSource = safeStr(obj, "metadataSource", "")
-                r.subjectId = safeStr(obj, "subjectId", "")
-                r.posterUrl = safeStr(obj, "posterUrl", "")
-                r.backdropUrl = safeStr(obj, "backdropUrl", "")
-                r.logoUrl = safeStr(obj, "catalogTitleLogoUrl", "")
-                r.previousScreenedLogoUrl =
-                    if (r.logoUrl.isEmpty()) safeStr(obj, "screenedTitleLogoUrl", "") else ""
-                r.legacyLogoUrl = safeStr(obj, "logoUrl", "")
-                r.logoOwnerKey = safeStr(obj, "logoOwnerKey", "")
-                r.synopsis = safeStr(obj, "synopsis", "")
-                r.year = safeStr(obj, "year", "")
-                r.doubanScore = obj.optDouble("doubanScore", 0.0)
-                if (r.doubanScore.isNaN()) r.doubanScore = 0.0
-                r.totalEpisodes = max(0, obj.optInt("totalEpisodes", 0))
-                r.episodeOffset = max(-500, min(500, obj.optInt("episodeOffset", 0)))
-                r.sortPreferenceExplicit = obj.optBoolean("sortPreferenceExplicit", false)
-                r.sortByScrapedEpisode = obj.optBoolean("sortByScrapedEpisode", false)
-                r.hideSpecials = obj.optBoolean("hideSpecials", false)
-                r.preferRawEpisodeNames = obj.optBoolean("preferRawEpisodeNames", false)
-                r.danmuTitleOverride = safeStr(obj, "danmuTitleOverride", "")
-                r.danmuAnimeId = safeStr(obj, "danmuAnimeId", "")
-                r.danmuOrigin = safeStr(obj, "danmuOrigin", "")
-                r.updatedAt = obj.optLong("updatedAt", 0L)
+                val rec = OverrideRecord().apply {
+                    this.key = optStr(obj, "key", key ?: "")
+                    matchedTitle = optStr(obj, "matchedTitle", "")
+                    metadataSource = optStr(obj, "metadataSource", "")
+                    subjectId = optStr(obj, "subjectId", "")
+                    posterUrl = optStr(obj, "posterUrl", "")
+                    backdropUrl = optStr(obj, "backdropUrl", "")
+                    logoUrl = optStr(obj, "catalogTitleLogoUrl", "")
+                    previousScreenedLogoUrl =
+                        if (logoUrl.isEmpty()) optStr(obj, "screenedTitleLogoUrl", "") else ""
+                    legacyLogoUrl = optStr(obj, "logoUrl", "")
+                    logoOwnerKey = optStr(obj, "logoOwnerKey", "")
+                    synopsis = optStr(obj, "synopsis", "")
+                    year = optStr(obj, "year", "")
+                    doubanScore = obj.optDouble("doubanScore", 0.0).takeUnless { it.isNaN() } ?: 0.0
+                    totalEpisodes = max(0, obj.optInt("totalEpisodes", 0))
+                    episodeOffset = max(-500, min(500, obj.optInt("episodeOffset", 0)))
+                    sortPreferenceExplicit = obj.optBoolean("sortPreferenceExplicit", false)
+                    sortByScrapedEpisode = obj.optBoolean("sortByScrapedEpisode", false)
+                    hideSpecials = obj.optBoolean("hideSpecials", false)
+                    preferRawEpisodeNames = obj.optBoolean("preferRawEpisodeNames", false)
+                    danmuTitleOverride = optStr(obj, "danmuTitleOverride", "")
+                    danmuAnimeId = optStr(obj, "danmuAnimeId", "")
+                    danmuOrigin = optStr(obj, "danmuOrigin", "")
+                    updatedAt = obj.optLong("updatedAt", 0L)
+                }
 
-                val epOv = obj.optJSONObject("episodeNumberOverrides")
-                if (epOv != null) {
-                    val it = epOv.keys()
-                    while (it.hasNext()) {
-                        val k = it.next()
-                        try {
-                            val idx = k.toInt()
-                            val v = epOv.optInt(k, -1)
-                            if (idx >= 0 && v > 0) r.episodeNumberOverrides[idx] = v
-                        } catch (_: NumberFormatException) {
+                obj.optJSONObject("episodeNumberOverrides")?.let { mapObj ->
+                    val keys = mapObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val idx = k.toIntOrNull() ?: continue
+                        val mapped = mapObj.optInt(k, -1)
+                        if (idx >= 0 && mapped > 0) rec.episodeNumberOverrides[idx] = mapped
+                    }
+                }
+                obj.optJSONObject("officialEpisodeTitles")?.let { mapObj ->
+                    val keys = mapObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val epNum = k.toIntOrNull() ?: continue
+                        val epTitle = optStr(mapObj, k, "")
+                        if (epNum > 0 && epTitle.isNotEmpty()) {
+                            rec.officialEpisodeTitles[epNum] = epTitle
                         }
                     }
                 }
-                val titles = obj.optJSONObject("officialEpisodeTitles")
-                if (titles != null) {
-                    val it = titles.keys()
-                    while (it.hasNext()) {
-                        val k = it.next()
-                        try {
-                            val epNum = k.toInt()
-                            val title = safeStr(titles, k, "")
-                            if (epNum > 0 && title.isNotEmpty()) {
-                                r.officialEpisodeTitles[epNum] = title
-                            }
-                        } catch (_: NumberFormatException) {
+                obj.optJSONObject("danmuEpisodeIdOverrides")?.let { mapObj ->
+                    val keys = mapObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val epIdx = k.toIntOrNull() ?: continue
+                        val episodeId = optStr(mapObj, k, "")
+                        if (epIdx >= 0 && episodeId.isNotEmpty()) {
+                            rec.danmuEpisodeIdOverrides[epIdx] = episodeId
                         }
                     }
                 }
-                val epDanmu = obj.optJSONObject("danmuEpisodeIdOverrides")
-                if (epDanmu != null) {
-                    val it = epDanmu.keys()
-                    while (it.hasNext()) {
-                        val k = it.next()
-                        try {
-                            val epIdx = k.toInt()
-                            val bound = safeStr(epDanmu, k, "")
-                            if (epIdx >= 0 && bound.isNotEmpty()) {
-                                r.danmuEpisodeIdOverrides[epIdx] = bound
-                            }
-                        } catch (_: NumberFormatException) {
-                        }
-                    }
-                }
-                return r
+                return rec
             }
         }
     }
 
-    private val LOCK = Any()
-    private var cache: LinkedHashMap<String, OverrideRecord>? = null
+    private val lock = Any()
+    private var memoryCache: LinkedHashMap<String, OverrideRecord>? = null
 
     @JvmStatic
     fun primaryKey(siteKey: String?, videoId: String?): String =
@@ -249,7 +230,7 @@ public object SeriesScrapeStore {
         context: Context?,
         siteKey: String?,
         videoId: String?,
-        title: String?
+        title: String?,
     ): OverrideRecord? = load(context, siteKey, videoId, title, "")
 
     @JvmStatic
@@ -258,60 +239,60 @@ public object SeriesScrapeStore {
         siteKey: String?,
         videoId: String?,
         title: String?,
-        year: String?
+        year: String?,
     ): OverrideRecord? {
         if (context == null) return null
-        synchronized(LOCK) {
-            val map = ensureLoadedLocked(context)
+        synchronized(lock) {
+            val store = loadStoreLocked(context)
             val pk = primaryKey(siteKey, videoId)
-            var found = if (pk.isEmpty()) null else map[pk]
-            if (found != null) {
-                val copy = found.copy()
-                copy.loadedBinding = found
-                return copy
+            if (pk.isNotEmpty()) {
+                store[pk]?.let { direct ->
+                    return direct.copy().also { it.loadedBinding = direct }
+                }
             }
+
             val cleanSite = siteKey?.trim() ?: ""
             val cleanVid = videoId?.trim() ?: ""
             if (cleanSite.isEmpty() && cleanVid.isNotEmpty()) {
                 val suffix = "::$cleanVid"
-                var byId: OverrideRecord? = null
+                var matched: OverrideRecord? = null
                 var ambiguous = false
-                for ((k, v) in map) {
-                    if (k.startsWith("item:") && k.endsWith(suffix)) {
-                        if (byId != null) ambiguous = true
-                        byId = v
+                for ((entryKey, entryVal) in store) {
+                    if (entryKey.startsWith("item:") && entryKey.endsWith(suffix)) {
+                        if (matched != null) ambiguous = true
+                        matched = entryVal
                     }
                 }
-                if (byId != null) {
-                    val copy = byId.copy()
-                    copy.legacyLogoUrl = ""
-                    copy.previousScreenedLogoUrl = ""
-                    if (ambiguous) copy.logoUrl = ""
-                    return copy
+                if (matched != null) {
+                    return matched.copy().apply {
+                        legacyLogoUrl = ""
+                        previousScreenedLogoUrl = ""
+                        if (ambiguous) logoUrl = ""
+                    }
                 }
             }
+
             val tk = titleKey(title)
-            found = if (tk.isEmpty()) null else map[tk]
-            if (found == null) return null
-            // Guard against cross-season pollution (e.g. switching from S01 to S02 in Seasons picker)
-            val reqSeason = TvSeriesScraper.parseScrapeQuery(title).seasonNumber
-            val foundSeason = TvSeriesScraper.parseScrapeQuery(found.matchedTitle).seasonNumber
-            if (reqSeason != foundSeason && (reqSeason >= 2 || foundSeason >= 2)) {
+            val byTitle = if (tk.isEmpty()) null else store[tk]
+            if (byTitle == null) return null
+
+            val requestedSeason = TvSeriesScraper.parseScrapeQuery(title).seasonNumber
+            val storedSeason = TvSeriesScraper.parseScrapeQuery(byTitle.matchedTitle).seasonNumber
+            if (requestedSeason != storedSeason && (requestedSeason >= 2 || storedSeason >= 2)) {
                 return null
             }
-            val reqYearGuard = DoubanScoreRepository.extractYear(year)
-            val foundYearGuard = DoubanScoreRepository.extractYear(found.year)
-            if (reqYearGuard.isNotEmpty() &&
-                foundYearGuard.isNotEmpty() &&
-                reqYearGuard != foundYearGuard
-            ) {
-                return null
-            }
-            val copy = found.copy()
-            copy.legacyLogoUrl = ""
-            copy.previousScreenedLogoUrl = ""
-            val owner = map[copy.logoOwnerKey]
+
             val requestedYear = DoubanScoreRepository.extractYear(year)
+            val storedYear = DoubanScoreRepository.extractYear(byTitle.year)
+            if (requestedYear.isNotEmpty() && storedYear.isNotEmpty() && requestedYear != storedYear) {
+                return null
+            }
+
+            val copy = byTitle.copy().apply {
+                legacyLogoUrl = ""
+                previousScreenedLogoUrl = ""
+            }
+            val owner = store[copy.logoOwnerKey]
             if (owner == null ||
                 requestedYear.isEmpty() ||
                 requestedYear != DoubanScoreRepository.extractYear(owner.year) ||
@@ -329,48 +310,22 @@ public object SeriesScrapeStore {
         siteKey: String?,
         videoId: String?,
         title: String?,
-        year: String?
+        year: String?,
     ): String {
         val pk = primaryKey(siteKey, videoId)
         if (context == null || pk.isEmpty()) return ""
-        synchronized(LOCK) {
-            val map = ensureLoadedLocked(context)
-            val record = map[pk]
-            if (record == null ||
-                record.previousScreenedLogoUrl.isEmpty() ||
-                !matchesLogoBindingLocked(map, record, title, year)
+        synchronized(lock) {
+            val store = loadStoreLocked(context)
+            val rec = store[pk] ?: return ""
+            if (rec.previousScreenedLogoUrl.isEmpty() ||
+                !isLogoBindingCompatibleLocked(store, rec, title, year)
             ) {
                 return ""
             }
-            return record.previousScreenedLogoUrl
+            return rec.previousScreenedLogoUrl
         }
     }
 
-    private fun matchesLogoBindingLocked(
-        map: LinkedHashMap<String, OverrideRecord>,
-        record: OverrideRecord,
-        title: String?,
-        year: String?
-    ): Boolean {
-        val requested = titleKey(title)
-        val requestedYear = DoubanScoreRepository.extractYear(year)
-        val boundYear = DoubanScoreRepository.extractYear(record.year)
-        if (requested.isEmpty() ||
-            (requestedYear.isNotEmpty() && boundYear.isNotEmpty() && requestedYear != boundYear)
-        ) {
-            return false
-        }
-        if (requested == titleKey(record.matchedTitle)) return true
-        // 0.7.6 wrote a separate raw-title index for aliases and artwork-only bindings.
-        val alias = map[requested]
-        return alias != null &&
-            record.previousScreenedLogoUrl.isNotEmpty() &&
-            record.previousScreenedLogoUrl == alias.previousScreenedLogoUrl &&
-            (alias.matchedTitle.isEmpty() || record.matchedTitle == alias.matchedTitle)
-    }
-
-    // Only the resolver supplies screenedUrl after selecting an image for the work. An
-    // unlabelled pre-0.7.6 URL can graduate only if it is the exact independently selected URL.
     @JvmStatic
     fun confirmResolvedLogo(
         context: Context?,
@@ -378,25 +333,25 @@ public object SeriesScrapeStore {
         videoId: String?,
         title: String?,
         year: String?,
-        screenedUrl: String?
+        screenedUrl: String?,
     ) {
         val pk = primaryKey(siteKey, videoId)
         if (context == null || pk.isEmpty() || screenedUrl.isNullOrEmpty()) return
-        synchronized(LOCK) {
-            val map = ensureLoadedLocked(context)
-            val record = map[pk]
-            if (record == null || record.logoUrl.isNotEmpty()) return
-            val legacyMatch = screenedUrl == record.legacyLogoUrl
-            val previousMatch =
-                record.previousScreenedLogoUrl.isNotEmpty() &&
-                    matchesLogoBindingLocked(map, record, title, year)
-            if (!legacyMatch && !previousMatch) return
-            record.logoUrl = screenedUrl
-            record.legacyLogoUrl = ""
-            record.previousScreenedLogoUrl = ""
-            syncTitleArtworkLocked(map, titleKey(title), record)
-            syncTitleArtworkLocked(map, titleKey(record.matchedTitle), record)
-            persistLocked(context, map)
+        synchronized(lock) {
+            val store = loadStoreLocked(context)
+            val rec = store[pk] ?: return
+            if (rec.logoUrl.isNotEmpty()) return
+            val matchesLegacy = screenedUrl == rec.legacyLogoUrl
+            val matchesPrevious =
+                rec.previousScreenedLogoUrl.isNotEmpty() &&
+                    isLogoBindingCompatibleLocked(store, rec, title, year)
+            if (!matchesLegacy && !matchesPrevious) return
+            rec.logoUrl = screenedUrl
+            rec.legacyLogoUrl = ""
+            rec.previousScreenedLogoUrl = ""
+            propagateTitleArtworkLocked(store, titleKey(title), rec)
+            propagateTitleArtworkLocked(store, titleKey(rec.matchedTitle), rec)
+            persistStoreLocked(context, store)
         }
     }
 
@@ -406,52 +361,54 @@ public object SeriesScrapeStore {
         siteKey: String?,
         videoId: String?,
         title: String?,
-        record: OverrideRecord?
+        record: OverrideRecord?,
     ) {
         if (context == null || record == null) return
-        var pk = primaryKey(siteKey, videoId)
         val tk = titleKey(title)
-        if (pk.isEmpty()) pk = tk
+        val pk = primaryKey(siteKey, videoId).ifEmpty { tk }
         if (pk.isEmpty()) return
+
         var backdropChanged = false
         var prevMatchedTitle = ""
         var prevYear = ""
-        synchronized(LOCK) {
-            val map = ensureLoadedLocked(context)
-            val prev = map[pk]
-            val binding = record.loadedBinding
-            if (binding != null && pk == binding.key && !sameWork(prev, binding)) return
+
+        synchronized(lock) {
+            val store = loadStoreLocked(context)
+            val prev = store[pk]
+            val bound = record.loadedBinding
+            if (bound != null && pk == bound.key && !matchesSameWork(prev, bound)) return
             if (prev != null) {
                 prevMatchedTitle = prev.matchedTitle
                 prevYear = prev.year
             }
+
             if (record.isEmpty()) {
                 backdropChanged = prev != null && prev.backdropUrl.isNotEmpty()
-                map.remove(pk)
-                if (tk.isNotEmpty() && tk != pk) map.remove(tk)
-                val prevMtk = titleKey(prevMatchedTitle)
-                if (prevMtk.isNotEmpty() && prevMtk != pk) map.remove(prevMtk)
+                store.remove(pk)
+                if (tk.isNotEmpty() && tk != pk) store.remove(tk)
+                val prevMatchedKey = titleKey(prevMatchedTitle)
+                if (prevMatchedKey.isNotEmpty() && prevMatchedKey != pk) {
+                    store.remove(prevMatchedKey)
+                }
             } else {
-                val copy = record.copy()
-                copy.loadedBinding = null
-                val sameBinding = pk == record.key && sameWork(prev, copy)
-                if (!sameBinding &&
+                val copy = record.copy().apply { loadedBinding = null }
+                val sameWork = pk == record.key && matchesSameWork(prev, copy)
+                if (!sameWork &&
                     prev != null &&
                     copy.logoUrl == prev.logoUrl &&
                     pk == record.key
                 ) {
                     copy.logoUrl = ""
                 }
-                if (sameBinding &&
+                if (sameWork &&
                     prev != null &&
                     prev.logoUrl.isNotEmpty() &&
-                    (copy.previousScreenedLogoUrl.isNotEmpty() ||
-                        copy.legacyLogoUrl == prev.logoUrl) &&
+                    (copy.previousScreenedLogoUrl.isNotEmpty() || copy.legacyLogoUrl == prev.logoUrl) &&
                     copy.logoUrl.isEmpty()
                 ) {
                     copy.logoUrl = prev.logoUrl
                 }
-                if (!sameBinding || copy.logoUrl.isNotEmpty()) {
+                if (!sameWork || copy.logoUrl.isNotEmpty()) {
                     copy.legacyLogoUrl = ""
                     copy.previousScreenedLogoUrl = ""
                 }
@@ -460,36 +417,30 @@ public object SeriesScrapeStore {
                 backdropChanged =
                     if (prev == null) copy.backdropUrl.isNotEmpty()
                     else prev.backdropUrl != copy.backdropUrl
-                putLocked(map, pk, copy)
+                upsertLruLocked(store, pk, copy)
+
                 if (!pk.startsWith("title:")) {
                     if (copy.backdropUrl.isNotEmpty() || copy.logoUrl.isNotEmpty()) {
-                        syncTitleArtworkLocked(map, tk, copy)
-                        syncTitleArtworkLocked(map, titleKey(copy.matchedTitle), copy)
+                        propagateTitleArtworkLocked(store, tk, copy)
+                        propagateTitleArtworkLocked(store, titleKey(copy.matchedTitle), copy)
                     } else if (prev != null &&
                         (prev.backdropUrl.isNotEmpty() || prev.logoUrl.isNotEmpty())
                     ) {
-                        clearTitleArtworkLocked(map, tk)
-                        clearTitleArtworkLocked(map, titleKey(prevMatchedTitle))
+                        clearTitleArtworkLocked(store, tk)
+                        clearTitleArtworkLocked(store, titleKey(prevMatchedTitle))
                     }
                 }
             }
-            persistLocked(context, map)
+            persistStoreLocked(context, store)
         }
+
         ImmersivePoster.clearBundleCache()
         if (backdropChanged) {
-            val effectiveYear = record.year.ifEmpty { prevYear }
-            val effectiveMatched = record.matchedTitle.ifEmpty { prevMatchedTitle }
-            ImmersivePoster.evictWideArtworkCache(context, title, effectiveYear, effectiveMatched)
+            val yearArg = record.year.ifEmpty { prevYear }
+            val matchedArg = record.matchedTitle.ifEmpty { prevMatchedTitle }
+            ImmersivePoster.evictWideArtworkCache(context, title, yearArg, matchedArg)
         }
     }
-
-    private fun sameWork(left: OverrideRecord?, right: OverrideRecord?): Boolean =
-        left != null &&
-            right != null &&
-            left.subjectId == right.subjectId &&
-            left.metadataSource == right.metadataSource &&
-            left.matchedTitle == right.matchedTitle &&
-            left.year == right.year
 
     @JvmStatic
     fun saveArtworkOverride(
@@ -498,152 +449,93 @@ public object SeriesScrapeStore {
         videoId: String?,
         title: String?,
         backdropUrl: String?,
-        logoUrl: String?
+        logoUrl: String?,
     ) {
         if (context == null) return
-        val cleanBackdrop = backdropUrl?.trim() ?: ""
-        val cleanLogo = logoUrl?.trim() ?: ""
-        if (cleanBackdrop.isEmpty() && cleanLogo.isEmpty()) return
-        val existing = load(context, siteKey, videoId, title)
-        val rec = existing ?: OverrideRecord()
-        var changed = false
-        if (cleanBackdrop.isNotEmpty() && cleanBackdrop != rec.backdropUrl) {
-            rec.backdropUrl = cleanBackdrop
-            changed = true
+        val backdrop = backdropUrl?.trim() ?: ""
+        val logo = logoUrl?.trim() ?: ""
+        if (backdrop.isEmpty() && logo.isEmpty()) return
+
+        val record = load(context, siteKey, videoId, title) ?: OverrideRecord()
+        var modified = false
+        if (backdrop.isNotEmpty() && backdrop != record.backdropUrl) {
+            record.backdropUrl = backdrop
+            modified = true
         }
-        if (cleanLogo.isNotEmpty() && cleanLogo != rec.logoUrl) {
-            rec.logoUrl = cleanLogo
-            changed = true
+        if (logo.isNotEmpty() && logo != record.logoUrl) {
+            record.logoUrl = logo
+            modified = true
         }
-        var needsTitleIndex = false
+
+        var needsTitleSync = false
         val pk = primaryKey(siteKey, videoId)
         val tk = titleKey(title)
         if (pk.isNotEmpty() && tk.isNotEmpty()) {
-            synchronized(LOCK) {
-                val map = ensureLoadedLocked(context)
-                val titleEntry = map[tk]
-                if (titleEntry == null ||
-                    (cleanBackdrop.isNotEmpty() && cleanBackdrop != titleEntry.backdropUrl) ||
-                    (cleanLogo.isNotEmpty() && cleanLogo != titleEntry.logoUrl)
+            synchronized(lock) {
+                val titleRec = loadStoreLocked(context)[tk]
+                if (titleRec == null ||
+                    (backdrop.isNotEmpty() && backdrop != titleRec.backdropUrl) ||
+                    (logo.isNotEmpty() && logo != titleRec.logoUrl)
                 ) {
-                    needsTitleIndex = true
+                    needsTitleSync = true
                 }
             }
         }
-        if (changed || needsTitleIndex) {
-            save(context, siteKey, videoId, title, rec)
+        if (modified || needsTitleSync) {
+            save(context, siteKey, videoId, title, record)
         }
     }
 
     @JvmStatic
     fun remove(context: Context?, siteKey: String?, videoId: String?, title: String?) {
         if (context == null) return
-        var changed = false
+        var modified = false
         var prevMatchedTitle = ""
         var prevYear = ""
-        synchronized(LOCK) {
-            val map = ensureLoadedLocked(context)
+
+        synchronized(lock) {
+            val store = loadStoreLocked(context)
             val pk = primaryKey(siteKey, videoId)
             val tk = titleKey(title)
             if (pk.isNotEmpty()) {
-                val prev = map.remove(pk)
-                if (prev != null) {
-                    changed = true
-                    prevMatchedTitle = prev.matchedTitle
-                    prevYear = prev.year
+                store.remove(pk)?.let { removed ->
+                    modified = true
+                    prevMatchedTitle = removed.matchedTitle
+                    prevYear = removed.year
                 }
             }
             if (tk.isNotEmpty()) {
-                val prevTitle = map.remove(tk)
-                if (prevTitle != null) {
-                    changed = true
-                    if (prevMatchedTitle.isEmpty()) prevMatchedTitle = prevTitle.matchedTitle
-                    if (prevYear.isEmpty()) prevYear = prevTitle.year
+                store.remove(tk)?.let { removed ->
+                    modified = true
+                    if (prevMatchedTitle.isEmpty()) prevMatchedTitle = removed.matchedTitle
+                    if (prevYear.isEmpty()) prevYear = removed.year
                 }
             }
-            val mtk = titleKey(prevMatchedTitle)
-            if (mtk.isNotEmpty() && map.remove(mtk) != null) changed = true
+            val matchedKey = titleKey(prevMatchedTitle)
+            if (matchedKey.isNotEmpty() && store.remove(matchedKey) != null) {
+                modified = true
+            }
             val cleanSite = siteKey?.trim() ?: ""
             val cleanVid = videoId?.trim() ?: ""
             if (cleanSite.isEmpty() && cleanVid.isNotEmpty()) {
                 val suffix = "::$cleanVid"
-                val it = map.entries.iterator()
-                while (it.hasNext()) {
-                    val e = it.next()
-                    val k = e.key
-                    if (k.startsWith("item:") && k.endsWith(suffix)) {
-                        val v = e.value
-                        if (prevMatchedTitle.isEmpty()) prevMatchedTitle = v.matchedTitle
-                        if (prevYear.isEmpty()) prevYear = v.year
-                        it.remove()
-                        changed = true
+                val iter = store.entries.iterator()
+                while (iter.hasNext()) {
+                    val entry = iter.next()
+                    if (entry.key.startsWith("item:") && entry.key.endsWith(suffix)) {
+                        if (prevMatchedTitle.isEmpty()) prevMatchedTitle = entry.value.matchedTitle
+                        if (prevYear.isEmpty()) prevYear = entry.value.year
+                        iter.remove()
+                        modified = true
                     }
                 }
             }
-            if (changed) persistLocked(context, map)
+            if (modified) persistStoreLocked(context, store)
         }
-        if (changed) {
+
+        if (modified) {
             ImmersivePoster.clearBundleCache()
             ImmersivePoster.evictWideArtworkCache(context, title, prevYear, prevMatchedTitle)
-        }
-    }
-
-    private fun putLocked(
-        map: LinkedHashMap<String, OverrideRecord>,
-        key: String,
-        copy: OverrideRecord
-    ) {
-        map.remove(key)
-        map[key] = copy
-        while (map.size > MAX_ENTRIES) {
-            val it = map.keys.iterator()
-            if (!it.hasNext()) break
-            it.next()
-            it.remove()
-        }
-    }
-
-    private fun syncTitleArtworkLocked(
-        map: LinkedHashMap<String, OverrideRecord>,
-        tk: String?,
-        src: OverrideRecord?
-    ) {
-        if (tk.isNullOrEmpty() || src == null) return
-        if (src.backdropUrl.isEmpty() && src.logoUrl.isEmpty()) return
-        val existing = map[tk]
-        val titleRec = existing?.copy() ?: OverrideRecord()
-        titleRec.key = tk
-        if (src.backdropUrl.isNotEmpty()) titleRec.backdropUrl = src.backdropUrl
-        if (src.logoUrl.isNotEmpty() || src.key == titleRec.logoOwnerKey) {
-            titleRec.logoUrl = src.logoUrl
-            titleRec.previousScreenedLogoUrl = ""
-            titleRec.logoOwnerKey = if (src.logoUrl.isEmpty()) "" else src.key
-        }
-        if (titleRec.matchedTitle.isEmpty() && src.matchedTitle.isNotEmpty()) {
-            titleRec.matchedTitle = src.matchedTitle
-        }
-        if (titleRec.year.isEmpty() && src.year.isNotEmpty()) {
-            titleRec.year = src.year
-        }
-        titleRec.updatedAt = System.currentTimeMillis()
-        putLocked(map, tk, titleRec)
-    }
-
-    private fun clearTitleArtworkLocked(
-        map: LinkedHashMap<String, OverrideRecord>,
-        tk: String?
-    ) {
-        if (tk.isNullOrEmpty()) return
-        val existing = map[tk] ?: return
-        existing.backdropUrl = ""
-        existing.logoUrl = ""
-        existing.previousScreenedLogoUrl = ""
-        existing.logoOwnerKey = ""
-        existing.legacyLogoUrl = ""
-        if (existing.isEmpty()) {
-            map.remove(tk)
-        } else {
-            putLocked(map, tk, existing)
         }
     }
 
@@ -655,27 +547,119 @@ public object SeriesScrapeStore {
     fun serializeMapJson(map: Map<String, OverrideRecord>?): String =
         KinoSeriesScrapeStoreCodecSupport.serializeMapJson(map)
 
-    private fun ensureLoadedLocked(context: Context): LinkedHashMap<String, OverrideRecord> {
-        cache?.let { return it }
-        val loaded = try {
-            com.poixtig.kino.data.KinoSeriesScrapeRepository.loadAll(context)
-        } catch (_: Throwable) {
-            val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
-            LinkedHashMap(parseMapJson(sp.getString(PREF_KEY, "")))
+    private fun isLogoBindingCompatibleLocked(
+        store: LinkedHashMap<String, OverrideRecord>,
+        record: OverrideRecord,
+        title: String?,
+        year: String?,
+    ): Boolean {
+        val requestedKey = titleKey(title)
+        val reqYear = DoubanScoreRepository.extractYear(year)
+        val recYear = DoubanScoreRepository.extractYear(record.year)
+        if (requestedKey.isEmpty() ||
+            (reqYear.isNotEmpty() && recYear.isNotEmpty() && reqYear != recYear)
+        ) {
+            return false
         }
-        cache = loaded
+        if (requestedKey == titleKey(record.matchedTitle)) return true
+        val alias = store[requestedKey]
+        return alias != null &&
+            record.previousScreenedLogoUrl.isNotEmpty() &&
+            record.previousScreenedLogoUrl == alias.previousScreenedLogoUrl &&
+            (alias.matchedTitle.isEmpty() || record.matchedTitle == alias.matchedTitle)
+    }
+
+    private fun matchesSameWork(a: OverrideRecord?, b: OverrideRecord?): Boolean =
+        a != null &&
+            b != null &&
+            a.subjectId == b.subjectId &&
+            a.metadataSource == b.metadataSource &&
+            a.matchedTitle == b.matchedTitle &&
+            a.year == b.year
+
+    private fun upsertLruLocked(
+        store: LinkedHashMap<String, OverrideRecord>,
+        key: String,
+        record: OverrideRecord,
+    ) {
+        store.remove(key)
+        store[key] = record
+        while (store.size > MAX_ENTRIES) {
+            val iter = store.keys.iterator()
+            if (!iter.hasNext()) break
+            iter.next()
+            iter.remove()
+        }
+    }
+
+    private fun propagateTitleArtworkLocked(
+        store: LinkedHashMap<String, OverrideRecord>,
+        tk: String?,
+        src: OverrideRecord?,
+    ) {
+        if (tk.isNullOrEmpty() || src == null) return
+        if (src.backdropUrl.isEmpty() && src.logoUrl.isEmpty()) return
+        val target = store[tk]?.copy() ?: OverrideRecord()
+        target.key = tk
+        if (src.backdropUrl.isNotEmpty()) target.backdropUrl = src.backdropUrl
+        if (src.logoUrl.isNotEmpty() || src.key == target.logoOwnerKey) {
+            target.logoUrl = src.logoUrl
+            target.previousScreenedLogoUrl = ""
+            target.logoOwnerKey = if (src.logoUrl.isEmpty()) "" else src.key
+        }
+        if (target.matchedTitle.isEmpty() && src.matchedTitle.isNotEmpty()) {
+            target.matchedTitle = src.matchedTitle
+        }
+        if (target.year.isEmpty() && src.year.isNotEmpty()) {
+            target.year = src.year
+        }
+        target.updatedAt = System.currentTimeMillis()
+        upsertLruLocked(store, tk, target)
+    }
+
+    private fun clearTitleArtworkLocked(
+        store: LinkedHashMap<String, OverrideRecord>,
+        tk: String?,
+    ) {
+        if (tk.isNullOrEmpty()) return
+        val existing = store[tk] ?: return
+        existing.backdropUrl = ""
+        existing.logoUrl = ""
+        existing.previousScreenedLogoUrl = ""
+        existing.logoOwnerKey = ""
+        existing.legacyLogoUrl = ""
+        if (existing.isEmpty()) {
+            store.remove(tk)
+        } else {
+            upsertLruLocked(store, tk, existing)
+        }
+    }
+
+    private fun loadStoreLocked(context: Context): LinkedHashMap<String, OverrideRecord> {
+        memoryCache?.let { return it }
+        val loaded =
+            try {
+                KinoSeriesScrapeRepository.loadAll(context)
+            } catch (_: Throwable) {
+                val raw = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+                    .getString(PREF_KEY, "")
+                LinkedHashMap(parseMapJson(raw))
+            }
+        memoryCache = loaded
         return loaded
     }
 
-    private fun persistLocked(context: Context, map: LinkedHashMap<String, OverrideRecord>) {
+    private fun persistStoreLocked(context: Context, store: LinkedHashMap<String, OverrideRecord>) {
         try {
-            com.poixtig.kino.data.KinoSeriesScrapeRepository.persistDiff(context, map)
+            KinoSeriesScrapeRepository.persistDiff(context, store)
         } catch (_: Throwable) {
-            val sp = context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
-            sp.edit().putString(PREF_KEY, serializeMapJson(map)).apply()
+            context.getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREF_KEY, serializeMapJson(store))
+                .apply()
         }
     }
 
-    private fun safeStr(obj: JSONObject, key: String, fallback: String): String =
-        com.poixtig.kino.core.KinoJsonCodec.optSafeString(obj, key, fallback)
+    private fun optStr(obj: JSONObject, key: String, fallback: String): String =
+        KinoJsonCodec.optSafeString(obj, key, fallback)
 }

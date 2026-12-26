@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.InterruptedIOException
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import okhttp3.Cache
 import okhttp3.Call
@@ -68,6 +69,8 @@ object KinoHttpClient {
 
     @Volatile
     private var sharedClient: OkHttpClient? = null
+    private val timeoutClients = ConcurrentHashMap<String, OkHttpClient>()
+    private const val MAX_TIMEOUT_CLIENTS = 32
 
     @Volatile
     private var diskCache: Cache? = null
@@ -122,6 +125,7 @@ object KinoHttpClient {
                 diskCache = cache
                 sharedClient?.let { current ->
                     sharedClient = current.newBuilder().cache(cache).build()
+                timeoutClients.clear()
                 }
             } catch (_: Throwable) {
             }
@@ -203,18 +207,23 @@ object KinoHttpClient {
         callMs: Int = 0,
         followRedirects: Boolean = true,
     ): OkHttpClient {
+        val cMs = maxOf(400, connectMs)
+        val rMs = maxOf(500, readMs)
+        val kMs = if (callMs > 0) maxOf(800, callMs) else 0
+        val key = "$cMs:$rMs:$kMs:$followRedirects"
+        timeoutClients[key]?.let { return it }
         val builder = baseClient().newBuilder()
-            .connectTimeout(maxOf(400, connectMs).toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(maxOf(500, readMs).toLong(), TimeUnit.MILLISECONDS)
-            .writeTimeout(maxOf(500, readMs).toLong(), TimeUnit.MILLISECONDS)
+            .connectTimeout(cMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(rMs.toLong(), TimeUnit.MILLISECONDS)
+            .writeTimeout(rMs.toLong(), TimeUnit.MILLISECONDS)
             .followRedirects(followRedirects)
             .followSslRedirects(followRedirects)
-        if (callMs > 0) {
-            builder.callTimeout(maxOf(800, callMs).toLong(), TimeUnit.MILLISECONDS)
-        } else {
-            builder.callTimeout(0L, TimeUnit.MILLISECONDS)
+            .callTimeout(kMs.toLong(), TimeUnit.MILLISECONDS)
+        val built = builder.build()
+        if (timeoutClients.size >= MAX_TIMEOUT_CLIENTS) {
+            timeoutClients.clear()
         }
-        return builder.build()
+        return timeoutClients.putIfAbsent(key, built) ?: built
     }
 
     @JvmStatic

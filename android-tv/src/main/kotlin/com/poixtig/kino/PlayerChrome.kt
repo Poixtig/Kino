@@ -271,6 +271,12 @@ internal class PlayerChrome @JvmOverloads constructor(
     private val persistentClockTicker: Runnable
     private val relayoutSafeRect: Rect = Rect()
     private val relayoutVisibleRect: Rect = Rect()
+    private val endsAtFormatter: java.text.SimpleDateFormat =
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+    private var composeSyncBatchDepth: Int = 0
+    private var composeSyncPendingInBatch: Boolean = false
+    private var composeSyncPendingPosMs: Int = -1
+    private var composeSyncPendingDurMs: Int = -1
 
     init {
         overlay = FrameLayout(a)
@@ -1690,7 +1696,13 @@ internal class PlayerChrome @JvmOverloads constructor(
         a.playbackControls?.visible(a.controlsVisible)
     }
 
-    fun updatePlaybackHud(displayPosMs: Int, durationMs: Int, live: Boolean) {
+    @JvmOverloads
+    fun updatePlaybackHud(
+        displayPosMs: Int,
+        durationMs: Int,
+        live: Boolean,
+        syncCompose: Boolean = true,
+    ) {
         val suppressLiveHud =
             shouldSuppressLiveHudRedraws(a.isTvDevice(), hdrSurfaceActive, a.controlsVisible)
         if (suppressLiveHud) {
@@ -1718,7 +1730,9 @@ internal class PlayerChrome @JvmOverloads constructor(
             lastHudProgressKey = key
             hudProgressView.text = formatTvHudProgress(elapsed, total)
         }
-        syncComposeChromeState(displayPosMs = displayPosMs, durationMs = durationMs)
+        if (syncCompose) {
+            syncComposeChromeState(displayPosMs = displayPosMs, durationMs = durationMs)
+        }
     }
 
     private fun syncSlimProgressVisibility(durationMs: Int, live: Boolean) {
@@ -1795,10 +1809,12 @@ internal class PlayerChrome @JvmOverloads constructor(
         PlayerChromeHudAndLogoSupport.syncPersistentLogoVisibility(this)
     }
 
-    fun syncClockViews() {
+    fun syncClockViews(syncCompose: Boolean = true) {
         PlayerChromeHudAndLogoSupport.syncClockViews(this)
         tvTopRightHud.visibility = View.GONE
-        syncComposeChromeState()
+        if (syncCompose) {
+            syncComposeChromeState()
+        }
     }
 
     fun syncSleepHudPill(elapsedMs: Long) {
@@ -1812,7 +1828,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             overlayState.loading = false
         }
         mirrorOverlayFields()
-        syncClockViews()
+        syncClockViews(syncCompose = false)
         a.playbackControls?.let {
             it.syncSkipCountdownLifecycle()
             it.syncDanmuPlaybackState()
@@ -1845,18 +1861,20 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (!res.contentEquals(resolution.text)) {
                 resolution.text = res
             }
-            val lineName = a.activeLine?.name ?: ""
-            val epName = a.activeEpisode?.name ?: ""
-            renderBadgePills(
-                buildHudBadgeLabels(
-                    a.player!!.mediaBadges(),
-                    lastVideoWidth,
-                    lastVideoHeight,
-                    lineName,
-                    epName,
-                    isLiveStream
+            if (overlay.visibility == View.VISIBLE) {
+                val lineName = a.activeLine?.name ?: ""
+                val epName = a.activeEpisode?.name ?: ""
+                renderBadgePills(
+                    buildHudBadgeLabels(
+                        a.player!!.mediaBadges(),
+                        lastVideoWidth,
+                        lastVideoHeight,
+                        lineName,
+                        epName,
+                        isLiveStream
+                    )
                 )
-            )
+            }
         }
         if (!modernTv && a.activeEpisode != null) {
             val lineName = a.activeLine?.name ?: ""
@@ -1885,16 +1903,41 @@ internal class PlayerChrome @JvmOverloads constructor(
             } else {
                 View.VISIBLE
             }
-        state.visibility = stateVis
-        centerRow?.visibility = stateVis
-        state.contentDescription =
-            if (!a.prepared) "正在准备" else if (a.playing) "正在播放，确认暂停" else "已暂停，确认继续"
-        state.invalidate()
+        if (overlay.visibility == View.VISIBLE) {
+            state.visibility = stateVis
+            centerRow?.visibility = stateVis
+            state.contentDescription =
+                if (!a.prepared) "正在准备" else if (a.playing) "正在播放，确认暂停" else "已暂停，确认继续"
+            state.invalidate()
+        }
         syncComposeChromeState()
+    }
+
+    fun runBatchedComposeSync(block: () -> Unit) {
+        composeSyncBatchDepth++
+        try {
+            block()
+        } finally {
+            composeSyncBatchDepth--
+            if (composeSyncBatchDepth == 0 && composeSyncPendingInBatch) {
+                val p = composeSyncPendingPosMs
+                val d = composeSyncPendingDurMs
+                composeSyncPendingInBatch = false
+                composeSyncPendingPosMs = -1
+                composeSyncPendingDurMs = -1
+                syncComposeChromeState(displayPosMs = p, durationMs = d)
+            }
+        }
     }
 
     fun syncComposeChromeState(displayPosMs: Int = -1, durationMs: Int = -1) {
         if (!chromeInitComplete) return
+        if (composeSyncBatchDepth > 0) {
+            composeSyncPendingInBatch = true
+            if (displayPosMs >= 0) composeSyncPendingPosMs = displayPosMs
+            if (durationMs >= 0) composeSyncPendingDurMs = durationMs
+            return
+        }
         val player = a.player
         val controls = a.playbackControls
         val pos = if (displayPosMs >= 0) {
@@ -2013,8 +2056,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         val endsAtStr = if (!isLiveStream && dur > 0) {
             runCatching {
                 val endMillis = System.currentTimeMillis() + remMs.toLong()
-                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-                "预计 ${fmt.format(java.util.Date(endMillis))} 结束"
+                "预计 ${endsAtFormatter.format(java.util.Date(endMillis))} 结束"
             }.getOrDefault("")
         } else {
             ""

@@ -332,7 +332,7 @@ class JsEngine @JvmOverloads constructor(
             "(()=>{const request=__hostCatvodRequest,base=" +
                 JSONObject.quote(proxyAddress(false)) +
                 ";const proxy=params=>{let url=base;for(const key of Object.keys(params)){" +
-                "if(['do','site','sitekey','_mm_token'].includes(key.toLowerCase()))throw new TypeError('reserved proxy parameter');" +
+                "if(['do','site','sitekey','_kino_token','_mm_token'].includes(key.toLowerCase()))throw new TypeError('reserved proxy parameter');" +
                 "if(typeof params[key]!=='string')throw new TypeError('proxy values must be strings');" +
                 "url+='&'+encodeURIComponent(key)+'='+encodeURIComponent(params[key]);}return url;};" +
                 "Object.defineProperty(globalThis,'__movieCatvodBridge',{value:Object.freeze({siteKey:" +
@@ -614,7 +614,7 @@ class JsEngine @JvmOverloads constructor(
                 catvodModule = true
                 found = asset("js-host/catvod.mjs")
             }
-            name == "kino:catvod-crypto" -> {
+            name == "kino:catvod-crypto" || name == "marco:catvod-crypto" -> {
                 found = "const module={exports:{}};let exports=module.exports;\n" +
                     asset("js-host/crypto-js.js") +
                     "\nexport default module.exports;"
@@ -1034,7 +1034,7 @@ class JsEngine @JvmOverloads constructor(
             "/proxy?do=" +
             (if (python) "py&siteKey=" else "js&site=") +
             proxyKey +
-            (if (ProxyAddress.token.isEmpty()) "" else "&_mm_token=" + ProxyAddress.token)
+            (if (ProxyAddress.token.isEmpty()) "" else "&_kino_token=" + ProxyAddress.token)
     }
 
     internal fun activate() {
@@ -1408,7 +1408,7 @@ class JsEngine @JvmOverloads constructor(
         }
 
         private fun normalizeModuleName(parent: String, name: String): String {
-            if (name == "catvod" || name == "kino:catvod-crypto") return name
+            if (name == "catvod" || name == "kino:catvod-crypto" || name == "marco:catvod-crypto") return name
             if (name.startsWith("assets://") || Cms.isHttp(name) || name.startsWith("file://")) {
                 return name
             }
@@ -1698,7 +1698,7 @@ class JsEngine @JvmOverloads constructor(
                 "globalThis.proxyUrl=function(params={}){if(params===null)params={};" +
                 "if(typeof params!=='object'||Array.isArray(params))throw new TypeError('proxy params must be an object');" +
                 "let url=__proxyAddress;for(const key of Object.keys(params)){" +
-                "if(['do','site','sitekey','_mm_token'].includes(key.toLowerCase()))throw new TypeError('reserved proxy parameter');" +
+                "if(['do','site','sitekey','_kino_token','_mm_token'].includes(key.toLowerCase()))throw new TypeError('reserved proxy parameter');" +
                 "if(!['string','number','boolean'].includes(typeof params[key]))throw new TypeError('proxy values must be scalar');" +
                 "url+='&'+encodeURIComponent(key)+'='+encodeURIComponent(params[key]);}return url;};\n" +
                 "globalThis.__movieEncodeProxyResult=function(value){" +

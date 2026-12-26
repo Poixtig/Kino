@@ -68,6 +68,8 @@ internal class KinoComposeDetailBridge(
     )
     private var composeView: ComposeView? = null
     private val windowFocusTick = MutableStateFlow(0)
+    private var syncBatchDepth: Int = 0
+    private var syncPendingInBatch: Boolean = false
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -111,7 +113,24 @@ internal class KinoComposeDetailBridge(
         cv.post { cv.getChildAt(0)?.requestFocus() }
     }
 
+    fun runBatchedSync(block: () -> Unit) {
+        syncBatchDepth++
+        try {
+            block()
+        } finally {
+            syncBatchDepth--
+            if (syncBatchDepth == 0 && syncPendingInBatch) {
+                syncPendingInBatch = false
+                sync()
+            }
+        }
+    }
+
     fun sync() {
+        if (syncBatchDepth > 0) {
+            syncPendingInBatch = true
+            return
+        }
         val a = host.host
         if (composeView == null) return
         stateController.refreshState()

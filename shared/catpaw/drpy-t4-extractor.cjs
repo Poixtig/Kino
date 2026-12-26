@@ -1,9 +1,11 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
-// Data-only interoperability: no native, DEX, or imported script execution.
+
 const crypto = require('node:crypto');
 const { zipMember, readFtyGuardArtifact, MAX } = require('./drpy-guard-extractor.cjs');
-const PROFILES = {
+
+const KNOWN_PROFILES = Object.freeze({
   '88e67402129e7db92669fb351397ecd4d09709e6c70b577f22a19cfb0ad5f204': {
     nativeSha: 'fac9e3937d9928e437ebff79bc5164df418a6adb212494ef21c273579b045dcb',
     mask: 0xb7
@@ -20,144 +22,314 @@ const PROFILES = {
     nativeSha: 'd5d8adee01e1bdc4c18b445e19ce7c94fb296ca6dce6f18a08786504fc961f01',
     mask: 0x15
   }
-};
-const fail = () => { throw Error('guard_artifact_invalid'); };
-const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-function bounds(bytes, offset, length) {
-  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0 || offset + length > bytes.length) fail();
+});
+
+const ALLOWED_CONFIG_KEYS = new Set([
+  'siteUrl',
+  'type',
+  'categories',
+  'rmCategories',
+  'searchMode',
+  'playUrl'
+]);
+
+const ELF_MAGIC_AARCH64 = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01]);
+const KEY_VADDR = 0x19198;
+const KEY_LENGTH = 13;
+
+function rejectInvalid() {
+  throw Error('guard_artifact_invalid');
 }
-function elfBytes(bytes, address, length) {
-  if (!Buffer.isBuffer(bytes) || bytes.length > MAX || !Number.isSafeInteger(address) || address < 0 || !Number.isSafeInteger(length) || length < 1 || length > 4096) fail();
-  bounds(bytes, 0, 64);
-  if (!bytes.subarray(0, 7).equals(Buffer.from([127, 69, 76, 70, 2, 1, 1])) || bytes.readUInt16LE(18) !== 183 || bytes.readUInt16LE(52) !== 64) fail();
-  const phoff = Number(bytes.readBigUInt64LE(32)), stride = bytes.readUInt16LE(54), count = bytes.readUInt16LE(56);
-  if (stride !== 56 || !count || count > 64) fail();
-  bounds(bytes, phoff, stride * count);
-  const matches = [];
-  for (let i = 0; i < count; i++) {
-    const p = phoff + i * stride;
-    if (bytes.readUInt32LE(p) !== 1) continue;
-    const offset = Number(bytes.readBigUInt64LE(p + 8)), va = Number(bytes.readBigUInt64LE(p + 16));
-    const size = Number(bytes.readBigUInt64LE(p + 32)), memory = Number(bytes.readBigUInt64LE(p + 40));
-    bounds(bytes, offset, size);
-    if (!Number.isSafeInteger(va) || !Number.isSafeInteger(memory) || memory < size || !Number.isSafeInteger(va + size)) fail();
-    if (va <= address && address + length <= va + size) matches.push(offset + address - va);
+
+function sha256Hex(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function assertSliceInRange(buf, offset, length) {
+  if (
+    !Number.isSafeInteger(offset) ||
+    !Number.isSafeInteger(length) ||
+    offset < 0 ||
+    length < 0 ||
+    offset + length > buf.length
+  ) {
+    rejectInvalid();
   }
-  if (matches.length !== 1) fail();
-  bounds(bytes, matches[0], length);
-  return Buffer.from(bytes.subarray(matches[0], matches[0] + length));
 }
-function rc4(bytes, key) {
-  if (!Buffer.isBuffer(bytes) || !Buffer.isBuffer(key) || !key.length || key.length > 256 || bytes.length > 65536) fail();
-  const state = Uint8Array.from({ length: 256 }, (_, i) => i);
-  let j = 0;
-  for (let i = 0; i < 256; i++) { j = (j + state[i] + key[i % key.length]) & 255; [state[i], state[j]] = [state[j], state[i]]; }
-  const result = Buffer.alloc(bytes.length);
-  let i = 0; j = 0;
-  for (let p = 0; p < bytes.length; p++) { i = (i + 1) & 255; j = (j + state[i]) & 255; [state[i], state[j]] = [state[j], state[i]]; result[p] = bytes[p] ^ state[(state[i] + state[j]) & 255]; }
-  return result;
-}
-function endpoint(value) {
-  if (typeof value !== 'string' || !value || value.length > 4096 || /[\x00-\x20\x7f\\]/.test(value)) fail();
-  let url; try { url = new URL(value); } catch (_) { fail(); }
-  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.hash) fail();
-  return url;
-}
-function normalizeConfig(value) {
-  const allowed = new Set(['siteUrl', 'type', 'categories', 'rmCategories', 'searchMode', 'playUrl']);
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.has(key))) fail();
-  const api = endpoint(value.siteUrl), type = value.type === undefined ? 4 : value.type;
-  if (![1, 4].includes(type)) fail();
-  const names = key => {
-    if (value[key] === undefined) return null;
-    if (!Array.isArray(value[key]) || value[key].length > 256 || value[key].some(v => typeof v !== 'string' || !v || v.length > 256 || /[\x00-\x1f\x7f]/.test(v))) fail();
-    return [...new Set(value[key])];
-  };
-  let searchBase = '';
-  if (value.searchMode !== undefined && value.searchMode !== '') {
-    if (typeof value.searchMode !== 'string' || !value.searchMode.startsWith('web&')) fail();
-    const search = endpoint(value.searchMode.slice(4));
-    if (search.search || !search.pathname.endsWith('/')) fail();
-    searchBase = search.href;
+
+function elfBytes(binary, vaddr, length) {
+  if (
+    !Buffer.isBuffer(binary) ||
+    binary.length > MAX ||
+    !Number.isSafeInteger(vaddr) ||
+    vaddr < 0 ||
+    !Number.isSafeInteger(length) ||
+    length < 1 ||
+    length > 4096
+  ) {
+    rejectInvalid();
   }
-  const playUrl = value.playUrl === undefined || value.playUrl === '' ? '' : endpoint(value.playUrl).href;
-  return { origin: api.origin, api: api.href, type, categories: names('categories'), excludedCategories: names('rmCategories'), searchBase, playUrl, userAgent: 'Mozilla/5.0' };
-}
-// NodeMobile on iOS is built without ICU, where TextDecoder({ fatal: true })
-// throws ERR_NO_ICU. Validate RFC 3629 UTF-8 directly without ICU dependency.
-function decodeUtf8Fatal(bytes) {
-  if (!Buffer.isBuffer(bytes) || bytes.length > 65536) fail();
-  const units = [];
-  let p = 0;
-  while (p < bytes.length) {
-    const b0 = bytes[p];
-    if (b0 < 0x80) {
-      units.push(b0);
-      p += 1;
-    } else if (b0 >= 0xc2 && b0 <= 0xdf) {
-      if (p + 1 >= bytes.length) fail();
-      const b1 = bytes[p + 1];
-      if ((b1 & 0xc0) !== 0x80) fail();
-      units.push(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-      p += 2;
-    } else if (b0 >= 0xe0 && b0 <= 0xef) {
-      if (p + 2 >= bytes.length) fail();
-      const b1 = bytes[p + 1], b2 = bytes[p + 2];
-      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) fail();
-      if ((b0 === 0xe0 && b1 < 0xa0) || (b0 === 0xed && b1 >= 0xa0)) fail();
-      units.push(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
-      p += 3;
-    } else if (b0 >= 0xf0 && b0 <= 0xf4) {
-      if (p + 3 >= bytes.length) fail();
-      const b1 = bytes[p + 1], b2 = bytes[p + 2], b3 = bytes[p + 3];
-      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) fail();
-      if ((b0 === 0xf0 && b1 < 0x90) || (b0 === 0xf4 && b1 >= 0x90)) fail();
-      const cp = (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
-      units.push(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-      p += 4;
-    } else {
-      fail();
+  assertSliceInRange(binary, 0, 64);
+  if (
+    !binary.subarray(0, 7).equals(ELF_MAGIC_AARCH64) ||
+    binary.readUInt16LE(18) !== 183 ||
+    binary.readUInt16LE(52) !== 64
+  ) {
+    rejectInvalid();
+  }
+  const phOffset = Number(binary.readBigUInt64LE(32));
+  const phEntrySize = binary.readUInt16LE(54);
+  const phCount = binary.readUInt16LE(56);
+  if (phEntrySize !== 56 || phCount < 1 || phCount > 64) rejectInvalid();
+  assertSliceInRange(binary, phOffset, phEntrySize * phCount);
+
+  const fileOffsets = [];
+  for (let idx = 0; idx < phCount; idx++) {
+    const base = phOffset + idx * phEntrySize;
+    if (binary.readUInt32LE(base) !== 1) continue; // PT_LOAD only
+    const pOffset = Number(binary.readBigUInt64LE(base + 8));
+    const pVaddr = Number(binary.readBigUInt64LE(base + 16));
+    const pFileSz = Number(binary.readBigUInt64LE(base + 32));
+    const pMemSz = Number(binary.readBigUInt64LE(base + 40));
+    assertSliceInRange(binary, pOffset, pFileSz);
+    if (
+      !Number.isSafeInteger(pVaddr) ||
+      !Number.isSafeInteger(pMemSz) ||
+      pMemSz < pFileSz ||
+      !Number.isSafeInteger(pVaddr + pFileSz)
+    ) {
+      rejectInvalid();
+    }
+    if (pVaddr <= vaddr && vaddr + length <= pVaddr + pFileSz) {
+      fileOffsets.push(pOffset + (vaddr - pVaddr));
     }
   }
-  let result = '';
-  for (let i = 0; i < units.length; i += 4096) {
-    result += String.fromCharCode(...units.slice(i, i + 4096));
+  if (fileOffsets.length !== 1) rejectInvalid();
+  assertSliceInRange(binary, fileOffsets[0], length);
+  return Buffer.from(binary.subarray(fileOffsets[0], fileOffsets[0] + length));
+}
+
+function rc4(payload, key) {
+  if (
+    !Buffer.isBuffer(payload) ||
+    !Buffer.isBuffer(key) ||
+    key.length < 1 ||
+    key.length > 256 ||
+    payload.length > 65536
+  ) {
+    rejectInvalid();
   }
-  return result;
+  const sbox = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) sbox[i] = i;
+  let j = 0;
+  for (let i = 0; i < 256; i++) {
+    j = (j + sbox[i] + key[i % key.length]) & 0xff;
+    const tmp = sbox[i];
+    sbox[i] = sbox[j];
+    sbox[j] = tmp;
+  }
+  const output = Buffer.alloc(payload.length);
+  let i = 0;
+  j = 0;
+  for (let k = 0; k < payload.length; k++) {
+    i = (i + 1) & 0xff;
+    j = (j + sbox[i]) & 0xff;
+    const tmp = sbox[i];
+    sbox[i] = sbox[j];
+    sbox[j] = tmp;
+    output[k] = payload[k] ^ sbox[(sbox[i] + sbox[j]) & 0xff];
+  }
+  return output;
 }
+
+function parseHttpUrl(raw) {
+  if (typeof raw !== 'string' || !raw || raw.length > 4096 || /[\x00-\x20\x7f\\]/.test(raw)) {
+    rejectInvalid();
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch (_) {
+    rejectInvalid();
+  }
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    parsed.hash
+  ) {
+    rejectInvalid();
+  }
+  return parsed;
+}
+
+function normalizeConfig(rawConfig) {
+  if (
+    !rawConfig ||
+    typeof rawConfig !== 'object' ||
+    Array.isArray(rawConfig) ||
+    Object.keys(rawConfig).some(k => !ALLOWED_CONFIG_KEYS.has(k))
+  ) {
+    rejectInvalid();
+  }
+  const apiUrl = parseHttpUrl(rawConfig.siteUrl);
+  const apiType = rawConfig.type === undefined ? 4 : rawConfig.type;
+  if (apiType !== 1 && apiType !== 4) rejectInvalid();
+
+  const readCategoryList = field => {
+    const list = rawConfig[field];
+    if (list === undefined) return null;
+    if (
+      !Array.isArray(list) ||
+      list.length > 256 ||
+      list.some(item => typeof item !== 'string' || !item || item.length > 256 || /[\x00-\x1f\x7f]/.test(item))
+    ) {
+      rejectInvalid();
+    }
+    return Array.from(new Set(list));
+  };
+
+  let searchBase = '';
+  if (rawConfig.searchMode !== undefined && rawConfig.searchMode !== '') {
+    if (typeof rawConfig.searchMode !== 'string' || !rawConfig.searchMode.startsWith('web&')) {
+      rejectInvalid();
+    }
+    const searchUrl = parseHttpUrl(rawConfig.searchMode.slice(4));
+    if (searchUrl.search || !searchUrl.pathname.endsWith('/')) rejectInvalid();
+    searchBase = searchUrl.href;
+  }
+
+  const playUrl =
+    rawConfig.playUrl === undefined || rawConfig.playUrl === ''
+      ? ''
+      : parseHttpUrl(rawConfig.playUrl).href;
+
+  return {
+    origin: apiUrl.origin,
+    api: apiUrl.href,
+    type: apiType,
+    categories: readCategoryList('categories'),
+    excludedCategories: readCategoryList('rmCategories'),
+    searchBase,
+    playUrl,
+    userAgent: 'Mozilla/5.0'
+  };
+}
+
+/**
+ * Strict RFC 3629 UTF-8 decoder without ICU TextDecoder dependency.
+ */
+function decodeUtf8Fatal(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length > 65536) rejectInvalid();
+  const codeUnits = [];
+  let pos = 0;
+  while (pos < bytes.length) {
+    const lead = bytes[pos];
+    if (lead < 0x80) {
+      codeUnits.push(lead);
+      pos += 1;
+    } else if (lead >= 0xc2 && lead <= 0xdf) {
+      if (pos + 1 >= bytes.length) rejectInvalid();
+      const b1 = bytes[pos + 1];
+      if ((b1 & 0xc0) !== 0x80) rejectInvalid();
+      codeUnits.push(((lead & 0x1f) << 6) | (b1 & 0x3f));
+      pos += 2;
+    } else if (lead >= 0xe0 && lead <= 0xef) {
+      if (pos + 2 >= bytes.length) rejectInvalid();
+      const b1 = bytes[pos + 1];
+      const b2 = bytes[pos + 2];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) rejectInvalid();
+      if ((lead === 0xe0 && b1 < 0xa0) || (lead === 0xed && b1 >= 0xa0)) rejectInvalid();
+      codeUnits.push(((lead & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+      pos += 3;
+    } else if (lead >= 0xf0 && lead <= 0xf4) {
+      if (pos + 3 >= bytes.length) rejectInvalid();
+      const b1 = bytes[pos + 1];
+      const b2 = bytes[pos + 2];
+      const b3 = bytes[pos + 3];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) rejectInvalid();
+      if ((lead === 0xf0 && b1 < 0x90) || (lead === 0xf4 && b1 >= 0x90)) rejectInvalid();
+      const cp =
+        (((lead & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
+      codeUnits.push(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+      pos += 4;
+    } else {
+      rejectInvalid();
+    }
+  }
+  const segments = [];
+  for (let i = 0; i < codeUnits.length; i += 4096) {
+    segments.push(String.fromCharCode(...codeUnits.slice(i, i + 4096)));
+  }
+  return segments.join('');
+}
+
 function decodeShiftedExt(ext, key) {
-  if (typeof ext !== 'string' || !ext.length || ext.length > 16384 || ext.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(ext)) fail();
-  const bytes = Buffer.from(ext, 'base64');
-  if (bytes.toString('base64') !== ext) fail();
-  const shifted = decodeUtf8Fatal(rc4(bytes, key));
-  let plain = '';
-  // JNI's decrypted UTF-16 output subtracts two from each uint16, not each byte.
-  for (let i = 0; i < shifted.length; i++) plain += String.fromCharCode((shifted.charCodeAt(i) - 2) & 65535);
-  return plain;
+  if (
+    typeof ext !== 'string' ||
+    ext.length === 0 ||
+    ext.length > 16384 ||
+    ext.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(ext)
+  ) {
+    rejectInvalid();
+  }
+  const raw = Buffer.from(ext, 'base64');
+  if (raw.toString('base64') !== ext) rejectInvalid();
+  const decoded = decodeUtf8Fatal(rc4(raw, key));
+  const chars = new Array(decoded.length);
+  for (let i = 0; i < decoded.length; i++) {
+    chars[i] = String.fromCharCode((decoded.charCodeAt(i) - 2) & 0xffff);
+  }
+  return chars.join('');
 }
+
 function decodeT4Ext(ext, key) {
-  const plain = decodeShiftedExt(ext, key);
-  let parsed; try { parsed = JSON.parse(plain); } catch (_) { fail(); }
+  const jsonText = decodeShiftedExt(ext, key);
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch (_) {
+    rejectInvalid();
+  }
   return normalizeConfig(parsed);
 }
-function extractT4(bytes, ext) {
-  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX) fail();
-  const profile = PROFILES[sha(bytes)];
-  let native, mask;
+
+function extractT4(archiveBytes, ext) {
+  if (!Buffer.isBuffer(archiveBytes) || archiveBytes.length === 0 || archiveBytes.length > MAX) {
+    rejectInvalid();
+  }
+  const profile = KNOWN_PROFILES[sha256Hex(archiveBytes)];
+  let nativeLib;
+  let xorMask;
   if (profile) {
-    native = zipMember(bytes, 'assets/ftyguard_v8.so');
-    if (native.length !== 102440 || sha(native) !== profile.nativeSha) throw Error('guard_artifact_integrity');
-    mask = profile.mask;
+    nativeLib = zipMember(archiveBytes, 'assets/ftyguard_v8.so');
+    if (nativeLib.length !== 102440 || sha256Hex(nativeLib) !== profile.nativeSha) {
+      throw Error('guard_artifact_integrity');
+    }
+    xorMask = profile.mask;
   } else {
     try {
-      ({ native, mask } = readFtyGuardArtifact(bytes, false));
-    } catch (error) {
-      if (error && error.message === 'invalid_artifact') fail();
-      throw error;
+      const artifact = readFtyGuardArtifact(archiveBytes, false);
+      nativeLib = artifact.native;
+      xorMask = artifact.mask;
+    } catch (err) {
+      if (err && err.message === 'invalid_artifact') rejectInvalid();
+      throw err;
     }
   }
-  // Reviewed ELF initializer decodes this region with the profile's XOR mask; it is data only.
-  const key = elfBytes(native, 0x19198, 13).map(value => value ^ mask);
-  return decodeT4Ext(ext, key);
+  const maskedKey = elfBytes(nativeLib, KEY_VADDR, KEY_LENGTH);
+  const rc4Key = Buffer.from(maskedKey.map(b => b ^ xorMask));
+  return decodeT4Ext(ext, rc4Key);
 }
-module.exports = { extractT4, decodeT4Ext, decodeShiftedExt, decodeUtf8Fatal, normalizeConfig, elfBytes, rc4 };
+
+module.exports = {
+  extractT4,
+  decodeT4Ext,
+  decodeShiftedExt,
+  decodeUtf8Fatal,
+  normalizeConfig,
+  elfBytes,
+  rc4
+};

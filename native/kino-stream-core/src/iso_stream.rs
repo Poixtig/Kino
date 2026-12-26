@@ -17,8 +17,9 @@ use tokio::sync::mpsc;
 
 use crate::fetcher::spawn_sliding_stream;
 use crate::iso_ts::{
-    crc32_mpeg2, map_virtual_range_to_iso_slices, strip_bdav_192_to_188_into, IsoExtent,
-    M2TS_PACKET_SIZE, TS_PACKET_SIZE,
+    coalesce_iso_read_ops, crc32_mpeg2, map_virtual_range_to_iso_slices,
+    strip_bdav_192_to_188_into, IsoExtent, MAX_ISO_COALESCED_SPAN_BYTES,
+    MAX_ISO_COALESCE_GAP_BYTES, M2TS_PACKET_SIZE, TS_PACKET_SIZE,
 };
 use crate::ring_cache::RingBlockCache;
 use crate::session::StreamSession;
@@ -106,32 +107,35 @@ pub fn spawn_iso_virtual_stream(
     let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(4);
     let content_len = end.saturating_sub(start).saturating_add(1);
     let ops = map_virtual_range_to_iso_slices(&meta.extents, start, content_len, meta.bdav192);
+    let spans = coalesce_iso_read_ops(
+        ops,
+        MAX_ISO_COALESCE_GAP_BYTES,
+        MAX_ISO_COALESCED_SPAN_BYTES,
+    );
 
     tokio::spawn(async move {
-        if ops.is_empty() || content_len == 0 {
+        if spans.is_empty() || content_len == 0 {
             return;
         }
         let mut left = content_len;
         if !meta.bdav192 {
-            for op in ops {
+            for span in spans {
                 if left == 0 || meta.stream.is_cancelled() || tx.is_closed() {
                     break;
                 }
-                if op.length == 0 {
-                    continue;
-                }
-                let seg_end = op.iso_offset.saturating_add(op.length).saturating_sub(1);
                 let mut seg_rx = spawn_sliding_stream(
                     client.clone(),
                     meta.stream.clone(),
                     cache.clone(),
                     global_bytes.clone(),
-                    op.iso_offset,
-                    seg_end,
+                    span.start_offset,
+                    span.end_offset_inclusive,
                     None,
                 );
+                let mut phys_cursor = span.start_offset;
+                let mut op_idx = 0usize;
                 loop {
-                    if left == 0 || meta.stream.is_cancelled() {
+                    if left == 0 || op_idx >= span.ops.len() || meta.stream.is_cancelled() {
                         break;
                     }
                     let next = tokio::select! {
@@ -141,19 +145,39 @@ pub fn spawn_iso_virtual_stream(
                     };
                     match next {
                         Some(Ok(chunk)) => {
-                            if chunk.is_empty() {
-                                continue;
+                            let mut chunk_pos = 0usize;
+                            while chunk_pos < chunk.len() && op_idx < span.ops.len() && left > 0 {
+                                let op = &span.ops[op_idx];
+                                let op_end = op.iso_offset.saturating_add(op.length);
+                                let rem_chunk = (chunk.len() - chunk_pos) as u64;
+                                if phys_cursor < op.iso_offset {
+                                    let gap = op.iso_offset - phys_cursor;
+                                    let skip = gap.min(rem_chunk) as usize;
+                                    chunk_pos += skip;
+                                    phys_cursor = phys_cursor.saturating_add(skip as u64);
+                                    continue;
+                                }
+                                if phys_cursor >= op_end {
+                                    op_idx += 1;
+                                    continue;
+                                }
+                                let avail_in_op = op_end - phys_cursor;
+                                let take = avail_in_op.min(rem_chunk).min(left) as usize;
+                                let out_chunk = if chunk_pos == 0 && take == chunk.len() {
+                                    chunk.clone()
+                                } else {
+                                    chunk.slice(chunk_pos..chunk_pos + take)
+                                };
+                                if tx.send(Ok(out_chunk)).await.is_err() {
+                                    return;
+                                }
+                                left = left.saturating_sub(take as u64);
+                                chunk_pos += take;
+                                phys_cursor = phys_cursor.saturating_add(take as u64);
+                                if phys_cursor >= op_end {
+                                    op_idx += 1;
+                                }
                             }
-                            let take = (chunk.len() as u64).min(left) as usize;
-                            let out_chunk = if take < chunk.len() {
-                                chunk.slice(0..take)
-                            } else {
-                                chunk
-                            };
-                            if tx.send(Ok(out_chunk)).await.is_err() {
-                                return;
-                            }
-                            left = left.saturating_sub(take as u64);
                         }
                         Some(Err(e)) => {
                             let _ = tx.send(Err(e)).await;
@@ -166,7 +190,7 @@ pub fn spawn_iso_virtual_stream(
             return;
         }
 
-        // BDAV 192-byte -> MPEG-TS 188-byte off-heap streaming pipeline
+        // BDAV 192-byte -> MPEG-TS 188-byte off-heap streaming pipeline with physical Range coalescing
         let mut in_pkt_off = (start % (TS_PACKET_SIZE as u64)) as usize;
         let syn_pat = if meta.inject_pat {
             Some(build_synthesized_pat_packet(DEFAULT_PMT_PID))
@@ -177,28 +201,24 @@ pub fn spawn_iso_virtual_stream(
         let mut work_raw: Vec<u8> = Vec::new();
         let mut work_ts: Vec<u8> = Vec::new();
 
-        for op in ops {
+        for span in spans {
             if left == 0 || meta.stream.is_cancelled() || tx.is_closed() {
                 break;
             }
-            if op.length == 0 {
-                continue;
-            }
-            // Each IsoExtent corresponds to an independent M2TS clip; never carry
-            // leftover unaligned bytes across extent boundaries.
             carry.clear();
-            let seg_end = op.iso_offset.saturating_add(op.length).saturating_sub(1);
             let mut seg_rx = spawn_sliding_stream(
                 client.clone(),
                 meta.stream.clone(),
                 cache.clone(),
                 global_bytes.clone(),
-                op.iso_offset,
-                seg_end,
+                span.start_offset,
+                span.end_offset_inclusive,
                 None,
             );
+            let mut phys_cursor = span.start_offset;
+            let mut op_idx = 0usize;
             loop {
-                if left == 0 || meta.stream.is_cancelled() {
+                if left == 0 || op_idx >= span.ops.len() || meta.stream.is_cancelled() {
                     break;
                 }
                 let next = tokio::select! {
@@ -208,66 +228,92 @@ pub fn spawn_iso_virtual_stream(
                 };
                 match next {
                     Some(Ok(chunk)) => {
-                        if chunk.is_empty() {
-                            continue;
-                        }
-                        work_raw.clear();
-                        if !carry.is_empty() {
-                            work_raw.extend_from_slice(&carry);
-                            carry.clear();
-                        }
-                        work_raw.extend_from_slice(&chunk);
-                        let full_pkts = work_raw.len() / M2TS_PACKET_SIZE;
-                        let consumed = full_pkts * M2TS_PACKET_SIZE;
-                        if consumed < work_raw.len() {
-                            carry.extend_from_slice(&work_raw[consumed..]);
-                        }
-                        if full_pkts == 0 {
-                            continue;
-                        }
-                        let ts_bytes = full_pkts * TS_PACKET_SIZE;
-                        if work_ts.len() < ts_bytes {
-                            work_ts.resize(ts_bytes, 0);
-                        }
-                        let done_pkts = strip_bdav_192_to_188_into(
-                            &work_raw[..consumed],
-                            &mut work_ts[..ts_bytes],
-                            op.shift_90k,
-                        );
-                        if done_pkts == 0 {
-                            continue;
-                        }
-                        let out_total = done_pkts * TS_PACKET_SIZE;
-                        if let Some(ref pat) = syn_pat {
-                            let mut injected = 0usize;
-                            for pi in 0..done_pkts {
-                                let po = pi * TS_PACKET_SIZE;
-                                if work_ts[po] == TS_SYNC_BYTE {
-                                    let pid = (((work_ts[po + 1] & 0x1F) as u16) << 8)
-                                        | (work_ts[po + 2] as u16);
-                                    if pid == TS_NULL_PID {
-                                        work_ts[po..po + TS_PACKET_SIZE].copy_from_slice(pat);
-                                        injected += 1;
-                                        if injected >= 2 {
-                                            break;
+                        let mut chunk_pos = 0usize;
+                        while chunk_pos < chunk.len() && op_idx < span.ops.len() && left > 0 {
+                            let op = &span.ops[op_idx];
+                            let op_end = op.iso_offset.saturating_add(op.length);
+                            let rem_chunk = (chunk.len() - chunk_pos) as u64;
+                            if phys_cursor < op.iso_offset {
+                                let gap = op.iso_offset - phys_cursor;
+                                let skip = gap.min(rem_chunk) as usize;
+                                chunk_pos += skip;
+                                phys_cursor = phys_cursor.saturating_add(skip as u64);
+                                continue;
+                            }
+                            if phys_cursor >= op_end {
+                                carry.clear();
+                                op_idx += 1;
+                                continue;
+                            }
+                            let avail_in_op = op_end - phys_cursor;
+                            let take = avail_in_op.min(rem_chunk) as usize;
+                            let slice = &chunk[chunk_pos..chunk_pos + take];
+                            chunk_pos += take;
+                            phys_cursor = phys_cursor.saturating_add(take as u64);
+
+                            work_raw.clear();
+                            if !carry.is_empty() {
+                                work_raw.extend_from_slice(&carry);
+                                carry.clear();
+                            }
+                            work_raw.extend_from_slice(slice);
+                            let full_pkts = work_raw.len() / M2TS_PACKET_SIZE;
+                            let consumed = full_pkts * M2TS_PACKET_SIZE;
+                            if consumed < work_raw.len() {
+                                carry.extend_from_slice(&work_raw[consumed..]);
+                            }
+                            if full_pkts > 0 {
+                                let ts_bytes = full_pkts * TS_PACKET_SIZE;
+                                if work_ts.len() < ts_bytes {
+                                    work_ts.resize(ts_bytes, 0);
+                                }
+                                let done_pkts = strip_bdav_192_to_188_into(
+                                    &work_raw[..consumed],
+                                    &mut work_ts[..ts_bytes],
+                                    op.shift_90k,
+                                );
+                                if done_pkts > 0 {
+                                    let out_total = done_pkts * TS_PACKET_SIZE;
+                                    if let Some(ref pat) = syn_pat {
+                                        let mut injected = 0usize;
+                                        for pi in 0..done_pkts {
+                                            let po = pi * TS_PACKET_SIZE;
+                                            if work_ts[po] == TS_SYNC_BYTE {
+                                                let pid = (((work_ts[po + 1] & 0x1F) as u16) << 8)
+                                                    | (work_ts[po + 2] as u16);
+                                                if pid == TS_NULL_PID {
+                                                    work_ts[po..po + TS_PACKET_SIZE]
+                                                        .copy_from_slice(pat);
+                                                    injected += 1;
+                                                    if injected >= 2 {
+                                                        break;
+                                                    }
+                                                }
+                                            }
                                         }
+                                    }
+                                    if in_pkt_off < out_total {
+                                        let avail = out_total - in_pkt_off;
+                                        let emit = (avail as u64).min(left) as usize;
+                                        let payload = Bytes::copy_from_slice(
+                                            &work_ts[in_pkt_off..in_pkt_off + emit],
+                                        );
+                                        in_pkt_off = 0;
+                                        if tx.send(Ok(payload)).await.is_err() {
+                                            return;
+                                        }
+                                        left = left.saturating_sub(emit as u64);
+                                    } else {
+                                        in_pkt_off = in_pkt_off.saturating_sub(out_total);
                                     }
                                 }
                             }
-                        }
-                        if in_pkt_off < out_total {
-                            let avail = out_total - in_pkt_off;
-                            let emit = (avail as u64).min(left) as usize;
-                            let payload = Bytes::copy_from_slice(
-                                &work_ts[in_pkt_off..in_pkt_off + emit],
-                            );
-                            in_pkt_off = 0;
-                            if tx.send(Ok(payload)).await.is_err() {
-                                return;
+                            // Each IsoExtent corresponds to an independent M2TS clip; never carry
+                            // leftover unaligned bytes across extent boundaries.
+                            if phys_cursor >= op_end {
+                                carry.clear();
+                                op_idx += 1;
                             }
-                            left = left.saturating_sub(emit as u64);
-                        } else {
-                            in_pkt_off = in_pkt_off.saturating_sub(out_total);
                         }
                     }
                     Some(Err(e)) => {

@@ -460,7 +460,7 @@ object KinoIsoEngine {
             if (existing != null && !existing.aborted.get() && (System.currentTimeMillis() - existing.createdAtMs) < SESSION_CACHE_TTL_MS) {
                 lastMountedPlan = existing.plan
                 return existing.rustMountedUrl
-                    ?: "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_mm_token=$proxyToken"
+                    ?: "http://127.0.0.1:$proxyPort/iso/$cachedId/${existing.plan.virtualName}?_kino_token=$proxyToken"
             }
             keyToSessionId.remove(cacheKey, cachedId)
         }
@@ -532,7 +532,7 @@ object KinoIsoEngine {
             reader.enableStreamingMode()
             sessions[id] = IsoSession(id = id, reader = reader, plan = plan, manifest = sessionManifest)
             keyToSessionId[cacheKey] = id
-            return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_mm_token=$proxyToken"
+            return "http://127.0.0.1:$proxyPort/iso/$id/${plan.virtualName}?_kino_token=$proxyToken"
         } catch (e: Throwable) {
             runCatching { reader.close() }
             if (e is IOException) throw e

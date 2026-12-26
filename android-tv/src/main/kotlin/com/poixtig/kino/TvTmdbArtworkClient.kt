@@ -257,18 +257,8 @@ object TvTmdbArtworkClient {
                 return Dns.SYSTEM.lookup(hostname)
                 }
             }
-            val okExec = KinoExecutors.newOkHttpPool(
-                namePrefix = "tmdb-okhttp",
-                maxThreads = 16,
-                keepAliveSeconds = 30L,
-            )
-            val dispatcher = Dispatcher(okExec).apply {
-                maxRequests = 16
-                maxRequestsPerHost = 8
-            }
             val b =
-                OkHttpClient.Builder()
-                    .dispatcher(dispatcher)
+                com.poixtig.kino.core.KinoHttpClient.baseClient().newBuilder()
                     .dns(dohDns)
                     .connectTimeout(3200, TimeUnit.MILLISECONDS)
                     .readTimeout(4200, TimeUnit.MILLISECONDS)
@@ -276,7 +266,6 @@ object TvTmdbArtworkClient {
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .retryOnConnectionFailure(true)
-                    .connectionPool(ConnectionPool(6, 3, TimeUnit.MINUTES))
             if (Build.VERSION.SDK_INT < 24) {
                 try {
                     val sslPair = CmsTlsAndCookieSupport.buildCompositeIsrgSslPair()

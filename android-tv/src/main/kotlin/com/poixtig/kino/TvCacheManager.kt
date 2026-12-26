@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -6,27 +6,27 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
-import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.core.KinoAppHost
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
-import org.json.JSONObject
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import com.poixtig.kino.core.KinoAppHost
+import org.json.JSONObject
 
 /**
- * Built-in Android TV cache manager supporting automatic scheduled/cap cleanup, configurable disk
- * cache cap with LRU eviction, and one-click / category-level manual cleanup.
+ * Android TV disk & memory cache manager with scheduled auto-cleanup, configurable LRU disk cap,
+ * and category-level manual eviction.
  */
 object TvCacheManager {
     const val PREF_FILE: String = "tv_cache_policy"
@@ -64,8 +64,15 @@ object TvCacheManager {
     const val CATEGORY_SNAPSHOTS: String = "snapshots"
     const val CATEGORY_MEDIA_TEMP: String = "media"
 
-    private const val LRU_TRIM_TARGET_RATIO = 0.75
-    private val STARTUP_CLEAN_RAN = AtomicBoolean(false)
+    private const val LRU_TRIM_RATIO = 0.75
+    private val startupGuard = AtomicBoolean(false)
+
+    private class BucketStats(var bytes: Long = 0L, var files: Long = 0L) {
+        fun addFile(file: File) {
+            bytes += max(0L, file.length())
+            files += 1L
+        }
+    }
 
     class CacheReport(
         totalBytes: Long,
@@ -73,7 +80,7 @@ object TvCacheManager {
         posterBytes: Long,
         artworkBytes: Long,
         snapshotBytes: Long,
-        mediaTempBytes: Long
+        mediaTempBytes: Long,
     ) {
         @JvmField val totalBytes: Long = max(0L, totalBytes)
         @JvmField val fileCount: Int = max(0, fileCount)
@@ -82,23 +89,21 @@ object TvCacheManager {
         @JvmField val snapshotBytes: Long = max(0L, snapshotBytes)
         @JvmField val mediaTempBytes: Long = max(0L, mediaTempBytes)
 
-        fun toJson(): JSONObject {
-            val o = JSONObject()
+        fun toJson(): JSONObject = JSONObject().apply {
             try {
-                o.put("totalBytes", totalBytes)
-                o.put("totalLabel", formatBytes(totalBytes))
-                o.put("fileCount", fileCount)
-                o.put("posterBytes", posterBytes)
-                o.put("posterLabel", formatBytes(posterBytes))
-                o.put("artworkBytes", artworkBytes)
-                o.put("artworkLabel", formatBytes(artworkBytes))
-                o.put("snapshotBytes", snapshotBytes)
-                o.put("snapshotLabel", formatBytes(snapshotBytes))
-                o.put("mediaTempBytes", mediaTempBytes)
-                o.put("mediaTempLabel", formatBytes(mediaTempBytes))
+                put("totalBytes", totalBytes)
+                put("totalLabel", formatBytes(totalBytes))
+                put("fileCount", fileCount)
+                put("posterBytes", posterBytes)
+                put("posterLabel", formatBytes(posterBytes))
+                put("artworkBytes", artworkBytes)
+                put("artworkLabel", formatBytes(artworkBytes))
+                put("snapshotBytes", snapshotBytes)
+                put("snapshotLabel", formatBytes(snapshotBytes))
+                put("mediaTempBytes", mediaTempBytes)
+                put("mediaTempLabel", formatBytes(mediaTempBytes))
             } catch (_: Exception) {
             }
-            return o
         }
     }
 
@@ -106,7 +111,7 @@ object TvCacheManager {
         deletedFiles: Int,
         freedBytes: Long,
         remainingBytes: Long,
-        message: String?
+        message: String?,
     ) {
         @JvmField val deletedFiles: Int = max(0, deletedFiles)
         @JvmField val freedBytes: Long = max(0L, freedBytes)
@@ -125,14 +130,13 @@ object TvCacheManager {
     fun normalizeLimitMb(mb: Int): Int = KinoTvCachePolicySupport.normalizeLimitMb(mb)
 
     @JvmStatic
-    fun getAutoMode(ctx: Context?): Int {
-        if (ctx == null) return DEFAULT_AUTO_MODE
-        return try {
+    fun getAutoMode(ctx: Context?): Int =
+        if (ctx == null) DEFAULT_AUTO_MODE
+        else try {
             normalizeAutoMode(prefs(ctx).getInt(KEY_AUTO_MODE, DEFAULT_AUTO_MODE))
         } catch (_: Throwable) {
             DEFAULT_AUTO_MODE
         }
-    }
 
     @JvmStatic
     fun setAutoMode(ctx: Context?, mode: Int) {
@@ -144,14 +148,13 @@ object TvCacheManager {
     }
 
     @JvmStatic
-    fun getCacheLimitMb(ctx: Context?): Int {
-        if (ctx == null) return DEFAULT_LIMIT_MB
-        return try {
+    fun getCacheLimitMb(ctx: Context?): Int =
+        if (ctx == null) DEFAULT_LIMIT_MB
+        else try {
             normalizeLimitMb(prefs(ctx).getInt(KEY_LIMIT_MB, DEFAULT_LIMIT_MB))
         } catch (_: Throwable) {
             DEFAULT_LIMIT_MB
         }
-    }
 
     @JvmStatic
     fun setCacheLimitMb(ctx: Context?, limitMb: Int) {
@@ -163,24 +166,22 @@ object TvCacheManager {
     }
 
     @JvmStatic
-    fun getLastAutoCleanMs(ctx: Context?): Long {
-        if (ctx == null) return 0L
-        return try {
+    fun getLastAutoCleanMs(ctx: Context?): Long =
+        if (ctx == null) 0L
+        else try {
             prefs(ctx).getLong(KEY_LAST_CLEAN_MS, 0L)
         } catch (_: Throwable) {
             0L
         }
-    }
 
     @JvmStatic
-    fun getLastAutoCleanFreed(ctx: Context?): Long {
-        if (ctx == null) return 0L
-        return try {
+    fun getLastAutoCleanFreed(ctx: Context?): Long =
+        if (ctx == null) 0L
+        else try {
             prefs(ctx).getLong(KEY_LAST_CLEAN_FREED, 0L)
         } catch (_: Throwable) {
             0L
         }
-    }
 
     @JvmStatic
     fun recordAutoClean(ctx: Context?, nowMs: Long, freedBytes: Long) {
@@ -206,30 +207,28 @@ object TvCacheManager {
     @JvmStatic
     fun summaryText(ctx: Context?): String {
         if (ctx == null) return "设置自动清理、缓存空间上限与手动清理"
-        val r = measure(ctx)
+        val report = measure(ctx)
         return KinoTvCachePolicySupport.formatSummaryText(
-            r.totalBytes,
+            report.totalBytes,
             getAutoMode(ctx),
-            getCacheLimitMb(ctx)
+            getCacheLimitMb(ctx),
         )
     }
 
     @JvmStatic
-    fun policyToJson(ctx: Context?): JSONObject {
-        val o = JSONObject()
+    fun policyToJson(ctx: Context?): JSONObject = JSONObject().apply {
         try {
             val mode = getAutoMode(ctx)
-            val limitMb = getCacheLimitMb(ctx)
-            o.put("autoMode", mode)
-            o.put("autoModeLabel", autoModeLabel(mode))
-            o.put("limitMb", limitMb)
-            o.put("limitLabel", limitLabel(limitMb))
-            o.put("lastAutoCleanMs", getLastAutoCleanMs(ctx))
-            o.put("lastAutoCleanFreed", getLastAutoCleanFreed(ctx))
-            o.put("summary", summaryText(ctx))
+            val limit = getCacheLimitMb(ctx)
+            put("autoMode", mode)
+            put("autoModeLabel", autoModeLabel(mode))
+            put("limitMb", limit)
+            put("limitLabel", limitLabel(limit))
+            put("lastAutoCleanMs", getLastAutoCleanMs(ctx))
+            put("lastAutoCleanFreed", getLastAutoCleanFreed(ctx))
+            put("summary", summaryText(ctx))
         } catch (_: Exception) {
         }
-        return o
     }
 
     @JvmStatic
@@ -240,93 +239,75 @@ object TvCacheManager {
     fun shouldRunScheduledAutoClean(mode: Int, lastCleanMs: Long, nowMs: Long): Boolean =
         KinoTvCachePolicySupport.shouldRunScheduledAutoClean(mode, lastCleanMs, nowMs)
 
-    private fun resolveCacheDirs(ctx: Context): Pair<File?, File?> {
-        var internal: File? = null
-        var external: File? = null
-        try {
-            internal = ctx.cacheDir
+    private fun cacheRoots(ctx: Context): Pair<File?, File?> {
+        val internal = try {
+            ctx.cacheDir
         } catch (_: Throwable) {
+            null
         }
-        try {
-            external = ctx.externalCacheDir
-            if (external != null && internal != null && external == internal) {
-                external = null
-            }
+        val external = try {
+            ctx.externalCacheDir?.takeIf { internal == null || it != internal }
         } catch (_: Throwable) {
+            null
         }
-        return Pair(internal, external)
+        return internal to external
     }
 
     @JvmStatic
     fun measure(ctx: Context?): CacheReport {
         if (ctx == null) return CacheReport(0L, 0, 0L, 0L, 0L, 0L)
-        val (internal, external) = resolveCacheDirs(ctx)
+        val (internal, external) = cacheRoots(ctx)
         return measureCacheDirectories(internal, external)
     }
 
     @JvmStatic
     fun measureCacheDirectories(internalCacheDir: File?, externalCacheDir: File?): CacheReport {
-        val poster = longArrayOf(0L, 0L)
-        val artwork = longArrayOf(0L, 0L)
-        val snap = longArrayOf(0L, 0L)
-        val mediaTemp = longArrayOf(0L, 0L)
-        scanCacheRoot(internalCacheDir, poster, artwork, snap, mediaTemp)
-        scanCacheRoot(externalCacheDir, poster, artwork, snap, mediaTemp)
-        val total = poster[0] + artwork[0] + snap[0] + mediaTemp[0]
-        val files = (poster[1] + artwork[1] + snap[1] + mediaTemp[1]).toInt()
-        return CacheReport(total, files, poster[0], artwork[0], snap[0], mediaTemp[0])
+        val posters = BucketStats()
+        val artwork = BucketStats()
+        val snapshots = BucketStats()
+        val mediaTemp = BucketStats()
+        tallyCacheRoot(internalCacheDir, posters, artwork, snapshots, mediaTemp)
+        tallyCacheRoot(externalCacheDir, posters, artwork, snapshots, mediaTemp)
+        val totalBytes = posters.bytes + artwork.bytes + snapshots.bytes + mediaTemp.bytes
+        val totalFiles = (posters.files + artwork.files + snapshots.files + mediaTemp.files).toInt()
+        return CacheReport(totalBytes, totalFiles, posters.bytes, artwork.bytes, snapshots.bytes, mediaTemp.bytes)
     }
 
-    private fun scanCacheRoot(
+    private fun tallyCacheRoot(
         root: File?,
-        poster: LongArray,
-        artwork: LongArray,
-        snap: LongArray,
-        mediaTemp: LongArray
+        posters: BucketStats,
+        artwork: BucketStats,
+        snapshots: BucketStats,
+        mediaTemp: BucketStats,
     ) {
         if (root == null || !root.isDirectory) return
-        val children = root.listFiles() ?: return
-        for (child in children) {
-            if (child == null) continue
-            val name = child.name
-            if (isProtectedCacheEntryName(name)) continue
-            if (child.isDirectory) {
-                when (name) {
-                    "posters_v2" -> accumulateDir(child, poster)
-                    "home_snap_v1", "detail_v1" -> accumulateDir(child, snap)
-                    else -> accumulateDir(child, mediaTemp)
+        val entries = root.listFiles() ?: return
+        for (entry in entries) {
+            if (entry == null || isProtectedCacheEntryName(entry.name)) continue
+            if (entry.isDirectory) {
+                val target = when (entry.name) {
+                    "posters_v2" -> posters
+                    "home_snap_v1", "detail_v1" -> snapshots
+                    else -> mediaTemp
                 }
-            } else if (child.isFile) {
-                val len = max(0L, child.length())
-                when {
-                    name.startsWith("tv_wide_") || name.startsWith("tv_clearlogo_") -> {
-                        artwork[0] += len
-                        artwork[1]++
-                    }
-                    name == "tv_curated_home_v1.json" -> {
-                        snap[0] += len
-                        snap[1]++
-                    }
-                    else -> {
-                        mediaTemp[0] += len
-                        mediaTemp[1]++
-                    }
+                tallyDirRecursive(entry, target)
+            } else if (entry.isFile) {
+                val target = when {
+                    entry.name.startsWith("tv_wide_") || entry.name.startsWith("tv_clearlogo_") -> artwork
+                    entry.name == "tv_curated_home_v1.json" -> snapshots
+                    else -> mediaTemp
                 }
+                target.addFile(entry)
             }
         }
     }
 
-    private fun accumulateDir(dir: File?, acc: LongArray) {
-        if (dir == null || !dir.isDirectory) return
-        val files = dir.listFiles() ?: return
-        for (f in files) {
-            if (f == null) continue
-            if (f.isDirectory) {
-                accumulateDir(f, acc)
-            } else if (f.isFile) {
-                acc[0] += max(0L, f.length())
-                acc[1]++
-            }
+    private fun tallyDirRecursive(dir: File, target: BucketStats) {
+        val entries = dir.listFiles() ?: return
+        for (entry in entries) {
+            if (entry == null) continue
+            if (entry.isDirectory) tallyDirRecursive(entry, target)
+            else if (entry.isFile) target.addFile(entry)
         }
     }
 
@@ -334,42 +315,42 @@ object TvCacheManager {
     fun trimDirectoriesToLimit(
         internalCacheDir: File?,
         externalCacheDir: File?,
-        limitBytes: Long
+        limitBytes: Long,
     ): CleanOutcome {
         if (limitBytes <= 0L) {
-            val cur = measureCacheDirectories(internalCacheDir, externalCacheDir)
-            return CleanOutcome(0, 0L, cur.totalBytes, "当前未设置缓存上限")
+            val report = measureCacheDirectories(internalCacheDir, externalCacheDir)
+            return CleanOutcome(0, 0L, report.totalBytes, "当前未设置缓存上限")
         }
-        val files = ArrayList<File>()
-        collectDeletableFiles(internalCacheDir, CATEGORY_ALL, files)
-        collectDeletableFiles(externalCacheDir, CATEGORY_ALL, files)
+        val candidates = ArrayList<File>()
+        gatherEvictableFiles(internalCacheDir, CATEGORY_ALL, candidates)
+        gatherEvictableFiles(externalCacheDir, CATEGORY_ALL, candidates)
         var total = 0L
-        for (f in files) total += max(0L, f.length())
+        for (file in candidates) total += max(0L, file.length())
         if (total <= limitBytes) {
             return CleanOutcome(0, 0L, total, "当前缓存 ${formatBytes(total)}，未超过上限")
         }
-        val targetBytes = floor(limitBytes * LRU_TRIM_TARGET_RATIO).toLong()
-        files.sortWith { a, b ->
-            val c = a.lastModified().compareTo(b.lastModified())
-            if (c != 0) c else a.name.compareTo(b.name)
+
+        val targetBytes = floor(limitBytes * LRU_TRIM_RATIO).toLong()
+        candidates.sortWith { left, right ->
+            val cmp = left.lastModified().compareTo(right.lastModified())
+            if (cmp != 0) cmp else left.name.compareTo(right.name)
         }
         var deleted = 0
         var freed = 0L
         var remaining = total
-        for (f in files) {
+        for (file in candidates) {
             if (remaining <= targetBytes) break
-            val len = max(0L, f.length())
+            val size = max(0L, file.length())
             try {
-                if (f.delete()) {
-                    deleted++
-                    freed += len
-                    remaining = max(0L, remaining - len)
+                if (file.delete()) {
+                    deleted += 1
+                    freed += size
+                    remaining = max(0L, remaining - size)
                 }
             } catch (_: Throwable) {
             }
         }
-        val msg =
-            "缓存已自动裁剪至 ${formatBytes(remaining)}（释放 ${formatBytes(freed)}，$deleted 个旧文件）"
+        val msg = "缓存已自动裁剪至 ${formatBytes(remaining)}（释放 ${formatBytes(freed)}，$deleted 个旧文件）"
         return CleanOutcome(deleted, freed, remaining, msg)
     }
 
@@ -378,37 +359,33 @@ object TvCacheManager {
         if (ctx == null) return CleanOutcome(0, 0L, 0L, "")
         val limitMb = getCacheLimitMb(ctx)
         if (limitMb <= 0) {
-            val r = measure(ctx)
-            return CleanOutcome(0, 0L, r.totalBytes, "缓存上限已设为不限")
+            return CleanOutcome(0, 0L, measure(ctx).totalBytes, "缓存上限已设为不限")
         }
-        val (internal, external) = resolveCacheDirs(ctx)
-        val limitBytes = limitMb * 1024L * 1024L
-        val out = trimDirectoriesToLimit(internal, external, limitBytes)
-        if (out.freedBytes > 0L) {
-            recordAutoClean(ctx, System.currentTimeMillis(), out.freedBytes)
+        val (internal, external) = cacheRoots(ctx)
+        val outcome = trimDirectoriesToLimit(internal, external, limitMb * 1024L * 1024L)
+        if (outcome.freedBytes > 0L) {
+            recordAutoClean(ctx, System.currentTimeMillis(), outcome.freedBytes)
         }
-        return out
+        return outcome
     }
 
     @JvmStatic
     fun runStartupAutoCleanAsync(a: KinoAppHost?) {
         if (a == null || !a.isHostAlive()) return
-        if (!STARTUP_CLEAN_RAN.compareAndSet(false, true)) return
-        val worker = a.workerExecutor
-        worker.execute {
+        if (!startupGuard.compareAndSet(false, true)) return
+        a.workerExecutor.execute {
             try {
-                val mode = getAutoMode(a.asActivity())
-                val limitMb = getCacheLimitMb(a.asActivity())
-                val now = System.currentTimeMillis()
-                val last = getLastAutoCleanMs(a.asActivity())
+                val activity = a.asActivity()
+                val mode = getAutoMode(activity)
                 if (mode == AUTO_OFF) return@execute
-                if (shouldRunScheduledAutoClean(mode, last, now)) {
-                    val res = cleanManual(a, CATEGORY_ALL)
-                    recordAutoClean(a.asActivity(), now, res.freedBytes)
+                val now = System.currentTimeMillis()
+                if (shouldRunScheduledAutoClean(mode, getLastAutoCleanMs(activity), now)) {
+                    val outcome = cleanManual(a, CATEGORY_ALL)
+                    recordAutoClean(activity, now, outcome.freedBytes)
                     return@execute
                 }
-                if (limitMb > 0) {
-                    enforceLimitNow(a.asActivity())
+                if (getCacheLimitMb(activity) > 0) {
+                    enforceLimitNow(activity)
                 }
             } catch (_: Throwable) {
             }
@@ -418,146 +395,124 @@ object TvCacheManager {
     @JvmStatic
     fun cleanManual(a: KinoAppHost?, category: String?): CleanOutcome {
         if (a == null) return CleanOutcome(0, 0L, 0L, "清理失败")
-        val cat = if (category.isNullOrBlank()) CATEGORY_ALL else category.trim()
-        if (cat == CATEGORY_ALL || cat == CATEGORY_IMAGES) {
-            try {
-                a.bitmapCache.evictAll()
-            } catch (_: Throwable) {
-            }
-            try {
+        val scope = category?.trim().takeIf { !it.isNullOrEmpty() } ?: CATEGORY_ALL
+        if (scope == CATEGORY_ALL || scope == CATEGORY_IMAGES) {
+            runCatching { a.bitmapCache.evictAll() }
+            runCatching {
                 ImmersivePoster.clearArtworkCaches()
                 ImmersivePoster.trimMemory(ComponentCallbacks2.TRIM_MEMORY_MODERATE)
-            } catch (_: Throwable) {
             }
-            try {
-                TvClearLogoResolver.clearCache()
-            } catch (_: Throwable) {
-            }
-            try {
-                TvTmdbArtworkClient.clearCache()
-            } catch (_: Throwable) {
-            }
+            runCatching { TvClearLogoResolver.clearCache() }
+            runCatching { TvTmdbArtworkClient.clearCache() }
         }
-        if (cat == CATEGORY_ALL || cat == CATEGORY_SNAPSHOTS) {
-            try {
-                a.clearHomeDataCache()
-            } catch (_: Throwable) {
-            }
+        if (scope == CATEGORY_ALL || scope == CATEGORY_SNAPSHOTS) {
+            runCatching { a.clearHomeDataCache() }
         }
-        val (internal, external) = resolveCacheDirs(a.asActivity())
+
+        val (internal, external) = cacheRoots(a.asActivity())
         val targets = ArrayList<File>()
-        collectDeletableFiles(internal, cat, targets)
-        collectDeletableFiles(external, cat, targets)
+        gatherEvictableFiles(internal, scope, targets)
+        gatherEvictableFiles(external, scope, targets)
         var deleted = 0
         var freed = 0L
-        for (f in targets) {
-            val len = max(0L, f.length())
+        for (file in targets) {
+            val size = max(0L, file.length())
             try {
-                if (f.delete()) {
-                    deleted++
-                    freed += len
+                if (file.delete()) {
+                    deleted += 1
+                    freed += size
                 }
             } catch (_: Throwable) {
             }
         }
-        pruneEmptyCacheSubdirs(internal)
-        pruneEmptyCacheSubdirs(external)
-        val after = measureCacheDirectories(internal, external)
-        val scopeLabel = when (cat) {
+        removeEmptySubdirs(internal)
+        removeEmptySubdirs(external)
+        val remaining = measureCacheDirectories(internal, external).totalBytes
+        val scopeName = when (scope) {
             CATEGORY_IMAGES -> "封面与高清剧照缓存"
             CATEGORY_SNAPSHOTS -> "首页与详情片单缓存"
             CATEGORY_MEDIA_TEMP -> "播放与临时缓存"
             else -> "全部缓存"
         }
-        val msg = "已清理$scopeLabel ${formatBytes(freed)}（共 $deleted 个文件，内存缓存已释放）"
-        return CleanOutcome(deleted, freed, after.totalBytes, msg)
+        val msg = "已清理$scopeName ${formatBytes(freed)}（共 $deleted 个文件，内存缓存已释放）"
+        return CleanOutcome(deleted, freed, remaining, msg)
     }
 
-    private fun collectDeletableFiles(root: File?, category: String, out: MutableList<File>) {
+    private fun gatherEvictableFiles(root: File?, category: String, out: MutableList<File>) {
         if (root == null || !root.isDirectory) return
-        val children = root.listFiles() ?: return
-        val all = category == CATEGORY_ALL
-        val images = all || category == CATEGORY_IMAGES
-        val snaps = all || category == CATEGORY_SNAPSHOTS
-        val media = all || category == CATEGORY_MEDIA_TEMP
+        val entries = root.listFiles() ?: return
+        val matchAll = category == CATEGORY_ALL
+        val matchImages = matchAll || category == CATEGORY_IMAGES
+        val matchSnaps = matchAll || category == CATEGORY_SNAPSHOTS
+        val matchMedia = matchAll || category == CATEGORY_MEDIA_TEMP
 
-        for (child in children) {
-            if (child == null) continue
-            val name = child.name
-            if (isProtectedCacheEntryName(name)) continue
-            if (child.isDirectory) {
-                when (name) {
-                    "posters_v2" -> if (images) collectAllFilesRecursive(child, out)
-                    "home_snap_v1", "detail_v1" -> if (snaps) collectAllFilesRecursive(child, out)
-                    else -> if (media) collectAllFilesRecursive(child, out)
+        for (entry in entries) {
+            if (entry == null || isProtectedCacheEntryName(entry.name)) continue
+            if (entry.isDirectory) {
+                val include = when (entry.name) {
+                    "posters_v2" -> matchImages
+                    "home_snap_v1", "detail_v1" -> matchSnaps
+                    else -> matchMedia
                 }
-            } else if (child.isFile) {
-                when {
-                    name.startsWith("tv_wide_") || name.startsWith("tv_clearlogo_") ->
-                        if (images) out.add(child)
-                    name == "tv_curated_home_v1.json" ->
-                        if (snaps) out.add(child)
-                    else ->
-                        if (media) out.add(child)
+                if (include) collectFilesRecursive(entry, out)
+            } else if (entry.isFile) {
+                val include = when {
+                    entry.name.startsWith("tv_wide_") || entry.name.startsWith("tv_clearlogo_") -> matchImages
+                    entry.name == "tv_curated_home_v1.json" -> matchSnaps
+                    else -> matchMedia
                 }
+                if (include) out.add(entry)
             }
         }
     }
 
-    private fun collectAllFilesRecursive(dir: File?, out: MutableList<File>) {
-        if (dir == null || !dir.isDirectory) return
-        val files = dir.listFiles() ?: return
-        for (f in files) {
-            if (f == null) continue
-            if (f.isDirectory) collectAllFilesRecursive(f, out)
-            else if (f.isFile) out.add(f)
+    private fun collectFilesRecursive(dir: File, out: MutableList<File>) {
+        val entries = dir.listFiles() ?: return
+        for (entry in entries) {
+            if (entry == null) continue
+            if (entry.isDirectory) collectFilesRecursive(entry, out)
+            else if (entry.isFile) out.add(entry)
         }
     }
 
-    private fun pruneEmptyCacheSubdirs(root: File?) {
+    private fun removeEmptySubdirs(root: File?) {
         if (root == null || !root.isDirectory) return
-        val children = root.listFiles() ?: return
-        for (child in children) {
-            if (child == null || !child.isDirectory) continue
-            val name = child.name
+        val entries = root.listFiles() ?: return
+        for (entry in entries) {
+            if (entry == null || !entry.isDirectory) continue
+            val name = entry.name
             if (isProtectedCacheEntryName(name)) continue
             if (name == "posters_v2" || name == "home_snap_v1" || name == "detail_v1") continue
-            pruneEmptyRecursive(child)
+            pruneDirIfEmpty(entry)
         }
     }
 
-    private fun pruneEmptyRecursive(dir: File) {
-        val files = dir.listFiles()
-        if (files != null) {
-            for (f in files) {
-                if (f != null && f.isDirectory) pruneEmptyRecursive(f)
-            }
+    private fun pruneDirIfEmpty(dir: File) {
+        dir.listFiles()?.forEach { child ->
+            if (child != null && child.isDirectory) pruneDirIfEmpty(child)
         }
-        val after = dir.listFiles()
-        if (after == null || after.isEmpty()) {
-            try {
-                dir.delete()
-            } catch (_: Throwable) {
-            }
+        if (dir.listFiles().isNullOrEmpty()) {
+            runCatching { dir.delete() }
         }
     }
 
-    // -------------------------------------------------------------------------
-    // TV-Native Interactive Cache Manager Dialog
-    // -------------------------------------------------------------------------
+    // ---- Interactive TV Cache Manager Dialog ----
 
     @JvmStatic
     fun showDialog(a: KinoAppHost?, onChanged: Runnable?) {
         if (a == null || !a.isHostAlive()) return
+        val ctx = a.asActivity()
 
-        val body = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
+            val pad = a.dpPx(4f)
+            setPadding(pad, pad, pad, pad)
         }
 
-        // 1. Live Storage Usage Card
-        val meterCard = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }.apply {
+        val meterCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(a.dpPx(14f), a.dpPx(12f), a.dpPx(14f), a.dpPx(12f))
             background = TvSurface.rounded(
                 TvDesignTokens.SURFACE_GLASS_LOW,
@@ -567,146 +522,140 @@ object TvCacheManager {
             )
         }
 
-        val meterTop = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply { gravity = Gravity.CENTER_VERTICAL }
-        val usedTitleTv = cacheText(a, "正在统计缓存占用…", 15f, 0xfff5f5f7.toInt()).apply {
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val usageTitle = label(a, "正在统计缓存占用…", 15f, 0xfff5f5f7.toInt()).apply {
             setTypeface(null, Typeface.BOLD)
         }
-        meterTop.addView(usedTitleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val capBadgeTv = cacheText(a, "", 12.5f, TvDesignTokens.TEXT_SECONDARY).apply {
+        val capBadge = label(a, "", 12.5f, TvDesignTokens.TEXT_SECONDARY).apply {
             if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
         }
-        meterTop.addView(capBadgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        meterCard.addView(meterTop, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        headerRow.addView(usageTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(capBadge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        meterCard.addView(headerRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // Usage progress track
-        val barTrack = FrameLayout(a.asActivity()).apply { background = cacheBg(a, TvDesignTokens.PROGRESS_TRACK, 5f) }
-        val barFillBg = GradientDrawable().apply {
-            setColor(TvDesignTokens.FOCUS_FILL_PEARL)
-            cornerRadius = a.dpPx(5f).toFloat()
+        val barTrack = FrameLayout(ctx).apply {
+            background = pillDrawable(a, TvDesignTokens.PROGRESS_TRACK, 5f)
         }
-        val barFill = View(a.asActivity()).apply { background = barFillBg }
+        val barFillBg = pillDrawable(a, TvDesignTokens.FOCUS_FILL_PEARL, 5f)
+        val barFill = View(ctx).apply { background = barFillBg }
         barTrack.addView(barFill, FrameLayout.LayoutParams(a.dpPx(6f), a.dpPx(8f)))
-        val barLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpPx(8f)).apply {
-            topMargin = a.dpPx(8f)
-            bottomMargin = a.dpPx(8f)
-        }
-        meterCard.addView(barTrack, barLp)
+        meterCard.addView(
+            barTrack,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dpPx(8f)).apply {
+                topMargin = a.dpPx(8f)
+                bottomMargin = a.dpPx(8f)
+            },
+        )
 
-        val breakdownTv = cacheText(a, "", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
+        val breakdownText = label(a, "", 12f, TvDesignTokens.TEXT_SECONDARY).apply {
             setLineSpacing(a.dpPx(2f).toFloat(), 1.08f)
             if (Build.VERSION.SDK_INT >= 21) fontFeatureSettings = "tnum"
         }
-        meterCard.addView(breakdownTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        body.addView(meterCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        cacheGap(a, body, 12)
+        meterCard.addView(breakdownText, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(meterCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(View(ctx), LinearLayout.LayoutParams(1, a.dpPx(12f)))
 
-        // 2. Policy Settings (Auto Clean Mode + Cache Limit)
-        val autoSubTv = cacheText(a, "", 12.5f, 0xffd1d5db.toInt())
-        val limitSubTv = cacheText(a, "", 12.5f, 0xffd1d5db.toInt())
-        val refreshHolder = arrayOfNulls<Runnable>(1)
+        val autoValue = label(a, "", 12.5f, 0xffd1d5db.toInt())
+        val limitValue = label(a, "", 12.5f, 0xffd1d5db.toInt())
+        val refreshSlot = arrayOfNulls<Runnable>(1)
 
-        body.addView(
-            buildPolicyRow(a, "自动清理策略", autoSubTv, "cache-auto-mode") {
-                showAutoModePicker(a) {
-                    refreshHolder[0]?.run()
+        root.addView(
+            policyOptionRow(a, "自动清理策略", autoValue, "cache-auto-mode") {
+                openAutoModeDialog(a) {
+                    refreshSlot[0]?.run()
                     onChanged?.run()
                 }
             },
-            rowLp(a, 8)
+            rowMarginLp(a, 8),
         )
-
-        body.addView(
-            buildPolicyRow(a, "缓存空间上限", limitSubTv, "cache-limit-mb") {
-                showLimitPicker(a) {
-                    refreshHolder[0]?.run()
+        root.addView(
+            policyOptionRow(a, "缓存空间上限", limitValue, "cache-limit-mb") {
+                openLimitDialog(a) {
+                    refreshSlot[0]?.run()
                     onChanged?.run()
                 }
             },
-            rowLp(a, 12)
+            rowMarginLp(a, 12),
         )
 
-        // 3. Granular Manual Cleanup Buttons
-        val manualHdr = cacheText(a, "手动精准清理（保留收藏、观看历史、来源配置与登录状态）", 12f, TvDesignTokens.TEXT_SECONDARY)
-        body.addView(manualHdr, rowLp(a, 8))
+        root.addView(
+            label(a, "手动精准清理（保留收藏、观看历史、来源配置与登录状态）", 12f, TvDesignTokens.TEXT_SECONDARY),
+            rowMarginLp(a, 8),
+        )
 
-        val quickRow = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply {
+        val actionBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
             clipChildren = false
             clipToPadding = false
         }
         val btnAll = a.makeHostButton("一键清理全部缓存", "cache-clean-all") {
-            runManualCleanWithRefresh(a, CATEGORY_ALL, refreshHolder, onChanged)
+            triggerManualClean(a, CATEGORY_ALL, refreshSlot, onChanged)
         }
-        val btnImg = a.makeHostButton("仅清海报剧照", "cache-clean-images") {
-            runManualCleanWithRefresh(a, CATEGORY_IMAGES, refreshHolder, onChanged)
+        val btnImages = a.makeHostButton("仅清海报剧照", "cache-clean-images") {
+            triggerManualClean(a, CATEGORY_IMAGES, refreshSlot, onChanged)
         }
-        val btnSnap = a.makeHostButton("仅清片单快照", "cache-clean-snaps") {
-            runManualCleanWithRefresh(a, CATEGORY_SNAPSHOTS, refreshHolder, onChanged)
+        val btnSnaps = a.makeHostButton("仅清片单快照", "cache-clean-snaps") {
+            triggerManualClean(a, CATEGORY_SNAPSHOTS, refreshSlot, onChanged)
         }
-        val btnTemp = a.makeHostButton("仅清播放临时", "cache-clean-media") {
-            runManualCleanWithRefresh(a, CATEGORY_MEDIA_TEMP, refreshHolder, onChanged)
+        val btnMedia = a.makeHostButton("仅清播放临时", "cache-clean-media") {
+            triggerManualClean(a, CATEGORY_MEDIA_TEMP, refreshSlot, onChanged)
         }
+        val btnHeight = a.dpPx(42f)
+        val gap = a.dpPx(8f)
+        actionBar.addView(btnAll, LinearLayout.LayoutParams(0, btnHeight, 1.35f).apply { rightMargin = gap })
+        actionBar.addView(btnImages, LinearLayout.LayoutParams(0, btnHeight, 1f).apply { rightMargin = gap })
+        actionBar.addView(btnSnaps, LinearLayout.LayoutParams(0, btnHeight, 1f).apply { rightMargin = gap })
+        actionBar.addView(btnMedia, LinearLayout.LayoutParams(0, btnHeight, 1f))
+        root.addView(actionBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val b1 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1.35f).apply { rightMargin = a.dpPx(8f) }
-        quickRow.addView(btnAll, b1)
-        val b2 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1f).apply { rightMargin = a.dpPx(8f) }
-        quickRow.addView(btnImg, b2)
-        val b3 = LinearLayout.LayoutParams(0, a.dpPx(42f), 1f).apply { rightMargin = a.dpPx(8f) }
-        quickRow.addView(btnSnap, b3)
-        quickRow.addView(btnTemp, LinearLayout.LayoutParams(0, a.dpPx(42f), 1f))
-        body.addView(quickRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        refreshHolder[0] = Runnable {
+        refreshSlot[0] = Runnable {
             a.workerExecutor.execute {
-                val r = measure(a.asActivity())
-                val mode = getAutoMode(a.asActivity())
-                val limitMb = getCacheLimitMb(a.asActivity())
-                val lastFreed = getLastAutoCleanFreed(a.asActivity())
+                val report = measure(ctx)
+                val mode = getAutoMode(ctx)
+                val limitMb = getCacheLimitMb(ctx)
+                val lastFreed = getLastAutoCleanFreed(ctx)
                 a.uiHandler.post {
                     if (!a.isHostAlive()) return@post
-                    usedTitleTv.text = "当前已用 ${formatBytes(r.totalBytes)}（${r.fileCount} 个文件）"
-                    var ratio = 0f
-                    val capText =
-                        if (limitMb > 0) {
-                            val limBytes = limitMb * 1024L * 1024L
-                            ratio = min(1f, r.totalBytes / max(1L, limBytes).toFloat())
-                            "上限 $limitMb MB · ${(ratio * 100f).roundToInt()}%"
-                        } else {
-                            "不限容量"
-                        }
-                    capBadgeTv.text = capText
+                    usageTitle.text = "当前已用 ${formatBytes(report.totalBytes)}（${report.fileCount} 个文件）"
+                    val ratio = if (limitMb > 0) {
+                        min(1f, report.totalBytes / max(1L, limitMb * 1024L * 1024L).toFloat())
+                    } else {
+                        0f
+                    }
+                    capBadge.text = if (limitMb > 0) "上限 $limitMb MB · ${(ratio * 100f).roundToInt()}%" else "不限容量"
                     barFillBg.setColor(
                         when {
                             ratio >= 0.92f -> 0xffffffff.toInt()
                             ratio >= 0.72f -> 0xd8e5e7eb.toInt()
                             else -> 0xa8d1d5db.toInt()
-                        }
+                        },
                     )
-                    val finalRatio = ratio
                     barTrack.post {
-                        val trackW = barTrack.width
-                        if (trackW > 0) {
-                            val fillW = max(
-                                if (r.totalBytes > 0L) a.dpPx(8f) else 0,
-                                (trackW * finalRatio).roundToInt()
-                            )
-                            val flp = barFill.layoutParams as FrameLayout.LayoutParams
-                            flp.width = fillW
-                            barFill.layoutParams = flp
+                        val width = barTrack.width
+                        if (width > 0) {
+                            val lp = barFill.layoutParams as FrameLayout.LayoutParams
+                            lp.width = max(if (report.totalBytes > 0L) a.dpPx(8f) else 0, (width * ratio).roundToInt())
+                            barFill.layoutParams = lp
                         }
                     }
-                    val bd = StringBuilder()
-                        .append("海报封面 ").append(formatBytes(r.posterBytes))
-                        .append("  ·  高清剧照与艺术字 ").append(formatBytes(r.artworkBytes))
-                        .append("  ·  片单快照 ").append(formatBytes(r.snapshotBytes))
-                        .append("  ·  播放与临时 ").append(formatBytes(r.mediaTempBytes))
-                    if (lastFreed > 0L) {
-                        bd.append("\n最近一次自动清理已释放 ").append(formatBytes(lastFreed))
+                    breakdownText.text = buildString {
+                        append("海报封面 ").append(formatBytes(report.posterBytes))
+                        append("  ·  高清剧照与艺术字 ").append(formatBytes(report.artworkBytes))
+                        append("  ·  片单快照 ").append(formatBytes(report.snapshotBytes))
+                        append("  ·  播放与临时 ").append(formatBytes(report.mediaTempBytes))
+                        if (lastFreed > 0L) append("\n最近一次自动清理已释放 ").append(formatBytes(lastFreed))
                     }
-                    breakdownTv.text = bd.toString()
-                    autoSubTv.text = autoModeLabel(mode)
-                    limitSubTv.text =
-                        if (limitMb > 0) "$limitMb MB（超出上限时按最久未使用自动裁剪至 75%）"
-                        else "不限容量（仅按周期或手动清理）"
+                    autoValue.text = autoModeLabel(mode)
+                    limitValue.text = if (limitMb > 0) {
+                        "$limitMb MB（超出上限时按最久未使用自动裁剪至 75%）"
+                    } else {
+                        "不限容量（仅按周期或手动清理）"
+                    }
                 }
             }
         }
@@ -714,71 +663,75 @@ object TvCacheManager {
         AppDialog.Builder(a)
             .setTitle("内置缓存管理")
             .setWide(true)
-            .setView(body)
+            .setView(root)
             .setPositiveButton("关闭", null)
             .show()
-        refreshHolder[0]?.run()
+        refreshSlot[0]?.run()
     }
 
-    private fun rowLp(a: KinoAppHost, bottomDp: Int): LinearLayout.LayoutParams =
+    private fun rowMarginLp(a: KinoAppHost, bottomDp: Int): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dpPx((bottomDp).toFloat())
+            bottomMargin = a.dpPx(bottomDp.toFloat())
         }
 
-    private fun buildPolicyRow(
+    private fun policyOptionRow(
         a: KinoAppHost,
         title: String,
-        valueTv: TextView,
+        valueView: TextView,
         tag: String,
-        onClick: Runnable
+        onClick: Runnable,
     ): View {
-        val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }.apply {
+        val ctx = a.asActivity()
+        val focusedBg = pillDrawable(a, 0xe61a1e29.toInt(), 10f).apply {
+            setStroke(maxOf(2, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE)
+        }
+        val restBg = pillDrawable(a, TvDesignTokens.SURFACE_GLASS_LOW, 10f).apply {
+            setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE)
+        }
+        val stateBg = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focusedBg)
+            addState(intArrayOf(android.R.attr.state_pressed), focusedBg)
+            addState(IntArray(0), restBg)
+        }
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            isBaselineAligned = false
             this.tag = tag
             isFocusable = true
             isClickable = true
             gravity = Gravity.CENTER_VERTICAL
             setPadding(a.dpPx(14f), a.dpPx(11f), a.dpPx(14f), a.dpPx(11f))
+            background = stateBg
         }
-        val sld = StateListDrawable()
-        val focused = cacheBg(a, 0xe61a1e29.toInt(), 10f).apply { setStroke(maxOf(2, a.dpPx(2f)), TvDesignTokens.FOCUS_RIM_WHITE) }
-        val normal = cacheBg(a, TvDesignTokens.SURFACE_GLASS_LOW, 10f).apply { setStroke(maxOf(1, a.dpPx(1f)), TvDesignTokens.STROKE_HAIRLINE) }
-        sld.addState(intArrayOf(android.R.attr.state_focused), focused)
-        sld.addState(intArrayOf(android.R.attr.state_pressed), focused)
-        sld.addState(IntArray(0), normal)
-        row.background = sld
         UiCompat.setElevation(row, 0f)
 
-        val col = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        val t = cacheText(a, title, 14f, 0xfff5f5f7.toInt()).apply { setTypeface(null, Typeface.BOLD) }
-        col.addView(t)
-        valueTv.setPadding(0, a.dpPx(2f), 0, 0)
-        col.addView(valueTv)
-        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val arrow = cacheText(a, "修改 ›", 13f, TvDesignTokens.TEXT_SECONDARY)
-        row.addView(arrow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(label(a, title, 14f, 0xfff5f5f7.toInt()).apply { setTypeface(null, Typeface.BOLD) })
+        valueView.setPadding(0, a.dpPx(2f), 0, 0)
+        column.addView(valueView)
+        row.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            label(a, "修改 ›", 13f, TvDesignTokens.TEXT_SECONDARY),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         row.setOnClickListener { onClick.run() }
         return row
     }
 
-    private fun showAutoModePicker(a: KinoAppHost, onUpdated: Runnable?) {
-        val cur = getAutoMode(a.asActivity())
-        var checked = 1
-        for (i in AUTO_MODE_VALUES.indices) {
-            if (AUTO_MODE_VALUES[i] == cur) {
-                checked = i
-                break
-            }
-        }
+    private fun openAutoModeDialog(a: KinoAppHost, onUpdated: Runnable?) {
+        val ctx = a.asActivity()
+        val current = getAutoMode(ctx)
+        val checked = AUTO_MODE_VALUES.indexOf(current).let { if (it >= 0) it else 1 }
         AppDialog.Builder(a)
             .setTitle("选择自动清理策略")
-            .setSingleChoiceItems(AUTO_MODE_LABELS, checked) { d, which ->
-                d.dismiss()
-                val next = AUTO_MODE_VALUES[which]
-                setAutoMode(a.asActivity(), next)
-                a.showToast("已设置自动清理：${autoModeLabel(next)}")
-                if (next == AUTO_ON_LIMIT && getCacheLimitMb(a.asActivity()) > 0) {
+            .setSingleChoiceItems(AUTO_MODE_LABELS, checked) { dialog, idx ->
+                dialog.dismiss()
+                val nextMode = AUTO_MODE_VALUES[idx]
+                setAutoMode(ctx, nextMode)
+                a.showToast("已设置自动清理：${autoModeLabel(nextMode)}")
+                if (nextMode == AUTO_ON_LIMIT && getCacheLimitMb(ctx) > 0) {
                     a.workerExecutor.execute {
-                        val trim = enforceLimitNow(a.asActivity())
+                        val trim = enforceLimitNow(ctx)
                         a.uiHandler.post {
                             if (trim.freedBytes > 0L) a.showToast(trim.message)
                             onUpdated?.run()
@@ -792,25 +745,20 @@ object TvCacheManager {
             .show()
     }
 
-    private fun showLimitPicker(a: KinoAppHost, onUpdated: Runnable?) {
-        val cur = getCacheLimitMb(a.asActivity())
-        var checked = 2
-        for (i in LIMIT_MB_VALUES.indices) {
-            if (LIMIT_MB_VALUES[i] == cur) {
-                checked = i
-                break
-            }
-        }
+    private fun openLimitDialog(a: KinoAppHost, onUpdated: Runnable?) {
+        val ctx = a.asActivity()
+        val current = getCacheLimitMb(ctx)
+        val checked = LIMIT_MB_VALUES.indexOf(current).let { if (it >= 0) it else 2 }
         AppDialog.Builder(a)
             .setTitle("选择缓存空间上限")
-            .setSingleChoiceItems(LIMIT_MB_LABELS, checked) { d, which ->
-                d.dismiss()
-                val nextMb = LIMIT_MB_VALUES[which]
-                setCacheLimitMb(a.asActivity(), nextMb)
+            .setSingleChoiceItems(LIMIT_MB_LABELS, checked) { dialog, idx ->
+                dialog.dismiss()
+                val nextMb = LIMIT_MB_VALUES[idx]
+                setCacheLimitMb(ctx, nextMb)
                 a.showToast("缓存上限已设为：${limitLabel(nextMb)}")
                 if (nextMb > 0) {
                     a.workerExecutor.execute {
-                        val trim = enforceLimitNow(a.asActivity())
+                        val trim = enforceLimitNow(ctx)
                         a.uiHandler.post {
                             if (trim.freedBytes > 0L) a.showToast(trim.message)
                             onUpdated?.run()
@@ -824,38 +772,34 @@ object TvCacheManager {
             .show()
     }
 
-    private fun runManualCleanWithRefresh(
+    private fun triggerManualClean(
         a: KinoAppHost,
         category: String,
-        refreshHolder: Array<Runnable?>?,
-        onChanged: Runnable?
+        refreshSlot: Array<Runnable?>?,
+        onChanged: Runnable?,
     ) {
         a.workerExecutor.execute {
-            val res = cleanManual(a, category)
+            val outcome = cleanManual(a, category)
             a.uiHandler.post {
                 if (!a.isHostAlive()) return@post
-                a.showToast(res.message)
-                refreshHolder?.get(0)?.run()
+                a.showToast(outcome.message)
+                refreshSlot?.get(0)?.run()
                 onChanged?.run()
             }
         }
     }
 
-    private fun cacheBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+    private fun pillDrawable(host: KinoAppHost, color: Int, radiusDp: Float): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
-            cornerRadius = host.dpPx(radius).toFloat()
+            cornerRadius = host.dpPx(radiusDp).toFloat()
         }
 
-    private fun cacheText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+    private fun label(host: KinoAppHost, text: String?, sizeSp: Float, color: Int): TextView =
         TextView(host.asActivity()).apply {
-            text = s
+            this.text = text
             setTextColor(color)
-            textSize = size
+            textSize = sizeSp
             fontFeatureSettings = "kern"
         }
-
-    private fun cacheGap(host: KinoAppHost, parent: LinearLayout, dp: Int) {
-        parent.addView(View(host.asActivity()), LinearLayout.LayoutParams(1, host.dpPx(dp.toFloat())))
-    }
 }

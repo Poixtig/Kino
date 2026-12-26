@@ -1,7 +1,8 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import com.poixtig.kino.data.KinoFavoritesRepository
 import java.util.HashSet
 import java.util.Objects
 import java.util.concurrent.TimeUnit
@@ -9,8 +10,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * In-place source candidate switching and concurrent multi-site pre-search orchestration
- * extracted from [TvDetailHost].
+ * Coordinates in-place source candidate switching and concurrent multi-site pre-search for
+ * [TvDetailHost].
  */
 internal object TvDetailHostSearchAndSwitchSupport {
     @JvmStatic
@@ -28,7 +29,7 @@ internal object TvDetailHostSearchAndSwitchSupport {
         sessionQuery: String?,
         manualSelection: Boolean,
         onBoundCallback: Runnable?,
-        onFailedCallback: Runnable?
+        onFailedCallback: Runnable?,
     ) {
         if (a == null || ui == null || !valid.get() || cand == null || cand.site == null) {
             onFailedCallback?.run()
@@ -43,25 +44,26 @@ internal object TvDetailHostSearchAndSwitchSupport {
             onBoundCallback?.run()
             return
         }
-        val prevVideo = activeVideo[0]
-        val prevSite = activeSite[0]
-        val prevLine: Cms.Line? =
-            if (TvDetailHost.hasPlayableLines(prevVideo)) {
-                prevVideo.lines[
-                    max(0, min(ui.getActiveInlineLineIndex(), prevVideo.lines.size - 1))
-                ]
+
+        val previousVideo = activeVideo[0]
+        val previousSite = activeSite[0]
+        val previousLine: Cms.Line? =
+            if (TvDetailHost.hasPlayableLines(previousVideo)) {
+                val clamped =
+                    max(0, min(ui.getActiveInlineLineIndex(), previousVideo.lines.size - 1))
+                previousVideo.lines[clamped]
             } else {
                 null
             }
-        val prevEp = TvDetailHost.resolveActiveEpisode(prevLine, activeBookmark[0])
-        val prevOv =
-            if (prevSite != null && prevVideo != null) {
-                SeriesScrapeStore.load(a, prevSite.key, prevVideo.id, prevVideo.title)
+        val previousEpisode = TvDetailHost.resolveActiveEpisode(previousLine, activeBookmark[0])
+        val previousOverride =
+            if (previousSite != null && previousVideo != null) {
+                SeriesScrapeStore.load(a, previousSite.key, previousVideo.id, previousVideo.title)
             } else {
                 null
             }
 
-        val applyTarget = MainActivity.Done<Cms.Video?> { loaded ->
+        val applyResolved = MainActivity.Done<Cms.Video?> { loaded ->
             cand.detailLoading = false
             if (!valid.get() ||
                 session.cancelled.get() ||
@@ -70,17 +72,16 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 return@Done
             }
             if (loaded != null) {
-                if (!session.accepts(cand, loaded) || !TvDetailHost.sameEdition(prevVideo, loaded)) {
+                if (!session.accepts(cand, loaded) ||
+                    !TvDetailHost.sameEdition(previousVideo, loaded)
+                ) {
                     onFailedCallback?.run()
                     return@Done
                 }
                 TvDetailHost.mergeListingFallback(loaded, cand.listing)
-                TvDetailHost.mergeListingFallback(loaded, prevVideo, false)
+                TvDetailHost.mergeListingFallback(loaded, previousVideo, false)
             }
-            if (loaded != null &&
-                loaded.hasPendingLinkNotice &&
-                !Cms.hasReadyLines(loaded)
-            ) {
+            if (loaded != null && loaded.hasPendingLinkNotice && !Cms.hasReadyLines(loaded)) {
                 if (manualSelection && session.nextSameSite(cand) == null) {
                     a.open(MainActivity.Screen { a.detail(cand.site, cand.listing, loaded) }, true)
                 } else {
@@ -88,163 +89,166 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 }
                 return@Done
             }
-            if (!TvDetailHost.hasPlayableLines(loaded) || loaded == null) {
+            if (loaded == null || !TvDetailHost.hasPlayableLines(loaded)) {
                 if (manualSelection && session.nextSameSite(cand) == null) {
-                    a.toast("「" + SourceDisplayName.format(a, cand.site.name) + "」暂无可播放线路")
+                    a.toast("「${SourceDisplayName.format(a, cand.site.name)}」暂无可播放线路")
                 }
                 ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
                 onFailedCallback?.run()
                 return@Done
             }
-            val targetOv = SeriesScrapeStore.load(a, cand.site.key, loaded.id, loaded.title)
-            if (targetOv != null) {
-                TvSeriesScrapeDialog.applyOverrideToVideo(loaded, targetOv)
+
+            val targetOverride = SeriesScrapeStore.load(a, cand.site.key, loaded.id, loaded.title)
+            if (targetOverride != null) {
+                TvSeriesScrapeDialog.applyOverrideToVideo(loaded, targetOverride)
             }
             cand.resolvedDetail = loaded
-            val selected =
+            val selectedCandidate =
                 TvDetailHost.SourceCandidate(
                     cand.site,
                     cand.listing,
                     loaded,
                     1000,
-                    cand.latencyMs
+                    cand.latencyMs,
                 )
-            session.upsert(selected)
+            session.upsert(selectedCandidate)
             session.failedBindKeys?.remove(cand.key())
-            TvDetailHost.publishAggregatedSource(a.engineEpoch, loaded.title, loaded, selected)
+            TvDetailHost.publishAggregatedSource(
+                a.engineEpoch,
+                loaded.title,
+                loaded,
+                selectedCandidate,
+            )
             TvDetailHost.publishAggregatedSource(
                 a.engineEpoch,
                 sessionQuery,
                 session.queryWork,
-                selected
+                selectedCandidate,
             )
-            val snapForCache = session.candidates(cand.site.key)
-            val loadedKey = TvDetailHost.buildSessionSourceKey(a, loaded.title)
-            val queryKey = TvDetailHost.buildSessionSourceKey(a, sessionQuery)
-            if (loaded.title != null &&
-                loaded.title.trim().isNotEmpty() &&
-                loadedKey != queryKey
-            ) {
-                for (sc in snapForCache) {
+
+            val candidateSnapshot = session.candidates(cand.site.key)
+            val loadedTitleKey = TvDetailHost.buildSessionSourceKey(a, loaded.title)
+            val queryTitleKey = TvDetailHost.buildSessionSourceKey(a, sessionQuery)
+            if (!loaded.title.isNullOrBlank() && loadedTitleKey != queryTitleKey) {
+                for (sc in candidateSnapshot) {
                     TvDetailHost.publishAggregatedSource(a.engineEpoch, loaded.title, loaded, sc)
                 }
             }
 
             activeSite[0] = cand.site
             activeVideo[0] = loaded
-            val bm = TvDetailHost.findBookmark(a, cand.site, loaded)
-            activeBookmark[0] = bm
+            val bookmark = TvDetailHost.findBookmark(a, cand.site, loaded)
+            activeBookmark[0] = bookmark
 
-            // Align line + episode cleanly with the previously selected line/episode
-            val prefLine = a.prefs.getString(Prefs.PREFERRED_LINE, "")
-            var targetLineIdx =
+            val preferredLine = a.prefs.getString(Prefs.PREFERRED_LINE, "")
+            val descending = a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false)
+            var lineIdx =
                 TvDetailHost.readyLineIndex(
                     loaded.lines,
-                    SourcePreferences.matchPreferredLineIndex(loaded.lines, prefLine)
+                    SourcePreferences.matchPreferredLineIndex(loaded.lines, preferredLine),
                 )
-            val descending = a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false)
-            if (bm != null) {
-                val bmSel = TvDetailHost.initialSelection(loaded, bm, prefLine, null, descending)
-                targetLineIdx = bmSel[0]
-                val bmLine = loaded.lines[targetLineIdx]
-                val epCnt = bmLine?.episodes?.size ?: 0
-                screen.selection.select(bmLine?.name ?: "", bmSel[1], epCnt)
-            } else if (prevEp != null) {
-                val targetLine = loaded.lines[targetLineIdx]
-                val matchedEp =
+            if (bookmark != null) {
+                val bmSel =
+                    TvDetailHost.initialSelection(loaded, bookmark, preferredLine, null, descending)
+                lineIdx = bmSel[0]
+                val bmLine = loaded.lines[lineIdx]
+                screen.selection.select(bmLine?.name ?: "", bmSel[1], bmLine?.episodes?.size ?: 0)
+            } else if (previousEpisode != null) {
+                val targetLine = loaded.lines[lineIdx]
+                val matched =
                     TvSeriesScraper.findMatchingEpisodeAcrossSources(
                         loaded.title,
                         targetLine,
-                        targetOv,
-                        prevLine,
-                        prevEp,
-                        prevOv
+                        targetOverride,
+                        previousLine,
+                        previousEpisode,
+                        previousOverride,
                     )
-                val epIdx =
-                    if (matchedEp != null && targetLine?.episodes != null) {
-                        max(0, targetLine.episodes.indexOf(matchedEp))
+                val epIndex =
+                    if (matched != null && targetLine?.episodes != null) {
+                        max(0, targetLine.episodes.indexOf(matched))
                     } else {
                         0
                     }
                 val epCount = targetLine?.episodes?.size ?: 0
-                val page = EpisodeSelection.pageFor(epIdx, epCount, descending)
+                val page = EpisodeSelection.pageFor(epIndex, epCount, descending)
                 screen.selection.select(targetLine?.name ?: "", page, epCount)
             }
 
-            val sel =
-                TvDetailHost.initialSelection(loaded, bm, prefLine, screen.selection, descending)
-            val activeLine = loaded.lines[sel[0]]
-            val activeEp = TvDetailHost.resolveActiveEpisode(activeLine, bm)
-            val fileCap = TvDetailScreen.formatEpisodeFileCaption(activeLine, activeEp)
-            val histCap = TvDetailHost.formatHistoryCaption(a, bm, fileCap)
+            val selection =
+                TvDetailHost.initialSelection(
+                    loaded,
+                    bookmark,
+                    preferredLine,
+                    screen.selection,
+                    descending,
+                )
+            val currentLine = loaded.lines[selection[0]]
+            val currentEp = TvDetailHost.resolveActiveEpisode(currentLine, bookmark)
+            val fileCaption = TvDetailScreen.formatEpisodeFileCaption(currentLine, currentEp)
+            val historyCaption = TvDetailHost.formatHistoryCaption(a, bookmark, fileCaption)
 
             ui.setLoadingStatus("")
             ui.setPreSearchStatus("")
-            ui.updateSourceCandidates(snapForCache)
+            ui.updateSourceCandidates(candidateSnapshot)
             ui.bindResolvedVideo(
                 cand.site,
                 loaded,
-                bm,
-                com.poixtig.kino.data.KinoFavoritesRepository.contains(
-                    a,
-                    cand.site.key,
-                    loaded.id
-                ),
-                TvDetailHost.primaryPlayLabel(bm),
-                TvDetailHost.buildEpisodesButtonLabel(loaded, sel[0]),
-                fileCap,
-                histCap
+                bookmark,
+                KinoFavoritesRepository.contains(a, cand.site.key, loaded.id),
+                TvDetailHost.primaryPlayLabel(bookmark),
+                TvDetailHost.buildEpisodesButtonLabel(loaded, selection[0]),
+                fileCaption,
+                historyCaption,
             )
             TvDetailHost.bindSeasonPopupDiscovery(a, cand.site, loaded, ui)
             onBoundCallback?.run()
         }
 
-        val cached = cand.effectiveVideo()
-        if (Cms.hasReadyLines(cached)) {
+        val cachedVideo = cand.effectiveVideo()
+        if (Cms.hasReadyLines(cachedVideo)) {
             try {
-                applyTarget.accept(cached)
+                applyResolved.accept(cachedVideo)
             } catch (err: Exception) {
                 cand.detailLoading = false
                 AppLog.w("TvDetailHost", "applyTarget cached source failed", err)
                 onFailedCallback?.run()
             }
-        } else if (cand.listing == null ||
-            cand.listing.id == null ||
-            cand.listing.id.trim().isEmpty()
-        ) {
-            a.toast("「" + SourceDisplayName.format(a, cand.site.name) + "」缺少详情标识")
+            return
+        }
+
+        if (cand.listing == null || cand.listing.id.isNullOrBlank()) {
+            a.toast("「${SourceDisplayName.format(a, cand.site.name)}」缺少详情标识")
             ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
             onFailedCallback?.run()
-        } else {
-            cand.detailLoading = true
-            ui.setLoadingStatus("正在切换至「" + SourceDisplayName.format(a, cand.site.name) + "」…")
-            ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
-            a.loadDetail(
-                cand.site,
-                cand.listing.id,
-                applyTarget,
-                { err ->
-                    cand.detailLoading = false
-                    if (!valid.get() ||
-                        session.cancelled.get() ||
-                        activeSourceRequestSerial[0] != expectedSerial
-                    ) {
-                        return@loadDetail
-                    }
-                    ui.setLoadingStatus("")
-                    ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
-                    if (manualSelection && session.nextSameSite(cand) == null) {
-                        a.toast(
-                            "「" +
-                                SourceDisplayName.format(a, cand.site.name) +
-                                "」加载失败：" +
-                                a.message(err)
-                        )
-                    }
-                    onFailedCallback?.run()
-                }
-            )
+            return
         }
+
+        cand.detailLoading = true
+        ui.setLoadingStatus("正在切换至「${SourceDisplayName.format(a, cand.site.name)}」…")
+        ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
+        a.loadDetail(
+            cand.site,
+            cand.listing.id,
+            applyResolved,
+            { err ->
+                cand.detailLoading = false
+                if (!valid.get() ||
+                    session.cancelled.get() ||
+                    activeSourceRequestSerial[0] != expectedSerial
+                ) {
+                    return@loadDetail
+                }
+                ui.setLoadingStatus("")
+                ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
+                if (manualSelection && session.nextSameSite(cand) == null) {
+                    a.toast(
+                        "「${SourceDisplayName.format(a, cand.site.name)}」加载失败：${a.message(err)}",
+                    )
+                }
+                onFailedCallback?.run()
+            },
+        )
     }
 
     @JvmStatic
@@ -263,23 +267,23 @@ internal object TvDetailHostSearchAndSwitchSupport {
         bindFirstPlayable: Boolean,
         detailBoundFlag: BooleanArray,
         activeSourceRequestSerial: IntArray,
-        onBoundCallback: Runnable?
+        onBoundCallback: Runnable?,
     ) {
         if (a == null ||
             ui == null ||
             session == null ||
             targetVideo == null ||
-            query == null ||
-            query.trim().isEmpty()
+            query.isNullOrBlank()
         ) {
             return
         }
+
         session.queryWork = targetVideo
         val cacheEpoch = a.engineEpoch
-        var allSources =
+        var candidateSources =
             TvDetailHost.filterSitesBySubscription(
                 TvDetailHost.collectUserSearchableSites(a),
-                session.filterSubscriptionId
+                session.filterSubscriptionId,
             )
         val activeKey =
             if (activeSite[0] != null && !TvCuratedHome.isCuratedSite(activeSite[0])) {
@@ -289,46 +293,48 @@ internal object TvDetailHostSearchAndSwitchSupport {
             }
         val excludeKey = if (bindFirstPlayable) "" else activeKey
         val primaryKey =
-            if (activeKey.isNotEmpty()) {
-                activeKey
-            } else {
-                a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
-            }
+            activeKey.ifEmpty { a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: "" }
+
         if (bindFirstPlayable) {
-            val rawAll = allSources
-            val prioritized = TvDetailHost.cardSearchSites(a, rawAll, primaryKey)
-            // Keep prioritized order (selected source first) and append any remaining searchable sites so
-            // curated/hot items ALWAYS perform a full-source search rather than locking to only the selected source.
-            val merged = ArrayList<Cms.Site>(rawAll.size)
-            val seen = HashSet<String>(rawAll.size * 2)
+            val rawSources = candidateSources
+            val prioritized = TvDetailHost.cardSearchSites(a, rawSources, primaryKey)
+            val merged = ArrayList<Cms.Site>(rawSources.size)
+            val seenKeys = HashSet<String>(rawSources.size * 2)
             for (site in prioritized) {
-                if (site != null && site.key != null && seen.add(site.key)) merged.add(site)
+                if (site != null && site.key != null && seenKeys.add(site.key)) merged.add(site)
             }
-            for (site in rawAll) {
-                if (site != null && site.key != null && seen.add(site.key)) merged.add(site)
+            for (site in rawSources) {
+                if (site != null && site.key != null && seenKeys.add(site.key)) merged.add(site)
             }
-            allSources = merged
+            candidateSources = merged
         }
+
         val orderedSites =
             TvDetailHost.selectPreSearchSources(
-                allSources,
+                candidateSources,
                 primaryKey,
                 excludeKey,
-                if (bindFirstPlayable) allSources.size else TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES
+                if (bindFirstPlayable) {
+                    candidateSources.size
+                } else {
+                    TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES
+                },
             )
-        // Curated/hot cards search ALL available sources concurrently (with selected source prioritized first),
-        // instead of stopping at the first 16 or closing on first bind.
-        val firstBatchSize =
-            if (bindFirstPlayable) orderedSites.size
-            else min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
-        val targetSites = orderedSites.subList(0, firstBatchSize)
-        val remainingSites = orderedSites.subList(firstBatchSize, orderedSites.size)
-        if (targetSites.isEmpty()) {
-            val cur = session.snapshot(activeKey)
+        val initialBatchCount =
+            if (bindFirstPlayable) {
+                orderedSites.size
+            } else {
+                min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
+            }
+        val firstBatch = orderedSites.subList(0, initialBatchCount)
+        val overflowBatch = orderedSites.subList(initialBatchCount, orderedSites.size)
+
+        if (firstBatch.isEmpty()) {
+            val existing = session.snapshot(activeKey)
             ui.setPreSearchStatus(
-                if (cur.isEmpty()) "当前仓库暂无可搜索片源" else "已聚合 ${cur.size} 个可播片源"
+                if (existing.isEmpty()) "当前仓库暂无可搜索片源" else "已聚合 ${existing.size} 个可播片源",
             )
-            if (bindFirstPlayable && !detailBoundFlag[0] && cur.isEmpty()) {
+            if (bindFirstPlayable && !detailBoundFlag[0] && existing.isEmpty()) {
                 ui.play.isEnabled = false
                 ui.play.text = "暂未匹配片源"
                 ui.setLoadingStatus("当前仓库暂无可搜索片源，可切换其他仓库")
@@ -336,75 +342,79 @@ internal object TvDetailHostSearchAndSwitchSupport {
             return
         }
 
-        val inFlightAutoBindSerial = intArrayOf(-1)
+        val inFlightAutoSerial = intArrayOf(-1)
         val failedBindKeys: MutableSet<String> = HashSet()
-        val tryAutoBindNextRef = arrayOfNulls<Runnable>(1)
-        val expandSearch = arrayOfNulls<Runnable>(1)
+        val autoBindNextRef = arrayOfNulls<Runnable>(1)
+        val expandSearchRef = arrayOfNulls<Runnable>(1)
         val expanded = booleanArrayOf(false)
-        val onBound = Runnable {
+
+        fun isBindBusy(): Boolean {
+            val autoBusy =
+                inFlightAutoSerial[0] >= 0 && activeSourceRequestSerial[0] == inFlightAutoSerial[0]
+            val manualBusy =
+                session.inFlightManualSerial >= 0 &&
+                    activeSourceRequestSerial[0] == session.inFlightManualSerial
+            return autoBusy || manualBusy
+        }
+
+        val onAutoBound = Runnable {
             val count = session.snapshot(activeSite[0]?.key).size
             if (session.completedCount < session.totalPlanned) {
-                ui.setPreSearchStatus("已优先匹配，正在继续全源搜索 (${session.completedCount}/${session.totalPlanned})…")
+                ui.setPreSearchStatus(
+                    "已优先匹配，正在继续全源搜索 (${session.completedCount}/${session.totalPlanned})…",
+                )
             } else {
                 ui.setPreSearchStatus(if (count == 0) "" else "已全源聚合 $count 个同名片源")
             }
             onBoundCallback?.run()
         }
-        tryAutoBindNextRef[0] = Runnable {
-            if (inFlightAutoBindSerial[0] >= 0 &&
-                activeSourceRequestSerial[0] != inFlightAutoBindSerial[0]
+
+        autoBindNextRef[0] = Runnable {
+            if (inFlightAutoSerial[0] >= 0 &&
+                activeSourceRequestSerial[0] != inFlightAutoSerial[0]
             ) {
-                inFlightAutoBindSerial[0] = -1
+                inFlightAutoSerial[0] = -1
             }
             if (session.inFlightManualSerial >= 0 &&
                 activeSourceRequestSerial[0] != session.inFlightManualSerial
             ) {
                 session.inFlightManualSerial = -1
             }
-            val autoBindInFlight =
-                inFlightAutoBindSerial[0] >= 0 &&
-                    activeSourceRequestSerial[0] == inFlightAutoBindSerial[0]
-            val manualBindInFlight =
-                session.inFlightManualSerial >= 0 &&
-                    activeSourceRequestSerial[0] == session.inFlightManualSerial
             if (!bindFirstPlayable ||
                 detailBoundFlag[0] ||
-                autoBindInFlight ||
-                manualBindInFlight ||
+                isBindBusy() ||
                 !valid.get() ||
                 session.cancelled.get() ||
                 !TvCuratedHome.isCuratedSite(activeSite[0])
             ) {
                 return@Runnable
             }
-            val snap = session.candidates(activeSite[0]?.key)
-            var nextCand: TvDetailHost.SourceCandidate? = null
-            var primaryCand: TvDetailHost.SourceCandidate? = null
-            for (c in snap) {
-                if (c == null || c.site == null || c.site.key == null) continue
-                if (failedBindKeys.contains(c.key())) continue
-                if (primaryKey.isNotEmpty() && c.site.key == primaryKey) {
-                    primaryCand = c
+
+            val candidates = session.candidates(activeSite[0]?.key)
+            var fallbackCandidate: TvDetailHost.SourceCandidate? = null
+            var primaryCandidate: TvDetailHost.SourceCandidate? = null
+            for (cand in candidates) {
+                if (cand == null || cand.site == null || cand.site.key == null) continue
+                if (failedBindKeys.contains(cand.key())) continue
+                if (primaryKey.isNotEmpty() && cand.site.key == primaryKey) {
+                    primaryCandidate = cand
                     break
                 }
-                if (Cms.hasReadyLines(c.effectiveVideo()) && nextCand == null) {
-                    nextCand = c
-                } else if (nextCand == null) {
-                    nextCand = c
+                if (fallbackCandidate == null) {
+                    fallbackCandidate = cand
                 }
             }
-            if (primaryCand != null) nextCand = primaryCand
-            if (nextCand != null) {
-                val chosenCand = nextCand
-                val expectedAttemptSerial = activeSourceRequestSerial[0] + 1
-                inFlightAutoBindSerial[0] = expectedAttemptSerial
+            val chosen = primaryCandidate ?: fallbackCandidate
+            if (chosen != null) {
+                val attemptSerial = activeSourceRequestSerial[0] + 1
+                inFlightAutoSerial[0] = attemptSerial
                 switchToSourceCandidateInPlace(
                     a,
                     ui,
                     screen,
                     valid,
                     session,
-                    chosenCand,
+                    chosen,
                     activeSite,
                     activeVideo,
                     activeBookmark,
@@ -412,79 +422,73 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     query,
                     false,
                     {
-                        if (inFlightAutoBindSerial[0] == expectedAttemptSerial) {
-                            inFlightAutoBindSerial[0] = -1
-                        }
+                        if (inFlightAutoSerial[0] == attemptSerial) inFlightAutoSerial[0] = -1
                         detailBoundFlag[0] = true
-                        onBound.run()
+                        onAutoBound.run()
                     },
                     {
-                        if (inFlightAutoBindSerial[0] == expectedAttemptSerial) {
-                            inFlightAutoBindSerial[0] = -1
-                        }
-                        if (chosenCand.site != null && chosenCand.site.key != null) {
-                            failedBindKeys.add(chosenCand.key())
+                        if (inFlightAutoSerial[0] == attemptSerial) inFlightAutoSerial[0] = -1
+                        if (chosen.site != null && chosen.site.key != null) {
+                            failedBindKeys.add(chosen.key())
                         }
                         if (!valid.get() ||
                             session.cancelled.get() ||
-                            activeSourceRequestSerial[0] != expectedAttemptSerial
+                            activeSourceRequestSerial[0] != attemptSerial
                         ) {
                             return@switchToSourceCandidateInPlace
                         }
-                        tryAutoBindNextRef[0]?.run()
-                    }
+                        autoBindNextRef[0]?.run()
+                    },
                 )
             } else if (session.completedCount >= session.totalPlanned && !detailBoundFlag[0]) {
-                if (!expanded[0] && remainingSites.isNotEmpty()) {
-                    expandSearch[0]?.run()
+                if (!expanded[0] && overflowBatch.isNotEmpty()) {
+                    expandSearchRef[0]?.run()
                     return@Runnable
                 }
                 ui.play.isEnabled = false
                 ui.play.text = "暂未匹配片源"
                 ui.setLoadingStatus(
-                    if (snap.isEmpty()) "已添加的片源中暂未找到《$query》" else "已匹配片源均暂无可用播放线路"
+                    if (candidates.isEmpty()) {
+                        "已添加的片源中暂未找到《$query》"
+                    } else {
+                        "已匹配片源均暂无可用播放线路"
+                    },
                 )
             }
         }
+
         session.bindFirstPlayable = bindFirstPlayable
         session.detailBoundFlag = detailBoundFlag
-        session.onAutoBindBoundCallback = onBound
+        session.onAutoBindBoundCallback = onAutoBound
         session.failedBindKeys = failedBindKeys
-        session.retryAutoBindRef = tryAutoBindNextRef[0]
+        session.retryAutoBindRef = autoBindNextRef[0]
+        session.totalPlanned = firstBatch.size
 
-        session.totalPlanned = targetSites.size
-        ui.setPreSearchStatus("正在并发匹配 ${targetSites.size} 个片源…")
-        SearchCoordinator.configureThreads(
-            max(
-                4,
-                min(
-                    8,
-                    a.prefs.getInt(
-                        Prefs.SEARCH_THREADS,
-                        TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY
-                    )
-                )
-            )
-        )
-        val search = SearchCoordinator.Runner { site, q ->
-            val t0 = System.nanoTime()
-            val res =
+        ui.setPreSearchStatus("正在并发匹配 ${firstBatch.size} 个片源…")
+        val threadPref =
+            a.prefs.getInt(Prefs.SEARCH_THREADS, TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY)
+        SearchCoordinator.configureThreads(max(4, min(8, threadPref)))
+
+        val runner = SearchCoordinator.Runner { site, q ->
+            val startNs = System.nanoTime()
+            val matches =
                 if (bindFirstPlayable) {
                     TvDetailHost.searchCardMatches(a, context, site, targetVideo, q)
                 } else {
                     TvDetailHost.rankedSiteMatches(
                         site,
                         targetVideo,
-                        TvNativeCheckClient.fetchPage(a, context, site, q, 1).videos
+                        TvNativeCheckClient.fetchPage(a, context, site, q, 1).videos,
                     )
                 }
-            val elapsedMs = max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0))
+            val elapsedMs = max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs))
             if (site != null && site.key != null) {
                 session.latencyBySiteKey[site.key] = elapsedMs
             }
-            res
+            matches
         }
-        val onSource = SearchCoordinator.Listener { site, videos, _ ->
+
+        val listener = SearchCoordinator.Listener { site, videos, _ ->
             a.ui.post {
                 if (!valid.get() ||
                     session.cancelled.get() ||
@@ -494,10 +498,10 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 }
                 if (expanded[0] && detailBoundFlag[0]) return@post
                 session.completedCount++
-                if (videos != null && videos.isNotEmpty()) {
-                    val measured = session.latencyBySiteKey[site.key]
-                    val latencyMs = measured ?: 0L
-                    var candObj: TvDetailHost.SourceCandidate? = null
+
+                if (!videos.isNullOrEmpty()) {
+                    val latencyMs = session.latencyBySiteKey[site.key] ?: 0L
+                    var firstInserted: TvDetailHost.SourceCandidate? = null
                     for (match in videos) {
                         val candidate =
                             TvDetailHost.SourceCandidate(
@@ -505,37 +509,30 @@ internal object TvDetailHostSearchAndSwitchSupport {
                                 match,
                                 if (Cms.hasReadyLines(match)) match else null,
                                 max(40, TvCuratedHome.scoreSourceMatch(targetVideo, match)),
-                                latencyMs
+                                latencyMs,
                             )
                         if (session.upsert(candidate)) {
                             TvDetailHost.publishAggregatedSource(
                                 cacheEpoch,
                                 query,
                                 targetVideo,
-                                candidate
+                                candidate,
                             )
-                            if (candObj == null) candObj = candidate
+                            if (firstInserted == null) firstInserted = candidate
                         }
                     }
-                    if (candObj != null) {
+                    if (firstInserted != null) {
                         ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
-                        val autoBindInFlight =
-                            inFlightAutoBindSerial[0] >= 0 &&
-                                activeSourceRequestSerial[0] == inFlightAutoBindSerial[0]
-                        val manualBindInFlight =
-                            session.inFlightManualSerial >= 0 &&
-                                activeSourceRequestSerial[0] == session.inFlightManualSerial
                         if (bindFirstPlayable &&
                             !detailBoundFlag[0] &&
-                            !autoBindInFlight &&
-                            !manualBindInFlight &&
+                            !isBindBusy() &&
                             TvCuratedHome.isCuratedSite(activeSite[0]) &&
                             (site == null ||
                                 site.key == null ||
-                                !failedBindKeys.contains(candObj.key()))
+                                !failedBindKeys.contains(firstInserted.key()))
                         ) {
-                            tryAutoBindNextRef[0]?.run()
-                        } else if (!Cms.hasReadyLines(candObj.effectiveVideo()) &&
+                            autoBindNextRef[0]?.run()
+                        } else if (!Cms.hasReadyLines(firstInserted.effectiveVideo()) &&
                             session.detailPrefetchedCount < TvDetailHost.INLINE_DETAIL_PREFETCH_CAP
                         ) {
                             session.detailPrefetchedCount++
@@ -547,89 +544,79 @@ internal object TvDetailHostSearchAndSwitchSupport {
                                 cacheEpoch,
                                 query,
                                 session,
-                                candObj,
-                                activeSite
+                                firstInserted,
+                                activeSite,
                             )
                         }
                     }
                 }
+
                 if (session.completedCount >= session.totalPlanned) {
                     val snap = session.snapshot(activeSite[0]?.key)
                     ui.setPreSearchStatus(
-                        if (snap.isEmpty() &&
-                            !detailBoundFlag[0] &&
-                            bindFirstPlayable &&
-                            !expanded[0] &&
-                            remainingSites.isNotEmpty()
-                        ) {
-                            "正在继续匹配其他片源…"
-                        } else if (snap.isEmpty()) {
-                            "当前仓库暂未匹配到同名片源"
-                        } else {
-                            "已聚合 ${snap.size} 个同名片源"
-                        }
+                        when {
+                            snap.isEmpty() &&
+                                !detailBoundFlag[0] &&
+                                bindFirstPlayable &&
+                                !expanded[0] &&
+                                overflowBatch.isNotEmpty() -> "正在继续匹配其他片源…"
+                            snap.isEmpty() -> "当前仓库暂未匹配到同名片源"
+                            else -> "已聚合 ${snap.size} 个同名片源"
+                        },
                     )
-                    val autoBindInFlightOnDone =
-                        inFlightAutoBindSerial[0] >= 0 &&
-                            activeSourceRequestSerial[0] == inFlightAutoBindSerial[0]
-                    val manualBindInFlightOnDone =
-                        session.inFlightManualSerial >= 0 &&
-                            activeSourceRequestSerial[0] == session.inFlightManualSerial
-                    if (bindFirstPlayable &&
-                        !detailBoundFlag[0] &&
-                        !autoBindInFlightOnDone &&
-                        !manualBindInFlightOnDone
-                    ) {
-                        tryAutoBindNextRef[0]?.run()
+                    if (bindFirstPlayable && !detailBoundFlag[0] && !isBindBusy()) {
+                        autoBindNextRef[0]?.run()
                     }
                 }
             }
         }
-        expandSearch[0] = Runnable {
+
+        expandSearchRef[0] = Runnable {
             expanded[0] = true
             session.coordinator?.close()
             session.totalPlanned = orderedSites.size
             ui.setLoadingStatus("正在继续匹配其余已启用片源…")
-            ui.setPreSearchStatus("正在匹配其余 ${remainingSites.size} 个片源…")
-            val requestMs = TvDetailHost.cardSearchRequestMs(a, remainingSites.size)
-            val nextCoord =
+            ui.setPreSearchStatus("正在匹配其余 ${overflowBatch.size} 个片源…")
+            val requestMs = TvDetailHost.cardSearchRequestMs(a, overflowBatch.size)
+            val nextCoordinator =
                 SearchCoordinator(
-                    search,
-                    onSource,
+                    runner,
+                    listener,
                     requestMs,
                     SearchCoordinator.computeSessionTimeoutMs(
-                        remainingSites.size,
+                        overflowBatch.size,
                         requestMs,
-                        TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY
+                        TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY,
                     ),
                     8,
-                    TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY
+                    TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY,
                 )
-            session.coordinator = nextCoord
-            nextCoord.start(remainingSites, query)
+            session.coordinator = nextCoordinator
+            nextCoordinator.start(overflowBatch, query)
         }
-        val firstRequestMs: Long =
+
+        val initialRequestMs =
             if (bindFirstPlayable) {
-                TvDetailHost.cardSearchRequestMs(a, targetSites.size).toLong()
+                TvDetailHost.cardSearchRequestMs(a, firstBatch.size).toLong()
             } else {
                 TvDetailHost.INLINE_PRE_SEARCH_SITE_TIMEOUT_MS.toLong()
             }
-        val firstSessionMs: Long =
+        val initialSessionMs =
             if (bindFirstPlayable) {
-                min(22_000L, max(8_000L, ((targetSites.size + 5L) / 6L) * firstRequestMs + 2_500L))
+                min(22_000L, max(8_000L, ((firstBatch.size + 5L) / 6L) * initialRequestMs + 2_500L))
             } else {
                 TvDetailHost.INLINE_PRE_SEARCH_SESSION_TIMEOUT_MS.toLong()
             }
         val coordinator =
             SearchCoordinator(
-                search,
-                onSource,
-                firstRequestMs,
-                firstSessionMs,
+                runner,
+                listener,
+                initialRequestMs,
+                initialSessionMs,
                 8,
-                TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY
+                TvDetailHost.INLINE_PRE_SEARCH_CONCURRENCY,
             )
         session.coordinator = coordinator
-        coordinator.start(targetSites, query)
+        coordinator.start(firstBatch, query)
     }
 }

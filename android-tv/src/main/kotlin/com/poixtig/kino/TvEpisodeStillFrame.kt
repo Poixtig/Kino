@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -7,7 +7,9 @@ import android.graphics.Bitmap
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.core.KinoArtworkRuntime
+import com.poixtig.kino.emby.EmbyLibrary
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -21,16 +23,18 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.math.roundToInt
-import com.poixtig.kino.core.KinoAppHost
 
-/** A one-shot, read-only decoder for metadata explicitly attached to the current episode. */
+/**
+ * Bounded, one-shot frame extractor for episode card thumbnails.
+ * Runs off the UI thread behind [KinoArtworkRuntime]'s single-slot decode gate and falls back
+ * across storyboard VTT, HLS preview segments, and direct progressive byte-range reads.
+ */
 internal class TvEpisodeStillFrame(
     private val app: Context,
     private val source: Source,
 ) {
-    // Single-slot non-queueing decode gate delegated to KinoArtworkRuntime.
     private val budget = TvPreviewRangeFile.Budget(Cms.USER_AGENT)
-    private val work: FutureTask<Bitmap?> = FutureTask { load() }
+    private val decodeTask: FutureTask<Bitmap?> = FutureTask { decodeChain() }
 
     class Source(
         @JvmField val address: String,
@@ -47,155 +51,161 @@ internal class TvEpisodeStillFrame(
         ) : this(address, local, track, null, fallback)
     }
 
-    /**
-     * Call once off the UI thread; even a stalled platform retriever cannot hold the card worker.
-     */
     fun read(): Bitmap? {
-        if (work.isCancelled || Thread.currentThread().isInterrupted) return null
-        try {
-            KinoArtworkRuntime.tryExecuteStillDecode(work)
-            return work.get(4, TimeUnit.SECONDS)
-        } catch (interrupted: InterruptedException) {
+        if (decodeTask.isCancelled || Thread.currentThread().isInterrupted) return null
+        return try {
+            KinoArtworkRuntime.tryExecuteStillDecode(decodeTask)
+            decodeTask.get(DECODE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
             cancel()
             Thread.currentThread().interrupt()
-        } catch (ignored: TimeoutException) {
+            null
+        } catch (_: TimeoutException) {
             cancel()
-        } catch (ignored: RejectedExecutionException) {
+            null
+        } catch (_: RejectedExecutionException) {
             cancel()
-        } catch (ignored: ExecutionException) {
+            null
+        } catch (_: ExecutionException) {
             cancel()
-        } catch (ignored: CancellationException) {
+            null
+        } catch (_: CancellationException) {
             cancel()
+            null
         }
-        return null
     }
 
     fun cancel() {
         budget.cancel()
-        work.cancel(true)
+        decodeTask.cancel(true)
     }
 
-    private fun load(): Bitmap? {
-        var item: Source? = source
-        while (item != null && budget.active()) {
+    private fun decodeChain(): Bitmap? {
+        var current: Source? = source
+        while (current != null && budget.active()) {
             try {
-                val frame = decode(item)
-                if (frame != null) return compact(frame)
+                val rawBitmap = decodeSingle(current)
+                if (rawBitmap != null) return downscaleIfNeeded(rawBitmap)
             } catch (_: Exception) {
-                // The declared source was unusable. Any fallback shares this request's
-                // budget/deadline.
+                // Current candidate failed; continue to fallback under the shared budget.
             } catch (_: LinkageError) {
-                // Same fallback handling when platform codecs/classes are unavailable.
+                // Platform codec/class unavailable; continue to fallback.
             }
-            item = item.fallback
+            current = current.fallback
         }
         return null
     }
 
     @Throws(Exception::class)
-    private fun decode(source: Source): Bitmap? {
-        val track = source.track
-        if (track != null) {
-            val cues = track.load(budget)
+    private fun decodeSingle(candidate: Source): Bitmap? {
+        candidate.track?.let { storyboard ->
+            val cues = storyboard.load(budget)
             if (cues.isEmpty() || !budget.active()) return null
-            track.install(cues)
-            val cue = track.find(sampleMs(cues[cues.size - 1].end.toLong()).toInt())
-            return TvStoryboardImage.decode(track, cues[maxOf(0, cue)], budget)
+            storyboard.install(cues)
+            val targetMs = sampleMs(cues.last().end.toLong()).toInt()
+            val cueIdx = maxOf(0, storyboard.find(targetMs))
+            return TvStoryboardImage.decode(storyboard, cues[cueIdx], budget)
         }
-        val hls = source.hls
-        if (hls != null) return hls.frame(-1, budget)
+        candidate.hls?.let { hlsPreview ->
+            return hlsPreview.frame(-1, budget)
+        }
+        return decodeViaRetriever(candidate)
+    }
+
+    @Throws(Exception::class)
+    private fun decodeViaRetriever(candidate: Source): Bitmap? {
         val retriever = MediaMetadataRetriever()
-        var data: MediaDataSource? = null
+        var rangeSource: MediaDataSource? = null
         try {
-            if (source.local) {
-                TvLocalEpisodeSample.setSource(app, source.address, retriever)
+            if (candidate.local) {
+                TvLocalEpisodeSample.setSource(app, candidate.address, retriever)
             } else {
-                val file = TvPreviewRangeFile(URL(source.address), budget)
-                data =
-                    object : MediaDataSource() {
-                        @Synchronized
-                        @Throws(IOException::class)
-                        override fun readAt(p: Long, b: ByteArray, off: Int, n: Int): Int =
-                            file.read(p, b, off, n)
-
-                        @Synchronized
-                        @Throws(IOException::class)
-                        override fun getSize(): Long = file.size()
-
-                        @Synchronized
-                        override fun close() {
-                            file.close()
-                        }
-                    }
-                retriever.setDataSource(data)
+                val rangeFile = TvPreviewRangeFile(URL(candidate.address), budget)
+                rangeSource = SynchronizedRangeDataSource(rangeFile)
+                retriever.setDataSource(rangeSource)
             }
-            if (!budget.active() ||
-                !"yes".equals(
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO),
-                    ignoreCase = true,
-                )
-            ) {
-                return null
-            }
-            val w =
-                parseMetadataInt(
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),
-                )
-            val h =
-                parseMetadataInt(
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
-                )
-            val durationMs =
-                parseMetadataLong(
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION),
-                )
-            val ms = if (durationMs > 0L) sampleMs(durationMs) else -1L
-            if (ms < 0 || w <= 0 || h <= 0) return null
-            return if (Build.VERSION.SDK_INT >= 27) {
+            if (!budget.active()) return null
+            val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
+            if (!"yes".equals(hasVideo, ignoreCase = true)) return null
+
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.trim()?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.trim()?.toIntOrNull() ?: 0
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.trim()?.toLongOrNull() ?: 0L
+            val targetMs = if (durationMs > 0L) sampleMs(durationMs) else -1L
+            if (targetMs < 0L || width <= 0 || height <= 0) return null
+
+            val targetUs = targetMs * 1000L
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 retriever.getScaledFrameAtTime(
-                    ms * 1000L,
+                    targetUs,
                     MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    320,
-                    180,
+                    TARGET_WIDTH,
+                    TARGET_HEIGHT,
                 )
             } else {
-                if (w.toLong() * h > 1920L * 1080L) return null
-                retriever.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                if (width.toLong() * height > MAX_LEGACY_PIXELS) return null
+                retriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             }
         } finally {
             try {
                 retriever.release()
             } finally {
-                data?.close()
+                rangeSource?.close()
             }
         }
     }
 
-    private fun compact(frame: Bitmap): Bitmap? {
-        if (work.isCancelled) {
-            frame.recycle()
+    private fun downscaleIfNeeded(bitmap: Bitmap): Bitmap? {
+        if (decodeTask.isCancelled) {
+            bitmap.recycle()
             return null
         }
-        val fw = frame.width
-        val fh = frame.height
-        if (fw <= 0 || fh <= 0) {
-            frame.recycle()
+        val bw = bitmap.width
+        val bh = bitmap.height
+        if (bw <= 0 || bh <= 0) {
+            bitmap.recycle()
             return null
         }
-        val scale = minOf(1f, minOf(320f / fw, 180f / fh))
-        if (scale >= 1f) return frame
-        val compact =
-            Bitmap.createScaledBitmap(
-                frame,
-                maxOf(1, (fw * scale).roundToInt()),
-                maxOf(1, (fh * scale).roundToInt()),
-                true,
-            )
-        if (compact != frame) frame.recycle()
-        return compact
+        val ratio = minOf(1f, minOf(TARGET_WIDTH.toFloat() / bw, TARGET_HEIGHT.toFloat() / bh))
+        if (ratio >= 1f) return bitmap
+        val scaled = Bitmap.createScaledBitmap(
+            bitmap,
+            maxOf(1, (bw * ratio).roundToInt()),
+            maxOf(1, (bh * ratio).roundToInt()),
+            true,
+        )
+        if (scaled != bitmap) bitmap.recycle()
+        return scaled
+    }
+
+    private class SynchronizedRangeDataSource(
+        private val file: TvPreviewRangeFile,
+    ) : MediaDataSource() {
+        @Synchronized
+        @Throws(IOException::class)
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int =
+            file.read(position, buffer, offset, size)
+
+        @Synchronized
+        @Throws(IOException::class)
+        override fun getSize(): Long = file.size()
+
+        @Synchronized
+        override fun close() {
+            file.close()
+        }
     }
 
     companion object {
+        private const val DECODE_TIMEOUT_SECONDS: Long = 4L
+        private const val TARGET_WIDTH: Int = 320
+        private const val TARGET_HEIGHT: Int = 180
+        private const val MAX_LEGACY_PIXELS: Long = 1920L * 1080L
+        private const val MAX_SAMPLE_MS: Long = 45_000L
+
         @JvmStatic
         fun forEpisode(
             host: KinoAppHost?,
@@ -204,8 +214,8 @@ internal class TvEpisodeStillFrame(
             clipUrl: String?,
         ): TvEpisodeStillFrame? {
             if (host == null || host.isSwitchingPrivacy) return null
-            val source = sourceFor(site, ep, clipUrl, host.isPrivateMode) ?: return null
-            return TvEpisodeStillFrame(host.appContext, source)
+            val resolved = sourceFor(site, ep, clipUrl, host.isPrivateMode) ?: return null
+            return TvEpisodeStillFrame(host.appContext, resolved)
         }
 
         @JvmStatic
@@ -215,72 +225,80 @@ internal class TvEpisodeStillFrame(
             clipUrl: String?,
             privateMode: Boolean,
         ): Source? {
-            if (site == null ||
-                ep == null ||
-                ep.url == null ||
-                "live" == site.key ||
-                restricted(ep.media) ||
-                restricted(ep.details)
-            ) {
+            if (site == null || ep == null || ep.url == null) return null
+            if (site.key == "live" || isRestrictedMetadata(ep.media) || isRestrictedMetadata(ep.details)) {
                 return null
             }
-            val local = TvLocalEpisodeSample.candidate(ep.url)
-            if (local.isNotEmpty()) return Source(local, true, null, null)
-            // Never resolve a player/plugin or synthesize/forward private media headers for a card.
-            if (privateMode ||
-                site.requiresParser ||
-                site.isNetdiskSite() ||
-                "mydrive" == site.key ||
-                (site.api != null &&
-                    (site.api.startsWith(com.poixtig.kino.emby.EmbyLibrary.PREFIX) ||
-                        site.api.startsWith(AlistEngine.PREFIX))) ||
-                hasCustomHeaders(site.headers) ||
-                hasCustomHeaders(ep.headers)
-            ) {
-                return null
+
+            val localCandidate = TvLocalEpisodeSample.candidate(ep.url)
+            if (localCandidate.isNotEmpty()) {
+                return Source(localCandidate, true, null, null)
             }
-            var fallback: Source? = null
-            val epDetails = ep.details
-            if (epDetails != null &&
+
+            if (isDisallowedRemoteSite(site, ep, privateMode)) return null
+
+            var chain: Source? = null
+            val details = ep.details
+            if (details != null &&
                 clipUrl != null &&
                 clipUrl != ep.url &&
-                clipUrl == epDetails.optString("preview_clip_url") &&
+                clipUrl == details.optString("preview_clip_url") &&
                 TvPreviewRangeFile.isPublicFile(clipUrl, null)
             ) {
-                fallback = Source(clipUrl, false, null, null)
+                chain = Source(clipUrl, false, null, null)
             }
-            if (TvPreviewRangeFile.isPublicFile(ep.url, null)) {
-                fallback = Source(ep.url, false, null, fallback)
-            } else {
-                val hls =
-                    TvHlsFramePreview.from(
-                        ep.url,
-                        mapOf("User-Agent" to Cms.USER_AGENT),
-                    )
-                if (hls != null) fallback = Source(ep.url, false, null, hls, fallback)
-            }
-            val vtt = ep.details?.optString("previewVtt") ?: ""
-            if (vtt.isNotEmpty()) {
+
+            chain =
+                if (TvPreviewRangeFile.isPublicFile(ep.url, null)) {
+                    Source(ep.url, false, null, chain)
+                } else {
+                    val hls = TvHlsFramePreview.from(ep.url, mapOf("User-Agent" to Cms.USER_AGENT))
+                    if (hls != null) Source(ep.url, false, null, hls, chain) else chain
+                }
+
+            val vttUrl = details?.optString("previewVtt").orEmpty()
+            if (vttUrl.isNotEmpty()) {
                 try {
-                    val media = URI.create(ep.url)
-                    if (media.rawQuery == null && media.rawFragment == null) {
-                        val track = TvSeekStoryboard.from(ep.url, vtt)
-                        if (track != null) return Source(ep.url, false, track, fallback)
+                    val uri = URI.create(ep.url)
+                    if (uri.rawQuery == null && uri.rawFragment == null) {
+                        val storyboard = TvSeekStoryboard.from(ep.url, vttUrl)
+                        if (storyboard != null) {
+                            return Source(ep.url, false, storyboard, chain)
+                        }
                     }
                 } catch (_: IllegalArgumentException) {
-                    /* Not a public media URL. */
+                    // Ignore malformed media URI.
                 }
             }
-            return fallback
+            return chain
         }
 
-        private fun restricted(obj: JSONObject?): Boolean {
-            if (obj == null) return false
-            val nested = obj.optJSONObject("media")
-            return restrictedFields(obj) || (nested != null && restrictedFields(nested))
+        @JvmStatic
+        fun sampleMs(duration: Long): Long =
+            if (duration <= 0L) -1L else minOf(MAX_SAMPLE_MS, duration / 12L)
+
+        private fun isDisallowedRemoteSite(
+            site: Cms.Site,
+            ep: Cms.Episode,
+            privateMode: Boolean,
+        ): Boolean {
+            if (privateMode || site.requiresParser || site.isNetdiskSite() || site.key == "mydrive") {
+                return true
+            }
+            val api = site.api
+            if (api != null && (api.startsWith(EmbyLibrary.PREFIX) || api.startsWith(AlistEngine.PREFIX))) {
+                return true
+            }
+            return hasNonDefaultHeaders(site.headers) || hasNonDefaultHeaders(ep.headers)
         }
 
-        private fun restrictedFields(obj: JSONObject): Boolean =
+        private fun isRestrictedMetadata(json: JSONObject?): Boolean {
+            if (json == null) return false
+            val nestedMedia = json.optJSONObject("media")
+            return hasRestrictedFlags(json) || (nestedMedia != null && hasRestrictedFlags(nestedMedia))
+        }
+
+        private fun hasRestrictedFlags(obj: JSONObject): Boolean =
             obj.optBoolean("live") ||
                 obj.optInt("live") != 0 ||
                 obj.optBoolean("is_live") ||
@@ -293,51 +311,38 @@ internal class TvEpisodeStillFrame(
                 obj.optString("drmScheme").isNotEmpty() ||
                 obj.optString("drmLicenseUrl").isNotEmpty() ||
                 obj.optString("licenseUrl").isNotEmpty() ||
-                hasHeaders(obj, "header") ||
-                hasHeaders(obj, "headers")
+                hasCustomJsonHeaders(obj, "header") ||
+                hasCustomJsonHeaders(obj, "headers")
 
-        private fun hasHeaders(obj: JSONObject, key: String): Boolean {
-            var headers: Any? = obj.opt(key)
-            if (headers == null || headers === JSONObject.NULL) return false
-            if (headers is String) {
-                val raw = headers.trim()
-                if (raw.isEmpty()) return false
-                try {
-                    val tokens = JSONTokener(raw)
-                    headers = tokens.nextValue()
-                    if (tokens.nextClean().code != 0) return true
-                } catch (_: JSONException) {
-                    return true
-                }
+        private fun hasCustomJsonHeaders(obj: JSONObject, field: String): Boolean {
+            var raw: Any? = obj.opt(field)
+            if (raw == null || raw === JSONObject.NULL) return false
+            if (raw is String) {
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) return false
+                raw =
+                    try {
+                        val tokener = JSONTokener(trimmed)
+                        val parsed = tokener.nextValue()
+                        if (tokener.nextClean().code != 0) return true
+                        parsed
+                    } catch (_: JSONException) {
+                        return true
+                    }
             }
-            if (headers !is JSONObject) return true
-            val keys = headers.keys()
+            if (raw !is JSONObject) return true
+            val keys = raw.keys()
             while (keys.hasNext()) {
-                val name = keys.next()
-                if (!defaultUserAgent(name, headers.opt(name))) return true
+                val key = keys.next()
+                if (!isDefaultUserAgent(key, raw.opt(key))) return true
             }
             return false
         }
 
-        private fun hasCustomHeaders(headers: Map<String, String>?): Boolean {
-            if (headers == null) return false
-            for ((key, value) in headers) {
-                if (!defaultUserAgent(key, value)) return true
-            }
-            return false
-        }
+        private fun hasNonDefaultHeaders(headers: Map<String, String>?): Boolean =
+            headers != null && headers.any { (k, v) -> !isDefaultUserAgent(k, v) }
 
-        private fun defaultUserAgent(name: String?, value: Any?): Boolean =
-            "User-Agent".equals(name, ignoreCase = true) && Cms.USER_AGENT == value
-
-        @JvmStatic
-        fun sampleMs(duration: Long): Long =
-            if (duration <= 0L) -1L else minOf(45_000L, duration / 12L)
-
-        private fun parseMetadataInt(raw: String?): Int =
-            raw?.trim()?.toIntOrNull() ?: 0
-
-        private fun parseMetadataLong(raw: String?): Long =
-            raw?.trim()?.toLongOrNull() ?: 0L
+        private fun isDefaultUserAgent(name: String?, value: Any?): Boolean =
+            "User-Agent".equals(name, ignoreCase = true) && value == Cms.USER_AGENT
     }
 }

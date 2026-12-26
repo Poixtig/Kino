@@ -20,6 +20,21 @@ import java.util.regex.Pattern
  */
 internal object KinoLiveEpgKeyAndCatchupSupport {
 
+    private val CATCHUP_FMT_CACHE: ThreadLocal<HashMap<String, SimpleDateFormat>> =
+        object : ThreadLocal<HashMap<String, SimpleDateFormat>>() {
+            override fun initialValue(): HashMap<String, SimpleDateFormat> = HashMap(8)
+        }
+
+    private fun cachedCatchupFormat(spec: String): SimpleDateFormat {
+        val map = CATCHUP_FMT_CACHE.get() ?: HashMap<String, SimpleDateFormat>(8).also { CATCHUP_FMT_CACHE.set(it) }
+        val existing = map[spec]
+        if (existing != null) return existing
+        if (map.size >= 16) map.clear()
+        val created = SimpleDateFormat(spec, Locale.ROOT)
+        map[spec] = created
+        return created
+    }
+
     private val CATCHUP_TOKEN: Pattern = Pattern.compile("\\$\\{\\(([be])\\)([^}]+)\\}")
     private val PER_CHANNEL_TEMPLATE: Pattern =
         Pattern.compile(
@@ -269,7 +284,7 @@ internal object KinoLiveEpgKeyAndCatchupSupport {
                 if ("timestamp".equals(spec, ignoreCase = true)) {
                     (ts / 1000L).toString()
                 } else {
-                    val fmt = SimpleDateFormat(spec, Locale.ROOT)
+                    val fmt = cachedCatchupFormat(spec)
                     fmt.timeZone = zone
                     fmt.format(Date(ts))
                 }

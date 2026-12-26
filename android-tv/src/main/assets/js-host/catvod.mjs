@@ -1,5 +1,5 @@
 // App-owned, bounded CatVod profile. Unsupported host features are not exported.
-import CryptoJS from 'marco:catvod-crypto';
+import CryptoJS from 'kino:catvod-crypto';
 
 const bridge = globalThis.__movieCatvodBridge;
 if (!bridge || typeof bridge.request !== 'function' || typeof bridge.proxyUrl !== 'function' ||

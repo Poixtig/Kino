@@ -83,7 +83,7 @@ internal object KinoPlaybackEngineMenus {
             return
         }
         val uri = Uri.parse(resolved.url)
-        if (uri.userInfo != null || uri.getQueryParameter("_mm_token") != null) {
+        if (uri.userInfo != null || uri.getQueryParameter("_kino_token") != null || uri.getQueryParameter("_mm_token") != null) {
             c.message("该资源使用应用内专用连接")
             return
         }

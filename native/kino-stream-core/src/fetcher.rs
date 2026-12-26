@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::ring_cache::RingBlockCache;
-use crate::session::{StreamSession, BLOCK_SIZE, HEDGE_MAX_WAIT_MS, HEDGE_TIMEOUT_MS};
+use crate::session::{StreamSession, UpstreamTarget, BLOCK_SIZE, HEDGE_MAX_WAIT_MS, HEDGE_TIMEOUT_MS};
 
 const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -45,7 +45,7 @@ fn build_rustls_config() -> Option<rustls::ClientConfig> {
         })
 }
 
-pub fn build_http_client() -> Client {
+pub fn build_http_client() -> Result<Client, String> {
     let mut builder = Client::builder()
         .pool_max_idle_per_host(24)
         .pool_idle_timeout(Duration::from_secs(60))
@@ -57,7 +57,9 @@ pub fn build_http_client() -> Client {
     if let Some(tls_cfg) = build_rustls_config() {
         builder = builder.tls_backend_preconfigured(tls_cfg);
     }
-    builder.build().expect("reqwest 0.13 rustls client")
+    builder
+        .build()
+        .map_err(|e| format!("reqwest client build failed: {e}"))
 }
 
 fn build_headers(src: &std::collections::HashMap<String, String>, range: Option<&str>) -> HeaderMap {
@@ -241,6 +243,44 @@ pub async fn probe_session(
     Err("probe exhausted".to_string())
 }
 
+/// Single-flight 302 redirect resolver with dynamic TTL reuse.
+/// Ensures concurrent sliding-window lanes coalesce onto a single 302 probe whenever the cached
+/// CDN URL is absent, TTL-expired, or invalidated after an upstream 401/403/410.
+async fn ensure_resolved_target(
+    client: &Client,
+    session: &Arc<StreamSession>,
+    cancel_rx: &mut tokio::sync::watch::Receiver<bool>,
+) -> Option<UpstreamTarget> {
+    if session.has_fresh_resolved_url() || session.fallback_active.load(Ordering::Relaxed) {
+        return Some(session.current_target());
+    }
+    let _guard = tokio::select! {
+        biased;
+        _ = wait_cancelled(cancel_rx) => return None,
+        g = session.resolve_lock.lock() => g,
+    };
+    if session.is_cancelled() {
+        return None;
+    }
+    if session.has_fresh_resolved_url() || session.fallback_active.load(Ordering::Relaxed) {
+        return Some(session.current_target());
+    }
+    let base_target = session.current_target();
+    let headers = build_headers(&base_target.headers, Some("bytes=0-0"));
+    let resp_res = tokio::select! {
+        biased;
+        _ = wait_cancelled(cancel_rx) => return None,
+        res = client.get(&base_target.url).headers(headers).send() => res,
+    };
+    if let Ok(resp) = resp_res {
+        let status = resp.status().as_u16();
+        if status == 206 || status == 200 {
+            session.update_resolved_url(resp.url().as_str());
+        }
+    }
+    Some(session.current_target())
+}
+
 async fn fetch_slice_once(
     client: Client,
     session: Arc<StreamSession>,
@@ -258,7 +298,9 @@ async fn fetch_slice_once(
         sub_requests += 1;
         let cur_start = start + (buf.len() as u64);
         let end = start + (len as u64) - 1;
-        let target = session.current_target();
+        let Some(target) = ensure_resolved_target(&client, &session, &mut cancel_rx).await else {
+            return None;
+        };
         let range_val = format!("bytes={cur_start}-{end}");
         let headers = build_headers(&target.headers, Some(&range_val));
         let t0 = Instant::now();
@@ -304,6 +346,8 @@ async fn fetch_slice_once(
         }
         if !session.direct_verified.load(Ordering::Relaxed) {
             session.mark_direct_verified(Some(resp.url().as_str()));
+        } else if !session.has_fresh_resolved_url() {
+            session.update_resolved_url(resp.url().as_str());
         }
         let before = buf.len();
         let mut stream = resp.bytes_stream();

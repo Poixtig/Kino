@@ -1,223 +1,270 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 
 const { VOD_WEX_ADAPTERS } = require('./drpy-wex-extractor.cjs');
 
-function installWexVod() {
-  function fail(code) { unsupportedFeature(code || 'drpy_source_unavailable'); }
-  function isObj(v) { return Boolean(v) && typeof v === 'object' && !Array.isArray(v); }
-  function str(v) { return v === undefined || v === null || v === 'null' ? '' : String(v); }
-  function stripHtml(v) {
-    return str(v)
-      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ')
-      .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+function installKinoWexVod() {
+  // ---- Core runtime & sanitization helpers ----
+  function abort(code) {
+    unsupportedFeature(code || 'drpy_source_unavailable');
   }
-  var lastSoftChallenge = false;
-  function hasVodMarkup(t) {
-    return /(?:\/voddetail\/|\/vodplay\/|\/vod\/detail\/|module-item|vod-item|vodlist|myui-vodlist|stui-vodlist|video-info|"vod_id"\s*:|"vodId"\s*:|"source_list_source"\s*:|"code"\s*:\s*1\b[\s\S]{0,160}"list"\s*:\s*\[)/i.test(t);
+  function isMap(v) {
+    return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   }
-  function cleanDetailTitle(v) {
-    return stripHtml(v)
+  function asText(v) {
+    return v === undefined || v === null || v === 'null' ? '' : String(v);
+  }
+  function stripMarkup(v) {
+    return asText(v)
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function normalizeTitle(v) {
+    return stripMarkup(v)
       .replace(/\s*(?:更新至|更至|连载至|全集|共\d+集|第\d+(?:-\d+)?集|全\d+集|已完结|完结)[^\s|/_-]*$/g, '')
       .trim();
   }
-  function isChallengeBody(body, statusCode) {
-    var t = str(body);
-    if (!t) return false;
-    if (/(?:SafeLineChallenge|__cdn_pow|sl-challenge-jwt|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required!\s*\|\s*Cloudflare|Checking your browser|正在验证您的浏览器|系统安全验证|verify you are human|请完成滑块验证|verifySlider|验证码不正确)/i.test(t)) {
+  function looksLikeVodPayload(body) {
+    return /(?:\/voddetail\/|\/vodplay\/|\/vod\/detail\/|module-item|vod-item|vodlist|myui-vodlist|stui-vodlist|video-info|"vod_id"\s*:|"vodId"\s*:|"source_list_source"\s*:|"code"\s*:\s*1\b[\s\S]{0,160}"list"\s*:\s*\[)/i.test(body);
+  }
+  function hasChallengePage(body, statusCode) {
+    var text = asText(body);
+    if (!text) return false;
+    if (/(?:SafeLineChallenge|__cdn_pow|sl-challenge-jwt|<title>\s*Just a moment\.\.\.\s*<\/title>|Attention Required!\s*\|\s*Cloudflare|Checking your browser|正在验证您的浏览器|系统安全验证|verify you are human|请完成滑块验证|verifySlider|验证码不正确)/i.test(text)) {
       return true;
     }
     var code = Number(statusCode) || 0;
-    var blockedStatus = code === 401 || code === 403 || code === 429 || code === 503;
-    if (!blockedStatus && (t.length >= 24000 || hasVodMarkup(t))) return false;
-    return /(?:challenges\.cloudflare\.com|cf-turnstile|人机验证)/i.test(t) ||
-      /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(t);
+    var blocked = code === 401 || code === 403 || code === 429 || code === 503;
+    if (!blocked && (text.length >= 24000 || looksLikeVodPayload(text))) return false;
+    return /(?:challenges\.cloudflare\.com|cf-turnstile|人机验证)/i.test(text) ||
+      /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(text);
   }
-  function checkChallenge(body, statusCode) {
-    if (isChallengeBody(body, statusCode)) fail('drpy_verification_required');
+  function guardChallenge(body, statusCode) {
+    if (hasChallengePage(body, statusCode)) abort('drpy_verification_required');
   }
-  function address(value, base) {
-    var v = str(value).trim();
-    if (!v || v.length > 8192 || /[\x00-\x20\x7f\\]/.test(v)) fail('drpy_media_protocol');
-    if (v.indexOf('//') === 0) v = 'https:' + v;
-    var url;
-    try { url = joinUrl(base || (cfg.origin + '/'), v); } catch (_) { fail('drpy_media_protocol'); }
-    var m = /^(https?):\/\/([^/?#@]+)([^#]*)$/i.exec(url);
-    if (!m) fail('drpy_media_protocol');
-    return { url: url, origin: m[1].toLowerCase() + '://' + m[2].toLowerCase(), path: m[3] || '/' };
-  }
-  function safePic(pic, base) {
-    var c = str(pic).trim();
-    if (!c || /^data:/i.test(c) || /(?:sogoucdn\.com|imagehub\.cc|\/loading\.|\/lazyload\.|\/nopic|\/none\.|\/blank\.|\/default_pic)/i.test(c)) return '';
-    if (c.indexOf('//') === 0) c = 'https:' + c;
+  function resolveEndpoint(raw, base) {
+    var val = asText(raw).trim();
+    if (!val || val.length > 8192 || /[\x00-\x20\x7f\\]/.test(val)) abort('drpy_media_protocol');
+    if (val.indexOf('//') === 0) val = 'https:' + val;
+    var resolved;
     try {
-      var u = joinUrl(base || (cfg.origin + '/'), c);
-      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(u) && !/[\x00-\x20\x7f\\]/.test(u) ? u : '';
-    } catch (_) { return ''; }
+      resolved = joinUrl(base || (cfg.origin + '/'), val);
+    } catch (_) {
+      abort('drpy_media_protocol');
+    }
+    var match = /^(https?):\/\/([^/?#@]+)([^#]*)$/i.exec(resolved);
+    if (!match) abort('drpy_media_protocol');
+    return {
+      url: resolved,
+      origin: match[1].toLowerCase() + '://' + match[2].toLowerCase(),
+      path: match[3] || '/'
+    };
   }
-  function cleanHeaders(raw) {
+  function sanitizePoster(raw, base) {
+    var pic = asText(raw).trim();
+    if (!pic || /^data:/i.test(pic) || /(?:sogoucdn\.com|imagehub\.cc|\/loading\.|\/lazyload\.|\/nopic|\/none\.|\/blank\.|\/default_pic)/i.test(pic)) {
+      return '';
+    }
+    if (pic.indexOf('//') === 0) pic = 'https:' + pic;
+    try {
+      var u = joinUrl(base || (cfg.origin + '/'), pic);
+      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(u) && !/[\x00-\x20\x7f\\]/.test(u) ? u : '';
+    } catch (_) {
+      return '';
+    }
+  }
+  function sanitizeHeaders(input) {
     var out = {};
-    if (!isObj(raw)) return out;
-    var keys = Object.keys(raw);
+    if (!isMap(input)) return out;
+    var keys = Object.keys(input);
     for (var i = 0; i < keys.length; i++) {
-      var rawVal = raw[keys[i]];
-      if (rawVal === undefined || rawVal === null) continue;
-      var k = str(keys[i]).trim();
-      var v = String(rawVal).replace(/[\r\n\0]/g, '').trim();
+      var raw = input[keys[i]];
+      if (raw === undefined || raw === null) continue;
+      var k = asText(keys[i]).trim();
+      var v = String(raw).replace(/[\r\n\0]/g, '').trim();
       if (k) out[k] = v;
     }
     return out;
   }
-  function utf8ToB64(textVal) {
-    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(str(textVal)));
+  function isStreamUrl(u) {
+    return /^https?:\/\/[^?#]+\.(?:m3u8|mp4|flv|mpd|mkv|ts|mp3|m4a)(?:[?#]|$)/i.test(asText(u).trim());
   }
-  function b64ToUtf8(b64Val) {
-    var clean = str(b64Val).trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-    while (clean.length % 4) clean += '=';
-    return CryptoJS.enc.Base64.parse(clean).toString(CryptoJS.enc.Utf8);
-  }
-  function md5Hex(s) { return CryptoJS.MD5(str(s)).toString(); }
-  function sha1Hex(s) { return CryptoJS.SHA1(str(s)).toString(); }
-  function sha256Hex(s) { return CryptoJS.SHA256(str(s)).toString(); }
-  function aesCbcDecryptText(cipherB64, keyStr, ivStr) {
-    var clean = str(cipherB64).trim().replace(/\\/g, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-    while (clean.length % 4) clean += '=';
-    var algo = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
-    var out = nodeCipher('decrypt', algo, utf8ToB64(keyStr), utf8ToB64(ivStr), clean, '');
-    return b64ToUtf8(out.data);
-  }
-  function aesCbcEncryptB64(plainStr, keyStr, ivStr) {
-    var algo = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
-    return nodeCipher('encrypt', algo, utf8ToB64(keyStr), utf8ToB64(ivStr), utf8ToB64(plainStr), '').data;
-  }
-  function aesEcbDecryptText(cipherB64, keyStr) {
-    var clean = str(cipherB64).trim().replace(/\\/g, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-    while (clean.length % 4) clean += '=';
-    var algo = keyStr.length > 16 ? 'aes-256-ecb' : 'aes-128-ecb';
-    var out = nodeCipher('decrypt', algo, utf8ToB64(keyStr), '', clean, '');
-    return b64ToUtf8(out.data);
-  }
-  function aesEcbEncryptB64(plainStr, keyStr) {
-    var algo = keyStr.length > 16 ? 'aes-256-ecb' : 'aes-128-ecb';
-    return nodeCipher('encrypt', algo, utf8ToB64(keyStr), '', utf8ToB64(plainStr), '').data;
-  }
-  function randomHex(len) {
-    var arr = new Uint8Array(Math.ceil(len / 2));
-    crypto.getRandomValues(arr);
-    var s = '';
-    for (var i = 0; i < arr.length; i++) s += ('0' + arr[i].toString(16)).slice(-2);
-    return s.slice(0, len);
-  }
-  function randomUuid() {
-    var h = randomHex(32);
-    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
-  }
-  function randomChars(len, alphabet) {
-    var arr = new Uint8Array(len);
-    crypto.getRandomValues(arr);
-    var out = '';
-    for (var i = 0; i < len; i++) out += alphabet.charAt(arr[i] % alphabet.length);
-    return out;
-  }
-  function parseJsonSafe(raw) {
-    var t = str(raw).replace(/^\uFEFF/, '').trim();
-    if (!t) return null;
-    try { return JSON.parse(t); } catch (_) {
-      var end = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
-      if (end > 0) {
-        try { return JSON.parse(t.slice(0, end + 1)); } catch (_2) {}
+  function parseJsonLenient(raw) {
+    var text = asText(raw).replace(/^\uFEFF/, '').trim();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      var tail = Math.max(text.lastIndexOf('}'), text.lastIndexOf(']'));
+      if (tail > 0) {
+        try { return JSON.parse(text.slice(0, tail + 1)); } catch (_2) {}
       }
       return null;
     }
   }
-  function httpReq(url, opts) {
-    var target = address(url).url;
-    var o = Object.assign({ timeout: 10000 }, opts || {});
-    if (o.headers) o.headers = cleanHeaders(o.headers);
-    var r;
-    try { r = req(target, o); }
-    catch (e) { fail(/^drpy_[a-z_]+$/.test(e && e.message) ? e.message : 'drpy_source_unavailable'); }
-    if (!r || typeof r.content !== 'string') fail('drpy_source_unavailable');
-    checkChallenge(r.content, r.code);
-    return r;
+  function emptySearch(limit) {
+    return { page: 1, pagecount: 1, limit: limit || 20, total: 0, list: [] };
   }
-  function httpReqSoft(url, opts) {
-    lastSoftChallenge = false;
+  function cleanEpTitle(name) {
+    return asText(name).replace(/[$#]/g, ' ').trim();
+  }
+  function cleanFromName(name) {
+    return asText(name).replace(/\$\$\$/g, ' ').trim();
+  }
+
+  // ---- Encoding, digest, cipher & randomness helpers ----
+  function encodeB64(text) {
+    return CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(asText(text)));
+  }
+  function decodeB64(b64) {
+    var norm = asText(b64).trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    while (norm.length % 4) norm += '=';
+    return CryptoJS.enc.Base64.parse(norm).toString(CryptoJS.enc.Utf8);
+  }
+  function md5Digest(s) { return CryptoJS.MD5(asText(s)).toString(); }
+  function sha1Digest(s) { return CryptoJS.SHA1(asText(s)).toString(); }
+  function sha256Digest(s) { return CryptoJS.SHA256(asText(s)).toString(); }
+
+  function aesCbcDec(cipherB64, keyStr, ivStr) {
+    var norm = asText(cipherB64).trim().replace(/\\/g, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    while (norm.length % 4) norm += '=';
+    var mode = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
+    var res = nodeCipher('decrypt', mode, encodeB64(keyStr), encodeB64(ivStr), norm, '');
+    return decodeB64(res.data);
+  }
+  function aesCbcEnc(plain, keyStr, ivStr) {
+    var mode = keyStr.length > 16 ? 'aes-256-cbc' : 'aes-128-cbc';
+    return nodeCipher('encrypt', mode, encodeB64(keyStr), encodeB64(ivStr), encodeB64(plain), '').data;
+  }
+  function aesEcbDec(cipherB64, keyStr) {
+    var norm = asText(cipherB64).trim().replace(/\\/g, '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    while (norm.length % 4) norm += '=';
+    var mode = keyStr.length > 16 ? 'aes-256-ecb' : 'aes-128-ecb';
+    var res = nodeCipher('decrypt', mode, encodeB64(keyStr), '', norm, '');
+    return decodeB64(res.data);
+  }
+  function aesEcbEnc(plain, keyStr) {
+    var mode = keyStr.length > 16 ? 'aes-256-ecb' : 'aes-128-ecb';
+    return nodeCipher('encrypt', mode, encodeB64(keyStr), '', encodeB64(plain), '').data;
+  }
+  function randHex(len) {
+    var bytes = new Uint8Array(Math.ceil(len / 2));
+    crypto.getRandomValues(bytes);
+    var hex = '';
+    for (var i = 0; i < bytes.length; i++) hex += ('0' + bytes[i].toString(16)).slice(-2);
+    return hex.slice(0, len);
+  }
+  function randUuid() {
+    var h = randHex(32);
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
+  }
+  function randFromCharset(len, charset) {
+    var bytes = new Uint8Array(len);
+    crypto.getRandomValues(bytes);
+    var out = '';
+    for (var i = 0; i < len; i++) out += charset.charAt(bytes[i] % charset.length);
+    return out;
+  }
+
+  // ---- HTTP & remote bootstrap helpers ----
+  var softChallengeFlag = false;
+  function fetchStrict(url, opts) {
+    var target = resolveEndpoint(url).url;
+    var reqOpts = Object.assign({ timeout: 10000 }, opts || {});
+    if (reqOpts.headers) reqOpts.headers = sanitizeHeaders(reqOpts.headers);
+    var resp;
     try {
-      var target = address(url).url;
-      var o = Object.assign({ timeout: 6000 }, opts || {});
-      if (o.headers) o.headers = cleanHeaders(o.headers);
-      var r = req(target, o);
-      if (!r || typeof r.content !== 'string') return null;
-      if (isChallengeBody(r.content, r.code)) {
-        lastSoftChallenge = true;
+      resp = req(target, reqOpts);
+    } catch (err) {
+      abort(/^drpy_[a-z_]+$/.test(err && err.message) ? err.message : 'drpy_source_unavailable');
+    }
+    if (!resp || typeof resp.content !== 'string') abort('drpy_source_unavailable');
+    guardChallenge(resp.content, resp.code);
+    return resp;
+  }
+  function fetchSoft(url, opts) {
+    softChallengeFlag = false;
+    try {
+      var target = resolveEndpoint(url).url;
+      var reqOpts = Object.assign({ timeout: 6000 }, opts || {});
+      if (reqOpts.headers) reqOpts.headers = sanitizeHeaders(reqOpts.headers);
+      var resp = req(target, reqOpts);
+      if (!resp || typeof resp.content !== 'string') return null;
+      if (hasChallengePage(resp.content, resp.code)) {
+        softChallengeFlag = true;
         return null;
       }
-      return r;
+      return resp;
     } catch (_) {
       return null;
     }
   }
-  function isDirectMedia(u) {
-    return /^https?:\/\/[^?#]+\.(?:m3u8|mp4|flv|mpd|mkv|ts|mp3|m4a)(?:[?#]|$)/i.test(str(u).trim());
-  }
-  function decryptRemoteText(raw) {
-    var s = str(raw).replace(/^\uFEFF/, '').trim();
+  function decryptBootstrapText(raw) {
+    var s = asText(raw).replace(/^\uFEFF/, '').trim();
     if (!s) return '';
     if (/^[\{\[]|^https?:\/\//i.test(s)) return s;
     try {
-      return aesCbcDecryptText(s, str(cfg.remoteAesKey), str(cfg.remoteAesIv)).replace(/^\uFEFF/, '').trim();
-    } catch (_) { return ''; }
+      return aesCbcDec(s, asText(cfg.remoteAesKey), asText(cfg.remoteAesIv)).replace(/^\uFEFF/, '').trim();
+    } catch (_) {
+      return '';
+    }
   }
-  var memRemoteCfg = null;
-  var memRemoteTriedAt = 0;
-  function loadRemoteWexConfig(needSiteUrl) {
-    var hasMemSite = memRemoteCfg && str(memRemoteCfg.siteUrl);
-    var hasMemCfg = memRemoteCfg && isObj(memRemoteCfg.siteConfig) && Object.keys(memRemoteCfg.siteConfig).length > 0;
-    if (memRemoteCfg && (needSiteUrl ? hasMemSite : (hasMemCfg || hasMemSite))) {
-      return memRemoteCfg;
+  var bootstrapCache = null;
+  var bootstrapLastAttempt = 0;
+  function loadWexBootstrap(needSiteUrl) {
+    var hasMemSite = bootstrapCache && asText(bootstrapCache.siteUrl);
+    var hasMemMap = bootstrapCache && isMap(bootstrapCache.siteConfig) && Object.keys(bootstrapCache.siteConfig).length > 0;
+    if (bootstrapCache && (needSiteUrl ? hasMemSite : (hasMemMap || hasMemSite))) {
+      return bootstrapCache;
     }
-    var cached = local.get('wex-remote', 'cfg_v1');
-    var validCached = isObj(cached) && Number(cached.exp) > Date.now();
-    var hasCachedSite = validCached && str(cached.siteUrl);
-    var hasCachedCfg = validCached && isObj(cached.siteConfig) && Object.keys(cached.siteConfig).length > 0;
-    if (validCached && (needSiteUrl ? hasCachedSite : hasCachedCfg)) {
-      memRemoteCfg = cached;
-      return cached;
+    var stored = local.get('wex-remote', 'cfg_v1');
+    var storedFresh = isMap(stored) && Number(stored.exp) > Date.now();
+    var hasStoredSite = storedFresh && asText(stored.siteUrl);
+    var hasStoredMap = storedFresh && isMap(stored.siteConfig) && Object.keys(stored.siteConfig).length > 0;
+    if (storedFresh && (needSiteUrl ? hasStoredSite : hasStoredMap)) {
+      bootstrapCache = stored;
+      return stored;
     }
-    if (memRemoteTriedAt && Date.now() - memRemoteTriedAt < 8000) {
-      return validCached ? cached : { siteUrl: '', mySiteUrl: '', siteConfig: {}, exp: 0 };
+    if (bootstrapLastAttempt && Date.now() - bootstrapLastAttempt < 8000) {
+      return storedFresh ? stored : { siteUrl: '', mySiteUrl: '', siteConfig: {}, exp: 0 };
     }
-    memRemoteTriedAt = Date.now();
-    var startedAt = Date.now();
-    var rHeaders = { 'User-Agent': str(cfg.remoteUa || cfg.userAgent || 'Mozilla/5.0'), Accept: 'application/json,text/plain,*/*' };
-    var siteUrl = hasCachedSite ? str(cached.siteUrl) : (hasMemSite ? str(memRemoteCfg.siteUrl) : '');
+    bootstrapLastAttempt = Date.now();
+    var t0 = Date.now();
+    var hdrs = { 'User-Agent': asText(cfg.remoteUa || cfg.userAgent || 'Mozilla/5.0'), Accept: 'application/json,text/plain,*/*' };
+    var siteUrl = hasStoredSite ? asText(stored.siteUrl) : (hasMemSite ? asText(bootstrapCache.siteUrl) : '');
     if (needSiteUrl && !siteUrl) {
-      var apiUrls = [cfg.apiTxt0, cfg.apiTxt1, cfg.apiTxt2, cfg.apiTxt3].map(str).filter(Boolean);
-      for (var i = 0; i < apiUrls.length; i++) {
-        if (Date.now() - startedAt > 7500) break;
-        var r = httpReqSoft(apiUrls[i], { headers: rHeaders, timeout: 3500 });
-        if (r && r.code >= 200 && r.code < 300) {
-          var dec = decryptRemoteText(r.content).split(/[\r\n]+/)[0].trim().replace(/\/+$/, '');
-          if (/^https?:\/\//i.test(dec)) { siteUrl = dec; break; }
+      var apiList = [cfg.apiTxt0, cfg.apiTxt1, cfg.apiTxt2, cfg.apiTxt3].map(asText).filter(Boolean);
+      for (var i = 0; i < apiList.length; i++) {
+        if (Date.now() - t0 > 7500) break;
+        var ar = fetchSoft(apiList[i], { headers: hdrs, timeout: 3500 });
+        if (ar && ar.code >= 200 && ar.code < 300) {
+          var line = decryptBootstrapText(ar.content).split(/[\r\n]+/)[0].trim().replace(/\/+$/, '');
+          if (/^https?:\/\//i.test(line)) { siteUrl = line; break; }
         }
       }
     }
-    var siteConfig = hasCachedCfg ? cached.siteConfig : (hasMemCfg ? memRemoteCfg.siteConfig : {});
-    if (!Object.keys(siteConfig).length && (!needSiteUrl || Date.now() - startedAt <= 4500)) {
-      var itemUrls = [cfg.itemTxt0, cfg.itemTxt1, cfg.itemTxt2].map(str).filter(Boolean);
-      for (var j = 0; j < itemUrls.length; j++) {
-        if (Date.now() - startedAt > 8500) break;
-        var ir = httpReqSoft(itemUrls[j], { headers: rHeaders, timeout: 3500 });
+    var siteConfig = hasStoredMap ? stored.siteConfig : (hasMemMap ? bootstrapCache.siteConfig : {});
+    if (!Object.keys(siteConfig).length && (!needSiteUrl || Date.now() - t0 <= 4500)) {
+      var itemList = [cfg.itemTxt0, cfg.itemTxt1, cfg.itemTxt2].map(asText).filter(Boolean);
+      for (var j = 0; j < itemList.length; j++) {
+        if (Date.now() - t0 > 8500) break;
+        var ir = fetchSoft(itemList[j], { headers: hdrs, timeout: 3500 });
         if (ir && ir.code >= 200 && ir.code < 300) {
-          var itemObj = parseJsonSafe(decryptRemoteText(ir.content));
-          if (isObj(itemObj)) {
-            var csUrl = str(itemObj.config_site).trim();
-            if (/^https?:\/\//i.test(csUrl) && Date.now() - startedAt <= 8500) {
-              var sr = httpReqSoft(csUrl, { headers: rHeaders, timeout: 4000 });
+          var meta = parseJsonLenient(decryptBootstrapText(ir.content));
+          if (isMap(meta)) {
+            var cfgSiteUrl = asText(meta.config_site).trim();
+            if (/^https?:\/\//i.test(cfgSiteUrl) && Date.now() - t0 <= 8500) {
+              var sr = fetchSoft(cfgSiteUrl, { headers: hdrs, timeout: 4000 });
               if (sr && sr.code >= 200 && sr.code < 300) {
-                var sc = parseJsonSafe(decryptRemoteText(sr.content));
-                if (isObj(sc)) siteConfig = sc;
+                var parsedMap = parseJsonLenient(decryptBootstrapText(sr.content));
+                if (isMap(parsedMap)) siteConfig = parsedMap;
               }
             }
             break;
@@ -225,177 +272,186 @@ function installWexVod() {
         }
       }
     }
-    var out = {
+    var result = {
       siteUrl: siteUrl,
-      mySiteUrl: siteUrl ? (siteUrl + str(cfg.mySiteSuffix)) : '',
+      mySiteUrl: siteUrl ? (siteUrl + asText(cfg.mySiteSuffix)) : '',
       siteConfig: siteConfig,
       exp: Date.now() + 20 * 60 * 1000
     };
     if (siteUrl || Object.keys(siteConfig).length) {
-      memRemoteCfg = out;
-      local.set('wex-remote', 'cfg_v1', out);
+      bootstrapCache = result;
+      local.set('wex-remote', 'cfg_v1', result);
     }
-    return out;
+    return result;
   }
-  function pickSiteHosts(siteKeys, fallbacks) {
-    var list = [];
-    function pushHost(u) {
-      var v = str(u).trim().replace(/\/+$/, '');
-      if (/^https?:\/\/[^/?#@]+$/i.test(v) && list.indexOf(v) < 0) list.push(v);
+  function collectCandidateHosts(siteKeys, defaults) {
+    var hosts = [];
+    function addHost(raw) {
+      var h = asText(raw).trim().replace(/\/+$/, '');
+      if (/^https?:\/\/[^/?#@]+$/i.test(h) && hosts.indexOf(h) < 0) hosts.push(h);
     }
-    if (isObj(cfg.ext)) {
-      pushHost(cfg.ext.site); pushHost(cfg.ext.siteUrl); pushHost(cfg.ext.host); pushHost(cfg.ext.url);
+    if (isMap(cfg.ext)) {
+      addHost(cfg.ext.site);
+      addHost(cfg.ext.siteUrl);
+      addHost(cfg.ext.host);
+      addHost(cfg.ext.url);
     }
-    if (/^https?:\/\//i.test(str(cfg.extText))) {
-      var parts = str(cfg.extText).split(/[|,;\s]+/);
-      for (var p = 0; p < parts.length; p++) pushHost(parts[p]);
+    if (/^https?:\/\//i.test(asText(cfg.extText))) {
+      var tokens = asText(cfg.extText).split(/[|,;\s]+/);
+      for (var t = 0; t < tokens.length; t++) addHost(tokens[t]);
     }
     var keys = Array.isArray(siteKeys) ? siteKeys : (siteKeys ? [siteKeys] : []);
     if (keys.length && cfg.apiTxt0) {
-      var rc = loadRemoteWexConfig(false);
-      var sc = rc && isObj(rc.siteConfig) ? rc.siteConfig : null;
+      var boot = loadWexBootstrap(false);
+      var sc = boot && isMap(boot.siteConfig) ? boot.siteConfig : null;
       if (sc) {
         for (var ki = 0; ki < keys.length; ki++) {
-          var entry = sc[keys[ki]];
-          if (Array.isArray(entry)) {
-            for (var k = 0; k < entry.length; k++) pushHost(entry[k]);
-          } else if (typeof entry === 'string') {
-            var ep = entry.split(/[|,;\s]+/);
-            for (var m = 0; m < ep.length; m++) pushHost(ep[m]);
+          var val = sc[keys[ki]];
+          if (Array.isArray(val)) {
+            for (var vi = 0; vi < val.length; vi++) addHost(val[vi]);
+          } else if (typeof val === 'string') {
+            var segs = val.split(/[|,;\s]+/);
+            for (var si = 0; si < segs.length; si++) addHost(segs[si]);
           }
         }
       }
     }
-    if (Array.isArray(fallbacks)) {
-      for (var f = 0; f < fallbacks.length; f++) pushHost(fallbacks[f]);
+    if (Array.isArray(defaults)) {
+      for (var d = 0; d < defaults.length; d++) addHost(defaults[d]);
     }
-    if (!list.length) pushHost(cfg.origin);
-    return list;
+    if (!hosts.length) addHost(cfg.origin);
+    return hosts;
   }
-  function encodeEp(obj) { return 'ep1:' + utf8ToB64(JSON.stringify(obj)); }
-  function decodeEp(raw) {
-    var s = str(raw).trim();
+  function packEp(obj) {
+    return 'ep1:' + encodeB64(JSON.stringify(obj));
+  }
+  function unpackEp(raw) {
+    var s = asText(raw).trim();
     if (s.indexOf('ep1:') === 0) {
-      var p = parseJsonSafe(b64ToUtf8(s.slice(4)));
-      if (isObj(p)) return p;
+      var obj = parseJsonLenient(decodeB64(s.slice(4)));
+      if (isMap(obj)) return obj;
     }
     return null;
   }
 
-  // =========================================================================
-  // 1. wexappv7-v1 (WexAppV7 — 师兄/粉猪/咸鱼/追剧/柚子)
-  // =========================================================================
-  if (cfg.adapter === 'wexappv7-v1') {
-    var v7State = null;
-    function v7EnsureConfig() {
-      if (v7State) return v7State;
-      var extObj = isObj(cfg.ext) ? cfg.ext : {};
-      var nested = isObj(extObj.ext) ? extObj.ext : {};
-      var configKey = str(extObj.config || nested.config).trim();
-      if (!configKey && str(cfg.extText) && str(cfg.extText).indexOf('{') !== 0 && !/^https?:\/\//i.test(str(cfg.extText))) {
-        configKey = str(cfg.extText).trim();
+  var ADAPTERS = {};
+
+  // ---- Adapter 1: wexappv7-v1 ----
+  ADAPTERS['wexappv7-v1'] = function () {
+    var cached = null;
+    function getState() {
+      if (cached) return cached;
+      var ext = isMap(cfg.ext) ? cfg.ext : {};
+      var inner = isMap(ext.ext) ? ext.ext : {};
+      var keyName = asText(ext.config || inner.config).trim();
+      if (!keyName && asText(cfg.extText) && asText(cfg.extText).indexOf('{') !== 0 && !/^https?:\/\//i.test(asText(cfg.extText))) {
+        keyName = asText(cfg.extText).trim();
       }
-      if (!configKey) configKey = 'AppV7Dsx';
-      var cryptoUrl = str(extObj.crypto || nested.crypto).trim();
-      if (!/^https?:\/\//i.test(cryptoUrl)) {
-        var rc = loadRemoteWexConfig(true);
-        if (!rc.mySiteUrl) fail('drpy_source_unavailable');
-        cryptoUrl = rc.mySiteUrl.replace(/\/+$/, '') + '/appv7/crypto.php';
+      if (!keyName) keyName = 'AppV7Dsx';
+      var cryptoEndpoint = asText(ext.crypto || inner.crypto).trim();
+      if (!/^https?:\/\//i.test(cryptoEndpoint)) {
+        var boot = loadWexBootstrap(true);
+        if (!boot.mySiteUrl) abort('drpy_source_unavailable');
+        cryptoEndpoint = boot.mySiteUrl.replace(/\/+$/, '') + '/appv7/crypto.php';
       }
-      var sep = cryptoUrl.indexOf('?') >= 0 ? '&' : '?';
-      var r = httpReq(cryptoUrl + sep + 'action=config&key=' + encodeURIComponent(configKey), {
-        headers: { 'User-Agent': str(cfg.remoteUa || 'okhttp/4.12.0'), Accept: 'application/json,*/*' }
+      var sep = cryptoEndpoint.indexOf('?') >= 0 ? '&' : '?';
+      var r = fetchStrict(cryptoEndpoint + sep + 'action=config&key=' + encodeURIComponent(keyName), {
+        headers: { 'User-Agent': asText(cfg.remoteUa || 'okhttp/4.12.0'), Accept: 'application/json,*/*' }
       });
-      var doc = parseJsonSafe(r.content);
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : doc;
-      if (!isObj(d) || !str(d.host) || !str(d.key)) fail('drpy_source_response');
-      v7State = { cryptoUrl: cryptoUrl, cfg: d };
-      return v7State;
+      var doc = parseJsonLenient(r.content);
+      var data = isMap(doc) && isMap(doc.data) ? doc.data : doc;
+      if (!isMap(data) || !asText(data.host) || !asText(data.key)) abort('drpy_source_response');
+      cached = { cryptoEndpoint: cryptoEndpoint, spec: data };
+      return cached;
     }
-    function v7CryptoAction(action, bodyObj) {
-      var st = v7EnsureConfig();
-      var sep = st.cryptoUrl.indexOf('?') >= 0 ? '&' : '?';
-      var r = httpReq(st.cryptoUrl + sep + 'action=' + encodeURIComponent(action), {
+    function invokeCrypto(action, payload) {
+      var st = getState();
+      var sep = st.cryptoEndpoint.indexOf('?') >= 0 ? '&' : '?';
+      var r = fetchStrict(st.cryptoEndpoint + sep + 'action=' + encodeURIComponent(action), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': str(cfg.remoteUa || 'okhttp/4.12.0') },
-        body: JSON.stringify(bodyObj)
+        headers: { 'Content-Type': 'application/json', 'User-Agent': asText(cfg.remoteUa || 'okhttp/4.12.0') },
+        body: JSON.stringify(payload)
       });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
-      return isObj(doc.data) ? doc.data : doc;
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
+      return isMap(doc.data) ? doc.data : doc;
     }
-    function v7Call(method, dataObj) {
-      var st = v7EnsureConfig();
-      var c = st.cfg;
-      var rawPayload = JSON.stringify({ method: method, data: dataObj || {}, csrf: Date.now() });
-      var encRes = v7CryptoAction('encrypt', { key: str(c.key), raw: rawPayload });
-      var encBody = str(encRes.body || encRes.raw || encRes.result || encRes.data);
-      if (!encBody) fail('drpy_source_response');
-      var apiUrl = str(c.host).replace(/\/+$/, '') + '/v7/logs';
-      var r = httpReq(apiUrl, {
+    function rpcCall(method, params) {
+      var st = getState();
+      var spec = st.spec;
+      var plain = JSON.stringify({ method: method, data: params || {}, csrf: Date.now() });
+      var enc = invokeCrypto('encrypt', { key: asText(spec.key), raw: plain });
+      var cipher = asText(enc.body || enc.raw || enc.result || enc.data);
+      if (!cipher) abort('drpy_source_response');
+      var r = fetchStrict(asText(spec.host).replace(/\/+$/, '') + '/v7/logs', {
         method: 'POST',
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
-          'User-Agent': str(c.user_agent || 'okhttp/4.12.0'),
-          version: str(c.version),
-          'version-number': str(c.version_number),
-          'pk-id': str(c.pk_id),
-          'build-time': str(c.build_time),
-          platform: str(c.platform || 'android'),
-          'platform-version': str(c.platform_version || '12')
+          'User-Agent': asText(spec.user_agent || 'okhttp/4.12.0'),
+          version: asText(spec.version),
+          'version-number': asText(spec.version_number),
+          'pk-id': asText(spec.pk_id),
+          'build-time': asText(spec.build_time),
+          platform: asText(spec.platform || 'android'),
+          'platform-version': asText(spec.platform_version || '12')
         },
-        body: encBody
+        body: cipher
       });
-      var text = str(r.content).trim();
-      var parsed = text.indexOf('{') === 0 ? parseJsonSafe(text) : null;
-      if (!isObj(parsed)) {
-        var decRes = v7CryptoAction('decrypt', { key: str(c.key), raw: text });
-        var decRaw = decRes.raw || decRes.body || decRes.result || decRes;
-        parsed = typeof decRaw === 'string' ? parseJsonSafe(decRaw) : (isObj(decRaw) ? decRaw : null);
+      var bodyText = asText(r.content).trim();
+      var parsed = bodyText.indexOf('{') === 0 ? parseJsonLenient(bodyText) : null;
+      if (!isMap(parsed)) {
+        var dec = invokeCrypto('decrypt', { key: asText(spec.key), raw: bodyText });
+        var raw = dec.raw || dec.body || dec.result || dec;
+        parsed = typeof raw === 'string' ? parseJsonLenient(raw) : (isMap(raw) ? raw : null);
       }
-      if (!isObj(parsed)) fail('drpy_source_response');
+      if (!isMap(parsed)) abort('drpy_source_response');
       return parsed;
     }
-    function v7Card(it, baseHost) {
-      if (!isObj(it)) return null;
-      var id = str(it.vod_id || it.id).trim();
-      var name = str(it.vod_name || it.name || it.title).trim();
+    function toCard(row, host) {
+      if (!isMap(row)) return null;
+      var id = asText(row.vod_id || row.id).trim();
+      var name = asText(row.vod_name || row.name || row.title).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vod_pic || it.pic || it.cover, baseHost + '/'),
-        vod_remarks: str(it.vod_remarks || it.vod_version || it.remarks).trim()
+        vod_pic: sanitizePoster(row.vod_pic || row.pic || row.cover, host + '/'),
+        vod_remarks: asText(row.vod_remarks || row.vod_version || row.remarks).trim()
       };
     }
+    function extractRows(res) {
+      return Array.isArray(res.data) ? res.data : (isMap(res.data) && Array.isArray(res.data.list) ? res.data.list : []);
+    }
+
     __drpy.home = function () {
-      var st = v7EnsureConfig();
-      var res = v7Call('nav', {});
-      var arr = Array.isArray(res.data) ? res.data : (isObj(res.data) && Array.isArray(res.data.list) ? res.data.list : []);
+      getState();
+      var rows = extractRows(rpcCall('nav', {}));
       var classes = [];
       var filters = {};
-      for (var i = 0; i < arr.length; i++) {
-        var row = arr[i];
-        if (!isObj(row)) continue;
-        var tid = str(row.type_id).trim();
-        var tname = str(row.type_name).trim();
+      var filterSpecs = [['class', '剧情'], ['area', '地区'], ['lang', '语言'], ['year', '年份']];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i];
+        if (!isMap(row)) continue;
+        var tid = asText(row.type_id).trim();
+        var tname = asText(row.type_name).trim();
         if (!tid || !tname) continue;
         classes.push({ type_id: tid, type_name: tname });
-        var te = isObj(row.type_extend) ? row.type_extend : {};
+        var te = isMap(row.type_extend) ? row.type_extend : {};
         var defs = [];
-        var fields = [['class', '剧情'], ['area', '地区'], ['lang', '语言'], ['year', '年份']];
-        for (var f = 0; f < fields.length; f++) {
-          var fk = fields[f][0], fn = fields[f][1];
-          var rawVals = str(te[fk]).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
-          if (rawVals.length) {
+        for (var f = 0; f < filterSpecs.length; f++) {
+          var fk = filterSpecs[f][0], fn = filterSpecs[f][1];
+          var vals = asText(te[fk]).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+          if (vals.length) {
             defs.push({
-              key: fk, name: fn,
-              value: [{ n: '全部', v: '' }].concat(rawVals.map(function (x) { return { n: x, v: x }; }))
+              key: fk,
+              name: fn,
+              value: [{ n: '全部', v: '' }].concat(vals.map(function (x) { return { n: x, v: x }; }))
             });
           }
         }
         defs.push({
-          key: 'order', name: '排序',
+          key: 'order',
+          name: '排序',
           value: [{ n: '最新', v: '最新' }, { n: '最热', v: '最热' }, { n: '评分', v: '评分' }]
         });
         filters[tid] = defs;
@@ -403,255 +459,284 @@ function installWexVod() {
       return { class: classes, filters: filters };
     };
     __drpy.homeVod = function () {
-      var st = v7EnsureConfig();
-      var host = str(st.cfg.host).replace(/\/+$/, '');
-      var nav = v7Call('nav', {});
+      var host = asText(getState().spec.host).replace(/\/+$/, '');
+      var nav = rpcCall('nav', {});
       var arr = Array.isArray(nav.data) ? nav.data : [];
-      var firstTid = arr.length && isObj(arr[0]) ? str(arr[0].type_id) : '1';
-      var res = v7Call('video_list', { pg: 1, tid: Number(firstTid) || firstTid, class: '', area: '', lang: '', year: '', order: '最新' });
-      var rows = Array.isArray(res.data) ? res.data : (isObj(res.data) && Array.isArray(res.data.list) ? res.data.list : []);
-      return { list: rows.map(function (x) { return v7Card(x, host); }).filter(Boolean) };
+      var firstTid = arr.length && isMap(arr[0]) ? asText(arr[0].type_id) : '1';
+      var res = rpcCall('video_list', { pg: 1, tid: Number(firstTid) || firstTid, class: '', area: '', lang: '', year: '', order: '最新' });
+      return { list: extractRows(res).map(function (x) { return toCard(x, host); }).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
-      var st = v7EnsureConfig();
-      var host = str(st.cfg.host).replace(/\/+$/, '');
+      var host = asText(getState().spec.host).replace(/\/+$/, '');
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var res = v7Call('video_list', {
+      var ext = isMap(extend) ? extend : {};
+      var res = rpcCall('video_list', {
         pg: page,
-        tid: /^\d+$/.test(str(tid)) ? Number(tid) : str(tid),
-        class: str(ext.class),
-        area: str(ext.area),
-        lang: str(ext.lang),
-        year: str(ext.year),
-        order: str(ext.order || '最新')
+        tid: /^\d+$/.test(asText(tid)) ? Number(tid) : asText(tid),
+        class: asText(ext.class),
+        area: asText(ext.area),
+        lang: asText(ext.lang),
+        year: asText(ext.year),
+        order: asText(ext.order || '最新')
       });
-      var rows = Array.isArray(res.data) ? res.data : (isObj(res.data) && Array.isArray(res.data.list) ? res.data.list : []);
-      var list = rows.map(function (x) { return v7Card(x, host); }).filter(Boolean);
-      var pagecount = Number(res.pagecount) || (list.length >= 12 ? page + 1 : page);
-      return { page: page, pagecount: pagecount, limit: 20, total: Number(res.total) || 999, list: list };
+      var list = extractRows(res).map(function (x) { return toCard(x, host); }).filter(Boolean);
+      return {
+        page: page,
+        pagecount: Number(res.pagecount) || (list.length >= 12 ? page + 1 : page),
+        limit: 20,
+        total: Number(res.total) || 999,
+        list: list
+      };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var st = v7EnsureConfig();
-      var host = str(st.cfg.host).replace(/\/+$/, '');
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
+      var host = asText(getState().spec.host).replace(/\/+$/, '');
       var page = Math.max(1, Number(pg) || 1);
-      var res = v7Call('search', { pg: page, text: kw });
-      var rows = Array.isArray(res.data) ? res.data : (isObj(res.data) && Array.isArray(res.data.list) ? res.data.list : []);
-      var list = rows.map(function (x) { return v7Card(x, host); }).filter(Boolean);
+      var res = rpcCall('search', { pg: page, text: kw });
+      var list = extractRows(res).map(function (x) { return toCard(x, host); }).filter(Boolean);
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var st = v7EnsureConfig();
-      var c = st.cfg;
-      var host = str(c.host).replace(/\/+$/, '');
-      var res = v7Call('video_detail', {
-        id: /^\d+$/.test(str(vid)) ? Number(vid) : str(vid),
-        sign_md5: str(c.sign_md5),
-        apk_path: str(cfg.apkPrefix) + str(c.pk_id) + str(cfg.apkSuffix),
-        apk_length: Number(c.apk_length) || 0
+      var spec = getState().spec;
+      var host = asText(spec.host).replace(/\/+$/, '');
+      var res = rpcCall('video_detail', {
+        id: /^\d+$/.test(asText(vid)) ? Number(vid) : asText(vid),
+        sign_md5: asText(spec.sign_md5),
+        apk_path: asText(cfg.apkPrefix) + asText(spec.pk_id) + asText(cfg.apkSuffix),
+        apk_length: Number(spec.apk_length) || 0
       });
-      var d = isObj(res.data) ? res.data : res;
-      var info = isObj(d.vod_info) ? d.vod_info : d;
-      var players = Array.isArray(d.vod_url_with_player) ? d.vod_url_with_player : (Array.isArray(info.vod_url_with_player) ? info.vod_url_with_player : []);
+      var body = isMap(res.data) ? res.data : res;
+      var info = isMap(body.vod_info) ? body.vod_info : body;
+      var players = Array.isArray(body.vod_url_with_player) ? body.vod_url_with_player
+        : (Array.isArray(info.vod_url_with_player) ? info.vod_url_with_player : []);
       var froms = [], urls = [];
       for (var i = 0; i < players.length; i++) {
         var pl = players[i];
-        if (!isObj(pl) || !str(pl.url)) continue;
-        var pName = str(pl.name || pl.code || ('线路' + (i + 1))).replace(/\$\$\$/g, ' ').trim();
-        var parts = str(pl.url).split('#');
+        if (!isMap(pl) || !asText(pl.url)) continue;
+        var pName = cleanFromName(pl.name || pl.code || ('线路' + (i + 1)));
+        var rawEps = asText(pl.url).split('#');
         var eps = [];
-        for (var j = 0; j < parts.length; j++) {
-          var seg = parts[j].trim();
+        for (var j = 0; j < rawEps.length; j++) {
+          var seg = rawEps[j].trim();
           if (!seg) continue;
-          var idx = seg.indexOf('$');
-          var epName = idx >= 0 ? seg.slice(0, idx).trim() : ('第' + (j + 1) + '集');
-          var epUrl = idx >= 0 ? seg.slice(idx + 1).trim() : seg;
-          if (!epUrl) continue;
-          eps.push(epName.replace(/[$#]/g, ' ') + '$' + encodeEp({
-            u: epUrl,
-            c: str(pl.code),
-            pa: str(pl.parse_api),
-            epa: str(pl.extra_parse_api),
-            h: isObj(pl.headers) ? pl.headers : null,
+          var pos = seg.indexOf('$');
+          var epLabel = pos >= 0 ? seg.slice(0, pos).trim() : ('第' + (j + 1) + '集');
+          var epLink = pos >= 0 ? seg.slice(pos + 1).trim() : seg;
+          if (!epLink) continue;
+          eps.push(cleanEpTitle(epLabel) + '$' + packEp({
+            u: epLink,
+            c: asText(pl.code),
+            pa: asText(pl.parse_api),
+            epa: asText(pl.extra_parse_api),
+            h: isMap(pl.headers) ? pl.headers : null,
             ulf: Array.isArray(pl.un_link_features) ? pl.un_link_features : []
           }));
         }
-        if (eps.length) { froms.push(pName); urls.push(eps.join('#')); }
+        if (eps.length) {
+          froms.push(pName);
+          urls.push(eps.join('#'));
+        }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(info.vod_name || info.name),
-          vod_pic: safePic(info.vod_pic || info.pic, host + '/'),
-          vod_remarks: str(info.vod_remarks),
-          vod_year: str(info.vod_year),
-          vod_area: str(info.vod_area),
-          vod_actor: str(info.vod_actor),
-          vod_director: str(info.vod_director),
-          vod_content: stripHtml(info.vod_content || info.vod_blurb),
+          vod_id: asText(vid),
+          vod_name: asText(info.vod_name || info.name),
+          vod_pic: sanitizePoster(info.vod_pic || info.pic, host + '/'),
+          vod_remarks: asText(info.vod_remarks),
+          vod_year: asText(info.vod_year),
+          vod_area: asText(info.vod_area),
+          vod_actor: asText(info.vod_actor),
+          vod_director: asText(info.vod_director),
+          vod_content: stripMarkup(info.vod_content || info.vod_blurb),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var st = v7EnsureConfig();
-      var c = st.cfg;
-      var ep = decodeEp(id) || { u: str(id), c: '', pa: '', epa: '', h: null, ulf: [] };
-      var rawU = str(ep.u).trim();
-      var playHdr = Object.assign({ 'User-Agent': str(c.user_agent || 'okhttp/4.12.0') }, cleanHeaders(ep.h));
-      function isUnlinked(u) {
+      var spec = getState().spec;
+      var ep = unpackEp(id) || { u: asText(id), c: '', pa: '', epa: '', h: null, ulf: [] };
+      var targetUrl = asText(ep.u).trim();
+      var headers = Object.assign({ 'User-Agent': asText(spec.user_agent || 'okhttp/4.12.0') }, sanitizeHeaders(ep.h));
+      function matchesUnlinked(u) {
         if (!Array.isArray(ep.ulf)) return false;
         for (var i = 0; i < ep.ulf.length; i++) {
-          var feat = str(ep.ulf[i]).trim();
-          if (feat && u.indexOf(feat) >= 0) return true;
+          var marker = asText(ep.ulf[i]).trim();
+          if (marker && u.indexOf(marker) >= 0) return true;
         }
         return false;
       }
-      if (isDirectMedia(rawU) && !isUnlinked(rawU)) {
-        return { parse: 0, url: address(rawU).url, header: playHdr };
+      if (isStreamUrl(targetUrl) && !matchesUnlinked(targetUrl)) {
+        return { parse: 0, url: resolveEndpoint(targetUrl).url, header: headers };
       }
       try {
-        var sec = v7Call('secret_parse_api_url', { token: '', url: rawU, player_code: str(ep.c) });
+        var sec = rpcCall('secret_parse_api_url', { token: '', url: targetUrl, player_code: asText(ep.c) });
         var sd = sec.data;
-        var su = isObj(sd) ? str(sd.url) : (typeof sd === 'string' ? sd : '');
-        if (/^https?:\/\//i.test(su)) return { parse: 0, url: address(su).url, header: playHdr };
+        var su = isMap(sd) ? asText(sd.url) : (typeof sd === 'string' ? sd : '');
+        if (/^https?:\/\//i.test(su)) return { parse: 0, url: resolveEndpoint(su).url, header: headers };
       } catch (_) {}
-      var parsers = [str(ep.pa), str(ep.epa)].filter(function (x) { return /^https?:\/\//i.test(x); });
+      var parsers = [asText(ep.pa), asText(ep.epa)].filter(function (x) { return /^https?:\/\//i.test(x); });
       for (var p = 0; p < parsers.length; p++) {
-        var pr = httpReqSoft(parsers[p] + encodeURIComponent(rawU), { headers: playHdr, timeout: 8000 });
+        var pr = fetchSoft(parsers[p] + encodeURIComponent(targetUrl), { headers: headers, timeout: 8000 });
         if (!pr || pr.code < 200 || pr.code >= 300) continue;
-        var pj = parseJsonSafe(pr.content);
-        var pu = isObj(pj) ? str(pj.url || (isObj(pj.data) && pj.data.url)) : '';
-        if (pu && !/^https?:\/\//i.test(pu) && str(c.parse_key)) {
-          try { pu = aesCbcDecryptText(pu, str(c.parse_key).slice(0, 16), str(cfg.playerAesIv)); } catch (_) {}
+        var pj = parseJsonLenient(pr.content);
+        var pu = isMap(pj) ? asText(pj.url || (isMap(pj.data) && pj.data.url)) : '';
+        if (pu && !/^https?:\/\//i.test(pu) && asText(spec.parse_key)) {
+          try { pu = aesCbcDec(pu, asText(spec.parse_key).slice(0, 16), asText(cfg.playerAesIv)); } catch (_) {}
         }
-        if (/^https?:\/\//i.test(pu)) return { parse: 0, url: address(pu).url, header: playHdr };
+        if (/^https?:\/\//i.test(pu)) return { parse: 0, url: resolveEndpoint(pu).url, header: headers };
       }
-      if (/^https?:\/\//i.test(rawU)) return { parse: 0, url: address(rawU).url, header: playHdr };
-      fail('drpy_media_unresolved');
+      if (/^https?:\/\//i.test(targetUrl)) return { parse: 0, url: resolveEndpoint(targetUrl).url, header: headers };
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 2. wexguazi-v1 (WexAiGuaZi — 瓜子|秒播)
-  // =========================================================================
-  if (cfg.adapter === 'wexguazi-v1') {
-    var gzHosts = null;
-    var gzHost = str(cfg.defaultHost || cfg.host1 || cfg.origin).replace(/\/+$/, '');
-    function gzGetHosts() {
-      if (!gzHosts || (!memRemoteCfg && cfg.apiTxt0)) {
-        gzHosts = pickSiteHosts('guazi', [cfg.defaultHost, cfg.host1, cfg.host2, cfg.host3, cfg.host4]);
-        if ((!gzHost || gzHosts.indexOf(gzHost) < 0) && gzHosts.length) gzHost = gzHosts[0];
+  // ---- Adapter 2: wexguazi-v1 ----
+  ADAPTERS['wexguazi-v1'] = function () {
+    var hostPool = null;
+    var activeHost = asText(cfg.defaultHost || cfg.host1 || cfg.origin).replace(/\/+$/, '');
+    function orderedHosts() {
+      if (!hostPool || (!bootstrapCache && cfg.apiTxt0)) {
+        hostPool = collectCandidateHosts('guazi', [cfg.defaultHost, cfg.host1, cfg.host2, cfg.host3, cfg.host4]);
+        if ((!activeHost || hostPool.indexOf(activeHost) < 0) && hostPool.length) activeHost = hostPool[0];
       }
-      var ordered = [];
-      if (gzHost && gzHosts.indexOf(gzHost) >= 0) ordered.push(gzHost);
-      for (var gi = 0; gi < gzHosts.length; gi++) {
-        if (ordered.indexOf(gzHosts[gi]) < 0) ordered.push(gzHosts[gi]);
+      var list = [];
+      if (activeHost && hostPool.indexOf(activeHost) >= 0) list.push(activeHost);
+      for (var i = 0; i < hostPool.length; i++) {
+        if (list.indexOf(hostPool[i]) < 0) list.push(hostPool[i]);
       }
-      return ordered;
+      return list;
     }
-    function gzRand16() { return randomHex(16).toUpperCase(); }
-    function gzJavaHash(text) {
-      var n = 0;
-      for (var i = 0; i < text.length; i++) n = (Math.imul(n, 31) + text.charCodeAt(i)) | 0;
-      return n;
+    function randHex16Upper() { return randHex(16).toUpperCase(); }
+    function javaStringHash(s) {
+      var h = 0;
+      for (var i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+      return h;
     }
-    var gzKey = gzRand16(), gzIv = gzRand16();
-    var gzSaved = local.get('wexguazi-v1', 'device');
-    var gzState;
-    if (isObj(gzSaved) && /^[A-F0-9]{40}$/.test(str(gzSaved.new_key)) && str(gzSaved.old_key)) {
-      gzState = gzSaved;
+    var sessionKey = randHex16Upper();
+    var sessionIv = randHex16Upper();
+    var savedDev = local.get('wexguazi-v1', 'device');
+    var devState;
+    if (isMap(savedDev) && /^[A-F0-9]{40}$/.test(asText(savedDev.new_key)) && asText(savedDev.old_key)) {
+      devState = savedDev;
     } else {
-      var did = gzRand16(), drand = parseInt(gzRand16().slice(0, 8), 16), dhash = gzJavaHash(did);
-      var wa = CryptoJS.lib.WordArray.create([Math.floor(Date.now() / 1000), drand, 0x03000000 | ((dhash >>> 16) & 65535), (dhash & 65535) << 16], 14);
-      var chk = gzJavaHash(CryptoJS.HmacSHA1(wa, str(cfg.utdidKey)).toString(CryptoJS.enc.Base64));
-      wa.concat(CryptoJS.lib.WordArray.create([chk], 4));
-      gzState = { new_key: sha1Hex(did + gzRand16()).toUpperCase(), old_key: wa.toString(CryptoJS.enc.Base64), token: '', registered: false };
-      local.set('wexguazi-v1', 'device', gzState);
+      var did = randHex16Upper();
+      var drand = parseInt(randHex16Upper().slice(0, 8), 16);
+      var dhash = javaStringHash(did);
+      var wa = CryptoJS.lib.WordArray.create([
+        Math.floor(Date.now() / 1000),
+        drand,
+        0x03000000 | ((dhash >>> 16) & 65535),
+        (dhash & 65535) << 16
+      ], 14);
+      var sig = javaStringHash(CryptoJS.HmacSHA1(wa, asText(cfg.utdidKey)).toString(CryptoJS.enc.Base64));
+      wa.concat(CryptoJS.lib.WordArray.create([sig], 4));
+      devState = {
+        new_key: sha1Digest(did + randHex16Upper()).toUpperCase(),
+        old_key: wa.toString(CryptoJS.enc.Base64),
+        token: '',
+        registered: false
+      };
+      local.set('wexguazi-v1', 'device', devState);
     }
-    function gzDecode(envelope) {
-      if (!isObj(envelope) || Number(envelope.code) !== 200 || !isObj(envelope.data)) fail('drpy_source_unavailable');
-      var data = envelope.data;
+    function unwrapEnvelope(env) {
+      if (!isMap(env) || Number(env.code) !== 200 || !isMap(env.data)) abort('drpy_source_unavailable');
+      var data = env.data;
       try {
-        var keys = JSON.parse(b64ToUtf8(rsaPkcs1('decrypt', str(cfg.privateKey), str(data.keys))));
-        var hex = str(data.response_key).replace(/\\/g, '').trim();
+        var keys = JSON.parse(decodeB64(rsaPkcs1('decrypt', asText(cfg.privateKey), asText(data.keys))));
+        var hexCipher = asText(data.response_key).replace(/\\/g, '').trim();
         var plain = CryptoJS.AES.decrypt(
-          { ciphertext: CryptoJS.enc.Hex.parse(hex) },
-          CryptoJS.enc.Utf8.parse(str(keys.key)),
-          { iv: CryptoJS.enc.Utf8.parse(str(keys.iv)), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
+          { ciphertext: CryptoJS.enc.Hex.parse(hexCipher) },
+          CryptoJS.enc.Utf8.parse(asText(keys.key)),
+          { iv: CryptoJS.enc.Utf8.parse(asText(keys.iv)), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
         ).toString(CryptoJS.enc.Utf8);
-        var parsed = parseJsonSafe(plain);
-        if (!isObj(parsed)) throw Error();
+        var parsed = parseJsonLenient(plain);
+        if (!isMap(parsed)) throw new Error('invalid');
         return parsed;
-      } catch (_) { fail('drpy_source_response'); }
+      } catch (_) {
+        abort('drpy_source_response');
+      }
     }
-    function gzApi(path, payload, overrideToken) {
-      var token = overrideToken !== undefined ? overrideToken : str(gzState.token);
-      var stamp = String(Math.floor(Date.now() / 1000));
-      var encKeys = rsaPkcs1('encrypt', str(cfg.publicKey), utf8ToB64(JSON.stringify({ iv: gzIv, key: gzKey })));
-      var encrypted = CryptoJS.AES.encrypt(
+    function postApi(path, payload, explicitToken) {
+      var token = explicitToken !== undefined ? explicitToken : asText(devState.token);
+      var ts = String(Math.floor(Date.now() / 1000));
+      var rsaKeys = rsaPkcs1('encrypt', asText(cfg.publicKey), encodeB64(JSON.stringify({ iv: sessionIv, key: sessionKey })));
+      var encPayload = CryptoJS.AES.encrypt(
         JSON.stringify(payload),
-        CryptoJS.enc.Utf8.parse(gzKey),
-        { iv: CryptoJS.enc.Utf8.parse(gzIv), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
+        CryptoJS.enc.Utf8.parse(sessionKey),
+        { iv: CryptoJS.enc.Utf8.parse(sessionIv), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
       ).ciphertext.toString().toUpperCase();
-      var sigRaw = 'token_id=,token=' + token + ',phone_type=1,request_key=' + encrypted + ',app_id=1,time=' + stamp + ',keys=' + encKeys + str(cfg.signatureSuffix);
-      var fields = {
-        token: token, token_id: '', phone_type: '1', time: stamp,
-        phone_model: str(cfg.phoneModel), keys: encKeys, request_key: encrypted,
-        signature: md5Hex(sigRaw).toUpperCase(), app_id: '1', ad_version: '1'
+      var signBase = 'token_id=,token=' + token + ',phone_type=1,request_key=' + encPayload + ',app_id=1,time=' + ts + ',keys=' + rsaKeys + asText(cfg.signatureSuffix);
+      var formFields = {
+        token: token,
+        token_id: '',
+        phone_type: '1',
+        time: ts,
+        phone_model: asText(cfg.phoneModel),
+        keys: rsaKeys,
+        request_key: encPayload,
+        signature: md5Digest(signBase).toUpperCase(),
+        app_id: '1',
+        ad_version: '1'
       };
-      var body = Object.keys(fields).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(fields[k]); }).join('&');
+      var formBody = Object.keys(formFields).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(formFields[k]);
+      }).join('&');
       var hdrs = {
-        'User-Agent': str(cfg.userAgent), Ver: str(cfg.ver), Version: str(cfg.version),
-        'api-ver': str(cfg.version), PackageName: str(cfg.pkg), code: str(cfg.code),
-        lang: 'zh_cn', Referer: str(cfg.defaultRef), 'Content-Type': 'application/x-www-form-urlencoded'
+        'User-Agent': asText(cfg.userAgent),
+        Ver: asText(cfg.ver),
+        Version: asText(cfg.version),
+        'api-ver': asText(cfg.version),
+        PackageName: asText(cfg.pkg),
+        code: asText(cfg.code),
+        lang: 'zh_cn',
+        Referer: asText(cfg.defaultRef),
+        'Content-Type': 'application/x-www-form-urlencoded'
       };
-      var sawChallenge = false;
-      var activeGzHosts = gzGetHosts();
-      for (var i = 0; i < activeGzHosts.length; i++) {
-        var r = httpReqSoft(activeGzHosts[i] + path, { method: 'POST', body: body, headers: hdrs, timeout: 6500 });
-        if (lastSoftChallenge) sawChallenge = true;
+      var hitChallenge = false;
+      var candidates = orderedHosts();
+      for (var i = 0; i < candidates.length; i++) {
+        var r = fetchSoft(candidates[i] + path, { method: 'POST', body: formBody, headers: hdrs, timeout: 6500 });
+        if (softChallengeFlag) hitChallenge = true;
         if (r && r.code === 200) {
-          var doc = parseJsonSafe(r.content);
-          if (isObj(doc) && Number(doc.code) === 200) {
-            gzHost = activeGzHosts[i];
-            return gzDecode(doc);
+          var doc = parseJsonLenient(r.content);
+          if (isMap(doc) && Number(doc.code) === 200) {
+            activeHost = candidates[i];
+            return unwrapEnvelope(doc);
           }
         }
       }
-      fail(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
+      abort(hitChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
     }
-    function gzLogin() {
-      if (str(gzState.token)) return;
-      var payload = { old_key: gzState.old_key, new_key: gzState.new_key };
-      var useSignUp = !gzState.registered;
-      if (useSignUp) {
-        gzState.registered = true;
-        local.set('wexguazi-v1', 'device', gzState);
+    function ensureAuth() {
+      if (asText(devState.token)) return;
+      var payload = { old_key: devState.old_key, new_key: devState.new_key };
+      var firstTime = !devState.registered;
+      if (firstTime) {
+        devState.registered = true;
+        local.set('wexguazi-v1', 'device', devState);
         payload.phone_type = 1;
         payload.code = '';
       }
-      var doc = gzApi('/App/Authentication/Device/' + (useSignUp ? 'signUp' : 'signIn'), payload, '');
-      if (!str(doc.token)) fail('drpy_authentication_required');
-      gzState.token = str(doc.token);
-      local.set('wexguazi-v1', 'device', gzState);
+      var doc = postApi('/App/Authentication/Device/' + (firstTime ? 'signUp' : 'signIn'), payload, '');
+      if (!asText(doc.token)) abort('drpy_authentication_required');
+      devState.token = asText(doc.token);
+      local.set('wexguazi-v1', 'device', devState);
     }
-    function gzCard(row, homeMode) {
-      if (!isObj(row)) return null;
-      var id = str(row.vod_id).trim();
-      var name = str(homeMode ? (row.c_name || row.vod_name) : row.vod_name).trim();
+    function mapCard(row, isHome) {
+      if (!isMap(row)) return null;
+      var id = asText(row.vod_id).trim();
+      var name = asText(isHome ? (row.c_name || row.vod_name) : row.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(homeMode ? (row.c_pic || row.vod_pic) : row.vod_pic, gzHost + '/'),
-        vod_remarks: str(homeMode ? (row.new_continue || row.vod_scroe) : (row.vod_scroe || row.vod_title)).trim()
+        vod_pic: sanitizePoster(isHome ? (row.c_pic || row.vod_pic) : row.vod_pic, activeHost + '/'),
+        vod_remarks: asText(isHome ? (row.new_continue || row.vod_scroe) : (row.vod_scroe || row.vod_title)).trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -666,183 +751,192 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var doc = gzApi('/App/IndexList/index', { pid: '1' });
+      var doc = postApi('/App/IndexList/index', { pid: '1' });
       var groups = Array.isArray(doc.list) ? doc.list : [];
-      var out = [];
+      var list = [];
       for (var i = 0; i < groups.length; i++) {
-        var g = groups[i];
-        var arr = isObj(g) && Array.isArray(g.list) ? g.list : [];
-        for (var j = 0; j < arr.length; j++) {
-          var c = gzCard(arr[j], true);
-          if (c) out.push(c);
+        var rows = isMap(groups[i]) && Array.isArray(groups[i].list) ? groups[i].list : [];
+        for (var j = 0; j < rows.length; j++) {
+          var card = mapCard(rows[j], true);
+          if (card) list.push(card);
         }
       }
-      return { list: out };
+      return { list: list };
     };
     __drpy.category = function (tid, pg, filter, extend) {
-      gzLogin();
+      ensureAuth();
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var subMap = { '1': '5', '2': '12', '3': '30', '4': '22' };
-      var sub = subMap[str(tid)] || '0';
-      var doc = gzApi('/App/IndexList/indexList', {
-        area: str(ext.area || '0'), sub: sub, year: str(ext.year || '0'),
-        pageSize: '30', sort: 'd_id', page: String(page), tid: str(tid)
+      var ext = isMap(extend) ? extend : {};
+      var subIds = { '1': '5', '2': '12', '3': '30', '4': '22' };
+      var doc = postApi('/App/IndexList/indexList', {
+        area: asText(ext.area || '0'),
+        sub: subIds[asText(tid)] || '0',
+        year: asText(ext.year || '0'),
+        pageSize: '30',
+        sort: 'd_id',
+        page: String(page),
+        tid: asText(tid)
       });
-      var list = (Array.isArray(doc.list) ? doc.list : []).map(function (r) { return gzCard(r, false); }).filter(Boolean);
+      var list = (Array.isArray(doc.list) ? doc.list : []).map(function (r) { return mapCard(r, false); }).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 30, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
       if (Number(pg) > 1) return { page: Number(pg), pagecount: 1, limit: 30, total: 0, list: [] };
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 30, total: 0, list: [] };
-      gzLogin();
-      var doc = gzApi('/App/Index/findMoreVod', { keywords: kw, order_val: '1' });
-      var list = (Array.isArray(doc.list) ? doc.list : []).map(function (r) { return gzCard(r, false); }).filter(Boolean);
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(30);
+      ensureAuth();
+      var doc = postApi('/App/Index/findMoreVod', { keywords: kw, order_val: '1' });
+      var list = (Array.isArray(doc.list) ? doc.list : []).map(function (r) { return mapCard(r, false); }).filter(Boolean);
       return { page: 1, pagecount: 1, limit: 30, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      gzLogin();
-      var infoDoc = gzApi('/App/IndexPlay/playInfo', {
-        token_id: '', vod_id: str(vid), mobile_time: String(Math.floor(Date.now() / 1000)), token: str(gzState.token)
+      ensureAuth();
+      var infoDoc = postApi('/App/IndexPlay/playInfo', {
+        token_id: '',
+        vod_id: asText(vid),
+        mobile_time: String(Math.floor(Date.now() / 1000)),
+        token: asText(devState.token)
       });
-      var info = isObj(infoDoc.vodInfo) ? infoDoc.vodInfo : infoDoc;
-      var vurlDoc = gzApi('/App/Resource/Vurl/show', { vurl_cloud_id: '2', vod_d_id: str(vid) });
+      var info = isMap(infoDoc.vodInfo) ? infoDoc.vodInfo : infoDoc;
+      var vurlDoc = postApi('/App/Resource/Vurl/show', { vurl_cloud_id: '2', vod_d_id: asText(vid) });
       var rows = Array.isArray(vurlDoc.list) ? vurlDoc.list : [];
       var eps = [];
+      var resolutions = ['1080', '720', '480'];
       for (var i = 0; i < rows.length; i++) {
         var row = rows[i];
-        var play = isObj(row && row.play) ? row.play : {};
-        var param = '';
-        var qs = ['1080', '720', '480'];
-        for (var q = 0; q < qs.length; q++) {
-          if (isObj(play[qs[q]]) && str(play[qs[q]].param)) { param = str(play[qs[q]].param); break; }
+        var play = isMap(row && row.play) ? row.play : {};
+        var paramStr = '';
+        for (var q = 0; q < resolutions.length; q++) {
+          if (isMap(play[resolutions[q]]) && asText(play[resolutions[q]].param)) {
+            paramStr = asText(play[resolutions[q]].param);
+            break;
+          }
         }
-        if (!param) continue;
-        var pMap = {};
-        var sp = param.split('?').pop().split('&');
-        for (var k = 0; k < sp.length; k++) {
-          var eq = sp[k].indexOf('=');
-          if (eq > 0) pMap[sp[k].slice(0, eq)] = decodeURIComponent(sp[k].slice(eq + 1));
+        if (!paramStr) continue;
+        var kv = {};
+        var pairs = paramStr.split('?').pop().split('&');
+        for (var k = 0; k < pairs.length; k++) {
+          var eq = pairs[k].indexOf('=');
+          if (eq > 0) kv[pairs[k].slice(0, eq)] = decodeURIComponent(pairs[k].slice(eq + 1));
         }
-        if (!pMap.vurl_id) continue;
-        var title = str(row.title || ('第' + (i + 1) + '集')).replace(/[$#]/g, ' ');
-        eps.push(title + '$' + encodeEp({
-          domain_type: str(pMap.domain_type || '1'),
-          vod_id: str(pMap.vod_d_id || vid),
-          type: str(pMap.type || '1'),
-          resolution: str(pMap.resolution || '1080'),
-          vurl_id: str(pMap.vurl_id)
+        if (!kv.vurl_id) continue;
+        eps.push(cleanEpTitle(row.title || ('第' + (i + 1) + '集')) + '$' + packEp({
+          domain_type: asText(kv.domain_type || '1'),
+          vod_id: asText(kv.vod_d_id || vid),
+          type: asText(kv.type || '1'),
+          resolution: asText(kv.resolution || '1080'),
+          vurl_id: asText(kv.vurl_id)
         }));
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(info.vod_name),
-          vod_pic: safePic(info.vod_pic, gzHost + '/'),
-          vod_year: str(info.vod_year),
-          vod_area: str(info.vod_area),
-          vod_remarks: str(info.vod_title),
-          vod_actor: str(info.vod_actor),
-          vod_director: str(info.vod_director),
-          vod_content: stripHtml(info.vod_blurb || info.vod_content || '内详'),
+          vod_id: asText(vid),
+          vod_name: asText(info.vod_name),
+          vod_pic: sanitizePoster(info.vod_pic, activeHost + '/'),
+          vod_year: asText(info.vod_year),
+          vod_area: asText(info.vod_area),
+          vod_remarks: asText(info.vod_title),
+          vod_actor: asText(info.vod_actor),
+          vod_director: asText(info.vod_director),
+          vod_content: stripMarkup(info.vod_blurb || info.vod_content || '内详'),
           vod_play_from: eps.length ? '专线播放' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var ep = decodeEp(id);
-      if (!ep) fail('drpy_media_unresolved');
-      gzLogin();
-      var doc = gzApi('/App/Resource/VurlDetail/showOne', ep);
-      var u = str(doc.url).trim();
-      if (!u) fail('drpy_media_unresolved');
-      var resolved = address(u, gzHost + '/').url;
-      return { parse: 0, url: resolved, header: { 'User-Agent': str(cfg.playUa), Referer: str(cfg.defaultRef) } };
+      var ep = unpackEp(id);
+      if (!ep) abort('drpy_media_unresolved');
+      ensureAuth();
+      var doc = postApi('/App/Resource/VurlDetail/showOne', ep);
+      var u = asText(doc.url).trim();
+      if (!u) abort('drpy_media_unresolved');
+      return {
+        parse: 0,
+        url: resolveEndpoint(u, activeHost + '/').url,
+        header: { 'User-Agent': asText(cfg.playUa), Referer: asText(cfg.defaultRef) }
+      };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 3. wexduboku-v1 (WexAiDuBoKu — 独播|秒播)
-  // =========================================================================
-  if (cfg.adapter === 'wexduboku-v1') {
-    var dbHost = str(cfg.defaultHost).replace(/\/+$/, '');
-    function dbDecodeId(s) {
-      var raw = str(s).trim();
-      if (!raw) return '';
-      if (/^https?:\/\/|^\//i.test(raw)) return raw;
-      var out = '';
-      for (var i = 0; i < raw.length; i += 10) {
-        out += raw.slice(i, i + 10).split('').reverse().join('');
+  // ---- Adapter 3: wexduboku-v1 ----
+  ADAPTERS['wexduboku-v1'] = function () {
+    var baseHost = asText(cfg.defaultHost).replace(/\/+$/, '');
+    function decodeObfuscatedId(raw) {
+      var s = asText(raw).trim();
+      if (!s || /^https?:\/\/|^\//i.test(s)) return s;
+      var rev = '';
+      for (var i = 0; i < s.length; i += 10) {
+        rev += s.slice(i, i + 10).split('').reverse().join('');
       }
-      try { return b64ToUtf8(out.replace(/\./g, '=')); } catch (_) { return raw; }
+      try { return decodeB64(rev.replace(/\./g, '=')); } catch (_) { return s; }
     }
-    function dbJavaRandom(seedBig) {
+    function createLcg(seed) {
       var mask = (1n << 48n) - 1n;
-      var state = (BigInt(seedBig) ^ 0x5DEECE66Dn) & mask;
-      function next(bits) {
+      var state = (BigInt(seed) ^ 0x5DEECE66Dn) & mask;
+      function nextBits(bits) {
         state = (state * 0x5DEECE66Dn + 0xBn) & mask;
         return Number(state >> BigInt(48 - bits));
       }
       return {
         nextInt: function (bound) {
-          if ((bound & -bound) === bound) {
-            return Number((BigInt(bound) * BigInt(next(31))) >> 31n);
-          }
+          if ((bound & -bound) === bound) return Number((BigInt(bound) * BigInt(nextBits(31))) >> 31n);
           var bits, val;
           do {
-            bits = next(31);
+            bits = nextBits(31);
             val = bits % bound;
           } while (bits - val + (bound - 1) < 0);
           return val;
         }
       };
     }
-    function dbRandStr(len, seedBig, alphabet) {
-      var rng = dbJavaRandom(seedBig);
+    function sampleChars(len, seed, alphabet) {
+      var lcg = createLcg(seed);
       var out = '';
-      for (var i = 0; i < len; i++) out += alphabet.charAt(rng.nextInt(alphabet.length));
+      for (var i = 0; i < len; i++) out += alphabet.charAt(lcg.nextInt(alphabet.length));
       return out;
     }
-    function dbAuthQs() {
+    function buildAuthQuery() {
       var nowMs = Date.now();
-      var tsSec = BigInt(Math.floor(nowMs / 1000));
-      var r = dbJavaRandom(tsSec).nextInt(800000000) + 100000000;
-      var a = String(r) + String(900000000 - (r - 100000000));
-      var b = String(nowMs);
-      var mx = Math.max(a.length, b.length), merged = '';
-      for (var i = 0; i < mx; i++) {
-        if (i < a.length) merged += a.charAt(i);
-        if (i < b.length) merged += b.charAt(i);
+      var sec = BigInt(Math.floor(nowMs / 1000));
+      var r = createLcg(sec).nextInt(800000000) + 100000000;
+      var partA = String(r) + String(900000000 - (r - 100000000));
+      var partB = String(nowMs);
+      var maxLen = Math.max(partA.length, partB.length);
+      var interleaved = '';
+      for (var i = 0; i < maxLen; i++) {
+        if (i < partA.length) interleaved += partA.charAt(i);
+        if (i < partB.length) interleaved += partB.charAt(i);
       }
-      var ssid = utf8ToB64(merged).replace(/=/g, '.');
-      var sign = dbRandStr(60, tsSec + tsSec + 60n, str(cfg.alphabetPlain));
-      var token = dbRandStr(38, tsSec + tsSec + 38n, str(cfg.alphabetShifted));
+      var ssid = encodeB64(interleaved).replace(/=/g, '.');
+      var sign = sampleChars(60, sec + sec + 60n, asText(cfg.alphabetPlain));
+      var token = sampleChars(38, sec + sec + 38n, asText(cfg.alphabetShifted));
       return 'sign=' + encodeURIComponent(sign) + '&token=' + encodeURIComponent(token) + '&ssid=' + encodeURIComponent(ssid);
     }
-    function dbGet(pathWithMaybeQuery) {
-      var p = str(pathWithMaybeQuery);
+    function apiGet(pathOrUrl) {
+      var p = asText(pathOrUrl);
       var sep = p.indexOf('?') >= 0 ? '&' : '?';
-      var full = /^https?:\/\//i.test(p) ? (p + sep + dbAuthQs()) : (dbHost + (p.charAt(0) === '/' ? '' : '/') + p + sep + dbAuthQs());
-      var r = httpReq(full, { headers: { 'User-Agent': str(cfg.userAgent), Referer: str(cfg.apiReferer) } });
-      var doc = parseJsonSafe(r.content);
-      if (!doc) fail('drpy_source_response');
+      var full = /^https?:\/\//i.test(p)
+        ? (p + sep + buildAuthQuery())
+        : (baseHost + (p.charAt(0) === '/' ? '' : '/') + p + sep + buildAuthQuery());
+      var r = fetchStrict(full, { headers: { 'User-Agent': asText(cfg.userAgent), Referer: asText(cfg.apiReferer) } });
+      var doc = parseJsonLenient(r.content);
+      if (!doc) abort('drpy_source_response');
       return doc;
     }
-    function dbCard(it) {
-      if (!isObj(it)) return null;
-      var id = dbDecodeId(it.DId || it.Id || it.vod_id);
-      var name = str(it.Name || it.vod_name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = decodeObfuscatedId(it.DId || it.Id || it.vod_id);
+      var name = asText(it.Name || it.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(dbDecodeId(it.TnId || it.Pic || it.vod_pic), dbHost + '/'),
-        vod_remarks: str(it.Tag || it.Rating || it.Remarks).trim()
+        vod_pic: sanitizePoster(decodeObfuscatedId(it.TnId || it.Pic || it.vod_pic), baseHost + '/'),
+        vod_remarks: asText(it.Tag || it.Rating || it.Remarks).trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -860,120 +954,120 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var doc = dbGet('/home');
+      var doc = apiGet('/home');
       var out = [];
       if (Array.isArray(doc)) {
         for (var i = 0; i < doc.length; i++) {
-          var vl = isObj(doc[i]) && Array.isArray(doc[i].VodList) ? doc[i].VodList : [];
-          for (var j = 0; j < vl.length; j++) { var c = dbCard(vl[j]); if (c) out.push(c); }
+          var rows = isMap(doc[i]) && Array.isArray(doc[i].VodList) ? doc[i].VodList : [];
+          for (var j = 0; j < rows.length; j++) {
+            var c = mapCard(rows[j]);
+            if (c) out.push(c);
+          }
         }
-      } else if (isObj(doc) && Array.isArray(doc.VodList)) {
-        out = doc.VodList.map(dbCard).filter(Boolean);
+      } else if (isMap(doc) && Array.isArray(doc.VodList)) {
+        out = doc.VodList.map(mapCard).filter(Boolean);
       }
       return { list: out };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var cid = str(ext.cateId || tid);
-      var path = '/vodshow/' + cid + '-' + str(ext.area) + '-' + str(ext.by) + '-' + str(ext.class) + '-' + str(ext.lang) + '----' + (page > 1 ? String(page) : '') + '---' + str(ext.year);
-      var doc = dbGet(path);
-      var arr = isObj(doc) && Array.isArray(doc.VodList) ? doc.VodList : (Array.isArray(doc) ? doc : []);
-      var list = arr.map(dbCard).filter(Boolean);
+      var ext = isMap(extend) ? extend : {};
+      var cid = asText(ext.cateId || tid);
+      var path = '/vodshow/' + cid + '-' + asText(ext.area) + '-' + asText(ext.by) + '-' + asText(ext.class) + '-' + asText(ext.lang) + '----' + (page > 1 ? String(page) : '') + '---' + asText(ext.year);
+      var doc = apiGet(path);
+      var arr = isMap(doc) && Array.isArray(doc.VodList) ? doc.VodList : (Array.isArray(doc) ? doc : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 24, total: 999, list: list };
     };
-    __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var doc = dbGet('/vodsearch?wd=' + encodeURIComponent(kw));
-      var arr = isObj(doc) && Array.isArray(doc.VodList) ? doc.VodList : (Array.isArray(doc) ? doc : []);
-      var list = arr.map(dbCard).filter(Boolean);
+    __drpy.search = function (wd) {
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
+      var doc = apiGet('/vodsearch?wd=' + encodeURIComponent(kw));
+      var arr = isMap(doc) && Array.isArray(doc.VodList) ? doc.VodList : (Array.isArray(doc) ? doc : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: 1, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var doc = dbGet(str(vid));
+      var doc = apiGet(asText(vid));
       var pl = Array.isArray(doc.Playlist) ? doc.Playlist : [];
       var eps = [];
       for (var i = 0; i < pl.length; i++) {
         var row = pl[i];
-        var epId = dbDecodeId(row && row.VId);
+        var epId = decodeObfuscatedId(row && row.VId);
         if (!epId) continue;
-        eps.push(str(row.EpisodeName || ('第' + (i + 1) + '集')).replace(/[$#]/g, ' ') + '$' + epId);
+        eps.push(cleanEpTitle(row.EpisodeName || ('第' + (i + 1) + '集')) + '$' + epId);
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(doc.Name),
-          vod_pic: safePic(dbDecodeId(doc.TnId), dbHost + '/'),
-          vod_year: str(doc.ReleaseYear),
-          vod_area: str(doc.Region),
-          vod_actor: Array.isArray(doc.Actor) ? doc.Actor.join(',') : str(doc.Actor),
-          vod_director: Array.isArray(doc.Director) ? doc.Director.join(',') : str(doc.Director),
-          vod_content: stripHtml(doc.Description),
+          vod_id: asText(vid),
+          vod_name: asText(doc.Name),
+          vod_pic: sanitizePoster(decodeObfuscatedId(doc.TnId), baseHost + '/'),
+          vod_year: asText(doc.ReleaseYear),
+          vod_area: asText(doc.Region),
+          vod_actor: Array.isArray(doc.Actor) ? doc.Actor.join(',') : asText(doc.Actor),
+          vod_director: Array.isArray(doc.Director) ? doc.Director.join(',') : asText(doc.Director),
+          vod_content: stripMarkup(doc.Description),
           vod_play_from: eps.length ? '独播专线' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var doc = dbGet(str(id));
-      var mediaUrl = dbDecodeId(doc.HId || doc.Url || doc.url);
-      if (!mediaUrl) fail('drpy_media_unresolved');
+      var doc = apiGet(asText(id));
+      var stream = decodeObfuscatedId(doc.HId || doc.Url || doc.url);
+      if (!stream) abort('drpy_media_unresolved');
       return {
         parse: 0,
-        url: address(mediaUrl, dbHost + '/').url,
-        header: { 'User-Agent': str(cfg.userAgent), Origin: str(cfg.playOrigin), Referer: str(cfg.playReferer) }
+        url: resolveEndpoint(stream, baseHost + '/').url,
+        header: { 'User-Agent': asText(cfg.userAgent), Origin: asText(cfg.playOrigin), Referer: asText(cfg.playReferer) }
       };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 4. wexwencai-v1 (WexAiWenCai — 文才|秒播)
-  // =========================================================================
-  if (cfg.adapter === 'wexwencai-v1') {
-    var wcHost = pickSiteHosts('', [cfg.defaultHost])[0];
-    var wcDeviceId = randomUuid();
-    function wcGet(path, params) {
-      var p = isObj(params) ? params : {};
-      var keys = Object.keys(p).filter(function (k) { return p[k] !== undefined && p[k] !== null && str(p[k]) !== ''; }).sort();
-      var rawParts = [], encParts = [];
+  // ---- Adapter 4: wexwencai-v1 ----
+  ADAPTERS['wexwencai-v1'] = function () {
+    var baseHost = collectCandidateHosts('', [cfg.defaultHost])[0];
+    var devId = randUuid();
+    function signedGet(path, params) {
+      var p = isMap(params) ? params : {};
+      var keys = Object.keys(p).filter(function (k) { return p[k] !== undefined && p[k] !== null && asText(p[k]) !== ''; }).sort();
+      var rawPairs = [], encPairs = [];
       for (var i = 0; i < keys.length; i++) {
-        var k = keys[i], v = str(p[k]);
-        rawParts.push(k + '=' + v);
-        encParts.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
+        var k = keys[i], v = asText(p[k]);
+        rawPairs.push(k + '=' + v);
+        encPairs.push(encodeURIComponent(k) + '=' + encodeURIComponent(v));
       }
-      var t = String(Date.now());
-      var signRaw = (rawParts.length ? (rawParts.join('&') + '&') : '') + str(cfg.signKeyPrefix) + t;
-      var sign = sha1Hex(md5Hex(signRaw));
-      var url = wcHost + path + (encParts.length ? ('?' + encParts.join('&')) : '');
-      var r = httpReq(url, {
+      var ts = String(Date.now());
+      var sign = sha1Digest(md5Digest((rawPairs.length ? (rawPairs.join('&') + '&') : '') + asText(cfg.signKeyPrefix) + ts));
+      var url = baseHost + path + (encPairs.length ? ('?' + encPairs.join('&')) : '');
+      var r = fetchStrict(url, {
         headers: {
           Accept: 'application/json, text/plain, */*',
-          'User-Agent': str(cfg.userAgent),
+          'User-Agent': asText(cfg.userAgent),
           'client-type': '1',
-          deviceId: wcDeviceId,
-          t: t,
+          deviceId: devId,
+          t: ts,
           sign: sign,
-          Referer: str(cfg.referer || (wcHost + '/'))
+          Referer: asText(cfg.referer || (baseHost + '/'))
         }
       });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
       return doc.data !== undefined ? doc.data : doc;
     }
-    function wcCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vodId || it.id).trim();
-      var name = str(it.vodName || it.title).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = asText(it.vodId || it.id).trim();
+      var name = asText(it.vodName || it.title).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vodPic || it.pic, wcHost + '/'),
-        vod_remarks: str(it.vodVersion || it.vodRemarks || it.remarks).trim()
+        vod_pic: sanitizePoster(it.vodPic || it.pic, baseHost + '/'),
+        vod_remarks: asText(it.vodVersion || it.vodRemarks || it.remarks).trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -986,125 +1080,130 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var d = wcGet('/api/mw-movie/anonymous/home/hotSearch', {});
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
-      return { list: arr.map(wcCard).filter(Boolean) };
+      var d = signedGet('/api/mw-movie/anonymous/home/hotSearch', {});
+      var arr = Array.isArray(d) ? d : (isMap(d) && Array.isArray(d.list) ? d.list : []);
+      return { list: arr.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var d = wcGet('/api/mw-movie/anonymous/video/list', {
-        area: str(ext.area), pageNum: String(page), type1: str(tid), year: str(ext.year)
+      var ext = isMap(extend) ? extend : {};
+      var d = signedGet('/api/mw-movie/anonymous/video/list', {
+        area: asText(ext.area),
+        pageNum: String(page),
+        type1: asText(tid),
+        year: asText(ext.year)
       });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(wcCard).filter(Boolean);
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 15, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 8, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(8);
       var page = Math.max(1, Number(pg) || 1);
-      var d = wcGet('/api/mw-movie/anonymous/video/searchByWord', { keyword: kw, pageNum: String(page), pageSize: '8' });
-      var arr = isObj(d) && isObj(d.result) && Array.isArray(d.result.list) ? d.result.list :
-                (isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
-      var list = arr.map(wcCard).filter(Boolean);
+      var d = signedGet('/api/mw-movie/anonymous/video/searchByWord', { keyword: kw, pageNum: String(page), pageSize: '8' });
+      var arr = isMap(d) && isMap(d.result) && Array.isArray(d.result.list) ? d.result.list
+        : (isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 8 ? page + 1 : page, limit: 8, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var d = wcGet('/api/mw-movie/anonymous/video/detail', { id: str(vid) });
-      var epsList = Array.isArray(d.episodeList) ? d.episodeList : [];
+      var d = signedGet('/api/mw-movie/anonymous/video/detail', { id: asText(vid) });
+      var rows = Array.isArray(d.episodeList) ? d.episodeList : [];
       var eps = [];
-      for (var i = 0; i < epsList.length; i++) {
-        var ep = epsList[i];
-        var nid = str(ep && (ep.nid !== undefined ? ep.nid : ep.id)).trim();
+      for (var i = 0; i < rows.length; i++) {
+        var ep = rows[i];
+        var nid = asText(ep && (ep.nid !== undefined ? ep.nid : ep.id)).trim();
         if (!nid) continue;
-        eps.push(str(ep.name || ('第' + (i + 1) + '集')).replace(/[$#]/g, ' ') + '$' + str(vid) + '|||' + nid);
+        eps.push(cleanEpTitle(ep.name || ('第' + (i + 1) + '集')) + '$' + asText(vid) + '|||' + nid);
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.vodName),
-          vod_pic: safePic(d.vodPic, wcHost + '/'),
-          vod_remarks: str(d.vodVersion || d.vodRemarks),
-          vod_year: str(d.vodPubdate || d.vodYear),
-          vod_area: str(d.vodArea),
-          vod_actor: str(d.vodActor),
-          vod_director: str(d.vodDirector),
-          vod_content: stripHtml(d.vodContent || d.vodBlurb),
+          vod_id: asText(vid),
+          vod_name: asText(d.vodName),
+          vod_pic: sanitizePoster(d.vodPic, baseHost + '/'),
+          vod_remarks: asText(d.vodVersion || d.vodRemarks),
+          vod_year: asText(d.vodPubdate || d.vodYear),
+          vod_area: asText(d.vodArea),
+          vod_actor: asText(d.vodActor),
+          vod_director: asText(d.vodDirector),
+          vod_content: stripMarkup(d.vodContent || d.vodBlurb),
           vod_play_from: eps.length ? '文才专线' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var sp = str(id).split('|||');
-      if (sp.length < 2) fail('drpy_media_unresolved');
-      var d = wcGet('/api/mw-movie/anonymous/v2/video/episode/url', { id: sp[0], nid: sp[1] });
-      var list = isObj(d) && Array.isArray(d.list) ? d.list : [];
-      var u = list.length && isObj(list[0]) ? str(list[0].url) : str(d.url);
-      if (!u) fail('drpy_media_unresolved');
+      var parts = asText(id).split('|||');
+      if (parts.length < 2) abort('drpy_media_unresolved');
+      var d = signedGet('/api/mw-movie/anonymous/v2/video/episode/url', { id: parts[0], nid: parts[1] });
+      var list = isMap(d) && Array.isArray(d.list) ? d.list : [];
+      var u = list.length && isMap(list[0]) ? asText(list[0].url) : asText(d.url);
+      if (!u) abort('drpy_media_unresolved');
       return {
         parse: 0,
-        url: address(u, wcHost + '/').url,
-        header: { 'User-Agent': str(cfg.userAgent), Referer: str(cfg.referer || (wcHost + '/')) }
+        url: resolveEndpoint(u, baseHost + '/').url,
+        header: { 'User-Agent': asText(cfg.userAgent), Referer: asText(cfg.referer || (baseHost + '/')) }
       };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 5. wexfengye-v1 (WexFengYe4K — 小枫|秒播)
-  // =========================================================================
-  if (cfg.adapter === 'wexfengye-v1') {
-    var fyHosts = null;
-    var fyHost = str(cfg.defaultHost || cfg.host0 || cfg.host1 || cfg.origin).replace(/\/+$/, '');
-    var fyHeaders = { 'User-Agent': str(cfg.userAgent), Referer: fyHost + '/' };
-    function fyGetHosts() {
-      if (!fyHosts || (!memRemoteCfg && cfg.apiTxt0)) {
-        fyHosts = pickSiteHosts(['fengye', 'xfy', 'xiaofeng'], [cfg.defaultHost, cfg.host0, cfg.host1]);
-        if ((!fyHost || fyHosts.indexOf(fyHost) < 0) && fyHosts.length) {
-          fyHost = fyHosts[0];
-          fyHeaders.Referer = fyHost + '/';
+  // ---- Adapter 5: wexfengye-v1 ----
+  ADAPTERS['wexfengye-v1'] = function () {
+    var hostPool = null;
+    var activeHost = asText(cfg.defaultHost || cfg.host0 || cfg.host1 || cfg.origin).replace(/\/+$/, '');
+    var baseHeaders = { 'User-Agent': asText(cfg.userAgent), Referer: activeHost + '/' };
+    function orderedHosts() {
+      if (!hostPool || (!bootstrapCache && cfg.apiTxt0)) {
+        hostPool = collectCandidateHosts(['fengye', 'xfy', 'xiaofeng'], [cfg.defaultHost, cfg.host0, cfg.host1]);
+        if ((!activeHost || hostPool.indexOf(activeHost) < 0) && hostPool.length) {
+          activeHost = hostPool[0];
+          baseHeaders.Referer = activeHost + '/';
         }
       }
-      var ordered = [];
-      if (fyHost && fyHosts.indexOf(fyHost) >= 0) ordered.push(fyHost);
-      for (var fi = 0; fi < fyHosts.length; fi++) {
-        if (ordered.indexOf(fyHosts[fi]) < 0) ordered.push(fyHosts[fi]);
+      var list = [];
+      if (activeHost && hostPool.indexOf(activeHost) >= 0) list.push(activeHost);
+      for (var i = 0; i < hostPool.length; i++) {
+        if (list.indexOf(hostPool[i]) < 0) list.push(hostPool[i]);
       }
-      return ordered;
+      return list;
     }
-    function fyGet(path, soft) {
-      var sawChallenge = false;
-      var activeFyHosts = fyGetHosts();
-      for (var i = 0; i < activeFyHosts.length; i++) {
-        var r = httpReqSoft(activeFyHosts[i] + path, { headers: { 'User-Agent': str(cfg.userAgent), Referer: activeFyHosts[i] + '/' }, timeout: 6500 });
-        if (lastSoftChallenge) sawChallenge = true;
-        if (r && r.code >= 200 && r.code < 400 && str(r.content)) {
-          fyHost = activeFyHosts[i];
-          fyHeaders.Referer = fyHost + '/';
+    function fetchPage(path, allowEmpty) {
+      var hitChallenge = false;
+      var candidates = orderedHosts();
+      for (var i = 0; i < candidates.length; i++) {
+        var r = fetchSoft(candidates[i] + path, {
+          headers: { 'User-Agent': asText(cfg.userAgent), Referer: candidates[i] + '/' },
+          timeout: 6500
+        });
+        if (softChallengeFlag) hitChallenge = true;
+        if (r && r.code >= 200 && r.code < 400 && asText(r.content)) {
+          activeHost = candidates[i];
+          baseHeaders.Referer = activeHost + '/';
           return r.content;
         }
       }
-      if (soft) return '';
-      fail(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
+      if (allowEmpty) return '';
+      abort(hitChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
     }
-    function fyParseHtmlCards(html) {
-      var out = [], seen = {};
-      var re = /<a[^>]+href=["'](\/detail\/(\d+)\.html)["'][^>]*>([\s\S]*?)<\/a>/gi, m;
+    function extractHtmlCards(html) {
+      var list = [], seen = {};
+      var re = /<a[^>]+href=["'](\/detail\/(\d+)\.html)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      var m;
       while ((m = re.exec(html)) !== null) {
         var id = m[2];
         if (seen[id]) continue;
         var inner = m[3];
-        var title = (/title=["']([^"']+)["']/i.exec(m[0]) || /alt=["']([^"']+)["']/i.exec(inner) || [])[1] || stripHtml(inner);
-        title = stripHtml(title);
+        var title = (/title=["']([^"']+)["']/i.exec(m[0]) || /alt=["']([^"']+)["']/i.exec(inner) || [])[1] || stripMarkup(inner);
+        title = stripMarkup(title);
         if (!title) continue;
         seen[id] = true;
         var pic = (/(?:data-original|data-src|src)=["']([^"']+)["']/i.exec(inner) || [])[1] || '';
-        out.push({ vod_id: id, vod_name: title, vod_pic: safePic(pic, fyHost + '/'), vod_remarks: '' });
+        list.push({ vod_id: id, vod_name: title, vod_pic: sanitizePoster(pic, activeHost + '/'), vod_remarks: '' });
       }
-      return out;
+      return list;
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -1121,55 +1220,55 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      return { list: fyParseHtmlCards(fyGet('/')) };
+      return { list: extractHtmlCards(fetchPage('/')) };
     };
-    __drpy.category = function (tid, pg, filter, extend) {
+    __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
       var list = [];
-      if (/^\d+$/.test(str(tid))) {
-        var raw = fyGet('/index.php/ajax/data?mid=1&tid=' + encodeURIComponent(str(tid)) + '&page=' + page + '&limit=24');
-        var doc = parseJsonSafe(raw);
-        if (isObj(doc) && Array.isArray(doc.list)) {
+      if (/^\d+$/.test(asText(tid))) {
+        var raw = fetchPage('/index.php/ajax/data?mid=1&tid=' + encodeURIComponent(asText(tid)) + '&page=' + page + '&limit=24');
+        var doc = parseJsonLenient(raw);
+        if (isMap(doc) && Array.isArray(doc.list)) {
           list = doc.list.map(function (it) {
-            if (!isObj(it) || !it.vod_id || !it.vod_name) return null;
+            if (!isMap(it) || !it.vod_id || !it.vod_name) return null;
             return {
-              vod_id: str(it.vod_id),
-              vod_name: str(it.vod_name),
-              vod_pic: safePic(it.vod_pic, fyHost + '/'),
-              vod_remarks: str(it.vod_remarks)
+              vod_id: asText(it.vod_id),
+              vod_name: asText(it.vod_name),
+              vod_pic: sanitizePoster(it.vod_pic, activeHost + '/'),
+              vod_remarks: asText(it.vod_remarks)
             };
           }).filter(Boolean);
         }
-        if (!list.length) list = fyParseHtmlCards(fyGet('/type/' + str(tid) + '-' + page + '.html'));
+        if (!list.length) list = extractHtmlCards(fetchPage('/type/' + asText(tid) + '-' + page + '.html'));
       } else {
-        list = fyParseHtmlCards(fyGet('/label/' + encodeURIComponent(str(tid)) + '/page/' + page + '.html'));
+        list = extractHtmlCards(fetchPage('/label/' + encodeURIComponent(asText(tid)) + '/page/' + page + '.html'));
       }
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 24, total: 999, list: list };
     };
-    __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var raw = fyGet('/index.php/ajax/suggest?mid=1&wd=' + encodeURIComponent(kw) + '&limit=30', true);
-      var doc = raw ? parseJsonSafe(raw) : null;
+    __drpy.search = function (wd) {
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
+      var raw = fetchPage('/index.php/ajax/suggest?mid=1&wd=' + encodeURIComponent(kw) + '&limit=30', true);
+      var doc = raw ? parseJsonLenient(raw) : null;
       var list = [];
-      if (isObj(doc) && Array.isArray(doc.list)) {
+      if (isMap(doc) && Array.isArray(doc.list)) {
         list = doc.list.map(function (it) {
-          if (!isObj(it) || !it.id || !it.name) return null;
-          return { vod_id: str(it.id), vod_name: str(it.name), vod_pic: safePic(it.pic, fyHost + '/'), vod_remarks: '' };
+          if (!isMap(it) || !it.id || !it.name) return null;
+          return { vod_id: asText(it.id), vod_name: asText(it.name), vod_pic: sanitizePoster(it.pic, activeHost + '/'), vod_remarks: '' };
         }).filter(Boolean);
       }
       if (!list.length) {
-        var sHtml = fyGet('/search/-------------.html?wd=' + encodeURIComponent(kw), true) ||
-          fyGet('/vodsearch/-------------.html?wd=' + encodeURIComponent(kw));
-        list = fyParseHtmlCards(sHtml);
+        var html = fetchPage('/search/-------------.html?wd=' + encodeURIComponent(kw), true) ||
+          fetchPage('/vodsearch/-------------.html?wd=' + encodeURIComponent(kw));
+        list = extractHtmlCards(html);
       }
       return { page: 1, pagecount: 1, limit: 30, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var idNum = str(vid).replace(/\D+/g, '') || str(vid);
-      var html = fyGet('/detail/' + idNum + '.html');
-      var title = cleanDetailTitle(pdfh(html, 'h1--span--small--em&&Text') || pdfh(html, 'h1&&Text') || pdfh(html, 'title&&Text'));
-      var pic = safePic(
+      var idNum = asText(vid).replace(/\D+/g, '') || asText(vid);
+      var html = fetchPage('/detail/' + idNum + '.html');
+      var title = normalizeTitle(pdfh(html, 'h1--span--small--em&&Text') || pdfh(html, 'h1&&Text') || pdfh(html, 'title&&Text'));
+      var pic = sanitizePoster(
         pdfh(html, '.module-item-pic img&&data-original') ||
         pdfh(html, '.module-item-pic img&&data-src') ||
         pdfh(html, '.module-item-pic img&&src') ||
@@ -1181,126 +1280,125 @@ function installWexVod() {
         pdfh(html, '.vod-pic img&&src') ||
         pdfh(html, '.lazyload&&data-original') ||
         pdfh(html, 'meta[property="og:image"]&&content'),
-        fyHost + '/'
+        activeHost + '/'
       );
-      var tabNames = pdfa(html, '.module-tab-item, .nav-tabs li a').map(function (t) { return stripHtml(t); }).filter(Boolean);
-      var groups = {};
-      var order = [];
-      var playRe = /<a[^>]+href=["'](\/play\/(\d+)-(\d+)-(\d+)\.html)["'][^>]*>([\s\S]*?)<\/a>/gi, pm;
-      while ((pm = playRe.exec(html)) !== null) {
-        var sid = pm[3];
-        if (!groups[sid]) { groups[sid] = []; order.push(sid); }
-        var epTitle = stripHtml(pm[5]) || ('第' + pm[4] + '集');
-        groups[sid].push(epTitle.replace(/[$#]/g, ' ') + '$' + pm[1]);
+      var tabLabels = pdfa(html, '.module-tab-item, .nav-tabs li a').map(function (t) { return stripMarkup(t); }).filter(Boolean);
+      var grouped = {}, seq = [];
+      var re = /<a[^>]+href=["'](\/play\/(\d+)-(\d+)-(\d+)\.html)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      var m;
+      while ((m = re.exec(html)) !== null) {
+        var sid = m[3];
+        if (!grouped[sid]) { grouped[sid] = []; seq.push(sid); }
+        var label = stripMarkup(m[5]) || ('第' + m[4] + '集');
+        grouped[sid].push(cleanEpTitle(label) + '$' + m[1]);
       }
       var froms = [], urls = [];
-      for (var i = 0; i < order.length; i++) {
-        var sKey = order[i];
-        froms.push(tabNames[i] || ('线路' + (i + 1)));
-        urls.push(groups[sKey].join('#'));
+      for (var i = 0; i < seq.length; i++) {
+        froms.push(tabLabels[i] || ('线路' + (i + 1)));
+        urls.push(grouped[seq[i]].join('#'));
       }
       return {
         list: [{
           vod_id: idNum,
           vod_name: title || idNum,
           vod_pic: pic,
-          vod_content: stripHtml(pdfh(html, '.module-info-introduction-content&&Text') || pdfh(html, '.sketch&&Text')),
+          vod_content: stripMarkup(pdfh(html, '.module-info-introduction-content&&Text') || pdfh(html, '.sketch&&Text')),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var html = fyGet(str(id));
+      var html = fetchPage(asText(id));
       var m = /player_aaaa\s*=\s*(\{[\s\S]*?\})\s*</i.exec(html);
-      if (!m) fail('drpy_media_unresolved');
-      var pj = parseJsonSafe(m[1]);
-      if (!isObj(pj) || !str(pj.url)) fail('drpy_media_unresolved');
-      var u = str(pj.url).trim();
+      if (!m) abort('drpy_media_unresolved');
+      var pj = parseJsonLenient(m[1]);
+      if (!isMap(pj) || !asText(pj.url)) abort('drpy_media_unresolved');
+      var u = asText(pj.url).trim();
       if (Number(pj.encrypt) === 1) u = unescape(u);
-      else if (Number(pj.encrypt) === 2) u = unescape(b64ToUtf8(u));
-      if (isDirectMedia(u)) return { parse: 0, url: address(u, fyHost + '/').url, header: fyHeaders };
-      var from = str(pj.from);
-      var pBase = /^JD/i.test(from) ? str(cfg.playerJdBase) : (/^co/i.test(from) ? str(cfg.playerCoBase) : '');
-      if (pBase) {
-        var pr = httpReqSoft(pBase + '?url=' + encodeURIComponent(u), { headers: { 'User-Agent': str(cfg.userAgent), Referer: fyHost + '/' }, timeout: 9000 });
-        if (pr && str(pr.content)) {
-          var directM = /["'](https?:\/\/[^"'\s]+\.(?:m3u8|mp4)[^"'\s]*)["']/i.exec(pr.content);
-          if (directM) return { parse: 0, url: address(directM[1]).url, header: { 'User-Agent': str(cfg.userAgent), Referer: pBase } };
+      else if (Number(pj.encrypt) === 2) u = unescape(decodeB64(u));
+      if (isStreamUrl(u)) return { parse: 0, url: resolveEndpoint(u, activeHost + '/').url, header: baseHeaders };
+      var from = asText(pj.from);
+      var parserBase = /^JD/i.test(from) ? asText(cfg.playerJdBase) : (/^co/i.test(from) ? asText(cfg.playerCoBase) : '');
+      if (parserBase) {
+        var pr = fetchSoft(parserBase + '?url=' + encodeURIComponent(u), {
+          headers: { 'User-Agent': asText(cfg.userAgent), Referer: activeHost + '/' },
+          timeout: 9000
+        });
+        if (pr && asText(pr.content)) {
+          var hit = /["'](https?:\/\/[^"'\s]+\.(?:m3u8|mp4)[^"'\s]*)["']/i.exec(pr.content);
+          if (hit) return { parse: 0, url: resolveEndpoint(hit[1]).url, header: { 'User-Agent': asText(cfg.userAgent), Referer: parserBase } };
         }
       }
-      if (/^https?:\/\//i.test(u)) return { parse: 0, url: address(u).url, header: fyHeaders };
-      fail('drpy_media_unresolved');
+      if (/^https?:\/\//i.test(u)) return { parse: 0, url: resolveEndpoint(u).url, header: baseHeaders };
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 6. wexjianpian-v1 (WexAiJianPian — 贱片|秒播)
-  // =========================================================================
-  if (cfg.adapter === 'wexjianpian-v1') {
-    var jpSaved = local.get('wexjianpian-v1', 'host');
-    var jpHost = isObj(jpSaved) && Number(jpSaved.exp) > Date.now() && str(jpSaved.url) ? str(jpSaved.url) : '';
-    var jpCandidates = [];
-    function jpPushCand(u) {
-      var v = str(u).trim().replace(/\/+$/, '');
-      if (/^https?:\/\/[^/?#@]+$/i.test(v) && jpCandidates.indexOf(v) < 0) jpCandidates.push(v);
+  // ---- Adapter 6: wexjianpian-v1 ----
+  ADAPTERS['wexjianpian-v1'] = function () {
+    var cachedHost = local.get('wexjianpian-v1', 'host');
+    var activeHost = isMap(cachedHost) && Number(cachedHost.exp) > Date.now() && asText(cachedHost.url) ? asText(cachedHost.url) : '';
+    var candidates = [];
+    function pushCandidate(raw) {
+      var h = asText(raw).trim().replace(/\/+$/, '');
+      if (/^https?:\/\/[^/?#@]+$/i.test(h) && candidates.indexOf(h) < 0) candidates.push(h);
     }
-    if (jpHost) jpPushCand(jpHost);
-    if (!jpHost) {
-      var dnsRes = httpReqSoft(str(cfg.alidnsUrl), { headers: { Accept: 'application/json' }, timeout: 5000 });
-      if (dnsRes && dnsRes.code === 200) {
-        var dnsJson = parseJsonSafe(dnsRes.content);
-        var answers = isObj(dnsJson) && Array.isArray(dnsJson.Answer) ? dnsJson.Answer : [];
-        for (var di = 0; di < answers.length; di++) {
-          var parts = str(answers[di] && answers[di].data).replace(/"/g, '').split(',');
-          for (var pi = 0; pi < parts.length; pi++) {
-            var txt = str(parts[pi]).trim();
-            if (txt && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(txt)) {
-              jpPushCand(str(cfg.hostPrefix) + txt);
-            }
+    if (activeHost) pushCandidate(activeHost);
+    if (!activeHost) {
+      var dnsResp = fetchSoft(asText(cfg.alidnsUrl), { headers: { Accept: 'application/json' }, timeout: 5000 });
+      if (dnsResp && dnsResp.code === 200) {
+        var dnsDoc = parseJsonLenient(dnsResp.content);
+        var answers = isMap(dnsDoc) && Array.isArray(dnsDoc.Answer) ? dnsDoc.Answer : [];
+        for (var i = 0; i < answers.length; i++) {
+          var tokens = asText(answers[i] && answers[i].data).replace(/"/g, '').split(',');
+          for (var j = 0; j < tokens.length; j++) {
+            var domain = asText(tokens[j]).trim();
+            if (domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) pushCandidate(asText(cfg.hostPrefix) + domain);
           }
         }
       }
     }
-    jpPushCand(str(cfg.defaultHost));
-    if (!jpHost) jpHost = jpCandidates[0] || str(cfg.defaultHost).replace(/\/+$/, '');
-    function jpHeadersFor(host) {
-      return { 'User-Agent': str(cfg.userAgent), Referer: host, Accept: 'application/json,*/*' };
-    }
-    function jpGet(path) {
-      var order = [jpHost].concat(jpCandidates.filter(function (c) { return c && c !== jpHost; }));
-      var sawChallenge = false;
-      for (var ci = 0; ci < order.length; ci++) {
-        var h = order[ci];
+    pushCandidate(asText(cfg.defaultHost));
+    if (!activeHost) activeHost = candidates[0] || asText(cfg.defaultHost).replace(/\/+$/, '');
+
+    function apiGet(path) {
+      var order = [activeHost].concat(candidates.filter(function (c) { return c && c !== activeHost; }));
+      var hitChallenge = false;
+      for (var i = 0; i < order.length; i++) {
+        var h = order[i];
         if (!h) continue;
-        var r = httpReqSoft(h + path, { headers: jpHeadersFor(h), timeout: 5000 });
-        if (lastSoftChallenge) sawChallenge = true;
+        var r = fetchSoft(h + path, {
+          headers: { 'User-Agent': asText(cfg.userAgent), Referer: h, Accept: 'application/json,*/*' },
+          timeout: 5000
+        });
+        if (softChallengeFlag) hitChallenge = true;
         if (r && r.code >= 200 && r.code < 300) {
-          var doc = parseJsonSafe(r.content);
-          if (isObj(doc)) {
-            if (jpHost !== h) {
-              jpHost = h;
-              local.set('wexjianpian-v1', 'host', { url: jpHost, exp: Date.now() + 30 * 60 * 1000 });
+          var doc = parseJsonLenient(r.content);
+          if (isMap(doc)) {
+            if (activeHost !== h) {
+              activeHost = h;
+              local.set('wexjianpian-v1', 'host', { url: activeHost, exp: Date.now() + 30 * 60 * 1000 });
             }
             return doc.data !== undefined ? doc.data : doc;
           }
         }
       }
-      fail(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
+      abort(hitChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
     }
-    function jpCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.id || it.vod_id).trim();
-      var name = str(it.title || it.vod_name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = asText(it.id || it.vod_id).trim();
+      var name = asText(it.title || it.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.path || it.thumbnail || it.pic, jpHost + '/'),
-        vod_remarks: str(it.mask || it.playlist && it.playlist.title || it.score).trim()
+        vod_pic: sanitizePoster(it.path || it.thumbnail || it.pic, activeHost + '/'),
+        vod_remarks: asText(it.mask || (it.playlist && it.playlist.title) || it.score).trim()
       };
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -1315,387 +1413,390 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var d = jpGet('/api/slide/list?pos_id=88');
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
-      return { list: arr.map(jpCard).filter(Boolean) };
+      var d = apiGet('/api/slide/list?pos_id=88');
+      var arr = Array.isArray(d) ? d : (isMap(d) && Array.isArray(d.list) ? d.list : []);
+      return { list: arr.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var t = str(tid);
+      var ext = isMap(extend) ? extend : {};
+      var t = asText(tid);
       var path = (t === '50' || t === '99' || t === '111')
         ? ('/api/dyTag/list?category_id=' + encodeURIComponent(t) + '&page=' + page)
-        : ('/api/crumb/list?fcate_pid=' + encodeURIComponent(t) + '&area=' + encodeURIComponent(str(ext.area || '0')) + '&year=' + encodeURIComponent(str(ext.year || '0')) + '&type=0&sort=' + encodeURIComponent(str(ext.by || 'updata')) + '&page=' + page + '&category_id=');
-      var d = jpGet(path);
-      var arr = [];
+        : ('/api/crumb/list?fcate_pid=' + encodeURIComponent(t) + '&area=' + encodeURIComponent(asText(ext.area || '0')) + '&year=' + encodeURIComponent(asText(ext.year || '0')) + '&type=0&sort=' + encodeURIComponent(asText(ext.by || 'updata')) + '&page=' + page + '&category_id=');
+      var d = apiGet(path);
+      var flat = [];
       if (Array.isArray(d)) {
         for (var i = 0; i < d.length; i++) {
-          if (isObj(d[i]) && Array.isArray(d[i].dataList)) arr = arr.concat(d[i].dataList);
-          else arr.push(d[i]);
+          if (isMap(d[i]) && Array.isArray(d[i].dataList)) flat = flat.concat(d[i].dataList);
+          else flat.push(d[i]);
         }
-      } else if (isObj(d) && Array.isArray(d.list)) {
-        arr = d.list;
+      } else if (isMap(d) && Array.isArray(d.list)) {
+        flat = d.list;
       }
-      var list = arr.map(jpCard).filter(Boolean);
+      var list = flat.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 15 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var d = jpGet('/api/v2/search/videoV2?key=' + encodeURIComponent(kw) + '&category_id=88&page=' + page + '&pageSize=20');
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.data) ? d.data : []);
-      var list = arr.map(jpCard).filter(Boolean);
+      var d = apiGet('/api/v2/search/videoV2?key=' + encodeURIComponent(kw) + '&category_id=88&page=' + page + '&pageSize=20');
+      var arr = Array.isArray(d) ? d : (isMap(d) && Array.isArray(d.data) ? d.data : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var d = jpGet('/api/video/detailv2?id=' + encodeURIComponent(str(vid)));
-      var sources = Array.isArray(d.source_list_source) ? d.source_list_source : [];
+      var d = apiGet('/api/video/detailv2?id=' + encodeURIComponent(asText(vid)));
+      var groups = Array.isArray(d.source_list_source) ? d.source_list_source : [];
       var froms = [], urls = [];
-      for (var i = 0; i < sources.length; i++) {
-        var src = sources[i];
-        var sl = isObj(src) && Array.isArray(src.source_list) ? src.source_list : [];
+      for (var i = 0; i < groups.length; i++) {
+        var grp = groups[i];
+        var items = isMap(grp) && Array.isArray(grp.source_list) ? grp.source_list : [];
         var eps = [];
-        for (var j = 0; j < sl.length; j++) {
-          var ep = sl[j];
-          var u = str(ep && ep.url).trim();
+        for (var j = 0; j < items.length; j++) {
+          var ep = items[j];
+          var u = asText(ep && ep.url).trim();
           if (!u) continue;
-          eps.push(str(ep.source_name || ('第' + (j + 1) + '集')).replace(/[$#]/g, ' ') + '$' + u);
+          eps.push(cleanEpTitle(ep.source_name || ('第' + (j + 1) + '集')) + '$' + u);
         }
         if (eps.length) {
-          froms.push(str(src.name || ('线路' + (i + 1))).replace(/\$\$\$/g, ' '));
+          froms.push(cleanFromName(grp.name || ('线路' + (i + 1))));
           urls.push(eps.join('#'));
         }
       }
-      var joinNames = function (arr) {
-        if (!Array.isArray(arr)) return str(arr);
-        return arr.map(function (x) { return isObj(x) ? str(x.name) : str(x); }).filter(Boolean).join(',');
-      };
+      function joinPeople(val) {
+        if (!Array.isArray(val)) return asText(val);
+        return val.map(function (x) { return isMap(x) ? asText(x.name) : asText(x); }).filter(Boolean).join(',');
+      }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.title),
-          vod_pic: safePic(d.thumbnail || d.path, jpHost + '/'),
-          vod_remarks: str(d.mask),
-          vod_year: isObj(d.year) ? str(d.year.title) : str(d.year),
-          vod_area: isObj(d.area) ? str(d.area.title) : str(d.area),
-          vod_actor: joinNames(d.actors),
-          vod_director: joinNames(d.directors),
-          vod_content: stripHtml(d.description),
+          vod_id: asText(vid),
+          vod_name: asText(d.title),
+          vod_pic: sanitizePoster(d.thumbnail || d.path, activeHost + '/'),
+          vod_remarks: asText(d.mask),
+          vod_year: isMap(d.year) ? asText(d.year.title) : asText(d.year),
+          vod_area: isMap(d.area) ? asText(d.area.title) : asText(d.area),
+          vod_actor: joinPeople(d.actors),
+          vod_director: joinPeople(d.directors),
+          vod_content: stripMarkup(d.description),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id), jpHost + '/').url, header: { 'User-Agent': str(cfg.userAgent) } };
+      return { parse: 0, url: resolveEndpoint(asText(id), activeHost + '/').url, header: { 'User-Agent': asText(cfg.userAgent) } };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 7. wexjuxiafan-v1 (WexAiJuXiaFan)
-  // =========================================================================
-  if (cfg.adapter === 'wexjuxiafan-v1') {
-    var jxHosts = pickSiteHosts('', [cfg.defaultHost, cfg.host1, cfg.host2, cfg.host3, cfg.host4, cfg.host5, cfg.host6, cfg.host7]);
-    var jxHost = jxHosts[0];
-    function jxSign(params) {
+  // ---- Adapter 7: wexjuxiafan-v1 ----
+  ADAPTERS['wexjuxiafan-v1'] = function () {
+    var hosts = collectCandidateHosts('', [cfg.defaultHost, cfg.host1, cfg.host2, cfg.host3, cfg.host4, cfg.host5, cfg.host6, cfg.host7]);
+    var activeHost = hosts[0];
+    function signPayload(params) {
       var p = Object.assign({}, params, { timestamp: String(Math.floor(Date.now() / 1000)) });
-      var keys = Object.keys(p).filter(function (k) { return p[k] !== undefined && p[k] !== null && str(p[k]) !== ''; }).sort();
-      var raw = keys.map(function (k) { return k + '=' + str(p[k]); }).join('&');
-      p.datasign = aesEcbEncryptB64(raw, str(cfg.aesKey));
+      var keys = Object.keys(p).filter(function (k) { return p[k] !== undefined && p[k] !== null && asText(p[k]) !== ''; }).sort();
+      var canonical = keys.map(function (k) { return k + '=' + asText(p[k]); }).join('&');
+      p.datasign = aesEcbEnc(canonical, asText(cfg.aesKey));
       return p;
     }
-    function jxDecodeBody(content) {
-      var j = parseJsonSafe(content);
-      if (isObj(j)) {
-        if (typeof j.data === 'string' && j.data.length > 16 && j.data.indexOf('{') !== 0 && j.data.indexOf('[') !== 0) {
+    function decodeResp(text) {
+      var doc = parseJsonLenient(text);
+      if (isMap(doc)) {
+        if (typeof doc.data === 'string' && doc.data.length > 16 && doc.data.indexOf('{') !== 0 && doc.data.indexOf('[') !== 0) {
           try {
-            var dec = parseJsonSafe(aesEcbDecryptText(j.data, str(cfg.aesKey)));
-            if (dec !== null) return dec;
+            var inner = parseJsonLenient(aesEcbDec(doc.data, asText(cfg.aesKey)));
+            if (inner !== null) return inner;
           } catch (_) {}
         }
-        return j.data !== undefined ? j.data : j;
+        return doc.data !== undefined ? doc.data : doc;
       }
       try {
-        var plain = parseJsonSafe(aesEcbDecryptText(content, str(cfg.aesKey)));
-        if (isObj(plain)) return plain.data !== undefined ? plain.data : plain;
+        var plain = parseJsonLenient(aesEcbDec(text, asText(cfg.aesKey)));
+        if (isMap(plain)) return plain.data !== undefined ? plain.data : plain;
       } catch (_) {}
       return null;
     }
-    function jxPost(path, params, asForm) {
-      var signed = jxSign(params || {});
-      var body = asForm
-        ? Object.keys(signed).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(str(signed[k])); }).join('&')
+    function apiPost(path, params, formEncoded) {
+      var signed = signPayload(params || {});
+      var body = formEncoded
+        ? Object.keys(signed).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(asText(signed[k])); }).join('&')
         : JSON.stringify(signed);
-      var cType = asForm ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8';
-      var sawChallenge = false;
+      var contentType = formEncoded ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8';
+      var hitChallenge = false;
       var deadline = Date.now() + 9500;
-      for (var i = 0; i < jxHosts.length; i++) {
-        var rem = deadline - Date.now();
-        if (rem < 900) break;
-        var r = httpReqSoft(jxHosts[i] + path, {
-          method: 'POST', body: body,
-          headers: { 'User-Agent': str(cfg.userAgent), 'Content-Type': cType },
-          timeout: Math.min(3500, rem)
+      for (var i = 0; i < hosts.length; i++) {
+        var remain = deadline - Date.now();
+        if (remain < 900) break;
+        var r = fetchSoft(hosts[i] + path, {
+          method: 'POST',
+          body: body,
+          headers: { 'User-Agent': asText(cfg.userAgent), 'Content-Type': contentType },
+          timeout: Math.min(3500, remain)
         });
-        if (lastSoftChallenge) sawChallenge = true;
+        if (softChallengeFlag) hitChallenge = true;
         if (r && r.code >= 200 && r.code < 300) {
-          var dec = jxDecodeBody(r.content);
-          if (dec !== null) { jxHost = jxHosts[i]; return dec; }
+          var dec = decodeResp(r.content);
+          if (dec !== null) { activeHost = hosts[i]; return dec; }
         }
       }
-      fail(sawChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
+      abort(hitChallenge ? 'drpy_verification_required' : 'drpy_source_unavailable');
     }
-    function jxCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vodId || it.id || it.vod_id).trim();
-      var name = str(it.vodName || it.name || it.vod_name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = asText(it.vodId || it.id || it.vod_id).trim();
+      var name = asText(it.vodName || it.name || it.vod_name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vodPic || it.pic || it.vod_pic, jxHost + '/'),
-        vod_remarks: str(it.vodRemarks || it.remarks || it.vod_remarks).trim()
+        vod_pic: sanitizePoster(it.vodPic || it.pic || it.vod_pic, activeHost + '/'),
+        vod_remarks: asText(it.vodRemarks || it.remarks || it.vod_remarks).trim()
       };
     }
+    function extractRecords(d) {
+      return isMap(d) && Array.isArray(d.records) ? d.records
+        : (isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
+    }
+
     __drpy.home = function () {
-      var d = jxPost('/api/v1/video/classifies', {}, false);
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
+      var d = apiPost('/api/v1/video/classifies', {}, false);
+      var arr = Array.isArray(d) ? d : (isMap(d) && Array.isArray(d.list) ? d.list : []);
       var classes = [];
       for (var i = 0; i < arr.length; i++) {
-        var tid = str(arr[i] && (arr[i].typeId || arr[i].id || arr[i].type_id)).trim();
-        var tname = str(arr[i] && (arr[i].typeName || arr[i].name || arr[i].type_name)).trim();
+        var tid = asText(arr[i] && (arr[i].typeId || arr[i].id || arr[i].type_id)).trim();
+        var tname = asText(arr[i] && (arr[i].typeName || arr[i].name || arr[i].type_name)).trim();
         if (!tid || !tname || tid === '22023') continue;
         classes.push({ type_id: tid, type_name: tname });
       }
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
-      var d = jxPost('/api/v1/video/index', { pageNum: 1, typeId: 22016 }, false);
-      var arr = isObj(d) && Array.isArray(d.records) ? d.records : (isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
-      return { list: arr.map(jxCard).filter(Boolean) };
+      return { list: extractRecords(apiPost('/api/v1/video/index', { pageNum: 1, typeId: 22016 }, false)).map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var d = jxPost('/api/v1/video/index', {
-        pageNum: page, typeId: Number(tid) || tid,
-        area: str(ext.area), class: str(ext.class), year: str(ext.year)
+      var ext = isMap(extend) ? extend : {};
+      var d = apiPost('/api/v1/video/index', {
+        pageNum: page,
+        typeId: Number(tid) || tid,
+        area: asText(ext.area),
+        class: asText(ext.class),
+        year: asText(ext.year)
       }, false);
-      var arr = isObj(d) && Array.isArray(d.records) ? d.records : (isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
-      var list = arr.map(jxCard).filter(Boolean);
+      var list = extractRecords(d).map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var d = jxPost('/api/v1/video/search', { keyword: kw, pageNum: page, typeId: 0 }, false);
-      var arr = isObj(d) && Array.isArray(d.records) ? d.records : (isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []));
-      var list = arr.map(jxCard).filter(Boolean);
+      var d = apiPost('/api/v1/video/search', { keyword: kw, pageNum: page, typeId: 0 }, false);
+      var list = extractRecords(d).map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var d = jxPost('/api/v1/video/videoDetails', { id: str(vid) }, true);
+      var d = apiPost('/api/v1/video/videoDetails', { id: asText(vid) }, true);
       var sources = Array.isArray(d.playerSource) ? d.playerSource : (Array.isArray(d.vodPlayList) ? d.vodPlayList : []);
       var froms = [], urls = [];
       for (var i = 0; i < sources.length; i++) {
-        var s = sources[i];
-        var fromCode = str(s && (s.from || s.playerCode || s.code || ('线路' + (i + 1))));
-        var epArr = Array.isArray(s && s.episodes) ? s.episodes : (Array.isArray(s && s.urls) ? s.urls : []);
+        var src = sources[i];
+        var code = asText(src && (src.from || src.playerCode || src.code || ('线路' + (i + 1))));
+        var epRows = Array.isArray(src && src.episodes) ? src.episodes : (Array.isArray(src && src.urls) ? src.urls : []);
         var eps = [];
-        for (var j = 0; j < epArr.length; j++) {
-          var ep = epArr[j];
-          var u = str(ep && (ep.url || ep.code || ep.playUrl)).trim();
+        for (var j = 0; j < epRows.length; j++) {
+          var ep = epRows[j];
+          var u = asText(ep && (ep.url || ep.code || ep.playUrl)).trim();
           if (!u) continue;
-          eps.push(str(ep.name || ep.title || ('第' + (j + 1) + '集')).replace(/[$#]/g, ' ') + '$' + encodeEp({ f: fromCode, u: u }));
+          eps.push(cleanEpTitle(ep.name || ep.title || ('第' + (j + 1) + '集')) + '$' + packEp({ f: code, u: u }));
         }
         if (eps.length) {
-          froms.push(str(s.name || fromCode).replace(/\$\$\$/g, ' '));
+          froms.push(cleanFromName(src.name || code));
           urls.push(eps.join('#'));
         }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.vodName || d.name),
-          vod_pic: safePic(d.vodPic || d.pic, jxHost + '/'),
-          vod_remarks: str(d.vodRemarks || d.remarks),
-          vod_year: str(d.vodYear || d.year),
-          vod_area: str(d.vodArea || d.area),
-          vod_actor: str(d.vodActor || d.actor),
-          vod_director: str(d.vodDirector || d.director),
-          vod_content: stripHtml(d.vodContent || d.vodBlurb || d.content),
+          vod_id: asText(vid),
+          vod_name: asText(d.vodName || d.name),
+          vod_pic: sanitizePoster(d.vodPic || d.pic, activeHost + '/'),
+          vod_remarks: asText(d.vodRemarks || d.remarks),
+          vod_year: asText(d.vodYear || d.year),
+          vod_area: asText(d.vodArea || d.area),
+          vod_actor: asText(d.vodActor || d.actor),
+          vod_director: asText(d.vodDirector || d.director),
+          vod_content: stripMarkup(d.vodContent || d.vodBlurb || d.content),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var ep = decodeEp(id) || { f: str(flag), u: str(id) };
-      if (isDirectMedia(ep.u)) return { parse: 0, url: address(ep.u, jxHost + '/').url, header: { 'User-Agent': str(cfg.userAgent) } };
-      var d = jxPost('/api/v1/player/analysisUrl', { from: str(ep.f), code: str(ep.u) }, true);
-      var u = isObj(d) ? str(d.url) : str(d);
-      if (!u) fail('drpy_media_unresolved');
-      return { parse: 0, url: address(u, jxHost + '/').url, header: { 'User-Agent': str(cfg.userAgent) } };
+      var ep = unpackEp(id) || { f: asText(flag), u: asText(id) };
+      if (isStreamUrl(ep.u)) return { parse: 0, url: resolveEndpoint(ep.u, activeHost + '/').url, header: { 'User-Agent': asText(cfg.userAgent) } };
+      var d = apiPost('/api/v1/player/analysisUrl', { from: asText(ep.f), code: asText(ep.u) }, true);
+      var u = isMap(d) ? asText(d.url) : asText(d);
+      if (!u) abort('drpy_media_unresolved');
+      return { parse: 0, url: resolveEndpoint(u, activeHost + '/').url, header: { 'User-Agent': asText(cfg.userAgent) } };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 8. wexrebo-v1 (WexAiReBo)
-  // =========================================================================
-  if (cfg.adapter === 'wexrebo-v1') {
-    var rbBoundary = (/boundary=([^\s;]+)/i.exec(str(cfg.multipartType)) || [])[1] || '----KinoWexBoundary';
-    function rbPost(url, fields) {
+  // ---- Adapter 8: wexrebo-v1 ----
+  ADAPTERS['wexrebo-v1'] = function () {
+    var boundary = (/boundary=([^\s;]+)/i.exec(asText(cfg.multipartType)) || [])[1] || '----KinoWexBoundary';
+    function postMultipart(url, fields) {
       var ts = String(Math.floor(Date.now() / 1000));
-      var all = Object.assign({}, fields || {}, { timestamp: ts, sign: md5Hex(str(cfg.signSecret) + ts) });
+      var form = Object.assign({}, fields || {}, { timestamp: ts, sign: md5Digest(asText(cfg.signSecret) + ts) });
       var lines = [];
-      var keys = Object.keys(all);
+      var keys = Object.keys(form);
       for (var i = 0; i < keys.length; i++) {
-        lines.push('--' + rbBoundary);
+        lines.push('--' + boundary);
         lines.push('Content-Disposition: form-data; name="' + keys[i] + '"');
         lines.push('');
-        lines.push(str(all[keys[i]]));
+        lines.push(asText(form[keys[i]]));
       }
-      lines.push('--' + rbBoundary + '--');
+      lines.push('--' + boundary + '--');
       lines.push('');
-      var r = httpReq(url, {
+      var r = fetchStrict(url, {
         method: 'POST',
-        headers: { 'User-Agent': str(cfg.apiUa), 'Content-Type': 'multipart/form-data; boundary=' + rbBoundary },
+        headers: { 'User-Agent': asText(cfg.apiUa), 'Content-Type': 'multipart/form-data; boundary=' + boundary },
         body: lines.join('\r\n')
       });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
       return doc.data !== undefined ? doc.data : doc;
     }
-    function rbCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vod_id || it.id).trim();
-      var name = str(it.vod_name || it.name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = asText(it.vod_id || it.id).trim();
+      var name = asText(it.vod_name || it.name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vod_pic || it.vod_pic_thumb, cfg.origin + '/'),
-        vod_remarks: str(it.vod_remarks).trim()
+        vod_pic: sanitizePoster(it.vod_pic || it.vod_pic_thumb, cfg.origin + '/'),
+        vod_remarks: asText(it.vod_remarks).trim()
       };
     }
+
     __drpy.home = function () {
-      var d = rbPost(str(cfg.topTypeUrl), {});
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var d = postMultipart(asText(cfg.topTypeUrl), {});
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
       var classes = [];
       for (var i = 0; i < arr.length; i++) {
-        var tid = str(arr[i] && arr[i].type_id).trim();
-        var tname = str(arr[i] && arr[i].type_name).trim();
+        var tid = asText(arr[i] && arr[i].type_id).trim();
+        var tname = asText(arr[i] && arr[i].type_name).trim();
         if (tid && tname) classes.push({ type_id: tid, type_name: tname });
       }
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
-      var d = rbPost(str(cfg.typeSearchUrl), { type_id: '1', page: '1' });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      return { list: arr.map(rbCard).filter(Boolean) };
+      var d = postMultipart(asText(cfg.typeSearchUrl), { type_id: '1', page: '1' });
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      return { list: arr.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var d = rbPost(str(cfg.typeSearchUrl), {
-        type_id: str(tid), page: String(page),
-        class: str(ext.class), area: str(ext.area), year: str(ext.year), lang: str(ext.lang)
+      var ext = isMap(extend) ? extend : {};
+      var d = postMultipart(asText(cfg.typeSearchUrl), {
+        type_id: asText(tid),
+        page: String(page),
+        class: asText(ext.class),
+        area: asText(ext.area),
+        year: asText(ext.year),
+        lang: asText(ext.lang)
       });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(rbCard).filter(Boolean);
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var d = rbPost(str(cfg.searchUrl), { keyword: kw, page: String(page), limit: '20' });
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(rbCard).filter(Boolean);
+      var d = postMultipart(asText(cfg.searchUrl), { keyword: kw, page: String(page), limit: '20' });
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var d = rbPost(str(cfg.detailUrl), { vod_id: str(vid) });
-      var plist = Array.isArray(d.vod_play_list) ? d.vod_play_list : [];
+      var d = postMultipart(asText(cfg.detailUrl), { vod_id: asText(vid) });
+      var groups = Array.isArray(d.vod_play_list) ? d.vod_play_list : [];
       var froms = [], urls = [];
-      for (var i = 0; i < plist.length; i++) {
-        var p = plist[i];
-        var pUrls = Array.isArray(p && p.parse_urls) ? p.parse_urls : [];
-        var uArr = Array.isArray(p && p.urls) ? p.urls : [];
+      for (var i = 0; i < groups.length; i++) {
+        var grp = groups[i];
+        var pUrls = Array.isArray(grp && grp.parse_urls) ? grp.parse_urls : [];
+        var epRows = Array.isArray(grp && grp.urls) ? grp.urls : [];
         var eps = [];
-        for (var j = 0; j < uArr.length; j++) {
-          var u = str(uArr[j] && uArr[j].url).trim();
+        for (var j = 0; j < epRows.length; j++) {
+          var u = asText(epRows[j] && epRows[j].url).trim();
           if (!u) continue;
-          eps.push(str(uArr[j].name || ('第' + (j + 1) + '集')).replace(/[$#]/g, ' ') + '$' + encodeEp({ u: u, p: pUrls }));
+          eps.push(cleanEpTitle(epRows[j].name || ('第' + (j + 1) + '集')) + '$' + packEp({ u: u, p: pUrls }));
         }
         if (eps.length) {
-          froms.push(str(p.title || p.name || ('线路' + (i + 1))).replace(/\$\$\$/g, ' '));
+          froms.push(cleanFromName(grp.title || grp.name || ('线路' + (i + 1))));
           urls.push(eps.join('#'));
         }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.vod_name),
-          vod_pic: safePic(d.vod_pic, cfg.origin + '/'),
-          vod_remarks: str(d.vod_remarks),
-          vod_year: str(d.vod_year),
-          vod_area: str(d.vod_area),
-          vod_actor: str(d.vod_actor),
-          vod_director: str(d.vod_director),
-          vod_content: stripHtml(d.vod_content || d.vod_blurb),
+          vod_id: asText(vid),
+          vod_name: asText(d.vod_name),
+          vod_pic: sanitizePoster(d.vod_pic, cfg.origin + '/'),
+          vod_remarks: asText(d.vod_remarks),
+          vod_year: asText(d.vod_year),
+          vod_area: asText(d.vod_area),
+          vod_actor: asText(d.vod_actor),
+          vod_director: asText(d.vod_director),
+          vod_content: stripMarkup(d.vod_content || d.vod_blurb),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var ep = decodeEp(id) || { u: str(id), p: [] };
-      var playHdr = { 'User-Agent': str(cfg.playUa) };
-      if (isDirectMedia(ep.u)) return { parse: 0, url: address(ep.u).url, header: playHdr };
+      var ep = unpackEp(id) || { u: asText(id), p: [] };
+      var hdrs = { 'User-Agent': asText(cfg.playUa) };
+      if (isStreamUrl(ep.u)) return { parse: 0, url: resolveEndpoint(ep.u).url, header: hdrs };
       var parsers = Array.isArray(ep.p) ? ep.p : [];
       for (var i = 0; i < parsers.length; i++) {
-        var pu = str(parsers[i]).trim();
+        var pu = asText(parsers[i]).trim();
         if (!/^https?:\/\//i.test(pu)) continue;
-        var r = httpReqSoft(pu + encodeURIComponent(ep.u), { headers: playHdr, timeout: 8000 });
+        var r = fetchSoft(pu + encodeURIComponent(ep.u), { headers: hdrs, timeout: 8000 });
         if (r && r.code >= 200 && r.code < 300) {
-          var j = parseJsonSafe(r.content);
-          var mu = isObj(j) ? str(j.url || (isObj(j.data) && j.data.url)) : '';
-          if (/^https?:\/\//i.test(mu)) return { parse: 0, url: address(mu).url, header: playHdr };
+          var doc = parseJsonLenient(r.content);
+          var mu = isMap(doc) ? asText(doc.url || (isMap(doc.data) && doc.data.url)) : '';
+          if (/^https?:\/\//i.test(mu)) return { parse: 0, url: resolveEndpoint(mu).url, header: hdrs };
         }
       }
-      if (/^https?:\/\//i.test(ep.u)) return { parse: 0, url: address(ep.u).url, header: playHdr };
-      fail('drpy_media_unresolved');
+      if (/^https?:\/\//i.test(ep.u)) return { parse: 0, url: resolveEndpoint(ep.u).url, header: hdrs };
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 9. wexbobo-v1 (WexAiBoBo)
-  // =========================================================================
-  if (cfg.adapter === 'wexbobo-v1') {
-    var bbHost = str(cfg.defaultHost).replace(/\/+$/, '');
-    var bbHeaders = { 'User-Agent': str(cfg.userAgent), Referer: bbHost + '/' };
-    function bbParseCards(html, sel) {
-      var rows = pdfa(html, sel), out = [];
-      for (var i = 0; i < rows.length; i++) {
-        var row = rows[i];
-        var href = pdfh(row, 'a&&href');
-        var name = stripHtml(pdfh(row, 'a&&title') || pdfh(row, 'img&&alt') || pdfh(row, 'span.sTit&&Text'));
-        if (!href || !name) continue;
+  // ---- Adapter 9: wexbobo-v1 ----
+  ADAPTERS['wexbobo-v1'] = function () {
+    var baseHost = asText(cfg.defaultHost).replace(/\/+$/, '');
+    var hdrs = { 'User-Agent': asText(cfg.userAgent), Referer: baseHost + '/' };
+    function parseList(html, selector) {
+      var nodes = pdfa(html, selector);
+      var out = [];
+      for (var i = 0; i < nodes.length; i++) {
+        var node = nodes[i];
+        var href = pdfh(node, 'a&&href');
+        var title = stripMarkup(pdfh(node, 'a&&title') || pdfh(node, 'img&&alt') || pdfh(node, 'span.sTit&&Text'));
+        if (!href || !title) continue;
         out.push({
           vod_id: href,
-          vod_name: name,
-          vod_pic: safePic(pdfh(row, 'img&&data-src') || pdfh(row, 'img&&src'), bbHost + '/'),
-          vod_remarks: stripHtml(pdfh(row, 'span.sBottom&&Text'))
+          vod_name: title,
+          vod_pic: sanitizePoster(pdfh(node, 'img&&data-src') || pdfh(node, 'img&&src'), baseHost + '/'),
+          vod_remarks: stripMarkup(pdfh(node, 'span.sBottom&&Text'))
         });
       }
       return out;
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -1709,103 +1810,99 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var html = httpReq(bbHost + '/', { headers: bbHeaders }).content;
-      return { list: bbParseCards(html, 'ul.resize_list > li') };
+      return { list: parseList(fetchStrict(baseHost + '/', { headers: hdrs }).content, 'ul.resize_list > li') };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var cid = str(ext.cateId || tid);
-      var url = bbHost + '/index.php?m=vod-list-id-' + cid + '-pg-' + page + '-order--by-' + str(ext.by || 'time') + '-class-0-year-' + str(ext.year) + '-letter--area-' + str(ext.area) + '-lang-.html';
-      var html = httpReq(url, { headers: bbHeaders }).content;
-      var list = bbParseCards(html, 'section.mod-bd.clearfix ul > li');
-      if (!list.length) list = bbParseCards(html, 'ul.resize_list > li');
+      var ext = isMap(extend) ? extend : {};
+      var cid = asText(ext.cateId || tid);
+      var url = baseHost + '/index.php?m=vod-list-id-' + cid + '-pg-' + page + '-order--by-' + asText(ext.by || 'time') + '-class-0-year-' + asText(ext.year) + '-letter--area-' + asText(ext.area) + '-lang-.html';
+      var html = fetchStrict(url, { headers: hdrs }).content;
+      var list = parseList(html, 'section.mod-bd.clearfix ul > li');
+      if (!list.length) list = parseList(html, 'ul.resize_list > li');
       return { page: page, pagecount: list.length >= 15 ? page + 1 : page, limit: 30, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var url = bbHost + '/index.php?m=vod-search-pg-' + page + '-wd-' + encodeURIComponent(kw) + '.html';
-      var html = httpReq(url, { headers: bbHeaders }).content;
-      var list = bbParseCards(html, '.ulPicTxt.clearfix > li');
+      var url = baseHost + '/index.php?m=vod-search-pg-' + page + '-wd-' + encodeURIComponent(kw) + '.html';
+      var list = parseList(fetchStrict(url, { headers: hdrs }).content, '.ulPicTxt.clearfix > li');
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var html = httpReq(address(str(vid), bbHost + '/').url, { headers: bbHeaders }).content;
-      var fromM = /mac_from\s*=\s*['"]([^'"]*)['"]/i.exec(html);
-      var urlM = /mac_url\s*=\s*(?:unescape\()?['"]([^'"]*)['"]/i.exec(html);
+      var html = fetchStrict(resolveEndpoint(asText(vid), baseHost + '/').url, { headers: hdrs }).content;
+      var fromHit = /mac_from\s*=\s*['"]([^'"]*)['"]/i.exec(html);
+      var urlHit = /mac_url\s*=\s*(?:unescape\()?['"]([^'"]*)['"]/i.exec(html);
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: cleanDetailTitle(pdfh(html, 'h1--span--small--em&&Text') || pdfh(html, 'h1&&Text') || pdfh(html, 'title&&Text')),
-          vod_pic: safePic(
+          vod_id: asText(vid),
+          vod_name: normalizeTitle(pdfh(html, 'h1--span--small--em&&Text') || pdfh(html, 'h1&&Text') || pdfh(html, 'title&&Text')),
+          vod_pic: sanitizePoster(
             pdfh(html, '.pic img&&data-original') ||
             pdfh(html, '.pic img&&data-src') ||
             pdfh(html, '.pic img&&src') ||
             pdfh(html, 'meta[property="og:image"]&&content'),
-            bbHost + '/'
+            baseHost + '/'
           ),
-          vod_content: stripHtml(pdfh(html, '.txtDesc&&Text')),
-          vod_play_from: fromM ? str(fromM[1]) : '默认线路',
-          vod_play_url: urlM ? unescape(str(urlM[1])) : ''
+          vod_content: stripMarkup(pdfh(html, '.txtDesc&&Text')),
+          vod_play_from: fromHit ? asText(fromHit[1]) : '默认线路',
+          vod_play_url: urlHit ? unescape(asText(urlHit[1])) : ''
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var raw = str(id).trim();
-      if (isDirectMedia(raw)) return { parse: 0, url: address(raw, bbHost + '/').url, header: bbHeaders };
-      var target = '';
+      var raw = asText(id).trim();
+      if (isStreamUrl(raw)) return { parse: 0, url: resolveEndpoint(raw, baseHost + '/').url, header: hdrs };
+      var parserUrl = '';
       if (raw.indexOf('dJj') === 0) {
-        var rc = loadRemoteWexConfig(true);
-        if (rc.mySiteUrl) target = rc.mySiteUrl.replace(/\/+$/, '') + str(cfg.boboParsePath) + '?url=' + encodeURIComponent(raw);
+        var boot = loadWexBootstrap(true);
+        if (boot.mySiteUrl) parserUrl = boot.mySiteUrl.replace(/\/+$/, '') + asText(cfg.boboParsePath) + '?url=' + encodeURIComponent(raw);
       } else if (raw.indexOf('bFWBFI09Z7X3J1pHYeWlwlvocW') === 0) {
-        target = str(cfg.parseUrlB) + encodeURIComponent(raw);
+        parserUrl = asText(cfg.parseUrlB) + encodeURIComponent(raw);
       } else if (raw.indexOf('aFHBRI09') === 0) {
-        target = str(cfg.parseUrlA) + encodeURIComponent(raw);
+        parserUrl = asText(cfg.parseUrlA) + encodeURIComponent(raw);
       } else {
-        target = str(cfg.parseUrlA) + encodeURIComponent(raw);
+        parserUrl = asText(cfg.parseUrlA) + encodeURIComponent(raw);
       }
-      if (target) {
-        var r = httpReq(target, { headers: bbHeaders });
-        var j = parseJsonSafe(r.content);
-        var ju = isObj(j) ? str(j.url || (isObj(j.data) && j.data.url)) : '';
-        if (!ju) {
+      if (parserUrl) {
+        var r = fetchStrict(parserUrl, { headers: hdrs });
+        var doc = parseJsonLenient(r.content);
+        var resolved = isMap(doc) ? asText(doc.url || (isMap(doc.data) && doc.data.url)) : '';
+        if (!resolved) {
           var m = /(?:url|video\s*:\s*\{\s*url)\s*[=:]\s*['"](https?:\/\/[^'"]+)['"]/i.exec(r.content);
-          if (m) ju = m[1];
+          if (m) resolved = m[1];
         }
-        if (/^https?:\/\//i.test(ju)) return { parse: 0, url: address(ju).url, header: bbHeaders };
+        if (/^https?:\/\//i.test(resolved)) return { parse: 0, url: resolveEndpoint(resolved).url, header: hdrs };
       }
-      fail('drpy_media_unresolved');
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 10. wexikanbot-v1 (WexAiIkanBot)
-  // =========================================================================
-  if (cfg.adapter === 'wexikanbot-v1') {
-    var ikHost = pickSiteHosts('', [cfg.defaultHost])[0];
-    var ikHeaders = { 'User-Agent': str(cfg.userAgent), Referer: ikHost + '/' };
-    function ikCards(html) {
+  // ---- Adapter 10: wexikanbot-v1 ----
+  ADAPTERS['wexikanbot-v1'] = function () {
+    var baseHost = collectCandidateHosts('', [cfg.defaultHost])[0];
+    var hdrs = { 'User-Agent': asText(cfg.userAgent), Referer: baseHost + '/' };
+    function parseCards(html) {
       var items = pdfa(html, '.v-list a.item, .col-xs-4.col-sm-3.col-md-2.item, a.item');
       var out = [], seen = {};
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         var href = pdfh(it, 'a&&href') || (/href=["']([^"']+)["']/i.exec(it) || [])[1] || '';
         if (!href || seen[href]) continue;
-        var name = stripHtml(pdfh(it, 'p&&Text') || pdfh(it, 'img&&alt'));
-        if (!name) continue;
+        var title = stripMarkup(pdfh(it, 'p&&Text') || pdfh(it, 'img&&alt'));
+        if (!title) continue;
         seen[href] = true;
         out.push({
           vod_id: href,
-          vod_name: name,
-          vod_pic: safePic(pdfh(it, 'img&&data-src') || pdfh(it, 'img&&src'), ikHost + '/'),
+          vod_name: title,
+          vod_pic: sanitizePoster(pdfh(it, 'img&&data-src') || pdfh(it, 'img&&src'), baseHost + '/'),
           vod_remarks: ''
         });
       }
       return out;
     }
+
     __drpy.home = function () {
       return {
         class: [{ type_id: 'movie', type_name: '电影' }, { type_id: 'tv', type_name: '剧集' }],
@@ -1813,418 +1910,423 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var html = httpReq(ikHost + '/', { headers: ikHeaders }).content;
-      return { list: ikCards(html) };
+      return { list: parseCards(fetchStrict(baseHost + '/', { headers: hdrs }).content) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var tag = encodeURIComponent(str(ext.class || '热门'));
-      var path = page > 1 ? ('/hot/index-' + str(tid) + '-' + tag + '-p-' + page + '.html') : ('/hot/index-' + str(tid) + '-' + tag + '.html');
-      var list = ikCards(httpReq(ikHost + path, { headers: ikHeaders }).content);
+      var ext = isMap(extend) ? extend : {};
+      var tag = encodeURIComponent(asText(ext.class || '热门'));
+      var path = page > 1 ? ('/hot/index-' + asText(tid) + '-' + tag + '-p-' + page + '.html') : ('/hot/index-' + asText(tid) + '-' + tag + '.html');
+      var list = parseCards(fetchStrict(baseHost + path, { headers: hdrs }).content);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 24, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
       var path = '/search?q=' + encodeURIComponent(kw) + (page > 1 ? ('&p=' + page) : '');
-      var html = httpReq(ikHost + path, { headers: ikHeaders }).content;
-      var rows = pdfa(html, '.media');
+      var rows = pdfa(fetchStrict(baseHost + path, { headers: hdrs }).content, '.media');
       var list = [];
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
         var href = pdfh(r, 'a&&href');
-        var name = stripHtml(pdfh(r, '.title-text&&Text') || pdfh(r, 'h5&&Text'));
+        var name = stripMarkup(pdfh(r, '.title-text&&Text') || pdfh(r, 'h5&&Text'));
         if (!href || !name) continue;
         list.push({
           vod_id: href,
           vod_name: name,
-          vod_pic: safePic(pdfh(r, 'img&&data-src') || pdfh(r, 'img&&src'), ikHost + '/'),
-          vod_remarks: stripHtml(pdfh(r, '.label&&Text'))
+          vod_pic: sanitizePoster(pdfh(r, 'img&&data-src') || pdfh(r, 'img&&src'), baseHost + '/'),
+          vod_remarks: stripMarkup(pdfh(r, '.label&&Text'))
         });
       }
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var html = httpReq(address(str(vid), ikHost + '/').url, { headers: ikHeaders }).content;
+      var html = fetchStrict(resolveEndpoint(asText(vid), baseHost + '/').url, { headers: hdrs }).content;
       var cid = pdfh(html, '#current_id&&value');
       var etk = pdfh(html, '#e_token&&value');
       var mtype = pdfh(html, '#mtype&&value') || '2';
-      var tail = cid.slice(-4), tok = '';
+      var tail = cid.slice(-4), token = '';
       for (var i = 0; i < tail.length; i++) {
-        var d = parseInt(tail.charAt(i), 10) || 0;
-        var s = d * 3 + 1;
-        tok += etk.slice(s, s + 8);
-        etk = etk.slice(s + 8);
+        var offset = (parseInt(tail.charAt(i), 10) || 0) * 3 + 1;
+        token += etk.slice(offset, offset + 8);
+        etk = etk.slice(offset + 8);
       }
-      var apiRes = httpReq(ikHost + '/api/getResN?videoId=' + encodeURIComponent(cid) + '&mtype=' + encodeURIComponent(mtype) + '&token=' + encodeURIComponent(tok), { headers: ikHeaders });
-      var doc = parseJsonSafe(apiRes.content);
-      var list = isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
+      var res = fetchStrict(baseHost + '/api/getResN?videoId=' + encodeURIComponent(cid) + '&mtype=' + encodeURIComponent(mtype) + '&token=' + encodeURIComponent(token), { headers: hdrs });
+      var doc = parseJsonLenient(res.content);
+      var rows = isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
       var froms = [], urls = [];
-      for (var j = 0; j < list.length; j++) {
-        var rd = parseJsonSafe(list[j] && list[j].resData);
-        var arr = Array.isArray(rd) ? rd : [];
+      for (var j = 0; j < rows.length; j++) {
+        var parsed = parseJsonLenient(rows[j] && rows[j].resData);
+        var arr = Array.isArray(parsed) ? parsed : [];
         for (var k = 0; k < arr.length; k++) {
           var item = arr[k];
-          if (isObj(item) && str(item.flag) && str(item.url)) {
-            froms.push(str(item.flag).replace(/\$\$\$/g, ' '));
-            urls.push(str(item.url).replace(/##/g, '#'));
+          if (isMap(item) && asText(item.flag) && asText(item.url)) {
+            froms.push(cleanFromName(item.flag));
+            urls.push(asText(item.url).replace(/##/g, '#'));
           }
         }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: stripHtml(pdfh(html, 'h2.title&&Text') || pdfh(html, 'title&&Text')),
-          vod_pic: safePic(pdfh(html, '.item-root img&&data-src') || pdfh(html, '.item-root img&&src'), ikHost + '/'),
-          vod_year: stripHtml(pdfh(html, '.year&&Text')),
-          vod_area: stripHtml(pdfh(html, '.country&&Text')),
-          vod_actor: stripHtml(pdfh(html, '.celebrity&&Text')),
-          vod_content: stripHtml(pdfh(html, '.summary&&Text')),
+          vod_id: asText(vid),
+          vod_name: stripMarkup(pdfh(html, 'h2.title&&Text') || pdfh(html, 'title&&Text')),
+          vod_pic: sanitizePoster(pdfh(html, '.item-root img&&data-src') || pdfh(html, '.item-root img&&src'), baseHost + '/'),
+          vod_year: stripMarkup(pdfh(html, '.year&&Text')),
+          vod_area: stripMarkup(pdfh(html, '.country&&Text')),
+          vod_actor: stripMarkup(pdfh(html, '.celebrity&&Text')),
+          vod_content: stripMarkup(pdfh(html, '.summary&&Text')),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id), ikHost + '/').url, header: ikHeaders };
+      return { parse: 0, url: resolveEndpoint(asText(id), baseHost + '/').url, header: hdrs };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 11. wexyiys-v1 (WexAiYiYs)
-  // =========================================================================
-  if (cfg.adapter === 'wexyiys-v1') {
-    function rsaPublicDecryptSpki(pem, cipherB64) {
-      function b64Bytes(s) {
-        var clean = str(s).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  // ---- Adapter 11: wexyiys-v1 ----
+  ADAPTERS['wexyiys-v1'] = function () {
+    function decryptSpkiPublic(pemText, cipherB64) {
+      function b64ToBytes(raw) {
+        var clean = asText(raw).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
         var wa = CryptoJS.enc.Base64.parse(clean);
-        var out = new Uint8Array(wa.sigBytes);
-        for (var i = 0; i < wa.sigBytes; i++) out[i] = (wa.words[i >>> 2] >>> (24 - (i % 4) * 8)) & 255;
-        return out;
+        var buf = new Uint8Array(wa.sigBytes);
+        for (var i = 0; i < wa.sigBytes; i++) {
+          buf[i] = (wa.words[i >>> 2] >>> (24 - (i % 4) * 8)) & 255;
+        }
+        return buf;
       }
-      function readDer(buf, pos) {
-        var tag = buf[pos++];
-        var len = buf[pos++];
+      function parseAsn1(buf, offset) {
+        var tag = buf[offset++];
+        var len = buf[offset++];
         if (len & 0x80) {
-          var nBytes = len & 0x7f; len = 0;
-          for (var i = 0; i < nBytes; i++) len = (len << 8) | buf[pos++];
+          var count = len & 0x7f;
+          len = 0;
+          for (var i = 0; i < count; i++) len = (len << 8) | buf[offset++];
         }
-        return { tag: tag, start: pos, len: len, end: pos + len };
+        return { tag: tag, start: offset, len: len, end: offset + len };
       }
-      function toBig(bytes) {
-        var v = 0n;
-        for (var i = 0; i < bytes.length; i++) v = (v << 8n) | BigInt(bytes[i]);
-        return v;
+      function bytesToBigInt(bytes) {
+        var acc = 0n;
+        for (var i = 0; i < bytes.length; i++) acc = (acc << 8n) | BigInt(bytes[i]);
+        return acc;
       }
-      function modPow(base, exp, mod) {
-        var r = 1n, b = base % mod, e = exp;
+      function powMod(base, exp, mod) {
+        var acc = 1n, cur = base % mod, e = exp;
         while (e > 0n) {
-          if (e & 1n) r = (r * b) % mod;
+          if (e & 1n) acc = (acc * cur) % mod;
           e >>= 1n;
-          b = (b * b) % mod;
+          cur = (cur * cur) % mod;
         }
-        return r;
+        return acc;
       }
-      var der = b64Bytes(pem);
-      var outer = readDer(der, 0);
-      var alg = readDer(der, outer.start);
-      var bitStr = readDer(der, alg.end);
-      var rsaSeq = readDer(der, bitStr.start + 1);
-      var modNode = readDer(der, rsaSeq.start);
-      var expNode = readDer(der, modNode.end);
-      var n = toBig(der.subarray(modNode.start, modNode.end));
-      var e = toBig(der.subarray(expNode.start, expNode.end));
-      var cBytes = b64Bytes(cipherB64);
-      var m = modPow(toBig(cBytes), e, n);
-      var kLen = modNode.len - (der[modNode.start] === 0 ? 1 : 0);
-      var em = new Uint8Array(kLen);
-      for (var idx = kLen - 1; idx >= 0; idx--) { em[idx] = Number(m & 255n); m >>= 8n; }
-      if (em[0] !== 0 || (em[1] !== 1 && em[1] !== 2)) fail('drpy_crypto_invalid');
-      var sepIdx = -1;
-      for (var s = 2; s < em.length; s++) { if (em[s] === 0) { sepIdx = s; break; } }
-      if (sepIdx < 0) fail('drpy_crypto_invalid');
-      var payload = em.subarray(sepIdx + 1);
-      var waOut = CryptoJS.lib.WordArray.create([], 0);
+      var der = b64ToBytes(pemText);
+      var seq = parseAsn1(der, 0);
+      var alg = parseAsn1(der, seq.start);
+      var bits = parseAsn1(der, alg.end);
+      var keySeq = parseAsn1(der, bits.start + 1);
+      var modNode = parseAsn1(der, keySeq.start);
+      var expNode = parseAsn1(der, modNode.end);
+      var modN = bytesToBigInt(der.subarray(modNode.start, modNode.end));
+      var expE = bytesToBigInt(der.subarray(expNode.start, expNode.end));
+      var plainBig = powMod(bytesToBigInt(b64ToBytes(cipherB64)), expE, modN);
+      var keyBytes = modNode.len - (der[modNode.start] === 0 ? 1 : 0);
+      var block = new Uint8Array(keyBytes);
+      for (var idx = keyBytes - 1; idx >= 0; idx--) {
+        block[idx] = Number(plainBig & 255n);
+        plainBig >>= 8n;
+      }
+      if (block[0] !== 0 || (block[1] !== 1 && block[1] !== 2)) abort('drpy_crypto_invalid');
+      var zeroIdx = -1;
+      for (var s = 2; s < block.length; s++) {
+        if (block[s] === 0) { zeroIdx = s; break; }
+      }
+      if (zeroIdx < 0) abort('drpy_crypto_invalid');
+      var payload = block.subarray(zeroIdx + 1);
       var words = [];
-      for (var p = 0; p < payload.length; p++) words[p >>> 2] = (words[p >>> 2] || 0) | (payload[p] << (24 - (p % 4) * 8));
-      waOut.words = words; waOut.sigBytes = payload.length;
-      return CryptoJS.enc.Utf8.stringify(waOut);
+      for (var p = 0; p < payload.length; p++) {
+        words[p >>> 2] = (words[p >>> 2] || 0) | (payload[p] << (24 - (p % 4) * 8));
+      }
+      var wa = CryptoJS.lib.WordArray.create(words, payload.length);
+      return CryptoJS.enc.Utf8.stringify(wa);
     }
-    var yiSession = null;
-    function yiEnsureToken() {
-      if (yiSession) return yiSession;
-      var appId = randomChars(16, '0123456789abcdefghijklmnopqrstuvwxyz');
-      var boundary = '----YiYsForm' + randomHex(12);
+    var session = null;
+    function ensureSession() {
+      if (session) return session;
+      var appId = randFromCharset(16, '0123456789abcdefghijklmnopqrstuvwxyz');
+      var boundary = '----KinoYiForm' + randHex(12);
       var ts = String(Math.floor(Date.now() / 1000));
       var body = [
         '--' + boundary, 'Content-Disposition: form-data; name="appID"', '', appId,
         '--' + boundary, 'Content-Disposition: form-data; name="timestamp"', '', ts,
         '--' + boundary + '--', ''
       ].join('\r\n');
-      var r = httpReq(str(cfg.genKeyUrl), {
+      var r = fetchStrict(asText(cfg.genKeyUrl), {
         method: 'POST',
         headers: {
-          'User-Agent': str(cfg.apiUa), 'APP-ID': appId, 'X-Auth-Flow': '1',
+          'User-Agent': asText(cfg.apiUa),
+          'APP-ID': appId,
+          'X-Auth-Flow': '1',
           'Content-Type': 'multipart/form-data; boundary=' + boundary
         },
         body: body
       });
-      var doc = parseJsonSafe(r.content);
-      var enc = isObj(doc) ? str(doc.data) : '';
-      if (!enc) fail('drpy_authentication_required');
-      var plain = rsaPublicDecryptSpki(str(cfg.rsaPublicKeyPem), enc).trim();
-      yiSession = { appId: appId, suffix: '&token=' + plain };
-      return yiSession;
+      var doc = parseJsonLenient(r.content);
+      var enc = isMap(doc) ? asText(doc.data) : '';
+      if (!enc) abort('drpy_authentication_required');
+      var token = decryptSpkiPublic(asText(cfg.rsaPublicKeyPem), enc).trim();
+      session = { appId: appId, tokenSuffix: '&token=' + token };
+      return session;
     }
-    function yiGet(baseUrl, pairs) {
-      var sess = yiEnsureToken();
-      var rawQs = pairs.map(function (kv) { return kv[0] + '=' + kv[1]; }).join('&');
-      var encQs = pairs.map(function (kv) { return encodeURIComponent(kv[0]) + '=' + encodeURIComponent(kv[1]); }).join('&');
-      var hash = sha256Hex(rawQs + sess.suffix);
-      var fullUrl = baseUrl.indexOf('?timestamp=') >= 0
+    function signedGet(baseUrl, entries) {
+      var sess = ensureSession();
+      var rawQs = entries.map(function (kv) { return kv[0] + '=' + kv[1]; }).join('&');
+      var encQs = entries.map(function (kv) { return encodeURIComponent(kv[0]) + '=' + encodeURIComponent(kv[1]); }).join('&');
+      var digest = sha256Digest(rawQs + sess.tokenSuffix);
+      var full = baseUrl.indexOf('?timestamp=') >= 0
         ? (baseUrl.split('?')[0] + '?' + encQs)
         : (baseUrl + (baseUrl.indexOf('?') >= 0 ? '&' : '?') + encQs);
-      var r = httpReq(fullUrl, {
-        headers: { 'User-Agent': str(cfg.apiUa), 'APP-ID': sess.appId, 'X-Auth-Flow': '1', 'X-HASH-Data': hash }
+      var r = fetchStrict(full, {
+        headers: { 'User-Agent': asText(cfg.apiUa), 'APP-ID': sess.appId, 'X-Auth-Flow': '1', 'X-HASH-Data': digest }
       });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
       return doc.data !== undefined ? doc.data : doc;
     }
-    function yiCard(it) {
-      if (!isObj(it)) return null;
-      var id = str(it.vodId || it.vod_id || it.id).trim();
-      var name = str(it.vodName || it.vod_name || it.name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var id = asText(it.vodId || it.vod_id || it.id).trim();
+      var name = asText(it.vodName || it.vod_name || it.name).trim();
       if (!id || !name) return null;
       return {
         vod_id: id,
         vod_name: name,
-        vod_pic: safePic(it.vodPic || it.vod_pic || it.pic, cfg.origin + '/'),
-        vod_remarks: str(it.vodRemarks || it.vod_remarks || it.remarks).trim()
+        vod_pic: sanitizePoster(it.vodPic || it.vod_pic || it.pic, cfg.origin + '/'),
+        vod_remarks: asText(it.vodRemarks || it.vod_remarks || it.remarks).trim()
       };
     }
+
     __drpy.home = function () {
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.typeListUrl), [['timestamp', ts]]);
-      var arr = Array.isArray(d) ? d : (isObj(d) && Array.isArray(d.list) ? d.list : []);
+      var d = signedGet(asText(cfg.typeListUrl), [['timestamp', ts]]);
+      var arr = Array.isArray(d) ? d : (isMap(d) && Array.isArray(d.list) ? d.list : []);
       var classes = [];
       for (var i = 0; i < arr.length; i++) {
-        var tid = str(arr[i] && (arr[i].typeId || arr[i].type_id)).trim();
-        var tname = str(arr[i] && (arr[i].typeName || arr[i].type_name)).trim();
+        var tid = asText(arr[i] && (arr[i].typeId || arr[i].type_id)).trim();
+        var tname = asText(arr[i] && (arr[i].typeName || arr[i].type_name)).trim();
         if (tid && tname) classes.push({ type_id: tid, type_name: tname });
       }
       return { class: classes, filters: {} };
     };
     __drpy.homeVod = function () {
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.vodListUrl), [
+      var d = signedGet(asText(cfg.vodListUrl), [
         ['area', ''], ['by', 'time'], ['class', ''], ['lang', ''],
         ['limit', '30'], ['page', '1'], ['tid', '1'], ['timestamp', ts], ['year', '']
       ]);
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      return { list: arr.map(yiCard).filter(Boolean) };
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      return { list: arr.map(mapCard).filter(Boolean) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
+      var ext = isMap(extend) ? extend : {};
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.vodListUrl), [
-        ['area', str(ext.area)], ['by', str(ext.by || 'time')], ['class', str(ext.class)], ['lang', str(ext.lang)],
-        ['limit', '45'], ['page', String(page)], ['tid', str(tid)], ['timestamp', ts], ['year', str(ext.year)]
+      var d = signedGet(asText(cfg.vodListUrl), [
+        ['area', asText(ext.area)], ['by', asText(ext.by || 'time')], ['class', asText(ext.class)], ['lang', asText(ext.lang)],
+        ['limit', '45'], ['page', String(page)], ['tid', asText(tid)], ['timestamp', ts], ['year', asText(ext.year)]
       ]);
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(yiCard).filter(Boolean);
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 45, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.searchUrlApi), [['key', kw], ['limit', '20'], ['page', String(page)], ['timestamp', ts]]);
-      var arr = isObj(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
-      var list = arr.map(yiCard).filter(Boolean);
+      var d = signedGet(asText(cfg.searchUrlApi), [['key', kw], ['limit', '20'], ['page', String(page)], ['timestamp', ts]]);
+      var arr = isMap(d) && Array.isArray(d.list) ? d.list : (Array.isArray(d) ? d : []);
+      var list = arr.map(mapCard).filter(Boolean);
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.vodInfoUrl), [['tid', ''], ['timestamp', ts], ['vodId', str(vid)]]);
-      var plist = Array.isArray(d.vodPlayList || d.playList) ? (d.vodPlayList || d.playList) : [];
+      var d = signedGet(asText(cfg.vodInfoUrl), [['tid', ''], ['timestamp', ts], ['vodId', asText(vid)]]);
+      var groups = Array.isArray(d.vodPlayList || d.playList) ? (d.vodPlayList || d.playList) : [];
       var froms = [], urls = [];
-      for (var i = 0; i < plist.length; i++) {
-        var pl = plist[i];
-        var sc = str(pl && (pl.sourceCode || pl.playerCode || pl.from));
-        var uArr = Array.isArray(pl && (pl.urls || pl.episodeList)) ? (pl.urls || pl.episodeList) : [];
+      for (var i = 0; i < groups.length; i++) {
+        var pl = groups[i];
+        var sc = asText(pl && (pl.sourceCode || pl.playerCode || pl.from));
+        var rows = Array.isArray(pl && (pl.urls || pl.episodeList)) ? (pl.urls || pl.episodeList) : [];
         var eps = [];
-        for (var j = 0; j < uArr.length; j++) {
-          var u = str(uArr[j] && (uArr[j].urlEncode || uArr[j].url)).trim();
+        for (var j = 0; j < rows.length; j++) {
+          var u = asText(rows[j] && (rows[j].urlEncode || rows[j].url)).trim();
           if (!u) continue;
-          eps.push(str(uArr[j].name || ('第' + (j + 1) + '集')).replace(/[$#]/g, ' ') + '$' + encodeEp({ s: sc, u: u }));
+          eps.push(cleanEpTitle(rows[j].name || ('第' + (j + 1) + '集')) + '$' + packEp({ s: sc, u: u }));
         }
         if (eps.length) {
-          froms.push(str(pl.sourceName || pl.name || sc || ('线路' + (i + 1))).replace(/\$\$\$/g, ' '));
+          froms.push(cleanFromName(pl.sourceName || pl.name || sc || ('线路' + (i + 1))));
           urls.push(eps.join('#'));
         }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.vodName || d.vod_name),
-          vod_pic: safePic(d.vodPic || d.vod_pic, cfg.origin + '/'),
-          vod_remarks: str(d.vodRemarks || d.vod_remarks),
-          vod_year: str(d.vodYear || d.vod_year),
-          vod_area: str(d.vodArea || d.vod_area),
-          vod_actor: str(d.vodActor || d.vod_actor),
-          vod_director: str(d.vodDirector || d.vod_director),
-          vod_content: stripHtml(d.vodContent || d.vod_content),
+          vod_id: asText(vid),
+          vod_name: asText(d.vodName || d.vod_name),
+          vod_pic: sanitizePoster(d.vodPic || d.vod_pic, cfg.origin + '/'),
+          vod_remarks: asText(d.vodRemarks || d.vod_remarks),
+          vod_year: asText(d.vodYear || d.vod_year),
+          vod_area: asText(d.vodArea || d.vod_area),
+          vod_actor: asText(d.vodActor || d.vod_actor),
+          vod_director: asText(d.vodDirector || d.vod_director),
+          vod_content: stripMarkup(d.vodContent || d.vod_content),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var ep = decodeEp(id) || { s: str(flag), u: str(id) };
-      if (isDirectMedia(ep.u)) return { parse: 0, url: address(ep.u).url, header: { 'User-Agent': str(cfg.playUa) } };
+      var ep = unpackEp(id) || { s: asText(flag), u: asText(id) };
+      if (isStreamUrl(ep.u)) return { parse: 0, url: resolveEndpoint(ep.u).url, header: { 'User-Agent': asText(cfg.playUa) } };
       var ts = String(Math.floor(Date.now() / 1000));
-      var d = yiGet(str(cfg.playUrlApi), [['sourceCode', str(ep.s)], ['timestamp', ts], ['urlEncode', str(ep.u)]]);
-      var mu = isObj(d) ? str(d.url || d.playUrl) : str(d);
-      if (!mu) fail('drpy_media_unresolved');
-      return { parse: 0, url: address(mu).url, header: { 'User-Agent': str(cfg.playUa) } };
+      var d = signedGet(asText(cfg.playUrlApi), [['sourceCode', asText(ep.s)], ['timestamp', ts], ['urlEncode', asText(ep.u)]]);
+      var mu = isMap(d) ? asText(d.url || d.playUrl) : asText(d);
+      if (!mu) abort('drpy_media_unresolved');
+      return { parse: 0, url: resolveEndpoint(mu).url, header: { 'User-Agent': asText(cfg.playUa) } };
     };
-    return;
-  }
+  };
 
-  // =========================================================================
-  // 12. wexhanxiaoquan-v1 (WexAiHanXiaoQuan)
-  // =========================================================================
-  if (cfg.adapter === 'wexhanxiaoquan-v1') {
-    var hxqHost = pickSiteHosts('', [cfg.defaultHost])[0];
-    var hxqDev = local.get('wexhanxiaoquan-v1', 'device');
-    if (!isObj(hxqDev) || !str(hxqDev.uid)) {
-      hxqDev = {
-        uid: randomChars(20, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'),
-        said: randomHex(16),
-        oa: randomHex(16),
+  // ---- Adapter 12: wexhanxiaoquan-v1 ----
+  ADAPTERS['wexhanxiaoquan-v1'] = function () {
+    var baseHost = collectCandidateHosts('', [cfg.defaultHost])[0];
+    var dev = local.get('wexhanxiaoquan-v1', 'device');
+    if (!isMap(dev) || !asText(dev.uid)) {
+      dev = {
+        uid: randFromCharset(20, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'),
+        said: randHex(16),
+        oa: randHex(16),
         it: Date.now() - 1209600000,
-        uuid: randomChars(32, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+        uuid: randFromCharset(32, '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
       };
-      local.set('wexhanxiaoquan-v1', 'device', hxqDev);
+      local.set('wexhanxiaoquan-v1', 'device', dev);
     }
-    var hxqTokens = {};
-    function hxqHeaders() {
+    var rewardCache = {};
+    function buildHeaders() {
       var now = Date.now();
-      var md5Uid = md5Hex(hxqDev.uid);
-      var signBody = JSON.stringify({
-        emu: 0, ou: 0, it: hxqDev.it, iit: hxqDev.it, bs: 0, uid: hxqDev.uid,
+      var uidMd5 = md5Digest(dev.uid);
+      var meta = JSON.stringify({
+        emu: 0, ou: 0, it: dev.it, iit: dev.it, bs: 0, uid: dev.uid,
         pc: 0, tm: 81, d8m: '0,0,0,0,0,0,0,4', md: 'V2238A', maker: 'vivo', osv: '12',
         br: 95, rpc: 0, scc: 2, plc: 6, toc: 19, tsc: 10, ts: now, pa: 1, crec: 0,
-        nw: 2, px: '0', isp: '', ai: hxqDev.said, oa: hxqDev.oa, dpc: 0, dsc: 0,
-        qpc: 0, apad: 0, pk: str(cfg.appPkg)
+        nw: 2, px: '0', isp: '', ai: dev.said, oa: dev.oa, dpc: 0, dsc: 0,
+        qpc: 0, apad: 0, pk: asText(cfg.appPkg)
       });
       return {
-        app: 'hj', ch: 'vivo', said: hxqDev.said,
-        uk: aesCbcEncryptB64(hxqDev.uid, str(cfg.signSaltA), str(cfg.signSaltB)),
-        vn: str(cfg.appVer),
-        sign: aesCbcEncryptB64(signBody, md5Uid.slice(0, 16), md5Uid.slice(16, 32)),
-        'User-Agent': str(cfg.apiUa),
-        vc: str(cfg.appVc)
+        app: 'hj',
+        ch: 'vivo',
+        said: dev.said,
+        uk: aesCbcEnc(dev.uid, asText(cfg.signSaltA), asText(cfg.signSaltB)),
+        vn: asText(cfg.appVer),
+        sign: aesCbcEnc(meta, uidMd5.slice(0, 16), uidMd5.slice(16, 32)),
+        'User-Agent': asText(cfg.apiUa),
+        vc: asText(cfg.appVc)
       };
     }
-    function hxqAesDecryptClean(cipherB64, keyStr, ivStr) {
-      var paddings = [CryptoJS.pad.Pkcs7, CryptoJS.pad.ZeroPadding, CryptoJS.pad.NoPadding];
-      for (var i = 0; i < paddings.length; i++) {
+    function decryptFlexible(cipherB64, keyStr, ivStr) {
+      var modes = [CryptoJS.pad.Pkcs7, CryptoJS.pad.ZeroPadding, CryptoJS.pad.NoPadding];
+      for (var i = 0; i < modes.length; i++) {
         try {
-          var dec = CryptoJS.AES.decrypt(str(cipherB64), CryptoJS.enc.Utf8.parse(str(keyStr)), {
-            iv: CryptoJS.enc.Utf8.parse(str(ivStr)),
+          var txt = CryptoJS.AES.decrypt(asText(cipherB64), CryptoJS.enc.Utf8.parse(asText(keyStr)), {
+            iv: CryptoJS.enc.Utf8.parse(asText(ivStr)),
             mode: CryptoJS.mode.CBC,
-            padding: paddings[i]
+            padding: modes[i]
           }).toString(CryptoJS.enc.Utf8);
-          var cleaned = str(dec).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]+$/g, '').trim();
-          if (cleaned) return cleaned;
+          var trimmed = asText(txt).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]+$/g, '').trim();
+          if (trimmed) return trimmed;
         } catch (_) {}
       }
       return '';
     }
-    function hxqDecryptEnvelope(doc) {
-      if (!isObj(doc)) return null;
+    function unwrapData(doc) {
+      if (!isMap(doc)) return null;
       if (typeof doc.data === 'string' && doc.data.length > 20) {
-        var h = md5Hex(md5Hex(hxqDev.uid + str(doc.ts)) + str(cfg.aesIvDefault));
-        var plain = hxqAesDecryptClean(doc.data, h.slice(0, 16), h.slice(16, 32));
-        var parsed = parseJsonSafe(plain);
+        var h = md5Digest(md5Digest(dev.uid + asText(doc.ts)) + asText(cfg.aesIvDefault));
+        var plain = decryptFlexible(doc.data, h.slice(0, 16), h.slice(16, 32));
+        var parsed = parseJsonLenient(plain);
         if (parsed) return parsed;
-        var braceStart = plain.indexOf('{'), braceEnd = plain.lastIndexOf('}');
-        if (braceStart >= 0 && braceEnd > braceStart) {
-          parsed = parseJsonSafe(plain.slice(braceStart, braceEnd + 1));
+        var s = plain.indexOf('{'), e = plain.lastIndexOf('}');
+        if (s >= 0 && e > s) {
+          parsed = parseJsonLenient(plain.slice(s, e + 1));
           if (parsed) return parsed;
         }
         return null;
       }
-      return isObj(doc.data) ? doc.data : doc;
+      return isMap(doc.data) ? doc.data : doc;
     }
-    function hxqGet(path, params) {
-      var p = isObj(params) ? params : {};
-      var qs = Object.keys(p).filter(function (k) { return str(p[k]) !== ''; }).map(function (k) {
-        return encodeURIComponent(k) + '=' + encodeURIComponent(str(p[k]));
+    function apiGet(path, params) {
+      var p = isMap(params) ? params : {};
+      var qs = Object.keys(p).filter(function (k) { return asText(p[k]) !== ''; }).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(asText(p[k]));
       }).join('&');
-      var url = hxqHost + path + (qs ? ((path.indexOf('?') >= 0 ? '&' : '?') + qs) : '');
-      var r = httpReq(url, { headers: hxqHeaders() });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc) || Number(doc.rescode) !== 0) fail('drpy_source_response');
-      return hxqDecryptEnvelope(doc) || {};
+      var url = baseHost + path + (qs ? ((path.indexOf('?') >= 0 ? '&' : '?') + qs) : '');
+      var r = fetchStrict(url, { headers: buildHeaders() });
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc) || Number(doc.rescode) !== 0) abort('drpy_source_response');
+      return unwrapData(doc) || {};
     }
-    function hxqRewriteCdn(rawUrl) {
-      var u = str(rawUrl).trim();
+    function rewriteCdn(rawUrl) {
+      var u = asText(rawUrl).trim();
       if (!u || !/^http:\/\//i.test(u)) return u;
       if (u.indexOf('voldn') < 0 && u.indexOf('hwcpicc') < 0) return u;
       var slash = u.indexOf('/', u.indexOf('://') + 3);
-      return slash > 0 ? (str(cfg.picCdnHost).replace(/\/+$/, '') + u.slice(slash)) : u;
+      return slash > 0 ? (asText(cfg.picCdnHost).replace(/\/+$/, '') + u.slice(slash)) : u;
     }
-    function hxqPic(it) {
-      if (!isObj(it)) return '';
-      if (isObj(it.image)) return safePic(it.image.url || it.image.thumb, hxqHost + '/');
-      if (typeof it.image === 'string' && it.image) return safePic(it.image, hxqHost + '/');
-      return safePic(it.poster || it.thumb, hxqHost + '/');
+    function resolvePic(it) {
+      if (!isMap(it)) return '';
+      if (isMap(it.image)) return sanitizePoster(it.image.url || it.image.thumb, baseHost + '/');
+      if (typeof it.image === 'string' && it.image) return sanitizePoster(it.image, baseHost + '/');
+      return sanitizePoster(it.poster || it.thumb, baseHost + '/');
     }
-    function hxqCard(it) {
-      if (!isObj(it)) return null;
-      var sid = str(it.sid).trim();
-      var name = str(it.name).trim();
+    function mapCard(it) {
+      if (!isMap(it)) return null;
+      var sid = asText(it.sid).trim();
+      var name = asText(it.name).trim();
       if (!sid || !name) return null;
       return {
         vod_id: sid,
         vod_name: name,
-        vod_pic: hxqPic(it),
-        vod_remarks: str(it.conerMemo || it.detailMemo || it.shorthand).trim()
+        vod_pic: resolvePic(it),
+        vod_remarks: asText(it.conerMemo || it.detailMemo || it.shorthand).trim()
       };
     }
-    function hxqCollectCards(node, out, seen) {
+    function walkCards(node, out, seen) {
       if (!node) return;
       if (Array.isArray(node)) {
-        for (var i = 0; i < node.length; i++) hxqCollectCards(node[i], out, seen);
+        for (var i = 0; i < node.length; i++) walkCards(node[i], out, seen);
         return;
       }
-      if (!isObj(node)) return;
-      var card = hxqCard(node);
-      if (card) {
-        if (!seen[card.vod_id]) { seen[card.vod_id] = 1; out.push(card); }
+      if (!isMap(node)) return;
+      var c = mapCard(node);
+      if (c) {
+        if (!seen[c.vod_id]) { seen[c.vod_id] = 1; out.push(c); }
         return;
       }
       var keys = Object.keys(node);
       for (var k = 0; k < keys.length; k++) {
         if (keys[k] === 'groups' || keys[k] === 'filters' || keys[k] === 'cates') continue;
-        hxqCollectCards(node[keys[k]], out, seen);
+        walkCards(node[keys[k]], out, seen);
       }
     }
+
     __drpy.home = function () {
-      var d = hxqGet('/api/series2/arrange/cate', { stype: '1', page: '1' });
+      var d = apiGet('/api/series2/arrange/cate', { stype: '1', page: '1' });
       var groups = Array.isArray(d.groups) ? d.groups : [];
       var classes = [];
       for (var i = 0; i < groups.length; i++) {
-        var st = str(groups[i] && groups[i].stype).trim();
-        var nm = str(groups[i] && groups[i].name).trim();
+        var st = asText(groups[i] && groups[i].stype).trim();
+        var nm = asText(groups[i] && groups[i].name).trim();
         if (st && nm) classes.push({ type_id: st, type_name: nm });
       }
       if (!classes.length) {
@@ -2234,166 +2336,159 @@ function installWexVod() {
     };
     __drpy.homeVod = function () {
       var list = [], seen = {};
-      try {
-        var rec = hxqGet('/api/index/recommend_v5', { page: '1' });
-        hxqCollectCards(rec, list, seen);
-      } catch (_) {}
-      if (!list.length) {
-        var d = hxqGet('/api/series2/arrange/cate', { stype: '1', page: '1' });
-        hxqCollectCards(d, list, seen);
-      }
+      try { walkCards(apiGet('/api/index/recommend_v5', { page: '1' }), list, seen); } catch (_) {}
+      if (!list.length) walkCards(apiGet('/api/series2/arrange/cate', { stype: '1', page: '1' }), list, seen);
       return { list: list };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var ext = isObj(extend) ? extend : {};
-      var params = { stype: str(tid), page: String(page) };
-      if (str(ext.cid) && str(ext.cid) !== '-1') params.cid = str(ext.cid);
-      if (str(ext.sort)) params.sort = str(ext.sort);
-      if (str(ext.year)) params.year = str(ext.year);
-      var d = hxqGet('/api/series2/arrange/cate', params);
+      var ext = isMap(extend) ? extend : {};
+      var params = { stype: asText(tid), page: String(page) };
+      if (asText(ext.cid) && asText(ext.cid) !== '-1') params.cid = asText(ext.cid);
+      if (asText(ext.sort)) params.sort = asText(ext.sort);
+      if (asText(ext.year)) params.year = asText(ext.year);
+      var d = apiGet('/api/series2/arrange/cate', params);
       var list = [];
-      hxqCollectCards(d, list, {});
-      var more = Number(d.more) > 0 || list.length >= 20;
-      return { page: page, pagecount: more ? page + 1 : page, limit: 30, total: 999, list: list };
+      walkCards(d, list, {});
+      var hasMore = Number(d.more) > 0 || list.length >= 20;
+      return { page: page, pagecount: hasMore ? page + 1 : page, limit: 30, total: 999, list: list };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var d = hxqGet('/api/search/s4', { k: kw, srefer: 'search', type: '0', page: String(page) });
+      var d = apiGet('/api/search/s4', { k: kw, srefer: 'search', type: '0', page: String(page) });
       var list = [];
-      hxqCollectCards(d, list, {});
+      walkCards(d, list, {});
       return { page: page, pagecount: list.length >= 20 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var d = hxqGet('/api/series2/detail/normal', { sid: str(vid) });
-      var s = isObj(d.series) ? d.series : d;
+      var d = apiGet('/api/series2/detail/normal', { sid: asText(vid) });
+      var s = isMap(d.series) ? d.series : d;
       var items = Array.isArray(d.playItems) ? d.playItems : [];
-      var qualities = [['蓝光1080P', '11', '1'], ['高清720P', '10', '1'], ['标清480P', '2', '0']];
+      var tiers = [['蓝光1080P', '11', '1'], ['高清720P', '10', '1'], ['标清480P', '2', '0']];
       var froms = [], urls = [];
-      for (var q = 0; q < qualities.length; q++) {
-        var qInfo = qualities[q];
+      for (var t = 0; t < tiers.length; t++) {
+        var tier = tiers[t];
         var eps = [];
         for (var i = 0; i < items.length; i++) {
-          var pi = items[i];
-          var pid = str(pi && pi.pid).trim();
+          var item = items[i];
+          var pid = asText(item && item.pid).trim();
           if (!pid) continue;
-          var epTitle = str(pi.title || ('第' + (pi.serialNo || (i + 1)) + '集')).replace(/[$#]/g, ' ');
-          eps.push(epTitle + '$' + [str(vid), pid, '', qInfo[1], qInfo[2]].join('|||'));
+          eps.push(cleanEpTitle(item.title || ('第' + (item.serialNo || (i + 1)) + '集')) + '$' + [asText(vid), pid, '', tier[1], tier[2]].join('|||'));
         }
-        if (eps.length) { froms.push(qInfo[0]); urls.push(eps.join('#')); }
+        if (eps.length) { froms.push(tier[0]); urls.push(eps.join('#')); }
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(s.name),
-          vod_pic: hxqPic(s),
-          vod_year: str(s.year),
+          vod_id: asText(vid),
+          vod_name: asText(s.name),
+          vod_pic: resolvePic(s),
+          vod_year: asText(s.year),
           vod_area: '韩国',
-          vod_actor: str(s.crew),
-          vod_content: stripHtml(s.intro || s.shorthand),
+          vod_actor: asText(s.crew),
+          vod_content: stripMarkup(s.intro || s.shorthand),
           vod_play_from: froms.join('$$$'),
           vod_play_url: urls.join('$$$')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var sp = str(id).split('|||');
-      var pid = str(sp[1]).trim();
-      var scid = str(sp[2]).trim();
-      var sq = str(sp[3] || '10').trim();
-      var re = str(sp[4] || '0').trim();
-      if (!pid) fail('drpy_media_unresolved');
+      var sp = asText(id).split('|||');
+      var pid = asText(sp[1]).trim();
+      var scid = asText(sp[2]).trim();
+      var sq = asText(sp[3] || '10').trim();
+      var re = asText(sp[4] || '0').trim();
+      if (!pid) abort('drpy_media_unresolved');
       if (!scid) {
-        var epDetail = hxqGet('/api/series2/episode/detail', { pid: pid });
-        var sources = isObj(epDetail.playItem) && Array.isArray(epDetail.playItem.sources) ? epDetail.playItem.sources : [];
-        scid = sources.length && isObj(sources[0]) ? str(sources[0].scid).trim() : '';
+        var epDetail = apiGet('/api/series2/episode/detail', { pid: pid });
+        var srcs = isMap(epDetail.playItem) && Array.isArray(epDetail.playItem.sources) ? epDetail.playItem.sources : [];
+        scid = srcs.length && isMap(srcs[0]) ? asText(srcs[0].scid).trim() : '';
       }
-      if (!scid) fail('drpy_media_unresolved');
-      var ttk = hxqTokens[pid] && hxqTokens[pid].exp > Date.now() ? hxqTokens[pid].tok : '';
+      if (!scid) abort('drpy_media_unresolved');
+      var ttk = rewardCache[pid] && rewardCache[pid].exp > Date.now() ? rewardCache[pid].tok : '';
       if (!ttk) {
-        var rw = hxqGet('/api/carp/reward/v2', { scene: 'ad_series_play' });
-        var traceId = str(rw.traceId);
+        var rw = apiGet('/api/carp/reward/v2', { scene: 'ad_series_play' });
+        var traceId = asText(rw.traceId);
         if (traceId) {
-          var md5U = md5Hex(hxqDev.uid);
+          var uidMd5 = md5Digest(dev.uid);
           var postBody = JSON.stringify({
-            data: aesCbcEncryptB64(JSON.stringify({ pid: pid, scene: 'ad_series_play', traceId: traceId }), md5U.slice(0, 16), md5U.slice(16, 32))
+            data: aesCbcEnc(JSON.stringify({ pid: pid, scene: 'ad_series_play', traceId: traceId }), uidMd5.slice(0, 16), uidMd5.slice(16, 32))
           });
-          var hdrs = Object.assign(hxqHeaders(), {
+          var hdrs = Object.assign(buildHeaders(), {
             'Content-Type': 'application/json',
-            aps: md5Hex(postBody + str(cfg.rewardAps))
+            aps: md5Digest(postBody + asText(cfg.rewardAps))
           });
-          var rpRes = httpReq(hxqHost + '/api/carp/reward/rp/v2', { method: 'POST', headers: hdrs, body: postBody });
-          var rpDoc = parseJsonSafe(rpRes.content);
-          var rpDec = isObj(rpDoc) && Number(rpDoc.rescode) === 0 ? hxqDecryptEnvelope(rpDoc) : null;
-          if (isObj(rpDec) && isObj(rpDec.rewardTokenInfo)) {
-            ttk = str(rpDec.rewardTokenInfo.token);
-            if (ttk) hxqTokens[pid] = { tok: ttk, exp: Date.now() + 3600 * 1000 };
+          var rpRes = fetchStrict(baseHost + '/api/carp/reward/rp/v2', { method: 'POST', headers: hdrs, body: postBody });
+          var rpDoc = parseJsonLenient(rpRes.content);
+          var rpDec = isMap(rpDoc) && Number(rpDoc.rescode) === 0 ? unwrapData(rpDoc) : null;
+          if (isMap(rpDec) && isMap(rpDec.rewardTokenInfo)) {
+            ttk = asText(rpDec.rewardTokenInfo.token);
+            if (ttk) rewardCache[pid] = { tok: ttk, exp: Date.now() + 3600 * 1000 };
           }
         }
       }
-      if (!ttk) fail('drpy_authentication_required');
+      if (!ttk) abort('drpy_authentication_required');
       var sec = String(Math.floor(Date.now() / 1000));
-      var rslvSign = md5Hex('&version=' + str(cfg.appVer) + '&uuid=' + hxqDev.uuid + '&udid=' + md5Hex(hxqDev.uid) + '&ttk=' + ttk + '&t=' + sec + '&sq=' + sq + '&scid=' + scid + '&re=' + re + '&pid=' + pid + str(cfg.rslvTail));
-      var rslv = hxqGet('/api/series/rslvV4', {
-        version: str(cfg.appVer), uuid: hxqDev.uuid, t: sec, sq: sq, scid: scid, re: re, pid: pid, dt: 'android', ttk: ttk, sign: rslvSign
+      var rslvSign = md5Digest('&version=' + asText(cfg.appVer) + '&uuid=' + dev.uuid + '&udid=' + md5Digest(dev.uid) + '&ttk=' + ttk + '&t=' + sec + '&sq=' + sq + '&scid=' + scid + '&re=' + re + '&pid=' + pid + asText(cfg.rslvTail));
+      var rslv = apiGet('/api/series/rslvV4', {
+        version: asText(cfg.appVer), uuid: dev.uuid, t: sec, sq: sq, scid: scid, re: re, pid: pid, dt: 'android', ttk: ttk, sign: rslvSign
       });
       var datas = Array.isArray(rslv.datas) ? rslv.datas : [];
       var fmt = Number(rslv.format) || 2;
-      var urls = [], durs = [];
+      var segs = [], durs = [];
       for (var i = 0; i < datas.length; i++) {
         var row = datas[i];
-        if (!isObj(row)) continue;
-        var rawD = str(row.data || row.playUrl || row.url).trim();
-        var decU = '';
-        if (/^https?:\/\//i.test(rawD)) {
-          decU = rawD;
-        } else if (rawD) {
-          var ivCandidates = [str(cfg.decodeKeyA), str(cfg.decodeKeyB)];
-          for (var cIdx = 0; cIdx < ivCandidates.length && !decU; cIdx++) {
+        if (!isMap(row)) continue;
+        var raw = asText(row.data || row.playUrl || row.url).trim();
+        var decUrl = '';
+        if (/^https?:\/\//i.test(raw)) {
+          decUrl = raw;
+        } else if (raw) {
+          var ivs = [asText(cfg.decodeKeyA), asText(cfg.decodeKeyB)];
+          for (var c = 0; c < ivs.length && !decUrl; c++) {
             try {
-              var txt = hxqAesDecryptClean(rawD, str(cfg.decodeKeyC), ivCandidates[cIdx]);
-              var j = txt.indexOf('{') === 0 ? parseJsonSafe(txt) : null;
-              var cand = isObj(j) ? str(j.playUrl || j.url) : txt.trim();
-              if (/^https?:\/\//i.test(cand)) decU = cand;
+              var txt = decryptFlexible(raw, asText(cfg.decodeKeyC), ivs[c]);
+              var j = txt.indexOf('{') === 0 ? parseJsonLenient(txt) : null;
+              var cand = isMap(j) ? asText(j.playUrl || j.url) : txt.trim();
+              if (/^https?:\/\//i.test(cand)) decUrl = cand;
             } catch (_) {}
           }
         }
-        if (decU) {
-          urls.push(hxqRewriteCdn(decU));
+        if (decUrl) {
+          segs.push(rewriteCdn(decUrl));
           durs.push(String(Number(row.duration || row.dur) || 0));
         }
       }
-      if (!urls.length) fail('drpy_media_unresolved');
-      if (urls.length === 1) {
-        if (/\.m3u8(?:[?#]|$)/i.test(urls[0])) {
-          return { parse: 0, url: getProxy() + '&url=' + encodeURIComponent(urls[0]) };
+      if (!segs.length) abort('drpy_media_unresolved');
+      if (segs.length === 1) {
+        if (/\.m3u8(?:[?#]|$)/i.test(segs[0])) {
+          return { parse: 0, url: getProxy() + '&url=' + encodeURIComponent(segs[0]) };
         }
-        return { parse: 0, url: address(urls[0]).url, header: { 'User-Agent': 'tdc.8260' } };
+        return { parse: 0, url: resolveEndpoint(segs[0]).url, header: { 'User-Agent': 'tdc.8260' } };
       }
       return {
         parse: 0,
-        url: getProxy() + '&fmt=' + fmt + '&dur=' + encodeURIComponent(durs.join(',')) + '&url=' + encodeURIComponent(utf8ToB64(urls.join('|||')))
+        url: getProxy() + '&fmt=' + fmt + '&dur=' + encodeURIComponent(durs.join(',')) + '&url=' + encodeURIComponent(encodeB64(segs.join('|||')))
       };
     };
     __drpy.proxy = function (params) {
-      var rawU = str(params && params.url).trim();
+      var rawU = asText(params && params.url).trim();
       if (!rawU) return [400, 'text/plain; charset=utf-8', 'Missing url'];
-      var fmt = str(params && params.fmt).trim();
+      var fmt = asText(params && params.fmt).trim();
       if (!fmt && /^https?:\/\//i.test(rawU)) {
-        var mIdx = rawU.indexOf('.m3u8');
-        var suffix = mIdx > 0 ? rawU.slice(mIdx + 5) : '';
-        var r = httpReq(rawU, { headers: { 'User-Agent': str(cfg.playUa) } });
-        var body = str(r.content).replace(/\/m3u8\//g, str(cfg.m3u8CdnBase));
+        var idx = rawU.indexOf('.m3u8');
+        var suffix = idx > 0 ? rawU.slice(idx + 5) : '';
+        var r = fetchStrict(rawU, { headers: { 'User-Agent': asText(cfg.playUa) } });
+        var body = asText(r.content).replace(/\/m3u8\//g, asText(cfg.m3u8CdnBase));
         if (suffix) body = body.split('.ts' + suffix).join('.ts');
         return [200, 'application/vnd.apple.mpegurl', body];
       }
-      var listStr = '';
-      try { listStr = b64ToUtf8(rawU); } catch (_) { listStr = rawU; }
-      var segUrls = listStr.split('|||').map(function (x) { return hxqRewriteCdn(x); }).filter(function (x) { return /^https?:\/\//i.test(x); });
+      var decoded = '';
+      try { decoded = decodeB64(rawU); } catch (_) { decoded = rawU; }
+      var segUrls = decoded.split('|||').map(rewriteCdn).filter(function (x) { return /^https?:\/\//i.test(x); });
       if (!segUrls.length) return [502, 'text/plain; charset=utf-8', 'Empty segments'];
-      var durArr = str(params && params.dur).split(',');
+      var durArr = asText(params && params.dur).split(',');
       if (Number(fmt) === 1) {
         var lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-MEDIA-SEQUENCE:0'];
         var maxDur = 10;
@@ -2412,10 +2507,10 @@ function installWexVod() {
       var merged = ['#EXTM3U', '#EXT-X-VERSION:3'];
       var targetDur = 10, added = 0;
       for (var s = 0; s < segUrls.length; s++) {
-        var sr = httpReqSoft(segUrls[s], { headers: { 'User-Agent': 'tdc.8260' }, timeout: 8000 });
-        if (!sr || !str(sr.content)) continue;
+        var sr = fetchSoft(segUrls[s], { headers: { 'User-Agent': 'tdc.8260' }, timeout: 8000 });
+        if (!sr || !asText(sr.content)) continue;
         if (added > 0) merged.push('#EXT-X-DISCONTINUITY');
-        var sLines = str(sr.content).split(/\r?\n/);
+        var sLines = asText(sr.content).split(/\r?\n/);
         for (var l = 0; l < sLines.length; l++) {
           var ln = sLines[l].trim();
           if (!ln || ln.indexOf('#EXTM3U') === 0 || ln.indexOf('#EXT-X-VERSION') === 0 || ln.indexOf('#EXT-X-MEDIA-SEQUENCE') === 0 || ln.indexOf('#EXT-X-ENDLIST') === 0) continue;
@@ -2434,25 +2529,24 @@ function installWexVod() {
       merged.push('#EXT-X-ENDLIST');
       return [200, 'application/vnd.apple.mpegurl', merged.join('\n')];
     };
-    return;
-  }
+  };
 
-  // ==================== 13. wexmodu-v1 (AnimeAiMoDu) ====================
-  if (cfg.adapter === 'wexmodu-v1') {
-    var mdUa = str(cfg.userAgent || 'Mozilla/5.0');
-    var mdHdr = { 'User-Agent': mdUa };
-    function mdMapList(arr) {
+  // ---- Adapter 13: wexmodu-v1 ----
+  ADAPTERS['wexmodu-v1'] = function () {
+    var hdrs = { 'User-Agent': asText(cfg.userAgent || 'Mozilla/5.0') };
+    function mapRows(arr) {
       if (!Array.isArray(arr)) return [];
       return arr.map(function (it) {
-        if (!isObj(it) || !it.vod_id) return null;
+        if (!isMap(it) || !it.vod_id) return null;
         return {
           vod_id: String(it.vod_id),
-          vod_name: str(it.vod_name),
-          vod_pic: safePic(it.vod_pic),
-          vod_remarks: str(it.vod_remarks)
+          vod_name: asText(it.vod_name),
+          vod_pic: sanitizePoster(it.vod_pic),
+          vod_remarks: asText(it.vod_remarks)
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -2466,14 +2560,14 @@ function installWexVod() {
       };
     };
     __drpy.homeVod = function () {
-      var doc = parseJsonSafe(httpReq(cfg.apiBase + '?ac=detail&t=1&pg=1', { headers: mdHdr }).content);
-      return { list: mdMapList(doc && doc.list) };
+      var doc = parseJsonLenient(fetchStrict(cfg.apiBase + '?ac=detail&t=1&pg=1', { headers: hdrs }).content);
+      return { list: mapRows(doc && doc.list) };
     };
     __drpy.category = function (tid, pg, filter, extend) {
       var page = Math.max(1, Number(pg) || 1);
-      var cid = str((extend && extend.cateId) || tid || '1');
-      var doc = parseJsonSafe(httpReq(cfg.apiBase + '?ac=detail&t=' + encodeURIComponent(cid) + '&pg=' + page, { headers: mdHdr }).content);
-      var list = mdMapList(doc && doc.list);
+      var cid = asText((extend && extend.cateId) || tid || '1');
+      var doc = parseJsonLenient(fetchStrict(cfg.apiBase + '?ac=detail&t=' + encodeURIComponent(cid) + '&pg=' + page, { headers: hdrs }).content);
+      var list = mapRows(doc && doc.list);
       return {
         page: Number(doc && doc.page) || page,
         pagecount: Number(doc && doc.pagecount) || (list.length ? page + 1 : page),
@@ -2483,11 +2577,11 @@ function installWexVod() {
       };
     };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var doc = parseJsonSafe(httpReq(cfg.searchApiPrefix + page + '&wd=' + encodeURIComponent(kw), { headers: mdHdr }).content);
-      var list = mdMapList(doc && doc.list);
+      var doc = parseJsonLenient(fetchStrict(cfg.searchApiPrefix + page + '&wd=' + encodeURIComponent(kw), { headers: hdrs }).content);
+      var list = mapRows(doc && doc.list);
       return {
         page: page,
         pagecount: Number(doc && doc.pagecount) || 1,
@@ -2497,131 +2591,133 @@ function installWexVod() {
       };
     };
     __drpy.detail = function (vid) {
-      var doc = parseJsonSafe(httpReq(cfg.detailApiPrefix + encodeURIComponent(str(vid)), { headers: mdHdr }).content);
+      var doc = parseJsonLenient(fetchStrict(cfg.detailApiPrefix + encodeURIComponent(asText(vid)), { headers: hdrs }).content);
       var item = doc && Array.isArray(doc.list) && doc.list[0];
-      if (!isObj(item)) fail('drpy_source_unavailable');
+      if (!isMap(item)) abort('drpy_source_unavailable');
       return {
         list: [{
           vod_id: String(item.vod_id || vid),
-          vod_name: str(item.vod_name),
-          vod_pic: safePic(item.vod_pic),
-          vod_year: str(item.vod_year),
-          vod_content: stripHtml(item.vod_content),
-          vod_director: str(item.vod_director),
-          vod_actor: str(item.vod_actor),
-          vod_play_from: str(item.vod_play_from || '播放'),
-          vod_play_url: str(item.vod_play_url)
+          vod_name: asText(item.vod_name),
+          vod_pic: sanitizePoster(item.vod_pic),
+          vod_year: asText(item.vod_year),
+          vod_content: stripMarkup(item.vod_content),
+          vod_director: asText(item.vod_director),
+          vod_actor: asText(item.vod_actor),
+          vod_play_from: asText(item.vod_play_from || '播放'),
+          vod_play_url: asText(item.vod_play_url)
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id)).url, header: mdHdr };
+      return { parse: 0, url: resolveEndpoint(asText(id)).url, header: hdrs };
     };
-    return;
-  }
+  };
 
-  // ==================== 14. wexhaokan-v1 (DuanJuAiHaoKan) ====================
-  if (cfg.adapter === 'wexhaokan-v1') {
-    var hkHdr = {
+  // ---- Adapter 14: wexhaokan-v1 ----
+  ADAPTERS['wexhaokan-v1'] = function () {
+    var hdrs = {
       'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
-      'User-Agent': str(cfg.userAgent),
-      'Cookie': str(cfg.cookie),
-      'Talos-Module-Version': str(cfg.modVersion),
-      'Talos-Module-Name': str(cfg.modName)
+      'User-Agent': asText(cfg.userAgent),
+      'Cookie': asText(cfg.cookie),
+      'Talos-Module-Version': asText(cfg.modVersion),
+      'Talos-Module-Name': asText(cfg.modName)
     };
-    var hkDefaultTag = '';
-    function hkPost(url, formStr) {
-      var r = httpReq(url, { method: 'POST', data: formStr, headers: hkHdr, timeout: 9000 });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
+    var defaultTag = '';
+    function postForm(url, formBody) {
+      var r = fetchStrict(url, { method: 'POST', data: formBody, headers: hdrs, timeout: 9000 });
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
       return doc;
     }
+
     __drpy.home = function () {
-      var doc = hkPost(cfg.originUrl, 'from=feed');
-      var dataObj = isObj(doc.data) ? doc.data : {};
-      var classes = [], seenTag = {};
-      function pushTag(t) {
-        if (!isObj(t) || !str(t.tag_id) || !str(t.name) || seenTag[str(t.tag_id)]) return;
-        seenTag[str(t.tag_id)] = true;
-        classes.push({ type_id: str(t.tag_id), type_name: str(t.name) });
+      var doc = postForm(cfg.originUrl, 'from=feed');
+      var dataObj = isMap(doc.data) ? doc.data : {};
+      var classes = [], seen = {};
+      function addTag(t) {
+        if (!isMap(t) || !asText(t.tag_id) || !asText(t.name) || seen[asText(t.tag_id)]) return;
+        seen[asText(t.tag_id)] = true;
+        classes.push({ type_id: asText(t.tag_id), type_name: asText(t.name) });
       }
       if (Array.isArray(dataObj.playlet_tags)) {
-        for (var i = 0; i < dataObj.playlet_tags.length; i++) pushTag(dataObj.playlet_tags[i]);
+        for (var i = 0; i < dataObj.playlet_tags.length; i++) addTag(dataObj.playlet_tags[i]);
       }
       if (Array.isArray(dataObj.playlet_shelf_filter_panel)) {
         for (var p = 0; p < dataObj.playlet_shelf_filter_panel.length; p++) {
           var grp = dataObj.playlet_shelf_filter_panel[p];
-          if (isObj(grp) && Array.isArray(grp.tag_list)) {
-            for (var j = 0; j < grp.tag_list.length; j++) pushTag(grp.tag_list[j]);
+          if (isMap(grp) && Array.isArray(grp.tag_list)) {
+            for (var j = 0; j < grp.tag_list.length; j++) addTag(grp.tag_list[j]);
           }
         }
-      } else if (isObj(dataObj.playlet_shelf_filter_panel) && Array.isArray(dataObj.playlet_shelf_filter_panel.tag_list)) {
-        for (var k = 0; k < dataObj.playlet_shelf_filter_panel.tag_list.length; k++) pushTag(dataObj.playlet_shelf_filter_panel.tag_list[k]);
+      } else if (isMap(dataObj.playlet_shelf_filter_panel) && Array.isArray(dataObj.playlet_shelf_filter_panel.tag_list)) {
+        for (var k = 0; k < dataObj.playlet_shelf_filter_panel.tag_list.length; k++) {
+          addTag(dataObj.playlet_shelf_filter_panel.tag_list[k]);
+        }
       }
-      hkDefaultTag = classes.length ? classes[0].type_id : '1';
+      defaultTag = classes.length ? classes[0].type_id : '1';
       return { class: classes, filters: {} };
     };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var tagId = str(tid || hkDefaultTag || '1');
-      var doc = hkPost(cfg.tagsFeedUrl, 'rn=9&tag_id=' + encodeURIComponent(tagId) + '&pn=' + page);
-      var arr = isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !str(it.playlet_id)) return null;
+      var tagId = asText(tid || defaultTag || '1');
+      var doc = postForm(cfg.tagsFeedUrl, 'rn=9&tag_id=' + encodeURIComponent(tagId) + '&pn=' + page);
+      var rows = isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !asText(it.playlet_id)) return null;
         return {
-          vod_id: str(it.playlet_id) + '|||' + str(it.progress_vid),
-          vod_name: str(it.playlet_title),
-          vod_pic: safePic(it.playlet_poster),
-          vod_remarks: str(it.episodes_num_text)
+          vod_id: asText(it.playlet_id) + '|||' + asText(it.progress_vid),
+          vod_name: asText(it.playlet_title),
+          vod_pic: sanitizePoster(it.playlet_poster),
+          vod_remarks: asText(it.episodes_num_text)
         };
       }).filter(Boolean);
       return { page: page, pagecount: list.length >= 9 ? page + 1 : page, limit: 9, total: 999, list: list };
     };
     __drpy.homeVod = function () {
-      if (!hkDefaultTag) { try { __drpy.home(); } catch (_) {} }
-      return { list: __drpy.category(hkDefaultTag || '1', 1).list };
+      if (!defaultTag) { try { __drpy.home(); } catch (_) {} }
+      return { list: __drpy.category(defaultTag || '1', 1).list };
     };
     __drpy.search = function (wd) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var doc = hkPost(cfg.searchUrl, 'search_word=' + encodeURIComponent(kw));
-      var arr = Array.isArray(doc.data) ? doc.data : (isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : []);
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !str(it.id)) return null;
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
+      var doc = postForm(cfg.searchUrl, 'search_word=' + encodeURIComponent(kw));
+      var rows = Array.isArray(doc.data) ? doc.data : (isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : []);
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !asText(it.id)) return null;
         return {
-          vod_id: str(it.id) + '|||',
-          vod_name: str(it.title),
-          vod_pic: safePic(it.cover_url),
-          vod_remarks: str(it.tag)
+          vod_id: asText(it.id) + '|||',
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.cover_url),
+          vod_remarks: asText(it.tag)
         };
       }).filter(Boolean);
       return { page: 1, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var parts = str(vid).split('|||');
-      var pid = str(parts[0]).trim();
-      var evid = str(parts[1] || '').trim();
-      if (!pid) fail('drpy_source_unavailable');
+      var parts = asText(vid).split('|||');
+      var pid = asText(parts[0]).trim();
+      var evid = asText(parts[1] || '').trim();
+      if (!pid) abort('drpy_source_unavailable');
       if (!evid) {
         try {
-          var formData = str(cfg.detailFormPart1) + String(Date.now()) + str(cfg.detailFormPart2) + encodeURIComponent(pid) + str(cfg.detailFormPart3);
-          var clDoc = hkPost(cfg.detailApiUrl, encodeURIComponent('video/commonlist') + '=' + encodeURIComponent(formData));
-          var clData = isObj(clDoc['video/commonlist']) ? clDoc['video/commonlist'].data : clDoc.data;
-          var results = isObj(clData) && Array.isArray(clData.results) ? clData.results : [];
-          if (results.length && isObj(results[0]) && isObj(results[0].content) && str(results[0].content.vid)) {
-            evid = str(results[0].content.vid).trim();
+          var formData = asText(cfg.detailFormPart1) + String(Date.now()) + asText(cfg.detailFormPart2) + encodeURIComponent(pid) + asText(cfg.detailFormPart3);
+          var clDoc = postForm(cfg.detailApiUrl, encodeURIComponent('video/commonlist') + '=' + encodeURIComponent(formData));
+          var clData = isMap(clDoc['video/commonlist']) ? clDoc['video/commonlist'].data : clDoc.data;
+          var results = isMap(clData) && Array.isArray(clData.results) ? clData.results : [];
+          if (results.length && isMap(results[0]) && isMap(results[0].content) && asText(results[0].content.vid)) {
+            evid = asText(results[0].content.vid).trim();
           }
         } catch (_) {}
       }
       var recBody = 'playlet_id=' + encodeURIComponent(pid) + (evid ? ('&vid=' + encodeURIComponent(evid)) : '');
-      var recDoc = hkPost(cfg.recDetailUrl, recBody);
-      var rd = isObj(recDoc.data) ? recDoc.data : {};
+      var recDoc = postForm(cfg.recDetailUrl, recBody);
+      var rd = isMap(recDoc.data) ? recDoc.data : {};
       var eps = [];
       var vidList = Array.isArray(rd.vid_list) ? rd.vid_list : [];
       if (vidList.length) {
         for (var i = 0; i < vidList.length; i++) {
-          var vItem = vidList[i];
-          var itemVid = isObj(vItem) ? str(vItem.vid || vItem.id) : str(vItem);
+          var item = vidList[i];
+          var itemVid = isMap(item) ? asText(item.vid || item.id) : asText(item);
           if (itemVid) eps.push('第' + (i + 1) + '集$' + itemVid + '|||' + pid);
         }
       } else if (evid) {
@@ -2629,55 +2725,54 @@ function installWexVod() {
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(rd.playlet_title),
-          vod_pic: safePic(rd.playlet_poster),
-          vod_content: stripHtml(rd.description),
+          vod_id: asText(vid),
+          vod_name: asText(rd.playlet_title),
+          vod_pic: sanitizePoster(rd.playlet_poster),
+          vod_content: stripMarkup(rd.description),
           vod_play_from: eps.length ? '播放' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var parts = str(id).split('|||');
-      var evid = str(parts[0]).trim();
-      var pid = str(parts[1] || '').trim();
-      if (!evid) fail('drpy_media_unresolved');
-      var qData = 'method=post&vid=' + encodeURIComponent(evid) + str(cfg.playPart1) + encodeURIComponent(pid) + str(cfg.playPart2);
-      var doc = hkPost(cfg.playApiUrl, encodeURIComponent('video/relate') + '=' + encodeURIComponent(qData));
-      var rel = isObj(doc['video/relate']) ? doc['video/relate'] : doc;
-      var clarity = isObj(rel.data) && isObj(rel.data.cur_video) && Array.isArray(rel.data.cur_video.clarityUrl)
+      var parts = asText(id).split('|||');
+      var evid = asText(parts[0]).trim();
+      var pid = asText(parts[1] || '').trim();
+      if (!evid) abort('drpy_media_unresolved');
+      var qData = 'method=post&vid=' + encodeURIComponent(evid) + asText(cfg.playPart1) + encodeURIComponent(pid) + asText(cfg.playPart2);
+      var doc = postForm(cfg.playApiUrl, encodeURIComponent('video/relate') + '=' + encodeURIComponent(qData));
+      var rel = isMap(doc['video/relate']) ? doc['video/relate'] : doc;
+      var clarity = isMap(rel.data) && isMap(rel.data.cur_video) && Array.isArray(rel.data.cur_video.clarityUrl)
         ? rel.data.cur_video.clarityUrl : [];
-      var bestUrl = '';
-      var prefs = ['1080p', 'sc'];
-      for (var p = 0; p < prefs.length && !bestUrl; p++) {
+      var chosen = '';
+      var order = ['1080p', 'sc'];
+      for (var p = 0; p < order.length && !chosen; p++) {
         for (var i = 0; i < clarity.length; i++) {
-          if (isObj(clarity[i]) && str(clarity[i].key) === prefs[p] && str(clarity[i].url)) {
-            bestUrl = str(clarity[i].url);
+          if (isMap(clarity[i]) && asText(clarity[i].key) === order[p] && asText(clarity[i].url)) {
+            chosen = asText(clarity[i].url);
             break;
           }
         }
       }
-      if (!bestUrl) {
+      if (!chosen) {
         for (var j = 0; j < clarity.length; j++) {
-          if (isObj(clarity[j]) && str(clarity[j].url)) { bestUrl = str(clarity[j].url); break; }
+          if (isMap(clarity[j]) && asText(clarity[j].url)) { chosen = asText(clarity[j].url); break; }
         }
       }
-      if (!bestUrl) fail('drpy_media_unresolved');
-      return { parse: 0, url: address(bestUrl).url, header: { 'User-Agent': str(cfg.userAgent) } };
+      if (!chosen) abort('drpy_media_unresolved');
+      return { parse: 0, url: resolveEndpoint(chosen).url, header: { 'User-Agent': asText(cfg.userAgent) } };
     };
-    return;
-  }
+  };
 
-  // ==================== 15. wexqimiao-v1 (DuanJuAiQiMiao) ====================
-  if (cfg.adapter === 'wexqimiao-v1') {
-    var qmHostBc = '', qmHostKs = '';
-    var qmSignSalt = str(cfg.signSalt || '');
-    function qmEncodeParams(jsonStr) {
-      var b64 = utf8ToB64(jsonStr);
+  // ---- Adapter 15: wexqimiao-v1 ----
+  ADAPTERS['wexqimiao-v1'] = function () {
+    var hostBc = '', hostKs = '';
+    var salt = asText(cfg.signSalt || '');
+    function encodeDeviceBlob(jsonStr) {
+      var b64 = encodeB64(jsonStr);
       var digits = 'MUlErYWbdJ';
-      var upper = str(cfg.qmParams1);
-      var lower = str(cfg.qmParams2);
+      var upper = asText(cfg.qmParams1);
+      var lower = asText(cfg.qmParams2);
       var out = '';
       for (var i = 0; i < b64.length; i++) {
         var c = b64.charCodeAt(i);
@@ -2690,17 +2785,17 @@ function installWexVod() {
       }
       return out;
     }
-    function qmHeaders() {
+    function buildHeaders() {
       var dev = {
         'static_score': '0.8',
-        'uuid': str(cfg.uuid),
-        'device-id': str(cfg.deviceId),
+        'uuid': asText(cfg.uuid),
+        'device-id': asText(cfg.deviceId),
         'mac': '',
-        'sourceuid': str(cfg.sourceUid),
+        'sourceuid': asText(cfg.sourceUid),
         'refresh-type': '0',
         'model': 'M2012K10C',
         'wlb-imei': '',
-        'client-id': str(cfg.trackId),
+        'client-id': asText(cfg.trackId),
         'brand': 'Redmi',
         'oaid': '',
         'oaid-no-cache': '',
@@ -2711,127 +2806,126 @@ function installWexVod() {
         'wlb-uid': '',
         'session-id': String(Date.now())
       };
-      var qp = qmEncodeParams(JSON.stringify(dev));
+      var qp = encodeDeviceBlob(JSON.stringify(dev));
       return {
         'authorization': '',
         'reg': '',
         'is-white': '',
         'user-agent': 'webviewversion/0',
         'net-env': '1',
-        'channel': str(cfg.channel),
+        'channel': asText(cfg.channel),
         'platform': 'android',
-        'application-id': str(cfg.appId),
+        'application-id': asText(cfg.appId),
         'app-version': '10001',
         'qm-params': qp,
         'no-permiss': '3',
-        'sign': md5Hex(str(cfg.authPrefix) + qp + 'reg=' + qmSignSalt)
+        'sign': md5Digest(asText(cfg.authPrefix) + qp + 'reg=' + salt)
       };
     }
-    function qmSignParams(map) {
+    function signQuery(map) {
       var keys = Object.keys(map).sort();
-      var s = '';
-      for (var i = 0; i < keys.length; i++) s += keys[i] + '=' + str(map[keys[i]]);
-      return md5Hex(s + qmSignSalt);
+      var acc = '';
+      for (var i = 0; i < keys.length; i++) acc += keys[i] + '=' + asText(map[keys[i]]);
+      return md5Digest(acc + salt);
     }
-    function qmQueryStr(map) {
-      var keys = Object.keys(map);
-      var out = [];
-      for (var i = 0; i < keys.length; i++) out.push(encodeURIComponent(keys[i]) + '=' + encodeURIComponent(str(map[keys[i]])));
-      return out.join('&');
+    function serializeQuery(map) {
+      return Object.keys(map).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(asText(map[k]));
+      }).join('&');
     }
-    function ensureQmHosts() {
-      if (qmHostBc && qmHostKs) return { bc: qmHostBc, ks: qmHostKs };
-      var doc = parseJsonSafe(httpReq(cfg.originUrl, { headers: qmHeaders(), timeout: 8000 }).content);
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : {};
-      var bc = (str(d.bc) || str(d.ks)).replace(/\/+$/, '');
-      var ks = (str(d.ks) || str(d.bc)).replace(/\/+$/, '');
-      if (!/^https?:\/\//i.test(bc) || !/^https?:\/\//i.test(ks)) fail('drpy_source_unavailable');
-      qmHostBc = bc;
-      qmHostKs = ks;
-      return { bc: qmHostBc, ks: qmHostKs };
+    function ensureHosts() {
+      if (hostBc && hostKs) return { bc: hostBc, ks: hostKs };
+      var doc = parseJsonLenient(fetchStrict(cfg.originUrl, { headers: buildHeaders(), timeout: 8000 }).content);
+      var d = isMap(doc) && isMap(doc.data) ? doc.data : {};
+      var bc = (asText(d.bc) || asText(d.ks)).replace(/\/+$/, '');
+      var ks = (asText(d.ks) || asText(d.bc)).replace(/\/+$/, '');
+      if (!/^https?:\/\//i.test(bc) || !/^https?:\/\//i.test(ks)) abort('drpy_source_unavailable');
+      hostBc = bc;
+      hostKs = ks;
+      return { bc: hostBc, ks: hostKs };
     }
+
     __drpy.home = function () {
-      var h = ensureQmHosts().bc;
+      var h = ensureHosts().bc;
       var p = { tag_id: '0', playlet_privacy: '1', operation: '1' };
-      p.sign = qmSignParams(p);
-      var doc = parseJsonSafe(httpReq(h + '/api/v1/playlet/index?' + qmQueryStr(p), { headers: qmHeaders() }).content);
-      var tags = isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.tag_items) ? doc.data.tag_items : [];
+      p.sign = signQuery(p);
+      var doc = parseJsonLenient(fetchStrict(h + '/api/v1/playlet/index?' + serializeQuery(p), { headers: buildHeaders() }).content);
+      var tags = isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.tag_items) ? doc.data.tag_items : [];
       var classes = tags.map(function (it) {
-        if (!isObj(it) || !str(it.tag_id)) return null;
-        return { type_id: str(it.tag_id), type_name: str(it.tag_name) };
+        if (!isMap(it) || !asText(it.tag_id)) return null;
+        return { type_id: asText(it.tag_id), type_name: asText(it.tag_name) };
       }).filter(Boolean);
       return { class: classes, filters: {} };
     };
     __drpy.category = function (tid, pg) {
-      var h = ensureQmHosts().bc;
+      var h = ensureHosts().bc;
       var page = Math.max(1, Number(pg) || 1);
-      var p = { tag_id: str(tid || '0'), playlet_privacy: '1', operation: '1', next_id: String((page - 1) * 10) };
-      p.sign = qmSignParams(p);
-      var doc = parseJsonSafe(httpReq(h + '/api/v1/playlet/index?' + qmQueryStr(p), { headers: qmHeaders() }).content);
-      var arr = isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !str(it.playlet_id)) return null;
+      var p = { tag_id: asText(tid || '0'), playlet_privacy: '1', operation: '1', next_id: String((page - 1) * 10) };
+      p.sign = signQuery(p);
+      var doc = parseJsonLenient(fetchStrict(h + '/api/v1/playlet/index?' + serializeQuery(p), { headers: buildHeaders() }).content);
+      var rows = isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !asText(it.playlet_id)) return null;
         return {
-          vod_id: str(it.playlet_id),
-          vod_name: str(it.title),
-          vod_pic: safePic(it.image_link),
-          vod_remarks: (it.total_episode_num ? (str(it.total_episode_num) + '集') : '')
+          vod_id: asText(it.playlet_id),
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.image_link),
+          vod_remarks: it.total_episode_num ? (asText(it.total_episode_num) + '集') : ''
         };
       }).filter(Boolean);
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 10, total: 999, list: list };
     };
     __drpy.homeVod = function () { return { list: __drpy.category('0', 1).list }; };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
-      var h = ensureQmHosts().bc;
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
+      var h = ensureHosts().bc;
       var page = Math.max(1, Number(pg) || 1);
-      var p = { page: String(page), wd: kw, read_preference: '0', track_id: str(cfg.trackId) };
-      p.sign = qmSignParams(p);
-      var doc = parseJsonSafe(httpReq(h + '/api/v1/playlet/search?' + qmQueryStr(p), { headers: qmHeaders() }).content);
-      var arr = isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !str(it.id || it.playlet_id)) return null;
+      var p = { page: String(page), wd: kw, read_preference: '0', track_id: asText(cfg.trackId) };
+      p.sign = signQuery(p);
+      var doc = parseJsonLenient(fetchStrict(h + '/api/v1/playlet/search?' + serializeQuery(p), { headers: buildHeaders() }).content);
+      var rows = isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : [];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !asText(it.id || it.playlet_id)) return null;
         return {
-          vod_id: str(it.id || it.playlet_id),
-          vod_name: str(it.title),
-          vod_pic: safePic(it.image_link),
-          vod_remarks: str(it.total_num)
+          vod_id: asText(it.id || it.playlet_id),
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.image_link),
+          vod_remarks: asText(it.total_num)
         };
       }).filter(Boolean);
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var h = ensureQmHosts().ks;
-      var pid = str(vid).trim();
+      var h = ensureHosts().ks;
+      var pid = asText(vid).trim();
       var p = { playlet_id: pid };
-      p.sign = qmSignParams(p);
-      var doc = parseJsonSafe(httpReq(h + '/player/api/v1/playlet/info?' + qmQueryStr(p), { headers: qmHeaders() }).content);
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : {};
+      p.sign = signQuery(p);
+      var doc = parseJsonLenient(fetchStrict(h + '/player/api/v1/playlet/info?' + serializeQuery(p), { headers: buildHeaders() }).content);
+      var d = isMap(doc) && isMap(doc.data) ? doc.data : {};
       var eps = (Array.isArray(d.play_list) ? d.play_list : []).map(function (ep, idx) {
-        if (!isObj(ep) || !str(ep.video_url)) return null;
-        return (str(ep.sort || (idx + 1))).replace(/[$#]/g, ' ') + '$' + str(ep.video_url);
+        if (!isMap(ep) || !asText(ep.video_url)) return null;
+        return cleanEpTitle(ep.sort || (idx + 1)) + '$' + asText(ep.video_url);
       }).filter(Boolean);
       return {
         list: [{
           vod_id: pid,
-          vod_name: str(d.title),
-          vod_pic: safePic(d.image_link),
-          vod_content: stripHtml(d.intro),
+          vod_name: asText(d.title),
+          vod_pic: sanitizePoster(d.image_link),
+          vod_content: stripMarkup(d.intro),
           vod_play_from: eps.length ? '播放' : '',
           vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id)).url, header: { 'User-Agent': str(cfg.playUserAgent || 'Dalvik/2.1.0') } };
+      return { parse: 0, url: resolveEndpoint(asText(id)).url, header: { 'User-Agent': asText(cfg.playUserAgent || 'Dalvik/2.1.0') } };
     };
-    return;
-  }
+  };
 
-  // ==================== 16. wexkuwoa-v1 (MusicAiKuWoa) ====================
-  if (cfg.adapter === 'wexkuwoa-v1') {
-    var kwHdr = { Referer: str(cfg.referer), 'User-Agent': str(cfg.userAgent) };
+  // ---- Adapter 16: wexkuwoa-v1 ----
+  ADAPTERS['wexkuwoa-v1'] = function () {
+    var hdrs = { Referer: asText(cfg.referer), 'User-Agent': asText(cfg.userAgent) };
     __drpy.home = function () {
       return {
         class: [
@@ -2846,15 +2940,15 @@ function installWexVod() {
     };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var cid = str(tid || '1');
-      var doc = parseJsonSafe(httpReq(cfg.originUrl + encodeURIComponent(cid) + '&prefix=&pn=' + page + '&rn=30', { headers: kwHdr }).content);
-      var arr = isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.artistList) ? doc.data.artistList : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !it.id) return null;
+      var cid = asText(tid || '1');
+      var doc = parseJsonLenient(fetchStrict(cfg.originUrl + encodeURIComponent(cid) + '&prefix=&pn=' + page + '&rn=30', { headers: hdrs }).content);
+      var rows = isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.artistList) ? doc.data.artistList : [];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !it.id) return null;
         return {
           vod_id: String(it.id),
-          vod_name: str(it.name),
-          vod_pic: safePic(it.pic300 || it.pic || it.pic120),
+          vod_name: asText(it.name),
+          vod_pic: sanitizePoster(it.pic300 || it.pic || it.pic120),
           vod_remarks: ''
         };
       }).filter(Boolean);
@@ -2862,94 +2956,96 @@ function installWexVod() {
     };
     __drpy.homeVod = function () { return __drpy.category('1', 1); };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 30, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(30);
       var page = Math.max(1, Number(pg) || 1);
-      var doc = parseJsonSafe(httpReq(cfg.searchUrl + page + '&rn=30&all=' + encodeURIComponent(kw) + '&vipver=1&ft=artist&encoding=utf8&rformat=json&mobi=1', { headers: kwHdr }).content);
-      var basePic = str((doc && doc.BASEPICPATH) || cfg.searchPicBase);
-      var arr = isObj(doc) && Array.isArray(doc.abslist) ? doc.abslist : [];
-      var list = arr.map(function (it) {
-        var aid = str(it && (it.ARTISTID || it.DC_TARGETID));
+      var doc = parseJsonLenient(fetchStrict(cfg.searchUrl + page + '&rn=30&all=' + encodeURIComponent(kw) + '&vipver=1&ft=artist&encoding=utf8&rformat=json&mobi=1', { headers: hdrs }).content);
+      var picBase = asText((doc && doc.BASEPICPATH) || cfg.searchPicBase);
+      var rows = isMap(doc) && Array.isArray(doc.abslist) ? doc.abslist : [];
+      var list = rows.map(function (it) {
+        var aid = asText(it && (it.ARTISTID || it.DC_TARGETID));
         if (!aid) return null;
-        var pic = str(it.hts_PICPATH || it.PICPATH);
-        if (pic && !/^https?:\/\//i.test(pic)) pic = basePic + pic.replace(/^\/+/, '');
+        var pic = asText(it.hts_PICPATH || it.PICPATH);
+        if (pic && !/^https?:\/\//i.test(pic)) pic = picBase + pic.replace(/^\/+/, '');
         return {
           vod_id: aid,
-          vod_name: str(it.ARTIST),
-          vod_pic: safePic(pic),
-          vod_remarks: it.SONGNUM ? ('歌曲 : ' + str(it.SONGNUM) + '首') : ''
+          vod_name: asText(it.ARTIST),
+          vod_pic: sanitizePoster(pic),
+          vod_remarks: it.SONGNUM ? ('歌曲 : ' + asText(it.SONGNUM) + '首') : ''
         };
       }).filter(Boolean);
       return { page: page, pagecount: list.length >= 30 ? page + 1 : page, limit: 30, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var aid = encodeURIComponent(str(vid));
-      var infoDoc = parseJsonSafe(httpReq(cfg.artistDetailUrl + aid, { headers: kwHdr }).content);
-      var aData = isObj(infoDoc) && isObj(infoDoc.data) ? infoDoc.data : {};
+      var aid = encodeURIComponent(asText(vid));
+      var infoDoc = parseJsonLenient(fetchStrict(cfg.artistDetailUrl + aid, { headers: hdrs }).content);
+      var artist = isMap(infoDoc) && isMap(infoDoc.data) ? infoDoc.data : {};
       var eps = [];
       for (var pn = 1; pn <= 2; pn++) {
-        var mRes = httpReqSoft(cfg.artistMusicUrl + aid + '&pn=' + pn + '&rn=30', { headers: kwHdr, timeout: 6000 });
-        var mDoc = mRes ? parseJsonSafe(mRes.content) : null;
-        var songs = isObj(mDoc) && isObj(mDoc.data) && Array.isArray(mDoc.data.list) ? mDoc.data.list : [];
+        var mr = fetchSoft(cfg.artistMusicUrl + aid + '&pn=' + pn + '&rn=30', { headers: hdrs, timeout: 6000 });
+        var mDoc = mr ? parseJsonLenient(mr.content) : null;
+        var songs = isMap(mDoc) && isMap(mDoc.data) && Array.isArray(mDoc.data.list) ? mDoc.data.list : [];
         if (!songs.length) break;
         for (var i = 0; i < songs.length; i++) {
           var s = songs[i];
-          if (!isObj(s) || !s.rid) continue;
-          var label = str(s.name || '歌曲') + (str(s.album) ? (' - ' + str(s.album)) : '');
-          eps.push(label.replace(/[$#]/g, ' ').trim() + '$' + String(s.rid));
+          if (!isMap(s) || !s.rid) continue;
+          var label = asText(s.name || '歌曲') + (asText(s.album) ? (' - ' + asText(s.album)) : '');
+          eps.push(cleanEpTitle(label) + '$' + String(s.rid));
         }
         if (songs.length < 30) break;
       }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(aData.name),
-          vod_pic: safePic(aData.pic300 || aData.pic),
+          vod_id: asText(vid),
+          vod_name: asText(artist.name),
+          vod_pic: sanitizePoster(artist.pic300 || artist.pic),
           vod_remarks: eps.length ? ('歌曲 : ' + eps.length + '首') : '',
-          vod_content: stripHtml(aData.info) || '暂无歌手简介',
+          vod_content: stripMarkup(artist.info) || '暂无歌手简介',
           vod_play_from: eps.length ? '无损FLAC$$$高品质320K$$$标准128K' : '',
           vod_play_url: eps.length ? [eps.join('#'), eps.join('#'), eps.join('#')].join('$$$') : ''
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      var rid = encodeURIComponent(str(id).trim());
-      var tries = flag === '标准128K'
+      var rid = encodeURIComponent(asText(id).trim());
+      var ladder = flag === '标准128K'
         ? [['128kmp3', 'mp3'], ['320kmp3', 'mp3'], ['2000kflac', 'flac']]
         : (flag === '高品质320K' ? [['320kmp3', 'mp3'], ['128kmp3', 'mp3']] : [['2000kflac', 'flac'], ['320kmp3', 'mp3'], ['128kmp3', 'mp3']]);
-      var pHdr = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 10)', Referer: str(cfg.playReferer) };
-      for (var i = 0; i < tries.length; i++) {
-        var r = httpReqSoft(cfg.mobiPlayUrl + rid + '&bitrate=' + tries[i][0] + '&format=' + tries[i][1], { headers: pHdr, timeout: 6000 });
-        var doc = r ? parseJsonSafe(r.content) : null;
-        var u = isObj(doc) && isObj(doc.data) ? str(doc.data.url).trim() : '';
-        if (/^https?:\/\//i.test(u)) return { parse: 0, url: address(u).url, header: { 'User-Agent': str(cfg.userAgent), Referer: str(cfg.playReferer) } };
+      var pHdrs = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 10)', Referer: asText(cfg.playReferer) };
+      for (var i = 0; i < ladder.length; i++) {
+        var r = fetchSoft(cfg.mobiPlayUrl + rid + '&bitrate=' + ladder[i][0] + '&format=' + ladder[i][1], { headers: pHdrs, timeout: 6000 });
+        var doc = r ? parseJsonLenient(r.content) : null;
+        var u = isMap(doc) && isMap(doc.data) ? asText(doc.data.url).trim() : '';
+        if (/^https?:\/\//i.test(u)) {
+          return { parse: 0, url: resolveEndpoint(u).url, header: { 'User-Agent': asText(cfg.userAgent), Referer: asText(cfg.playReferer) } };
+        }
       }
-      fail('drpy_media_unresolved');
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // ==================== 17. wexqingting-v1 (MusicAiQingTing) ====================
-  if (cfg.adapter === 'wexqingting-v1') {
-    var qtHdr = { Referer: str(cfg.originUrl), 'User-Agent': str(cfg.userAgent), 'Content-Type': 'application/json' };
-    function qtGql(queryStr) {
-      var r = httpReq(cfg.graphqlUrl, { method: 'POST', data: JSON.stringify({ query: queryStr }), headers: qtHdr });
-      var doc = parseJsonSafe(r.content);
-      if (!isObj(doc)) fail('drpy_source_response');
-      return isObj(doc.data) ? doc.data : {};
+  // ---- Adapter 17: wexqingting-v1 ----
+  ADAPTERS['wexqingting-v1'] = function () {
+    var gqlHeaders = { Referer: asText(cfg.originUrl), 'User-Agent': asText(cfg.userAgent), 'Content-Type': 'application/json' };
+    function runGql(query) {
+      var r = fetchStrict(cfg.graphqlUrl, { method: 'POST', data: JSON.stringify({ query: query }), headers: gqlHeaders });
+      var doc = parseJsonLenient(r.content);
+      if (!isMap(doc)) abort('drpy_source_response');
+      return isMap(doc.data) ? doc.data : {};
     }
-    function qtMapItems(arr) {
-      if (!Array.isArray(arr)) return [];
-      return arr.map(function (it) {
-        if (!isObj(it) || !it.id) return null;
+    function mapStations(rows) {
+      if (!Array.isArray(rows)) return [];
+      return rows.map(function (it) {
+        if (!isMap(it) || !it.id) return null;
         return {
           vod_id: String(it.id),
-          vod_name: str(it.title),
-          vod_pic: safePic(it.cover || it.imgUrl),
-          vod_remarks: str(it.description || it.desc)
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.cover || it.imgUrl),
+          vod_remarks: asText(it.description || it.desc)
         };
       }).filter(Boolean);
     }
+
     __drpy.home = function () {
       var ids = ['436','434','217','99','3','5','7','83','19','31','44','59','69','85','111','129','139','151','169','187','202','239','254','257','259','281','291','316','327','351','357','308','342','433','442','429','439','432','441','430','431','440','438','435'];
       var names = ['曲艺','方言','广东','浙江','北京','天津','河北','上海','山西','内蒙古','辽宁','吉林','黑龙江','江苏','安徽','福建','江西','山东','河南','湖北','湖南','广西','海南','重庆','四川','贵州','云南','陕西','甘肃','宁夏','新疆','西藏','青海','资讯','音乐','交通','经济','文艺','都市','体育','双语','综合','生活','旅游'];
@@ -2958,75 +3054,76 @@ function installWexVod() {
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
       var cid = Number(tid) || 436;
-      var data = qtGql('{\n  radioPage(cid:' + cid + ', page:' + page + '){\n    contents\n  }\n}');
-      var items = isObj(data.radioPage) && isObj(data.radioPage.contents) ? data.radioPage.contents.items : [];
-      var list = qtMapItems(items);
+      var data = runGql('{\n  radioPage(cid:' + cid + ', page:' + page + '){\n    contents\n  }\n}');
+      var items = isMap(data.radioPage) && isMap(data.radioPage.contents) ? data.radioPage.contents.items : [];
+      var list = mapStations(items);
       return { page: page, pagecount: list.length >= 12 ? page + 1 : page, limit: 20, total: 999, list: list };
     };
     __drpy.homeVod = function () { return __drpy.category('436', 1); };
     __drpy.search = function (wd, quick, pg) {
-      var kw = str(wd).trim();
-      if (!kw) return { page: 1, pagecount: 1, limit: 20, total: 0, list: [] };
+      var kw = asText(wd).trim();
+      if (!kw) return emptySearch(20);
       var page = Math.max(1, Number(pg) || 1);
-      var data = qtGql('{\n  searchResultsPage(keyword:' + JSON.stringify(kw) + ', page:' + page + ', include:"channel_live") {\n    searchData,\n    numFound\n  }\n}');
-      var items = isObj(data.searchResultsPage) ? data.searchResultsPage.searchData : [];
-      var list = qtMapItems(items);
+      var data = runGql('{\n  searchResultsPage(keyword:' + JSON.stringify(kw) + ', page:' + page + ', include:"channel_live") {\n    searchData,\n    numFound\n  }\n}');
+      var items = isMap(data.searchResultsPage) ? data.searchResultsPage.searchData : [];
+      var list = mapStations(items);
       return { page: page, pagecount: 1, limit: 20, total: list.length, list: list };
     };
     __drpy.detail = function (vid) {
-      var doc = parseJsonSafe(httpReq(cfg.detailApiUrl + encodeURIComponent(str(vid)), { headers: { Referer: str(cfg.originUrl), 'User-Agent': str(cfg.userAgent) } }).content);
-      var alb = (isObj(doc) && isObj(doc.data) && isObj(doc.data.album) ? doc.data.album : (isObj(doc) && isObj(doc.album) ? doc.album : {}));
-      var title = str(alb.title) || ('电台 ' + str(vid));
+      var doc = parseJsonLenient(fetchStrict(cfg.detailApiUrl + encodeURIComponent(asText(vid)), {
+        headers: { Referer: asText(cfg.originUrl), 'User-Agent': asText(cfg.userAgent) }
+      }).content);
+      var album = isMap(doc) && isMap(doc.data) && isMap(doc.data.album) ? doc.data.album : (isMap(doc) && isMap(doc.album) ? doc.album : {});
+      var title = asText(album.title) || ('电台 ' + asText(vid));
       return {
         list: [{
-          vod_id: str(vid),
+          vod_id: asText(vid),
           vod_name: title,
-          vod_pic: safePic(alb.cover),
-          vod_content: stripHtml(alb.description),
+          vod_pic: sanitizePoster(album.cover),
+          vod_content: stripMarkup(album.description),
           vod_play_from: '广播直播',
-          vod_play_url: title.replace(/[$#]/g, ' ') + '$' + str(vid)
+          vod_play_url: cleanEpTitle(title) + '$' + asText(vid)
         }]
       };
     };
     __drpy.play = function (flag, id) {
       return {
         parse: 0,
-        url: address(str(cfg.livePrefix) + encodeURIComponent(str(id).trim()) + '/64k.mp3').url,
-        header: { Referer: str(cfg.originUrl), 'User-Agent': str(cfg.userAgent) }
+        url: resolveEndpoint(asText(cfg.livePrefix) + encodeURIComponent(asText(id).trim()) + '/64k.mp3').url,
+        header: { Referer: asText(cfg.originUrl), 'User-Agent': asText(cfg.userAgent) }
       };
     };
-    return;
-  }
+  };
 
-  // ==================== 18. wexsportguazi-v1 (SportAiGuaZi) ====================
-  if (cfg.adapter === 'wexsportguazi-v1') {
-    var gzHdr = {
+  // ---- Adapter 18: wexsportguazi-v1 ----
+  ADAPTERS['wexsportguazi-v1'] = function () {
+    var hdrs = {
       'content-type': 'application/x-www-form-urlencoded',
-      'User-Agent': str(cfg.userAgent),
+      'User-Agent': asText(cfg.userAgent),
       'user-platform': 'null',
-      'client-version': str(cfg.clientVersion),
+      'client-version': asText(cfg.clientVersion),
       'client-channel': '',
       'token': ''
     };
-    function gzCall(url, payloadObj) {
-      var enc = aesCbcEncryptB64(JSON.stringify(payloadObj), str(cfg.aesKey), str(cfg.aesIv)).replace(/\s+/g, '');
-      var r = httpReq(url, { method: 'POST', data: 'parameter=' + encodeURIComponent(enc), headers: gzHdr });
-      var doc = parseJsonSafe(r.content);
-      var raw = isObj(doc) && str(doc.data) ? doc.data : (isObj(doc) && str(doc.parameter) ? doc.parameter : '');
-      if (raw) {
-        var dec = aesCbcDecryptText(raw, str(cfg.aesKey), str(cfg.aesIv));
-        var inner = parseJsonSafe(dec);
+    function callEncrypted(url, payload) {
+      var enc = aesCbcEnc(JSON.stringify(payload), asText(cfg.aesKey), asText(cfg.aesIv)).replace(/\s+/g, '');
+      var r = fetchStrict(url, { method: 'POST', data: 'parameter=' + encodeURIComponent(enc), headers: hdrs });
+      var doc = parseJsonLenient(r.content);
+      var cipher = isMap(doc) && asText(doc.data) ? doc.data : (isMap(doc) && asText(doc.parameter) ? doc.parameter : '');
+      if (cipher) {
+        var inner = parseJsonLenient(aesCbcDec(cipher, asText(cfg.aesKey), asText(cfg.aesIv)));
         if (inner !== null) return inner;
       }
-      return isObj(doc) && isObj(doc.data) ? doc.data : (doc || {});
+      return isMap(doc) && isMap(doc.data) ? doc.data : (doc || {});
     }
-    function gzTimeStr(ts) {
+    function formatCst(ts) {
       var n = Number(ts);
       if (!n) return '';
       if (n < 1e12) n *= 1000;
       var d = new Date(n + 8 * 3600 * 1000);
       return ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2) + ' ' + ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2);
     }
+
     __drpy.home = function () {
       return {
         class: [
@@ -3039,23 +3136,23 @@ function installWexVod() {
       };
     };
     __drpy.category = function (tid) {
-      var map = {
+      var presets = {
         nba: { frame: '0', hot: '0', tag: '37', type: '0' },
         hot: { frame: '0', hot: '1', tag: '0', type: '0' },
         football: { frame: '0', hot: '0', tag: '0', type: '1' },
         basketball: { frame: '0', hot: '0', tag: '0', type: '2' }
       };
-      var d = gzCall(cfg.originUrl, map[str(tid)] || map.hot);
-      var arr = Array.isArray(d) ? d : (Array.isArray(d.list) ? d.list : []);
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !it.mid) return null;
-        var h = isObj(it.home) ? it.home : {};
-        var v = isObj(it.visiting) ? it.visiting : {};
-        var rem = [str(it.event_name), Number(it.m_status) === 1 ? (str(it.match_status_info) + ' ' + str(it.score)) : gzTimeStr(it.match_time)].filter(Boolean).join(' ');
+      var d = callEncrypted(cfg.originUrl, presets[asText(tid)] || presets.hot);
+      var rows = Array.isArray(d) ? d : (Array.isArray(d.list) ? d.list : []);
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !it.mid) return null;
+        var h = isMap(it.home) ? it.home : {};
+        var v = isMap(it.visiting) ? it.visiting : {};
+        var rem = [asText(it.event_name), Number(it.m_status) === 1 ? (asText(it.match_status_info) + ' ' + asText(it.score)) : formatCst(it.match_time)].filter(Boolean).join(' ');
         return {
           vod_id: String(it.mid),
-          vod_name: str(h.name) + ' vs ' + str(v.name),
-          vod_pic: safePic(h.logo || v.logo),
+          vod_name: asText(h.name) + ' vs ' + asText(v.name),
+          vod_pic: sanitizePoster(h.logo || v.logo),
           vod_remarks: rem
         };
       }).filter(Boolean);
@@ -3064,21 +3161,21 @@ function installWexVod() {
     __drpy.homeVod = function () { return __drpy.category('hot', 1); };
     __drpy.search = function () { return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] }; };
     __drpy.detail = function (vid) {
-      var d = gzCall(cfg.detailApiUrl, { mid: str(vid) });
-      var h = isObj(d.home) ? d.home : {};
-      var v = isObj(d.visiting) ? d.visiting : {};
+      var d = callEncrypted(cfg.detailApiUrl, { mid: asText(vid) });
+      var h = isMap(d.home) ? d.home : {};
+      var v = isMap(d.visiting) ? d.visiting : {};
       var lines = Array.isArray(d.live_line) ? d.live_line : [];
       var eps = lines.map(function (ln, idx) {
-        var u = isObj(ln) ? str(ln.m3u8 || ln.url) : '';
+        var u = isMap(ln) ? asText(ln.m3u8 || ln.url) : '';
         if (!u) return null;
-        return ('线路' + (idx + 1) + (ln.name ? ('-' + str(ln.name)) : '')).replace(/[$#]/g, ' ') + '$' + u;
+        return cleanEpTitle('线路' + (idx + 1) + (ln.name ? ('-' + asText(ln.name)) : '')) + '$' + u;
       }).filter(Boolean);
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(h.name) + ' vs ' + str(v.name),
-          vod_pic: safePic(h.logo || v.logo),
-          vod_remarks: str(d.match_status_info),
+          vod_id: asText(vid),
+          vod_name: asText(h.name) + ' vs ' + asText(v.name),
+          vod_pic: sanitizePoster(h.logo || v.logo),
+          vod_remarks: asText(d.match_status_info),
           vod_content: '不要相信视频中的任何广告',
           vod_play_from: eps.length ? '瓜子体育' : '',
           vod_play_url: eps.join('#')
@@ -3088,16 +3185,15 @@ function installWexVod() {
     __drpy.play = function (flag, id) {
       return {
         parse: 0,
-        url: address(str(id)).url,
-        header: { 'User-Agent': str(cfg.playUserAgent || 'Lavf/57.83.100'), Referer: str(cfg.playReferer) }
+        url: resolveEndpoint(asText(id)).url,
+        header: { 'User-Agent': asText(cfg.playUserAgent || 'Lavf/57.83.100'), Referer: asText(cfg.playReferer) }
       };
     };
-    return;
-  }
+  };
 
-  // ==================== 19. wexkafei-v1 (SportAiKaFei) ====================
-  if (cfg.adapter === 'wexkafei-v1') {
-    var kfHdr = { referer: str(cfg.originUrl), 'User-Agent': str(cfg.userAgent) };
+  // ---- Adapter 19: wexkafei-v1 ----
+  ADAPTERS['wexkafei-v1'] = function () {
+    var hdrs = { referer: asText(cfg.originUrl), 'User-Agent': asText(cfg.userAgent) };
     __drpy.home = function () {
       return {
         class: [
@@ -3111,23 +3207,24 @@ function installWexVod() {
     };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var doc = parseJsonSafe(httpReq(cfg.scheduleUrl + page + '&type=' + encodeURIComponent(str(tid || 'all')) + '&platform=h5', { headers: kfHdr }).content);
-      var arr = isObj(doc) && Array.isArray(doc.data) ? doc.data : (isObj(doc) && isObj(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : []);
+      var doc = parseJsonLenient(fetchStrict(cfg.scheduleUrl + page + '&type=' + encodeURIComponent(asText(tid || 'all')) + '&platform=h5', { headers: hdrs }).content);
+      var rows = isMap(doc) && Array.isArray(doc.data) ? doc.data
+        : (isMap(doc) && isMap(doc.data) && Array.isArray(doc.data.list) ? doc.data.list : []);
       var list = [];
-      for (var i = 0; i < arr.length; i++) {
-        var it = arr[i];
-        if (!isObj(it)) continue;
-        var archors = Array.isArray(it.archors) ? it.archors : (isObj(it.archor) ? [it.archor] : []);
-        var rid = (archors[0] && str(archors[0].room_id)) || str(it.room_id);
+      for (var i = 0; i < rows.length; i++) {
+        var it = rows[i];
+        if (!isMap(it)) continue;
+        var anchors = Array.isArray(it.archors) ? it.archors : (isMap(it.archor) ? [it.archor] : []);
+        var rid = (anchors[0] && asText(anchors[0].room_id)) || asText(it.room_id);
         if (!rid) continue;
-        var st = str(it.status) === 'live'
-          ? (str(it.home_score) + ':' + str(it.away_score) + ' 直播中')
-          : (str(it.start_time) + ' 未开赛');
+        var statusText = asText(it.status) === 'live'
+          ? (asText(it.home_score) + ':' + asText(it.away_score) + ' 直播中')
+          : (asText(it.start_time) + ' 未开赛');
         list.push({
           vod_id: rid,
-          vod_name: str(it.home_team) + ' vs ' + str(it.away_team),
-          vod_pic: safePic(it.home_team_logo),
-          vod_remarks: (str(it.league_name) ? (str(it.league_name) + ' ') : '') + st
+          vod_name: asText(it.home_team) + ' vs ' + asText(it.away_team),
+          vod_pic: sanitizePoster(it.home_team_logo),
+          vod_remarks: (asText(it.league_name) ? (asText(it.league_name) + ' ') : '') + statusText
         });
       }
       var total = Number(doc && doc.total) || list.length;
@@ -3136,39 +3233,39 @@ function installWexVod() {
     __drpy.homeVod = function () { return __drpy.category('all', 1); };
     __drpy.search = function () { return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] }; };
     __drpy.detail = function (vid) {
-      var doc = parseJsonSafe(httpReq(cfg.roomUrl + encodeURIComponent(str(vid)), { headers: kfHdr }).content);
-      var info = isObj(doc) && isObj(doc.data) && isObj(doc.data.room_info) ? doc.data.room_info : (isObj(doc) && isObj(doc.data) ? doc.data : {});
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : {};
-      var sigs = [];
-      ['signals', 'external_signals', 'external_signals_h5'].forEach(function (k) {
-        if (Array.isArray(d[k])) {
-          for (var i = 0; i < d[k].length; i++) {
-            var s = d[k][i];
-            var u = isObj(s) ? str(s.stream_url || s.url).trim() : '';
-            if (u) sigs.push((str(s.name) || ('线路' + (sigs.length + 1))).replace(/[$#]/g, ' ') + '$' + u);
-          }
+      var doc = parseJsonLenient(fetchStrict(cfg.roomUrl + encodeURIComponent(asText(vid)), { headers: hdrs }).content);
+      var data = isMap(doc) && isMap(doc.data) ? doc.data : {};
+      var info = isMap(data.room_info) ? data.room_info : data;
+      var eps = [];
+      var buckets = ['signals', 'external_signals', 'external_signals_h5'];
+      for (var b = 0; b < buckets.length; b++) {
+        var arr = data[buckets[b]];
+        if (!Array.isArray(arr)) continue;
+        for (var i = 0; i < arr.length; i++) {
+          var sig = arr[i];
+          var u = isMap(sig) ? asText(sig.stream_url || sig.url).trim() : '';
+          if (u) eps.push(cleanEpTitle(asText(sig.name) || ('线路' + (eps.length + 1))) + '$' + u);
         }
-      });
+      }
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(info.title) || ('直播间 ' + str(vid)),
-          vod_pic: safePic(info.avatar, cfg.originUrl),
+          vod_id: asText(vid),
+          vod_name: asText(info.title) || ('直播间 ' + asText(vid)),
+          vod_pic: sanitizePoster(info.avatar, cfg.originUrl),
           vod_content: '不要相信视频中的任何广告',
-          vod_play_from: sigs.length ? '咖啡体育' : '',
-          vod_play_url: sigs.join('#')
+          vod_play_from: eps.length ? '咖啡体育' : '',
+          vod_play_url: eps.join('#')
         }]
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id)).url, header: kfHdr };
+      return { parse: 0, url: resolveEndpoint(asText(id)).url, header: hdrs };
     };
-    return;
-  }
+  };
 
-  // ==================== 20. wexkanqiutong-v1 (SportAiKanQiuTong) ====================
-  if (cfg.adapter === 'wexkanqiutong-v1') {
-    var kqtHdr = { 'User-Agent': str(cfg.userAgent) };
+  // ---- Adapter 20: wexkanqiutong-v1 ----
+  ADAPTERS['wexkanqiutong-v1'] = function () {
+    var hdrs = { 'User-Agent': asText(cfg.userAgent) };
     __drpy.home = function () {
       return {
         class: [
@@ -3181,17 +3278,17 @@ function installWexVod() {
     };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var navId = str(tid) === '-1' ? '' : str(tid || '');
-      var doc = parseJsonSafe(httpReq(cfg.originUrl + encodeURIComponent(navId) + '&roomId=&word=&page=' + page + '&pageSize=30&channelId=3&platform=1', { headers: kqtHdr }).content);
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : {};
-      var arr = Array.isArray(d.list) ? d.list : [];
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !it.roomId) return null;
+      var navId = asText(tid) === '-1' ? '' : asText(tid || '');
+      var doc = parseJsonLenient(fetchStrict(cfg.originUrl + encodeURIComponent(navId) + '&roomId=&word=&page=' + page + '&pageSize=30&channelId=3&platform=1', { headers: hdrs }).content);
+      var d = isMap(doc) && isMap(doc.data) ? doc.data : {};
+      var rows = Array.isArray(d.list) ? d.list : [];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !it.roomId) return null;
         return {
           vod_id: String(it.roomId),
-          vod_name: str(it.title),
-          vod_pic: safePic(it.cover),
-          vod_remarks: str(it.navName)
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.cover),
+          vod_remarks: asText(it.navName)
         };
       }).filter(Boolean);
       return { page: page, pagecount: Number(d.pages) || 1, limit: 30, total: Number(d.total) || list.length, list: list };
@@ -3199,17 +3296,17 @@ function installWexVod() {
     __drpy.homeVod = function () { return __drpy.category('-1', 1); };
     __drpy.search = function () { return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] }; };
     __drpy.detail = function (vid) {
-      var doc = parseJsonSafe(httpReq(cfg.detailApiUrl + encodeURIComponent(str(vid)) + '&channelId=3&platform=1', { headers: kqtHdr }).content);
-      var d = isObj(doc) && isObj(doc.data) ? doc.data : {};
+      var doc = parseJsonLenient(fetchStrict(cfg.detailApiUrl + encodeURIComponent(asText(vid)) + '&channelId=3&platform=1', { headers: hdrs }).content);
+      var d = isMap(doc) && isMap(doc.data) ? doc.data : {};
       var eps = [];
-      if (str(d.pushUrl)) eps.push('flv$' + str(d.pushUrl));
-      if (str(d.pullUrl)) eps.push('m3u8$' + str(d.pullUrl));
+      if (asText(d.pushUrl)) eps.push('flv$' + asText(d.pushUrl));
+      if (asText(d.pullUrl)) eps.push('m3u8$' + asText(d.pullUrl));
       return {
         list: [{
-          vod_id: str(vid),
-          vod_name: str(d.title),
-          vod_pic: safePic(d.cover),
-          vod_remarks: str(d.nickName),
+          vod_id: asText(vid),
+          vod_name: asText(d.title),
+          vod_pic: sanitizePoster(d.cover),
+          vod_remarks: asText(d.nickName),
           vod_content: '不要相信视频中的任何广告',
           vod_play_from: eps.length ? '看球通' : '',
           vod_play_url: eps.join('#')
@@ -3217,36 +3314,37 @@ function installWexVod() {
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id)).url, header: kqtHdr };
+      return { parse: 0, url: resolveEndpoint(asText(id)).url, header: hdrs };
     };
-    return;
-  }
+  };
 
-  // ==================== 21. wexkanqiu-v1 (SportAiKanqiu) ====================
-  if (cfg.adapter === 'wexkanqiu-v1') {
-    var kqHost = (str(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? str(cfg.extText).split(/[|,;\s]+/)[0] : str(cfg.defaultHost)).replace(/\/+$/, '');
-    var kqHdr = { 'User-Agent': str(cfg.userAgent), Referer: kqHost + '/' };
-    function xxteaDecryptB64(dataB64, keyStr) {
-      var wordArr = CryptoJS.enc.Base64.parse(str(dataB64).trim().replace(/\s+/g, ''));
-      var data = new Uint8Array(wordArr.sigBytes);
-      for (var wi = 0; wi < wordArr.sigBytes; wi++) {
-        data[wi] = (wordArr.words[wi >>> 2] >>> (24 - (wi & 3) * 8)) & 0xff;
+  // ---- Adapter 21: wexkanqiu-v1 ----
+  ADAPTERS['wexkanqiu-v1'] = function () {
+    var host = (asText(cfg.extText).match(/^https?:\/\/[^\s|,;]+/i) ? asText(cfg.extText).split(/[|,;\s]+/)[0] : asText(cfg.defaultHost)).replace(/\/+$/, '');
+    var hdrs = { 'User-Agent': asText(cfg.userAgent), Referer: host + '/' };
+    function decryptXxteaB64(dataB64, keyStr) {
+      var wa = CryptoJS.enc.Base64.parse(asText(dataB64).trim().replace(/\s+/g, ''));
+      var raw = new Uint8Array(wa.sigBytes);
+      for (var i = 0; i < wa.sigBytes; i++) {
+        raw[i] = (wa.words[i >>> 2] >>> (24 - (i & 3) * 8)) & 0xff;
       }
-      if (!data.length) return '';
-      function toU32(bytes, includeLen) {
-        var n = (bytes.length & 3) === 0 ? (bytes.length >>> 2) : ((bytes.length >>> 2) + 1);
-        var v = new Uint32Array(includeLen ? n + 1 : n);
-        if (includeLen) v[n] = bytes.length;
-        for (var i = 0; i < bytes.length; i++) v[i >>> 2] |= bytes[i] << ((i & 3) << 3);
-        return v;
+      if (!raw.length) return '';
+      function bytesToWords(bytes) {
+        var count = (bytes.length & 3) === 0 ? (bytes.length >>> 2) : ((bytes.length >>> 2) + 1);
+        var words = new Uint32Array(count);
+        for (var idx = 0; idx < bytes.length; idx++) words[idx >>> 2] |= bytes[idx] << ((idx & 3) << 3);
+        return words;
       }
-      var v = toU32(data, false);
-      var kBytes = new Uint8Array(16);
-      for (var ki = 0; ki < 16 && ki < keyStr.length; ki++) kBytes[ki] = keyStr.charCodeAt(ki) & 0xff;
-      var k = toU32(kBytes, false);
+      var v = bytesToWords(raw);
+      var keyBytes = new Uint8Array(16);
+      for (var ki = 0; ki < 16 && ki < keyStr.length; ki++) keyBytes[ki] = keyStr.charCodeAt(ki) & 0xff;
+      var k = bytesToWords(keyBytes);
       var n = v.length - 1;
       if (n < 1) return '';
-      var z, y = v[0], delta = 0x9E3779B9, q = Math.floor(6 + 52 / (n + 1)), sum = (q * delta) >>> 0;
+      var delta = 0x9E3779B9;
+      var rounds = Math.floor(6 + 52 / (n + 1));
+      var sum = (rounds * delta) >>> 0;
+      var y = v[0], z;
       while (sum !== 0) {
         var e = (sum >>> 2) & 3;
         for (var p = n; p > 0; p--) {
@@ -3259,11 +3357,11 @@ function installWexVod() {
         y = v[0] = (v[0] - mx0) >>> 0;
         sum = (sum - delta) >>> 0;
       }
-      var mLen = v[n];
-      var totalBytes = n * 4;
-      if (mLen < 0 || mLen > totalBytes) mLen = totalBytes;
-      var out = new Uint8Array(mLen);
-      for (var bi = 0; bi < mLen; bi++) out[bi] = (v[bi >>> 2] >>> ((bi & 3) << 3)) & 0xff;
+      var msgLen = v[n];
+      var maxLen = n * 4;
+      if (msgLen < 0 || msgLen > maxLen) msgLen = maxLen;
+      var out = new Uint8Array(msgLen);
+      for (var bi = 0; bi < msgLen; bi++) out[bi] = (v[bi >>> 2] >>> ((bi & 3) << 3)) & 0xff;
       if (typeof TextDecoder === 'function') {
         try { return new TextDecoder('utf-8').decode(out); } catch (_) {}
       }
@@ -3271,8 +3369,8 @@ function installWexVod() {
       for (var oi = 0; oi < out.length; oi++) bin += String.fromCharCode(out[oi]);
       try { return decodeURIComponent(escape(bin)); } catch (_) { return bin; }
     }
+
     __drpy.home = function () {
-      var filters = parseJsonSafe(cfg.filtersJson) || {};
       return {
         class: [
           { type_id: '8', type_name: '足球直播' },
@@ -3280,53 +3378,52 @@ function installWexVod() {
           { type_id: '', type_name: '全部直播' },
           { type_id: '1', type_name: '篮球直播' }
         ],
-        filters: filters
+        filters: parseJsonLenient(cfg.filtersJson) || {}
       };
     };
     __drpy.category = function (tid, pg, filter, extend) {
-      var cat = str((extend && extend.cateId) || tid);
-      var targetUrl = cat ? (kqHost + '/match/' + encodeURIComponent(cat) + '/live') : (kqHost + '/');
-      var html = httpReq(targetUrl, { headers: kqHdr }).content;
-      var items = pdfa(html, '.list-group-item');
-      var list = items.map(function (it) {
-        var btn = pdfh(it, '.btn.btn-primary&&href') || pdfh(it, 'a[href*="/match/"]&&href');
-        var title = stripHtml(pdfh(it, '.row.d-none&&Html') || pdfh(it, '.row&&Html') || pdfh(it, '.list-group-item&&Text'));
-        if (!btn || !title) return null;
+      var cat = asText((extend && extend.cateId) || tid);
+      var url = cat ? (host + '/match/' + encodeURIComponent(cat) + '/live') : (host + '/');
+      var html = fetchStrict(url, { headers: hdrs }).content;
+      var nodes = pdfa(html, '.list-group-item');
+      var list = nodes.map(function (it) {
+        var href = pdfh(it, '.btn.btn-primary&&href') || pdfh(it, 'a[href*="/match/"]&&href');
+        var title = stripMarkup(pdfh(it, '.row.d-none&&Html') || pdfh(it, '.row&&Html') || pdfh(it, '.list-group-item&&Text'));
+        if (!href || !title) return null;
         var status = pdfh(it, '.btn.btn-primary&&Text') || pdfh(it, '.btn.btn-default&&Text') || '直播';
-        var img = pdfh(it, 'img&&data-src') || pdfh(it, 'img&&src') || str(cfg.defaultPic);
-        return { vod_id: btn, vod_name: title, vod_pic: safePic(img, kqHost + '/'), vod_remarks: status };
+        var img = pdfh(it, 'img&&data-src') || pdfh(it, 'img&&src') || asText(cfg.defaultPic);
+        return { vod_id: href, vod_name: title, vod_pic: sanitizePoster(img, host + '/'), vod_remarks: status };
       }).filter(Boolean);
       return { page: 1, pagecount: 1, limit: list.length || 20, total: list.length, list: list };
     };
     __drpy.homeVod = function () { return __drpy.category('', 1, true, {}); };
     __drpy.search = function () { return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] }; };
     __drpy.detail = function (id) {
-      var u = address(id, kqHost + '/').url;
-      var html = httpReq(u, { headers: kqHdr }).content;
-      var sourceUrl = /\/play\/?$/.test(u) ? u.replace(/\/play\/?$/, '/source') : (u.replace(/\/$/, '') + '-links');
+      var pageUrl = resolveEndpoint(id, host + '/').url;
+      var html = fetchStrict(pageUrl, { headers: hdrs }).content;
+      var sourceUrl = /\/play\/?$/.test(pageUrl) ? pageUrl.replace(/\/play\/?$/, '/source') : (pageUrl.replace(/\/$/, '') + '-links');
       var eps = [];
-      var lr = httpReqSoft(sourceUrl, { timeout: 6000, headers: Object.assign({ 'X-Requested-With': 'XMLHttpRequest', Referer: u }, kqHdr) });
-      if (lr && lr.code === 200 && str(lr.content)) {
-        var outer = parseJsonSafe(lr.content);
-        var decText = lr.content.trim().replace(/^jsonp\(/i, '').replace(/\);?$/, '').replace(/^"+|"+$/g, '');
-        if (isObj(outer) && typeof outer.data === 'string' && outer.data.length > 8) {
-          try {
-            decText = b64ToUtf8(outer.data.slice(6, -2));
-          } catch (_) {}
-        } else if (decText.charAt(0) !== '{' && decText.charAt(0) !== '[') {
-          try { decText = xxteaDecryptB64(decText, str(cfg.xxteaKey)); } catch (_) {}
+      var lr = fetchSoft(sourceUrl, { timeout: 6000, headers: Object.assign({ 'X-Requested-With': 'XMLHttpRequest', Referer: pageUrl }, hdrs) });
+      if (lr && lr.code === 200 && asText(lr.content)) {
+        var outer = parseJsonLenient(lr.content);
+        var payload = lr.content.trim().replace(/^jsonp\(/i, '').replace(/\);?$/, '').replace(/^"+|"+$/g, '');
+        if (isMap(outer) && typeof outer.data === 'string' && outer.data.length > 8) {
+          try { payload = decodeB64(outer.data.slice(6, -2)); } catch (_) {}
+        } else if (payload.charAt(0) !== '{' && payload.charAt(0) !== '[') {
+          try { payload = decryptXxteaB64(payload, asText(cfg.xxteaKey)); } catch (_) {}
         }
-        var lDoc = parseJsonSafe(decText);
-        var arr = Array.isArray(lDoc) ? lDoc : (isObj(lDoc) && Array.isArray(lDoc.links) ? lDoc.links : (isObj(lDoc) && Array.isArray(lDoc.data) ? lDoc.data : []));
+        var parsed = parseJsonLenient(payload);
+        var arr = Array.isArray(parsed) ? parsed
+          : (isMap(parsed) && Array.isArray(parsed.links) ? parsed.links : (isMap(parsed) && Array.isArray(parsed.data) ? parsed.data : []));
         arr = arr.slice().sort(function (a, b) {
-          var ad = isObj(a) && str(a.url).indexOf('?url=') >= 0 ? 0 : 1;
-          var bd = isObj(b) && str(b.url).indexOf('?url=') >= 0 ? 0 : 1;
+          var ad = isMap(a) && asText(a.url).indexOf('?url=') >= 0 ? 0 : 1;
+          var bd = isMap(b) && asText(b.url).indexOf('?url=') >= 0 ? 0 : 1;
           return ad - bd;
         });
         for (var i = 0; i < arr.length; i++) {
           var lk = arr[i];
-          if (isObj(lk) && (lk.url || lk.id)) {
-            eps.push(str(lk.name || ('线路' + (i + 1))).replace(/[$#]/g, ' ') + '$' + str(lk.url || lk.id));
+          if (isMap(lk) && (lk.url || lk.id)) {
+            eps.push(cleanEpTitle(lk.name || ('线路' + (i + 1))) + '$' + asText(lk.url || lk.id));
           }
         }
       }
@@ -3334,14 +3431,14 @@ function installWexVod() {
         pdfa(html, 'a[data-url], .play-btn, a[href*="play"]').forEach(function (a, idx) {
           var du = pdfh(a, 'a&&data-url') || pdfh(a, 'a&&href');
           var nm = pdfh(a, 'a&&Text') || ('线路' + (idx + 1));
-          if (du) eps.push(nm.replace(/[$#]/g, ' ').trim() + '$' + du);
+          if (du) eps.push(cleanEpTitle(nm) + '$' + du);
         });
       }
       return {
         list: [{
-          vod_id: str(id),
-          vod_name: stripHtml(pdfh(html, 'title&&Text')) || '体育直播',
-          vod_pic: safePic(pdfh(html, 'img.team-logo&&src') || str(cfg.defaultPic), kqHost + '/'),
+          vod_id: asText(id),
+          vod_name: stripMarkup(pdfh(html, 'title&&Text')) || '体育直播',
+          vod_pic: sanitizePoster(pdfh(html, 'img.team-logo&&src') || asText(cfg.defaultPic), host + '/'),
           vod_content: '不要相信视频中的任何广告',
           vod_play_from: eps.length ? '看球直播' : '',
           vod_play_url: eps.join('#')
@@ -3349,125 +3446,126 @@ function installWexVod() {
       };
     };
     __drpy.play = function (flag, id) {
-      var raw = str(id).trim();
-      var urlPart = raw;
+      var raw = asText(id).trim();
+      var target = raw;
       if (raw.indexOf('?url=') >= 0) {
-        var qPart = raw.slice(raw.indexOf('?url=') + 5);
-        try { urlPart = decodeURIComponent(qPart); } catch (_) { urlPart = qPart; }
+        var q = raw.slice(raw.indexOf('?url=') + 5);
+        try { target = decodeURIComponent(q); } catch (_) { target = q; }
       }
-      if (isDirectMedia(urlPart)) {
-        return { parse: 0, url: address(urlPart, kqHost + '/').url, header: kqHdr };
-      }
-      var pageUrl = address(urlPart, kqHost + '/').url;
-      var html = httpReq(pageUrl, { headers: kqHdr }).content;
-      var encM = /encodedStr\s*=\s*'([^']+)'/.exec(html);
-      if (!encM) {
-        var subM = /src=['"]([^'"]+?)['"]\s*\+\s*id/.exec(html);
-        if (subM && pageUrl.indexOf('?id=') >= 0) {
+      if (isStreamUrl(target)) return { parse: 0, url: resolveEndpoint(target, host + '/').url, header: hdrs };
+      var pageUrl = resolveEndpoint(target, host + '/').url;
+      var html = fetchStrict(pageUrl, { headers: hdrs }).content;
+      var encHit = /encodedStr\s*=\s*'([^']+)'/.exec(html);
+      if (!encHit) {
+        var subHit = /src=['"]([^'"]+?)['"]\s*\+\s*id/.exec(html);
+        if (subHit && pageUrl.indexOf('?id=') >= 0) {
           var idVal = pageUrl.split('?id=')[1].split('&')[0];
-          var subUrl = address(subM[1] + idVal, pageUrl).url;
-          html = httpReq(subUrl, { headers: Object.assign({}, kqHdr, { Referer: pageUrl }) }).content;
-          encM = /encodedStr\s*=\s*'([^']+)'/.exec(html);
+          var subUrl = resolveEndpoint(subHit[1] + idVal, pageUrl).url;
+          html = fetchStrict(subUrl, { headers: Object.assign({}, hdrs, { Referer: pageUrl }) }).content;
+          encHit = /encodedStr\s*=\s*'([^']+)'/.exec(html);
         }
       }
-      if (encM && encM[1]) {
+      if (encHit && encHit[1]) {
         try {
-          var dec = xxteaDecryptB64(encM[1], str(cfg.xxteaKey));
-          var decObj = parseJsonSafe(dec);
-          var resolved = isObj(decObj) ? str(decObj.url).trim() : dec.trim();
-          if (/^https?:\/\//i.test(resolved)) return { parse: 0, url: address(resolved).url, header: { 'User-Agent': str(cfg.userAgent), Referer: pageUrl } };
+          var dec = decryptXxteaB64(encHit[1], asText(cfg.xxteaKey));
+          var obj = parseJsonLenient(dec);
+          var resolved = isMap(obj) ? asText(obj.url).trim() : dec.trim();
+          if (/^https?:\/\//i.test(resolved)) {
+            return { parse: 0, url: resolveEndpoint(resolved).url, header: { 'User-Agent': asText(cfg.userAgent), Referer: pageUrl } };
+          }
         } catch (_) {}
       }
-      var m = /["'](https?:\/\/[^"']+\.(?:m3u8|flv|mp4)[^"']*)["']/i.exec(html);
-      if (m && m[1]) return { parse: 0, url: address(m[1]).url, header: { 'User-Agent': str(cfg.userAgent), Referer: pageUrl } };
-      fail('drpy_media_unresolved');
+      var direct = /["'](https?:\/\/[^"']+\.(?:m3u8|flv|mp4)[^"']*)["']/i.exec(html);
+      if (direct && direct[1]) {
+        return { parse: 0, url: resolveEndpoint(direct[1]).url, header: { 'User-Agent': asText(cfg.userAgent), Referer: pageUrl } };
+      }
+      abort('drpy_media_unresolved');
     };
-    return;
-  }
+  };
 
-  // ==================== 22. wexwwe-v1 (SportAiWwe) ====================
-  if (cfg.adapter === 'wexwwe-v1') {
-    var wweHdr = { Referer: str(cfg.referer), 'User-Agent': str(cfg.userAgent) };
-    var wweCursors = {};
+  // ---- Adapter 22: wexwwe-v1 ----
+  ADAPTERS['wexwwe-v1'] = function () {
+    var hdrs = { Referer: asText(cfg.referer), 'User-Agent': asText(cfg.userAgent) };
+    var cursors = {};
     __drpy.home = function () {
       return {
         class: [
-          { type_id: str(cfg.id0), type_name: 'AEW' },
-          { type_id: str(cfg.id1), type_name: 'TNA' },
-          { type_id: str(cfg.id2), type_name: 'WWE-SD' },
-          { type_id: str(cfg.id3), type_name: 'WWE-PPV' },
-          { type_id: str(cfg.id4), type_name: 'WWE-RAW' },
-          { type_id: str(cfg.id5), type_name: 'WWE-NXT' }
+          { type_id: asText(cfg.id0), type_name: 'AEW' },
+          { type_id: asText(cfg.id1), type_name: 'TNA' },
+          { type_id: asText(cfg.id2), type_name: 'WWE-SD' },
+          { type_id: asText(cfg.id3), type_name: 'WWE-PPV' },
+          { type_id: asText(cfg.id4), type_name: 'WWE-RAW' },
+          { type_id: asText(cfg.id5), type_name: 'WWE-NXT' }
         ],
         filters: {}
       };
     };
     __drpy.category = function (tid, pg) {
       var page = Math.max(1, Number(pg) || 1);
-      var cid = str(tid || cfg.id4);
-      var beginMsg = page > 1 ? str(wweCursors[cid + ':' + page]) : '';
-      var reqUrl = beginMsg
-        ? (str(cfg.originUrl) + encodeURIComponent(cid) + '&count=10&begin_msgid=' + encodeURIComponent(beginMsg) + '&begin_itemidx=1&f=json')
-        : (str(cfg.originUrl).replace('action=paging', 'action=getalbum') + encodeURIComponent(cid) + '&f=json');
-      var doc = parseJsonSafe(httpReq(reqUrl, { headers: wweHdr }).content);
-      var resp = isObj(doc) && isObj(doc.getalbum_resp) ? doc.getalbum_resp : {};
-      var arr = Array.isArray(resp.article_list) ? resp.article_list : [];
+      var cid = asText(tid || cfg.id4);
+      var cursor = page > 1 ? asText(cursors[cid + ':' + page]) : '';
+      var url = cursor
+        ? (asText(cfg.originUrl) + encodeURIComponent(cid) + '&count=10&begin_msgid=' + encodeURIComponent(cursor) + '&begin_itemidx=1&f=json')
+        : (asText(cfg.originUrl).replace('action=paging', 'action=getalbum') + encodeURIComponent(cid) + '&f=json');
+      var doc = parseJsonLenient(fetchStrict(url, { headers: hdrs }).content);
+      var resp = isMap(doc) && isMap(doc.getalbum_resp) ? doc.getalbum_resp : {};
+      var rows = Array.isArray(resp.article_list) ? resp.article_list : [];
       var lastMsg = '';
-      var list = arr.map(function (it) {
-        if (!isObj(it) || !str(it.url)) return null;
-        if (str(it.msgid)) lastMsg = str(it.msgid);
-        var artUrl = str(it.url).split('#')[0];
+      var list = rows.map(function (it) {
+        if (!isMap(it) || !asText(it.url)) return null;
+        if (asText(it.msgid)) lastMsg = asText(it.msgid);
+        var artUrl = asText(it.url).split('#')[0];
         return {
-          vod_id: str(it.vid) + '|||' + artUrl + '|||' + str(it.cover_img_1_1),
-          vod_name: str(it.title),
-          vod_pic: safePic(it.cover_img_1_1),
+          vod_id: asText(it.vid) + '|||' + artUrl + '|||' + asText(it.cover_img_1_1),
+          vod_name: asText(it.title),
+          vod_pic: sanitizePoster(it.cover_img_1_1),
           vod_remarks: ''
         };
       }).filter(Boolean);
-      if (lastMsg) wweCursors[cid + ':' + (page + 1)] = lastMsg;
+      if (lastMsg) cursors[cid + ':' + (page + 1)] = lastMsg;
       return { page: page, pagecount: list.length >= 10 ? page + 1 : page, limit: 10, total: 999, list: list };
     };
-    __drpy.homeVod = function () { return __drpy.category(str(cfg.id4), 1); };
+    __drpy.homeVod = function () { return __drpy.category(asText(cfg.id4), 1); };
     __drpy.search = function () { return { page: 1, pagecount: 1, limit: 0, total: 0, list: [] }; };
     __drpy.detail = function (vid) {
-      var parts = str(vid).split('|||');
-      var wxVid = parts.length >= 3 ? str(parts[0]).trim() : '';
-      var articleUrl = address((parts.length >= 3 ? parts[1] : parts[0]).split('#')[0]).url;
-      var pic = safePic(parts.length >= 3 ? parts[2] : parts[1]);
-      var html = httpReq(articleUrl, { headers: wweHdr }).content;
-      var title = stripHtml(pdfh(html, '#js_video_page_title&&Text') || pdfh(html, 'meta[property="og:title"]&&content') || pdfh(html, 'title&&Text'));
+      var parts = asText(vid).split('|||');
+      var wxVid = parts.length >= 3 ? asText(parts[0]).trim() : '';
+      var articleUrl = resolveEndpoint((parts.length >= 3 ? parts[1] : parts[0]).split('#')[0]).url;
+      var pic = sanitizePoster(parts.length >= 3 ? parts[2] : parts[1]);
+      var html = fetchStrict(articleUrl, { headers: hdrs }).content;
+      var title = stripMarkup(pdfh(html, '#js_video_page_title&&Text') || pdfh(html, 'meta[property="og:title"]&&content') || pdfh(html, 'title&&Text'));
       var idx = html.indexOf('mp_video_trans_info:');
       var eps = [];
       if (idx >= 0) {
-        var bStart = html.indexOf('[', idx);
-        var depth = 0, bEnd = -1;
-        if (bStart >= 0) {
-          for (var i = bStart; i < html.length && i < bStart + 60000; i++) {
+        var start = html.indexOf('[', idx);
+        var depth = 0, end = -1;
+        if (start >= 0) {
+          for (var i = start; i < html.length && i < start + 60000; i++) {
             var ch = html.charAt(i);
             if (ch === '[') depth++;
-            else if (ch === ']') { depth--; if (depth === 0) { bEnd = i; break; } }
+            else if (ch === ']') { depth--; if (depth === 0) { end = i; break; } }
           }
         }
-        if (bStart >= 0 && bEnd > bStart) {
-          var objs = html.slice(bStart, bEnd + 1).split(/\}\s*,\s*\{/);
-          for (var j = 0; j < objs.length; j++) {
-            var chunk = objs[j];
-            var uM = /url\s*:\s*(?:JsDecode\()?['"]([^'"]+)['"]/.exec(chunk);
-            var qM = /video_quality_wording\s*:\s*(?:JsDecode\()?['"]([^'"]+)['"]/.exec(chunk);
-            var fM = /format_id\s*:\s*['"]?(\d+)['"]?/.exec(chunk);
+        if (start >= 0 && end > start) {
+          var chunks = html.slice(start, end + 1).split(/\}\s*,\s*\{/);
+          for (var j = 0; j < chunks.length; j++) {
+            var c = chunks[j];
+            var uM = /url\s*:\s*(?:JsDecode\()?['"]([^'"]+)['"]/.exec(c);
+            var qM = /video_quality_wording\s*:\s*(?:JsDecode\()?['"]([^'"]+)['"]/.exec(c);
+            var fM = /format_id\s*:\s*['"]?(\d+)['"]?/.exec(c);
             if (!uM || !uM[1]) continue;
             var vu = uM[1].replace(/\\x26amp;/g, '&').replace(/\\x26/g, '&').replace(/&amp;/g, '&').replace(/\\\//g, '/').replace(/\\/g, '');
             if (vu.indexOf('&vid=') < 0) {
               if (wxVid) vu += '&vid=' + wxVid;
               else if (fM && fM[1]) vu += '&vid=' + fM[1];
             }
-            eps.push(((qM && qM[1]) || ('画质' + (j + 1))).replace(/[$#]/g, ' ') + '$' + vu);
+            eps.push(cleanEpTitle((qM && qM[1]) || ('画质' + (j + 1))) + '$' + vu);
           }
         }
       }
       return {
         list: [{
-          vod_id: str(vid),
+          vod_id: asText(vid),
           vod_name: title || 'WWE赛事',
           vod_pic: pic,
           vod_play_from: eps.length ? 'WWE直播' : '',
@@ -3476,17 +3574,18 @@ function installWexVod() {
       };
     };
     __drpy.play = function (flag, id) {
-      return { parse: 0, url: address(str(id)).url, header: wweHdr };
+      return { parse: 0, url: resolveEndpoint(asText(id)).url, header: hdrs };
     };
-    return;
-  }
+  };
 
-  fail('drpy_source_unavailable');
+  var installAdapter = ADAPTERS[asText(cfg && cfg.adapter)];
+  if (typeof installAdapter !== 'function') abort('drpy_source_unavailable');
+  installAdapter();
 }
 
 module.exports = function wexVodRule(config) {
   if (!config || !VOD_WEX_ADAPTERS.includes(config.adapter) || !/^https?:\/\//.test(config.origin)) {
-    throw Error('endpoint configuration required');
+    throw new Error('endpoint configuration required');
   }
-  return 'var cfg=' + JSON.stringify(config) + ';\nvar rule={title:' + JSON.stringify(config.adapter) + ',host:cfg.origin,homeUrl:"/",searchable:2,quickSearch:1,filterable:1,timeout:12000,预处理:"js:rule._install();",_install:' + installWexVod.toString() + '};';
+  return 'var cfg=' + JSON.stringify(config) + ';\nvar rule={title:' + JSON.stringify(config.adapter) + ',host:cfg.origin,homeUrl:"/",searchable:2,quickSearch:1,filterable:1,timeout:12000,预处理:"js:rule._install();",_install:' + installKinoWexVod.toString() + '};';
 };

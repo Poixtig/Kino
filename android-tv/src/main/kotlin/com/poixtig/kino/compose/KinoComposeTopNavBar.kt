@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -262,7 +263,7 @@ private fun KinoComposeTopNavBar(
     val isVisible = state.barFocused || !state.idleHidden
     val barAlpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
         label = "topNavAlpha",
     )
     val barTranslateY by animateFloatAsState(
@@ -276,7 +277,7 @@ private fun KinoComposeTopNavBar(
             isVisible -> 0.42f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
         label = "topNavScrimAlpha",
     )
 
@@ -431,7 +432,7 @@ private fun ComposeTopNavPill(
             selected -> Color(0x2AFFFFFF)
             else -> Color.Transparent
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_TV_PAGE_FADE_MS, easing = FastOutSlowInEasing),
         label = "topNavPillBg",
     )
     val borderColor by animateColorAsState(
@@ -440,7 +441,7 @@ private fun ComposeTopNavPill(
             selected -> Color(0x48FFFFFF)
             else -> Color.Transparent
         },
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_TV_PAGE_FADE_MS, easing = FastOutSlowInEasing),
         label = "topNavPillBorder",
     )
     val fgColor by animateColorAsState(
@@ -449,7 +450,7 @@ private fun ComposeTopNavPill(
             selected -> Color.White
             else -> Color(0xD6EFF2F8)
         },
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "topNavPillFg",
     )
     val iconSizeDp = (15f * fitScale).coerceIn(13f, 18f).dp

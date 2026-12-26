@@ -352,9 +352,9 @@ internal object LiveController {
         val epgUrl = LiveEpgService.firstEpgUrl(session.catalog, userEpg)
         if (epgUrl.isEmpty()) return
         val ticket = a.generation
-        KinoEpgRuntime.launchEpgLoad({
+        KinoEpgRuntime.launchEpgLoadCoalesced(epgUrl, {
             val guide = enrichCatalogWithEpg(a, session.catalog)
-            if (guide == null || guide.isEmpty()) return@launchEpgLoad null
+            if (guide == null || guide.isEmpty()) return@launchEpgLoadCoalesced null
             synchronized(CATALOG_CACHE) {
                 session.source?.let { src ->
                     val cacheKey = catalogCacheKey(a, src)
@@ -366,7 +366,7 @@ internal object LiveController {
             }
             guide
         }) { guide ->
-            if (a.isFinishing || a.generation != ticket) return@launchEpgLoad
+            if (a.isFinishing || a.generation != ticket) return@launchEpgLoadCoalesced
             session.epgGuide = guide
             onLoaded?.run()
         }

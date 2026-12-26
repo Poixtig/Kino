@@ -1,5 +1,5 @@
 // Local host compatibility bridge for CatVodOpen `assets://js/lib/cat.js`.
-import CryptoImpl from 'marco:catvod-crypto';
+import CryptoImpl from 'kino:catvod-crypto';
 import _ from 'assets://js-host/lodash-shim.mjs';
 import {load, jp, jinja2} from 'assets://js-host/cheerio-bridge.mjs';
 

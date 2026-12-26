@@ -90,7 +90,8 @@ internal object ProxyAddress {
             if (query != null) {
                 for (pair in query.split('&')) {
                     val parts = pair.split('=', limit = 2)
-                    if ("_mm_token".equals(URLDecoder.decode(parts[0], "UTF-8"), ignoreCase = true)) {
+                    val keyName = URLDecoder.decode(parts[0], "UTF-8")
+                    if ("_kino_token".equals(keyName, ignoreCase = true) || "_mm_token".equals(keyName, ignoreCase = true)) {
                         if (parts.size != 2 || activeToken != URLDecoder.decode(parts[1], "UTF-8")) {
                             return out
                         }
@@ -160,8 +161,8 @@ internal object ProxyAddress {
                 return value
             }
             var query = uri.rawQuery
-            if (!sessionToken.isNullOrEmpty() && (query == null || !query.contains("_mm_token="))) {
-                query = (if (query.isNullOrEmpty()) "" else "$query&") + "_mm_token=$sessionToken"
+            if (!sessionToken.isNullOrEmpty() && (query == null || (!query.contains("_kino_token=") && !query.contains("_mm_token=")))) {
+                query = (if (query.isNullOrEmpty()) "" else "$query&") + "_kino_token=$sessionToken"
             }
             "http://127.0.0.1:$port${uri.rawPath}" +
                 (if (query == null) "" else "?$query") +

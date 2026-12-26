@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,7 +70,7 @@ internal object KinoComposeTokens {
     val TextTertiary = TextMuted
     val TextOnFocus = Color(TvDesignTokens.TEXT_ON_FOCUS)
 
-    val CinemaGold = Color(0xFFFFD84A)
+    val CinemaGold = Color(TvDesignTokens.ACCENT_HDR_GOLD)
 
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))
 
@@ -83,8 +84,8 @@ internal object KinoComposeTokens {
     )
     val LiquidGlassNavBrush: Brush = Brush.verticalGradient(
         listOf(
-            Color(0xC22C3545),
-            Color(0xAD1B2230),
+            Color(TvDesignTokens.GLASS_BALANCED_ELEV_TOP),
+            Color(TvDesignTokens.GLASS_BALANCED_ELEV_BOTTOM),
         ),
     )
     val LiquidGlassBorderBrush: Brush = Brush.verticalGradient(
@@ -189,12 +190,12 @@ internal fun TvObsidianFocusSurface(
     )
     val bgColor by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "surfaceBg",
     )
     val borderColor by animateColorAsState(
         targetValue = targetBorder,
-        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "surfaceBorder",
     )
     val borderWidth = if (activeFocus && !invertOnFocus) 2.dp else 1.dp

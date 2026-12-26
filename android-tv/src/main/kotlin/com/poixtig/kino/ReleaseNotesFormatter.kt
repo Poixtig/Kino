@@ -1,19 +1,14 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import java.util.Locale
-import java.util.regex.Pattern
 
 /**
- * Automatically condenses, deduplicates, and categorizes raw Markdown release notes into concise,
- * user-friendly Chinese sections without build-record or checksum clutter.
+ * Distills raw Markdown release notes into deduplicated, categorized Chinese summaries
+ * suitable for TV update dialogs, stripping build-artifact and verification noise.
  */
 object ReleaseNotesFormatter {
-    private val RX_DEDUP_PUNCT = Pattern.compile("[\\s·•:：,，.。!！?？;；()（）\\[\\]【】「」]")
-    private val RX_VERSION_HEADING = Pattern.compile("^v?\\d+\\.\\d+\\.\\d+.*")
-    private val RX_WS_RUN = Pattern.compile("\\s+")
-
     class Section internal constructor(
         @JvmField val title: String,
         @JvmField val items: List<String>,
@@ -25,132 +20,140 @@ object ReleaseNotesFormatter {
         @JvmField val totalItems: Int,
     )
 
-    private const val CAT_PLAYBACK = "片源与播放"
-    private const val CAT_UI = "界面与交互"
-    private const val CAT_FEATURE = "功能与同步"
-    private const val CAT_FIX = "问题修复与优化"
-    private const val CAT_NOTE = "注意事项"
+    private enum class Category(val title: String) {
+        PLAYBACK("片源与播放"),
+        UI("界面与交互"),
+        FEATURE("功能与同步"),
+        FIX("问题修复与优化"),
+        NOTE("注意事项"),
+    }
 
-    private val HEADING_RE = Pattern.compile("^#{1,6}\\s+(.+)$")
-    private val NUMBERED_BOLD_RE = Pattern.compile("^\\d+[.)、]\\s*\\*\\*(.+?)\\*\\*\\s*$")
-    private val BULLET_RE = Pattern.compile("^(?:[-*•]|\\d+[.)、])\\s+(.+)$")
-    private val MD_LINK_RE = Pattern.compile("\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
-    private val TECH_PAREN_RE =
-        Pattern.compile(
-            "[（(][^）)]*(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_./:-]{3,}|SHA-256|MKCOL)[^）)]*[）)]",
+    private val DEDUP_STRIP = Regex("[\\s·•:：,，.。!！?？;；()（）\\[\\]【】「」]")
+    private val VERSION_HEADING = Regex("^v?\\d+\\.\\d+\\.\\d+.*")
+    private val WHITESPACE_RUN = Regex("\\s+")
+    private val MARKDOWN_HEADING = Regex("^#{1,6}\\s+(.+)$")
+    private val NUMBERED_BOLD_TOPIC = Regex("^\\d+[.)、]\\s*\\*\\*(.+?)\\*\\*\\s*$")
+    private val LIST_ITEM = Regex("^(?:[-*•]|\\d+[.)、])\\s+(.+)$")
+    private val MARKDOWN_LINK = Regex("\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
+    private val TECHNICAL_PAREN =
+        Regex("[（(][^）)]*(?:`[^`]+`|[A-Za-z_][A-Za-z0-9_./:-]{3,}|SHA-256|MKCOL)[^）)]*[）)]")
+    private val META_PREFIX =
+        Regex("^(?:发布日期|应用版本|版本代码|构建号|最低系统要求)[：:][^。\\n]*[。.]?\\s*")
+
+    private val FIX_KEYWORDS =
+        listOf("报错", "异常", "崩溃", "闪退", "观看历史", "观影记录", "桌面快捷方式", "桌面图标")
+    private val PLAYBACK_KEYWORDS =
+        listOf(
+            "片源", "线路", "网盘", "玩偶", "夸克", "百度", "阿里", "UC",
+            "播放", "片头", "片尾", "常显时间", "解码", "直播", "弹幕", "字幕", "插件", "嗅探",
         )
-    private val META_SENTENCE_RE =
-        Pattern.compile("^(?:发布日期|应用版本|版本代码|构建号|最低系统要求)[：:][^。\\n]*[。.]?\\s*")
+    private val UI_KEYWORDS =
+        listOf(
+            "界面", "海报", "首页", "筛选", "分类", "窗口", "标题栏", "沉浸式",
+            "中文", "安装程序", "安装向导", "闪烁", "加载更多", "导航", "遥控", "设置页",
+        )
+    private val FEATURE_KEYWORDS =
+        listOf("同步", "WebDAV", "局域网", "收藏", "新增", "支持", "引入", "升级")
 
     @JvmStatic
     fun summarize(rawNotes: String?): Summary {
-        if (rawNotes.isNullOrBlank()) {
-            return Summary("", ArrayList(), 0)
-        }
-        val lines = rawNotes.replace("\r\n", "\n").replace('\r', '\n').split("\n")
+        if (rawNotes.isNullOrBlank()) return Summary("", ArrayList(), 0)
+
+        val buckets = Category.entries.associateWith { ArrayList<String>() }
+        val seenKeys = LinkedHashSet<String>()
         var overview = ""
-        var skipSection = false
-        var inVerificationSection = false
+        var skipping = false
+        var inVerification = false
         var pendingTopic = ""
 
-        val buckets = LinkedHashMap<String, MutableList<String>>()
-        buckets[CAT_PLAYBACK] = ArrayList()
-        buckets[CAT_UI] = ArrayList()
-        buckets[CAT_FEATURE] = ArrayList()
-        buckets[CAT_FIX] = ArrayList()
-        buckets[CAT_NOTE] = ArrayList()
-        val seenKeys = LinkedHashSet<String>()
-
+        val lines = rawNotes.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         for (rawLine in lines) {
             val trimmed = rawLine.trim()
             if (trimmed.isEmpty()) continue
 
-            val hm = HEADING_RE.matcher(trimmed)
-            if (hm.matches()) {
-                val h = cleanInline(hm.group(1))
+            val headingMatch = MARKDOWN_HEADING.matchEntire(trimmed)
+            if (headingMatch != null) {
+                val heading = sanitizeInline(headingMatch.groupValues[1])
                 pendingTopic = ""
-                if (isTopVersionHeading(h)) {
-                    skipSection = false
-                    inVerificationSection = false
-                    continue
-                }
-                if (isBuildArtifactHeading(h)) {
-                    skipSection = true
-                    inVerificationSection = false
-                    continue
-                }
-                if (isVerificationHeading(h)) {
-                    skipSection = true
-                    inVerificationSection = true
-                    continue
-                }
-                skipSection = false
-                inVerificationSection = false
-                continue
-            }
-
-            val nbm = NUMBERED_BOLD_RE.matcher(trimmed)
-            if (nbm.matches()) {
-                if (!skipSection) {
-                    pendingTopic = cleanInline(nbm.group(1))
+                when {
+                    isTopVersionHeading(heading) -> {
+                        skipping = false
+                        inVerification = false
+                    }
+                    isBuildArtifactHeading(heading) -> {
+                        skipping = true
+                        inVerification = false
+                    }
+                    isVerificationHeading(heading) -> {
+                        skipping = true
+                        inVerification = true
+                    }
+                    else -> {
+                        skipping = false
+                        inVerification = false
+                    }
                 }
                 continue
             }
 
-            val bm = BULLET_RE.matcher(trimmed)
-            val content = if (bm.matches()) (bm.group(1) ?: "").trim() else trimmed
-
-            if (isKnownLimitationLine(content)) {
-                val item = condenseItem(cleanInline(content), 88)
-                addUnique(buckets, seenKeys, CAT_NOTE, item)
+            val topicMatch = NUMBERED_BOLD_TOPIC.matchEntire(trimmed)
+            if (topicMatch != null) {
+                if (!skipping) pendingTopic = sanitizeInline(topicMatch.groupValues[1])
                 continue
             }
 
-            if (skipSection) {
-                if (inVerificationSection && content.contains("已知限制")) {
-                    addUnique(buckets, seenKeys, CAT_NOTE, condenseItem(cleanInline(content), 88))
+            val bulletMatch = LIST_ITEM.matchEntire(trimmed)
+            val body = bulletMatch?.groupValues?.get(1)?.trim() ?: trimmed
+
+            if (isLimitationLine(body)) {
+                appendUnique(buckets, seenKeys, Category.NOTE, shortenItem(sanitizeInline(body), 88))
+                continue
+            }
+
+            if (skipping) {
+                if (inVerification && body.contains("已知限制")) {
+                    appendUnique(buckets, seenKeys, Category.NOTE, shortenItem(sanitizeInline(body), 88))
                 }
                 continue
             }
 
-            if (isNoiseMetadataLine(content)) {
-                val extracted = extractOverviewFromMetaLine(content)
-                if (extracted.isNotEmpty() && overview.isEmpty()) {
-                    overview = extracted
+            if (isMetadataNoise(body)) {
+                if (overview.isEmpty()) {
+                    val extracted = stripLeadingMetaSentences(body)
+                    if (extracted.isNotEmpty()) overview = extracted
                 }
                 continue
             }
 
-            if (!bm.matches() &&
+            if (bulletMatch == null &&
                 overview.isEmpty() &&
-                bucketsTotal(buckets) == 0 &&
-                content.startsWith("本次更新")
+                buckets.values.all { it.isEmpty() } &&
+                body.startsWith("本次更新")
             ) {
-                overview = condenseItem(cleanInline(content), 86)
+                overview = shortenItem(sanitizeInline(body), 86)
                 continue
             }
 
-            var cleaned = cleanInline(content)
-            if (cleaned.isEmpty() || isNoiseMetadataLine(cleaned)) continue
+            var cleaned = sanitizeInline(body)
+            if (cleaned.isEmpty() || isMetadataNoise(cleaned)) continue
 
             if (pendingTopic.isNotEmpty() && !cleaned.startsWith(pendingTopic)) {
-                if (!cleaned.contains("：") && !cleaned.contains(":")) {
+                if (!cleaned.contains('：') && !cleaned.contains(':')) {
                     cleaned = "$pendingTopic：$cleaned"
                 }
                 pendingTopic = ""
             }
 
-            val condensed = condenseItem(cleaned, 84)
-            if (condensed.isEmpty()) continue
-            val category = classify(condensed)
-            addUnique(buckets, seenKeys, category, condensed)
+            val compact = shortenItem(cleaned, 84)
+            if (compact.isEmpty()) continue
+            appendUnique(buckets, seenKeys, categorize(compact), compact)
         }
 
         val sections = ArrayList<Section>()
         var total = 0
-        for ((title, items) in buckets) {
+        for ((category, items) in buckets) {
             if (items.isNotEmpty()) {
-                sections.add(Section(title, items))
+                sections.add(Section(category.title, items))
                 total += items.size
             }
         }
@@ -161,211 +164,140 @@ object ReleaseNotesFormatter {
     fun formatPlainText(rawNotes: String?): String {
         val summary = summarize(rawNotes)
         if (summary.sections.isEmpty()) {
-            return if (summary.overview.isEmpty()) (rawNotes ?: "").trim() else summary.overview
+            return summary.overview.ifEmpty { rawNotes.orEmpty().trim() }
         }
         if (summary.totalItems == 1 && summary.overview.isEmpty()) {
             return "• ${summary.sections[0].items[0]}"
         }
+
         val sb = StringBuilder()
         if (summary.overview.isNotEmpty()) {
             sb.append(summary.overview).append("\n\n")
         } else if (summary.totalItems >= 2) {
             sb.append("本次升级共归纳 ").append(summary.totalItems).append(" 项重点改进：\n\n")
         }
-        for (i in summary.sections.indices) {
-            val sec = summary.sections[i]
-            if (summary.sections.size > 1 || summary.totalItems >= 3) {
-                sb.append("【").append(sec.title).append("】\n")
+
+        val showHeaders = summary.sections.size > 1 || summary.totalItems >= 3
+        summary.sections.forEachIndexed { idx, section ->
+            if (showHeaders) {
+                sb.append('【').append(section.title).append("】\n")
             }
-            for (item in sec.items) {
-                sb.append("• ").append(item).append("\n")
+            for (item in section.items) {
+                sb.append("• ").append(item).append('\n')
             }
-            if (i + 1 < summary.sections.size) {
-                sb.append("\n")
-            }
+            if (idx < summary.sections.lastIndex) sb.append('\n')
         }
         return sb.toString().trim()
     }
 
-    private fun bucketsTotal(buckets: Map<String, List<String>>): Int {
-        var sum = 0
-        for (list in buckets.values) sum += list.size
-        return sum
-    }
-
-    private fun addUnique(
-        buckets: Map<String, MutableList<String>>,
+    private fun appendUnique(
+        buckets: Map<Category, MutableList<String>>,
         seen: MutableSet<String>,
-        cat: String,
+        category: Category,
         item: String,
     ) {
-        val norm = RX_DEDUP_PUNCT.matcher(item.lowercase(Locale.ROOT)).replaceAll("")
-        if (norm.isEmpty() || !seen.add(norm)) return
-        buckets[cat]?.add(item)
+        val key = item.lowercase(Locale.ROOT).replace(DEDUP_STRIP, "")
+        if (key.isNotEmpty() && seen.add(key)) {
+            buckets[category]?.add(item)
+        }
     }
 
-    private fun isTopVersionHeading(h: String): Boolean {
-        val lower = h.lowercase(Locale.ROOT)
+    private fun isTopVersionHeading(heading: String): Boolean {
+        val lower = heading.lowercase(Locale.ROOT)
         return lower.startsWith("kino") ||
-            RX_VERSION_HEADING.matcher(lower).matches() ||
-            h == "更新内容" ||
-            h == "核心修复与优化" ||
+            VERSION_HEADING.matches(lower) ||
+            heading == "更新内容" ||
+            heading == "核心修复与优化" ||
             lower == "changes"
     }
 
-    private fun isBuildArtifactHeading(h: String): Boolean {
-        val lower = h.lowercase(Locale.ROOT)
-        return h.contains("包信息") ||
-            h.contains("构建记录") ||
-            h.contains("文件校验") ||
-            h.contains("安装包校验") ||
+    private fun isBuildArtifactHeading(heading: String): Boolean {
+        val lower = heading.lowercase(Locale.ROOT)
+        return heading.contains("包信息") ||
+            heading.contains("构建记录") ||
+            heading.contains("文件校验") ||
+            heading.contains("安装包校验") ||
             lower.contains("checksum") ||
             lower.contains("artifact")
     }
 
-    private fun isVerificationHeading(h: String): Boolean =
-        h.contains("验证范围") || h.contains("测试记录") || h.contains("自动化验证")
+    private fun isVerificationHeading(heading: String): Boolean =
+        heading.contains("验证范围") || heading.contains("测试记录") || heading.contains("自动化验证")
 
-    private fun isKnownLimitationLine(line: String): Boolean =
+    private fun isLimitationLine(line: String): Boolean =
         line.startsWith("已知限制：") || line.startsWith("已知限制:") || line.startsWith("注意事项：")
 
-    private fun isNoiseMetadataLine(line: String): Boolean {
+    private fun isMetadataNoise(line: String): Boolean {
         val lower = line.lowercase(Locale.ROOT)
-        if (line.startsWith("发布日期：") || line.startsWith("发布日期:")) return true
-        if (lower.startsWith("platform:") || lower.startsWith("- platform:")) return true
-        if (lower.startsWith("commit:") || lower.startsWith("- commit:")) return true
-        if (lower.contains("sha-256") || lower.contains("sha256:")) return true
-        if (line.contains("构建提交") || line.contains("对应源码包")) return true
-        if (line.startsWith("通过公共内容守卫检查")) return true
-        if (line.startsWith("自动化与") && line.contains("实机验收")) return true
-        if (line.startsWith("未签名 IPA 支持巨魔") && line.contains("长期可用性承诺")) return true
-        return false
+        return line.startsWith("发布日期：") ||
+            line.startsWith("发布日期:") ||
+            lower.startsWith("platform:") ||
+            lower.startsWith("- platform:") ||
+            lower.startsWith("commit:") ||
+            lower.startsWith("- commit:") ||
+            lower.contains("sha-256") ||
+            lower.contains("sha256:") ||
+            line.contains("构建提交") ||
+            line.contains("对应源码包") ||
+            line.startsWith("通过公共内容守卫检查") ||
+            (line.startsWith("自动化与") && line.contains("实机验收")) ||
+            (line.startsWith("未签名 IPA 支持巨魔") && line.contains("长期可用性承诺"))
     }
 
-    private fun extractOverviewFromMetaLine(line: String): String {
-        var rest = line
+    private fun stripLeadingMetaSentences(line: String): String {
+        var remaining = line
         while (true) {
-            val m = META_SENTENCE_RE.matcher(rest)
-            if (m.find()) {
-                rest = rest.substring(m.end()).trim()
-            } else {
-                break
-            }
+            val match = META_PREFIX.find(remaining) ?: break
+            remaining = remaining.substring(match.range.last + 1).trim()
         }
-        if (rest.isEmpty()) return ""
-        return condenseItem(cleanInline(rest), 86)
+        return if (remaining.isEmpty()) "" else shortenItem(sanitizeInline(remaining), 86)
     }
 
-    private fun cleanInline(raw: String?): String {
+    private fun sanitizeInline(raw: String?): String {
         if (raw == null) return ""
-        var s = TECH_PAREN_RE.matcher(raw).replaceAll("")
-        s = MD_LINK_RE.matcher(s).replaceAll("$1")
-        s = s.replace("**", "").replace("__", "").replace("`", "")
-        s = RX_WS_RUN.matcher(s).replaceAll(" ").trim()
-        return s
+        return raw
+            .replace(TECHNICAL_PAREN, "")
+            .replace(MARKDOWN_LINK, "$1")
+            .replace("**", "")
+            .replace("__", "")
+            .replace("`", "")
+            .replace(WHITESPACE_RUN, " ")
+            .trim()
     }
 
-    private fun condenseItem(cleaned: String, maxLen: Int): String {
-        var s = cleaned.trim()
-        if (s.isEmpty()) return ""
-        if (s.length <= maxLen) {
-            return stripTrailingPunctuation(s)
+    private fun shortenItem(text: String, maxLen: Int): String {
+        var result = text.trim()
+        if (result.isEmpty()) return ""
+        if (result.length <= maxLen) return trimTrailingPunctuation(result)
+
+        val semiIdx = result.indexOf('；')
+        if (semiIdx in 14..(maxLen + 8)) result = result.substring(0, semiIdx)
+
+        val periodIdx = result.indexOf('。')
+        if (periodIdx in 14..(maxLen + 8)) result = result.substring(0, periodIdx)
+
+        if (result.length > maxLen) {
+            val commaIdx = result.lastIndexOf('，', maxLen)
+            result =
+                if (commaIdx >= maxLen / 2) {
+                    result.substring(0, commaIdx)
+                } else {
+                    result.substring(0, maxLen - 1) + "…"
+                }
         }
-        val semi = s.indexOf('；')
-        if (semi in 14..(maxLen + 8)) {
-            s = s.substring(0, semi)
-        }
-        val period = s.indexOf('。')
-        if (period in 14..(maxLen + 8)) {
-            s = s.substring(0, period)
-        }
-        if (s.length > maxLen) {
-            val comma = s.lastIndexOf('，', maxLen)
-            s = if (comma >= maxLen / 2) {
-                s.substring(0, comma)
-            } else {
-                s.substring(0, maxLen - 1) + "…"
-            }
-        }
-        return stripTrailingPunctuation(s)
+        return trimTrailingPunctuation(result)
     }
 
-    private fun stripTrailingPunctuation(s: String): String {
-        var end = s.length
-        while (end > 0) {
-            val c = s[end - 1]
-            if (c == '。' || c == '；' || c == ';' || c == '，' || c == ',') {
-                end--
-            } else {
-                break
-            }
-        }
-        return s.substring(0, end).trim()
-    }
+    private fun trimTrailingPunctuation(text: String): String =
+        text.trimEnd('。', '；', ';', '，', ',').trim()
 
-    private fun classify(item: String): String {
-        if (isKnownLimitationLine(item)) return CAT_NOTE
-        if (item.startsWith("修复") ||
-            containsAny(item, "报错", "异常", "崩溃", "闪退", "观看历史", "观影记录", "桌面快捷方式", "桌面图标")
-        ) {
-            return CAT_FIX
+    private fun categorize(item: String): Category =
+        when {
+            isLimitationLine(item) -> Category.NOTE
+            item.startsWith("修复") || FIX_KEYWORDS.any { item.contains(it) } -> Category.FIX
+            PLAYBACK_KEYWORDS.any { item.contains(it) } -> Category.PLAYBACK
+            UI_KEYWORDS.any { item.contains(it) } -> Category.UI
+            FEATURE_KEYWORDS.any { item.contains(it) } -> Category.FEATURE
+            else -> Category.FIX
         }
-        if (containsAny(
-                item,
-                "片源",
-                "线路",
-                "网盘",
-                "玩偶",
-                "夸克",
-                "百度",
-                "阿里",
-                "UC",
-                "播放",
-                "片头",
-                "片尾",
-                "常显时间",
-                "解码",
-                "直播",
-                "弹幕",
-                "字幕",
-                "插件",
-                "嗅探",
-            )
-        ) {
-            return CAT_PLAYBACK
-        }
-        if (containsAny(
-                item,
-                "界面",
-                "海报",
-                "首页",
-                "筛选",
-                "分类",
-                "窗口",
-                "标题栏",
-                "沉浸式",
-                "中文",
-                "安装程序",
-                "安装向导",
-                "闪烁",
-                "加载更多",
-                "导航",
-                "遥控",
-                "设置页",
-            )
-        ) {
-            return CAT_UI
-        }
-        if (containsAny(item, "同步", "WebDAV", "局域网", "收藏", "新增", "支持", "引入", "升级")) {
-            return CAT_FEATURE
-        }
-        return CAT_FIX
-    }
-
-    private fun containsAny(text: String, vararg keywords: String): Boolean {
-        for (kw in keywords) {
-            if (text.contains(kw)) return true
-        }
-        return false
-    }
 }

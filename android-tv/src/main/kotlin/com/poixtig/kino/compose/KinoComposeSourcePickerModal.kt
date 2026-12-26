@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import com.poixtig.kino.MotionTokens
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
@@ -352,7 +353,7 @@ private fun SourceWorkbenchContent(
     var entered by remember { mutableStateOf(false) }
     val enterProgress by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "sourceWorkbenchEnter",
     )
 
@@ -896,7 +897,7 @@ private fun SourceWorkbenchCard(
 
     val cardScale by animateFloatAsState(
         targetValue = if (focused) 1.032f else 1f,
-        animationSpec = tween(durationMillis = 105, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
         label = "sourceCardScale",
     )
     Column(

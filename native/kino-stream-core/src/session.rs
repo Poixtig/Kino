@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
@@ -12,6 +12,16 @@ pub const HIGH_BITRATE_FILE_BYTES: u64 = 12 * 1024 * 1024 * 1024;
 pub const HIGH_BITRATE_BPS: u64 = 25_000_000;
 pub const HEDGE_TIMEOUT_MS: u64 = 1_200;
 pub const HEDGE_MAX_WAIT_MS: u64 = 12_000;
+pub const DEFAULT_RESOLVED_URL_TTL_SECS: u64 = 180;
+pub const MIN_RESOLVED_URL_TTL_SECS: u64 = 15;
+pub const MAX_RESOLVED_URL_TTL_SECS: u64 = 900;
+const EXPIRY_SAFETY_MARGIN_SECS: u64 = 30;
+
+#[derive(Clone, Debug)]
+pub struct ResolvedDirectUrl {
+    pub url: String,
+    pub expires_at: Instant,
+}
 
 #[derive(Clone, Debug)]
 pub struct UpstreamTarget {
@@ -72,7 +82,8 @@ pub struct StreamSession {
     pub sid: String,
     pub provider: String,
     pub target: Mutex<UpstreamTarget>,
-    pub resolved_url: Mutex<Option<String>>,
+    pub resolved_url: Mutex<Option<ResolvedDirectUrl>>,
+    pub resolve_lock: tokio::sync::Mutex<()>,
     pub fallback: Mutex<Option<UpstreamTarget>>,
     pub fallback_active: AtomicBool,
     pub direct_verified: AtomicBool,
@@ -115,6 +126,7 @@ impl StreamSession {
             provider,
             target: Mutex::new(UpstreamTarget { url, headers }),
             resolved_url: Mutex::new(None),
+            resolve_lock: tokio::sync::Mutex::new(()),
             fallback: Mutex::new(fallback),
             fallback_active: AtomicBool::new(false),
             direct_verified: AtomicBool::new(false),
@@ -154,34 +166,71 @@ impl StreamSession {
                 url: String::new(),
                 headers: HashMap::new(),
             });
-        if let Ok(ru) = self.resolved_url.lock() {
-            if let Some(ref direct) = *ru {
-                let orig_origin = extract_origin(&base.url);
-                let direct_origin = extract_origin(direct);
-                if !orig_origin.is_empty()
-                    && !direct_origin.is_empty()
-                    && orig_origin != direct_origin
-                {
-                    base.headers.retain(|k, _| {
-                        !k.eq_ignore_ascii_case("cookie")
-                            && !k.eq_ignore_ascii_case("cookie2")
-                            && !k.eq_ignore_ascii_case("authorization")
-                            && !k.eq_ignore_ascii_case("proxy-authorization")
-                            && !k.eq_ignore_ascii_case("referer")
-                            && !k.eq_ignore_ascii_case("x-emby-token")
-                            && !k.eq_ignore_ascii_case("x-api-key")
-                            && !k.eq_ignore_ascii_case("x-plex-token")
-                    });
+        let now = Instant::now();
+        if let Ok(mut ru) = self.resolved_url.lock() {
+            if let Some(ref entry) = *ru {
+                if now < entry.expires_at {
+                    let orig_origin = extract_origin(&base.url);
+                    let direct_origin = extract_origin(&entry.url);
+                    if !orig_origin.is_empty()
+                        && !direct_origin.is_empty()
+                        && orig_origin != direct_origin
+                    {
+                        base.headers.retain(|k, _| {
+                            !k.eq_ignore_ascii_case("cookie")
+                                && !k.eq_ignore_ascii_case("cookie2")
+                                && !k.eq_ignore_ascii_case("authorization")
+                                && !k.eq_ignore_ascii_case("proxy-authorization")
+                                && !k.eq_ignore_ascii_case("referer")
+                                && !k.eq_ignore_ascii_case("x-emby-token")
+                                && !k.eq_ignore_ascii_case("x-api-key")
+                                && !k.eq_ignore_ascii_case("x-plex-token")
+                        });
+                    }
+                    base.url = entry.url.clone();
+                } else {
+                    *ru = None;
                 }
-                base.url = direct.clone();
             }
         }
         base
     }
 
+    pub fn has_fresh_resolved_url(&self) -> bool {
+        let now = Instant::now();
+        self.resolved_url
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|e| now < e.expires_at))
+            .unwrap_or(false)
+    }
+
     pub fn invalidate_resolved_url(&self) {
         if let Ok(mut ru) = self.resolved_url.lock() {
             *ru = None;
+        }
+    }
+
+    pub fn update_resolved_url(&self, final_url: &str) {
+        let h = extract_host(final_url);
+        if h.is_empty() {
+            return;
+        }
+        if let Ok(mut host) = self.resolved_host.lock() {
+            *host = h.clone();
+        }
+        if !is_loopback_host(&h) {
+            let now_unix = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let ttl = compute_resolved_url_ttl(final_url, now_unix);
+            if let Ok(mut ru) = self.resolved_url.lock() {
+                *ru = Some(ResolvedDirectUrl {
+                    url: final_url.to_string(),
+                    expires_at: Instant::now() + ttl,
+                });
+            }
         }
     }
 
@@ -191,17 +240,7 @@ impl StreamSession {
             *fb = None;
         }
         if let Some(u) = final_url {
-            let h = extract_host(u);
-            if !h.is_empty() {
-                if let Ok(mut host) = self.resolved_host.lock() {
-                    *host = h.clone();
-                }
-                if !is_loopback_host(&h) {
-                    if let Ok(mut ru) = self.resolved_url.lock() {
-                        *ru = Some(u.to_string());
-                    }
-                }
-            }
+            self.update_resolved_url(u);
         }
     }
 
@@ -376,5 +415,109 @@ fn detect_provider(url: &str) -> String {
         "ali".to_string()
     } else {
         "http".to_string()
+    }
+}
+
+/// Parses common netdisk/CDN signed URL expiry parameters (`x-oss-expires`, `Expires`, `exp`,
+/// `e`, `sign_expire`, `auth_key`) and returns a bounded TTL with a 30s safety refresh margin.
+pub fn compute_resolved_url_ttl(url: &str, now_unix_secs: u64) -> Duration {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return Duration::from_secs(DEFAULT_RESOLVED_URL_TTL_SECS);
+    };
+    let mut candidate_secs: Option<u64> = None;
+    for (k, v) in parsed.query_pairs() {
+        let key = k.to_ascii_lowercase();
+        let raw_num = if key == "auth_key" {
+            v.split('-').next()
+        } else if matches!(
+            key.as_str(),
+            "x-oss-expires" | "expires" | "exp" | "e" | "sign_expire" | "x-amz-expires"
+        ) {
+            Some(v.as_ref())
+        } else {
+            None
+        };
+        let Some(num_str) = raw_num else {
+            continue;
+        };
+        let Ok(val) = num_str.trim().parse::<u64>() else {
+            continue;
+        };
+        let rem = if val >= 1_000_000_000 {
+            if now_unix_secs == 0 {
+                continue;
+            }
+            val.saturating_sub(now_unix_secs)
+                .saturating_sub(EXPIRY_SAFETY_MARGIN_SECS)
+        } else if val > 0 && val <= 86_400 {
+            val.saturating_sub(EXPIRY_SAFETY_MARGIN_SECS)
+        } else {
+            continue;
+        };
+        let bounded = rem.clamp(MIN_RESOLVED_URL_TTL_SECS, MAX_RESOLVED_URL_TTL_SECS);
+        candidate_secs = Some(match candidate_secs {
+            Some(prev) => prev.min(bounded),
+            None => bounded,
+        });
+    }
+    Duration::from_secs(candidate_secs.unwrap_or(DEFAULT_RESOLVED_URL_TTL_SECS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_ttl_parses_absolute_and_relative_expiry() {
+        let now = 1_750_000_000u64;
+        let abs_url = format!("https://cdn.example.com/v.mkv?Expires={}", now + 300);
+        assert_eq!(compute_resolved_url_ttl(&abs_url, now), Duration::from_secs(270));
+
+        let rel_url = "https://oss.example.com/v.mkv?x-oss-expires=120";
+        assert_eq!(compute_resolved_url_ttl(rel_url, now), Duration::from_secs(90));
+
+        let auth_key_url = format!("https://cdn.example.com/v.mkv?auth_key={}-0-0-abc", now + 200);
+        assert_eq!(compute_resolved_url_ttl(&auth_key_url, now), Duration::from_secs(170));
+
+        let expired_url = format!("https://cdn.example.com/v.mkv?exp={}", now - 10);
+        assert_eq!(
+            compute_resolved_url_ttl(&expired_url, now),
+            Duration::from_secs(MIN_RESOLVED_URL_TTL_SECS)
+        );
+
+        let far_url = format!("https://cdn.example.com/v.mkv?Expires={}", now + 7200);
+        assert_eq!(
+            compute_resolved_url_ttl(&far_url, now),
+            Duration::from_secs(MAX_RESOLVED_URL_TTL_SECS)
+        );
+
+        let plain_url = "https://cdn.example.com/v.mkv?token=xyz";
+        assert_eq!(
+            compute_resolved_url_ttl(plain_url, now),
+            Duration::from_secs(DEFAULT_RESOLVED_URL_TTL_SECS)
+        );
+    }
+
+    #[test]
+    fn session_resolved_url_lifecycle() {
+        let sess = StreamSession::new(
+            "s1".to_string(),
+            "https://origin.example.com/file".to_string(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            0,
+            false,
+        );
+        assert!(!sess.has_fresh_resolved_url());
+        sess.update_resolved_url("https://cdn.example.com/direct.mkv?x-oss-expires=600");
+        assert!(sess.has_fresh_resolved_url());
+        assert_eq!(
+            sess.current_target().url,
+            "https://cdn.example.com/direct.mkv?x-oss-expires=600"
+        );
+        sess.invalidate_resolved_url();
+        assert!(!sess.has_fresh_resolved_url());
+        assert_eq!(sess.current_target().url, "https://origin.example.com/file");
     }
 }

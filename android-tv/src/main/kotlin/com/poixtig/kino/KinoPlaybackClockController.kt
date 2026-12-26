@@ -334,7 +334,7 @@ internal object KinoPlaybackClockController {
                 if (dur <= 0 && bookmark != null && bookmark.duration > 0) {
                     dur = bookmark.duration
                 }
-                a.playerChrome?.updatePlaybackHud(displayPos, dur, a.isLive())
+                a.playerChrome?.updatePlaybackHud(displayPos, dur, a.isLive(), syncCompose = false)
                 val clockView = a.playClock
                 if (a.controlsVisible && clockView != null) {
                     val clockText =

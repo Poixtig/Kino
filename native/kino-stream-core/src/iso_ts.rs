@@ -22,11 +22,65 @@ pub struct IsoExtent {
     pub shift_90k: i64,
 }
 
+pub const MAX_ISO_COALESCE_GAP_BYTES: u64 = 256 * 1024;
+pub const MAX_ISO_COALESCED_SPAN_BYTES: u64 = 64 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IsoReadOp {
     pub iso_offset: u64,
     pub length: u64,
     pub shift_90k: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoalescedIsoSpan {
+    pub start_offset: u64,
+    pub end_offset_inclusive: u64,
+    pub ops: Vec<IsoReadOp>,
+}
+
+/// Coalesces physically adjacent (or small-gap <= `max_gap_bytes`) forward ISO read ops into
+/// unified HTTP Range spans capped at `max_span_bytes`, preserving per-op clip boundaries and
+/// `shift_90k` timestamps inside `ops`.
+pub fn coalesce_iso_read_ops(
+    ops: Vec<IsoReadOp>,
+    max_gap_bytes: u64,
+    max_span_bytes: u64,
+) -> Vec<CoalescedIsoSpan> {
+    let mut spans: Vec<CoalescedIsoSpan> = Vec::new();
+    for op in ops {
+        if op.length == 0 {
+            continue;
+        }
+        let op_end = op.iso_offset.saturating_add(op.length);
+        let op_end_incl = op_end.saturating_sub(1);
+        let merged = if let Some(cur) = spans.last_mut() {
+            let cur_end = cur.end_offset_inclusive.saturating_add(1);
+            if op.iso_offset >= cur_end {
+                let gap = op.iso_offset - cur_end;
+                let new_span_len = op_end.saturating_sub(cur.start_offset);
+                if gap <= max_gap_bytes && new_span_len <= max_span_bytes {
+                    cur.end_offset_inclusive = op_end_incl;
+                    cur.ops.push(op.clone());
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !merged {
+            spans.push(CoalescedIsoSpan {
+                start_offset: op.iso_offset,
+                end_offset_inclusive: op_end_incl,
+                ops: vec![op],
+            });
+        }
+    }
+    spans
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -626,5 +680,29 @@ mod tests {
         assert_eq!(count, 1);
         // Repaired section must satisfy MPEG-2 CRC32 residue == 0
         assert_eq!(crc32_mpeg2(&out[5..5 + 3 + 18]), 0);
+    }
+
+    #[test]
+    fn coalesces_adjacent_and_small_gap_iso_ops_while_splitting_large_gaps() {
+        let ops = vec![
+            IsoReadOp { iso_offset: 1000, length: 1920, shift_90k: 0 },
+            // Exact physical adjacency with a different clip timestamp shift
+            IsoReadOp { iso_offset: 2920, length: 1920, shift_90k: 90_000 },
+            // Small 64 KiB gap -> should coalesce into same span
+            IsoReadOp { iso_offset: 2920 + 1920 + 65_536, length: 1920, shift_90k: 180_000 },
+            // Large 512 KiB gap -> must split into a new span
+            IsoReadOp { iso_offset: 2920 + 1920 + 65_536 + 1920 + 524_288, length: 3840, shift_90k: 0 },
+            // Backward seek -> must split into a new span
+            IsoReadOp { iso_offset: 4096, length: 1920, shift_90k: 0 },
+        ];
+        let spans = coalesce_iso_read_ops(ops, MAX_ISO_COALESCE_GAP_BYTES, MAX_ISO_COALESCED_SPAN_BYTES);
+        assert_eq!(spans.len(), 3);
+        assert_eq!(spans[0].start_offset, 1000);
+        assert_eq!(spans[0].ops.len(), 3);
+        assert_eq!(spans[0].ops[1].shift_90k, 90_000);
+        assert_eq!(spans[0].ops[2].shift_90k, 180_000);
+        assert_eq!(spans[1].ops.len(), 1);
+        assert_eq!(spans[2].start_offset, 4096);
+        assert_eq!(spans[2].ops.len(), 1);
     }
 }

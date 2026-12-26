@@ -2028,7 +2028,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
                 tvBackgroundServiceDeferCount = 0
                 if (isTvDevice() &&
                     !privateMode &&
-                    (!::prefs.isInitialized || prefs.getBoolean(Prefs.COMPANION_AUTO_START, true))
+                    (::prefs.isInitialized && prefs.getBoolean(Prefs.COMPANION_AUTO_START, false))
                 ) {
                     KinoCompanionServer.start(this@MainActivity)
                 }

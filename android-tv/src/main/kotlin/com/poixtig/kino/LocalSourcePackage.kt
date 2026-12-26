@@ -1,8 +1,10 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import android.content.Context
+import com.poixtig.kino.emby.CheckedScript
+import com.poixtig.kino.source.Warehouse
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -25,63 +27,65 @@ import java.util.UUID
 import java.util.regex.Pattern
 import java.util.zip.ZipInputStream
 
-/** Copies an imported package into its own immutable directory after validating its entry point. */
+/**
+ * Validates, extracts, and installs local source packages (ZIP archives, JSON configs, Python/JS
+ * spiders, CatPaw bundles, and live playlists) into content-addressed immutable directories.
+ */
 internal class LocalSourcePackage {
-    @JvmField
-    val config: Cms.Config?
-    @JvmField
-    val origin: String
-    @JvmField
-    val liveChannels: Int
+    @JvmField val config: Cms.Config?
+    @JvmField val origin: String
+    @JvmField val liveChannels: Int
 
     private constructor(root: File, entry: File) {
         origin = Cms.fileUri(entry)
-        val text = FileInputStream(entry).use { Cms.read(it, Cms.MAX_JSON) }
-        if (playlist(entry)) {
-            val live = LiveCatalog.parse(text, origin, null)
-            for (group in live.groups) {
-                for (channel in group.channels) {
-                    if (channel.logo.isNotEmpty()) checkLocal(root, channel.logo)
-                    for (stream in channel.streams) checkLocal(root, stream.url)
+        val body = FileInputStream(entry).use { Cms.read(it, Cms.MAX_JSON) }
+        if (isPlaylistFile(entry)) {
+            val catalog = LiveCatalog.parse(body, origin, null)
+            for (group in catalog.groups) {
+                for (ch in group.channels) {
+                    if (ch.logo.isNotEmpty()) verifyInsideRoot(root, ch.logo)
+                    for (stream in ch.streams) verifyInsideRoot(root, stream.url)
                 }
             }
-            liveChannels = live.channelCount()
+            liveChannels = catalog.channelCount()
             config = null
             return
         }
-        val parsedConfig = Cms.parseConfig(text, origin)
-        config = parsedConfig
+
+        val parsed = Cms.parseConfig(body, origin)
+        config = parsed
         liveChannels = 0
-        checkLocal(root, parsedConfig.spider)
-        var pythonChecked = false
-        for (site in parsedConfig.sites) {
-            checkLocal(root, site.api)
-            checkLocal(root, site.jar)
-            val extStr = site.ext as? String
-            if (extStr != null) checkLocal(root, extStr)
-            if (!pythonChecked
-                && site.api.startsWith("file:")
-                && site.api.lowercase(Locale.ROOT).endsWith(".py")
+        verifyInsideRoot(root, parsed.spider)
+        var verifiedPython = false
+        for (site in parsed.sites) {
+            verifyInsideRoot(root, site.api)
+            verifyInsideRoot(root, site.jar)
+            val extText = site.ext as? String
+            if (extText != null) verifyInsideRoot(root, extText)
+            if (!verifiedPython &&
+                site.api.startsWith("file:") &&
+                site.api.lowercase(Locale.ROOT).endsWith(".py")
             ) {
-                readPythonPackage(root, File(URI(site.api)))
-                pythonChecked = true
+                loadPythonSnapshot(root, File(URI(site.api)))
+                verifiedPython = true
             }
-            val isDrpy = "csp_Drpy".equals(site.api, ignoreCase = true)
-                || "csp_LocalRule.js".equals(site.api, ignoreCase = true)
-            if (isDrpy
-                && extStr != null
-                && !Cms.looksLikeDrpyRule(extStr)
-                && !extStr.trim().startsWith("{")
+            val isDrpy =
+                site.api.equals("csp_Drpy", ignoreCase = true) ||
+                    site.api.equals("csp_LocalRule.js", ignoreCase = true)
+            if (isDrpy &&
+                extText != null &&
+                !Cms.looksLikeDrpyRule(extText) &&
+                !extText.trim().startsWith("{")
             ) {
-                checkLocal(root, Cms.resolve(origin, extStr))
+                verifyInsideRoot(root, Cms.resolve(origin, extText))
             }
             if (isDrpy && site.ext is JSONObject) {
-                val rule = (site.ext as JSONObject).opt("rule") as? String
-                if (rule != null
-                    && !Cms.looksLikeDrpyRule(rule)
-                    && !rule.trim().startsWith("{")
+                val ruleRef = (site.ext as JSONObject).opt("rule") as? String
+                if (ruleRef != null &&
+                    !Cms.looksLikeDrpyRule(ruleRef) &&
+                    !ruleRef.trim().startsWith("{")
                 ) {
-                    checkLocal(root, Cms.resolve(origin, rule))
+                    verifyInsideRoot(root, Cms.resolve(origin, ruleRef))
                 }
             }
         }
@@ -98,71 +102,59 @@ internal class LocalSourcePackage {
         fun check()
     }
 
-    /** An immutable snapshot of this imported package, never the application files directory. */
     class PythonPackage @Throws(IOException::class) constructor(
         @JvmField val entry: String,
-        files: Map<String, ByteArray>
+        files: Map<String, ByteArray>,
     ) {
-        @JvmField
-        val source: String
-        @JvmField
-        val files: Map<String, ByteArray> = Collections.unmodifiableMap(files)
-        @JvmField
-        val modules: Map<String, String>
+        @JvmField val source: String
+        @JvmField val files: Map<String, ByteArray> = Collections.unmodifiableMap(files)
+        @JvmField val modules: Map<String, String>
 
         init {
             val entryBytes = files[entry] ?: throw IOException("Python 本地包缺少入口")
-            source = pythonText(entryBytes)
-            val directory = if (entry.contains("/")) {
-                entry.substring(0, entry.lastIndexOf('/') + 1)
-            } else {
-                ""
-            }
-            val imported = LinkedHashMap<String, String>()
-            for ((key, value) in files) {
-                if (!key.startsWith(directory)) continue
-                val relative = key.substring(directory.length)
-                if (RX_PY_REL_PATH.matcher(relative).matches()) {
-                    imported[relative] = pythonText(value)
+            source = decodeStrictUtf8(entryBytes)
+            val baseDir = entry.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
+            val pyModules = LinkedHashMap<String, String>()
+            for ((path, payload) in files) {
+                if (!path.startsWith(baseDir)) continue
+                val rel = path.substring(baseDir.length)
+                if (PY_RELATIVE_PATH.matcher(rel).matches()) {
+                    pyModules[rel] = decodeStrictUtf8(payload)
                 }
             }
-            modules = Collections.unmodifiableMap(imported)
+            modules = Collections.unmodifiableMap(pyModules)
         }
     }
 
     companion object {
-        private val RX_INVALID_PACKAGE_ENTRY: Pattern =
+        private val FORBIDDEN_ENTRY_CHARS =
             Pattern.compile("[\\\\:'\"\\x00-\\x1f\\x7f\\u2028\\u2029]")
-        private val RX_MD5_DELIM: Pattern = Pattern.compile(";md5;")
-        private val RX_SAFE_FILENAME: Pattern = Pattern.compile("[^\\p{L}\\p{N}._-]")
-        private val RX_PY_REL_PATH: Pattern = Pattern.compile("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py")
-        private val RX_HEX_64: Pattern = Pattern.compile("[a-f0-9]{64}")
-        private val RX_SCRIPT_EXT: Pattern = Pattern.compile(".*\\.(js|mjs|py)")
-        private val RX_LIVE_EXT: Pattern = Pattern.compile(".*\\.(txt|m3u|m3u8)")
-        private val RX_TRAILING_EXT: Pattern = Pattern.compile("\\.[^.]+$")
-        private val PYTHON_SPIDER: Pattern = Pattern.compile("(?m)^class[ \t]+Spider[ \t]*[(:]")
+        private val MD5_SEPARATOR = Pattern.compile(";md5;")
+        private val UNSAFE_FILENAME_CHARS = Pattern.compile("[^\\p{L}\\p{N}._-]")
+        private val PY_RELATIVE_PATH = Pattern.compile("(?:[A-Za-z_]\\w*/)*[A-Za-z_]\\w*\\.py")
+        private val SHA256_HEX = Pattern.compile("[a-f0-9]{64}")
+        private val SCRIPT_EXT_PAT = Pattern.compile(".*\\.(js|mjs|py)")
+        private val PLAYLIST_EXT_PAT = Pattern.compile(".*\\.(txt|m3u|m3u8)")
+        private val EXT_SUFFIX_PAT = Pattern.compile("\\.[^.]+$")
+        private val PYTHON_SPIDER_CLASS = Pattern.compile("(?m)^class[ \t]+Spider[ \t]*[(:]")
 
-        private val CONFIG_ENTRY_NAMES =
+        private val PREFERRED_CONFIGS =
             listOf("config.json", "tv.json", "api.json", "index.json", "main.json")
-        private val SCRIPT_ENTRY_STEMS = listOf("main", "index", "spider")
-        private val CATPAW_CONFIG_CANDIDATES = arrayOf("index.config.js", "index.config.cjs")
+        private val PREFERRED_SCRIPT_STEMS = listOf("main", "index", "spider")
+        private val CATPAW_CONFIG_FILES = arrayOf("index.config.js", "index.config.cjs")
 
         const val MAX_DOCUMENT_BYTES: Int = 28 * 1024 * 1024
+        private const val MAX_ARCHIVE_UNPACKED_BYTES = 48L * 1024 * 1024
+        private const val MAX_ARCHIVE_ENTRIES = 2048
+        private const val MAX_PY_FILE_BYTES = 2 * 1024 * 1024
+        private const val MAX_PY_TOTAL_BYTES = 6 * 1024 * 1024
+        private const val MAX_PY_FILES = 256
+        private const val MAX_CATPAW_BUNDLE_BYTES = 16 * 1024 * 1024
+        private const val MAX_CATPAW_CFG_BYTES = 2 * 1024 * 1024
 
-        private val ALWAYS = ImportGuard {}
-        private val FILE_INSTALL_LOCK = Any()
-        private val PACKAGE_OPEN_LOCK = Any()
-
-        /** Parses a local picker document or a file explicitly selected on the paired phone. */
-        @JvmStatic
-        @Throws(Exception::class)
-        fun fromDocument(
-            filesDir: File,
-            displayName: String?,
-            bytes: ByteArray?,
-            origin: String,
-            preferLive: Boolean
-        ): LocalSourcePackage = fromDocument(null, filesDir, displayName, bytes, origin, preferLive, ALWAYS)
+        private val NOOP_GUARD = ImportGuard {}
+        private val FILE_LOCK = Any()
+        private val ARCHIVE_LOCK = Any()
 
         @JvmStatic
         @Throws(Exception::class)
@@ -172,8 +164,20 @@ internal class LocalSourcePackage {
             bytes: ByteArray?,
             origin: String,
             preferLive: Boolean,
-            guard: ImportGuard
-        ): LocalSourcePackage = fromDocument(null, filesDir, displayName, bytes, origin, preferLive, guard)
+        ): LocalSourcePackage =
+            fromDocument(null, filesDir, displayName, bytes, origin, preferLive, NOOP_GUARD)
+
+        @JvmStatic
+        @Throws(Exception::class)
+        fun fromDocument(
+            filesDir: File,
+            displayName: String?,
+            bytes: ByteArray?,
+            origin: String,
+            preferLive: Boolean,
+            guard: ImportGuard,
+        ): LocalSourcePackage =
+            fromDocument(null, filesDir, displayName, bytes, origin, preferLive, guard)
 
         @JvmStatic
         @Throws(Exception::class)
@@ -184,195 +188,209 @@ internal class LocalSourcePackage {
             bytes: ByteArray?,
             origin: String,
             preferLive: Boolean,
-            guard: ImportGuard
+            guard: ImportGuard,
         ): LocalSourcePackage {
             if (bytes == null || bytes.isEmpty() || bytes.size > MAX_DOCUMENT_BYTES) {
                 throw IOException("文件为空或超过 28 MB")
             }
-            val rawName = (displayName ?: "").replace('\\', '/')
-            var name = File(rawName).name
-            val lower = name.lowercase(Locale.ROOT)
-            val isZip = bytes.size >= 4
-                && bytes[0] == 'P'.code.toByte()
-                && bytes[1] == 'K'.code.toByte()
-                && bytes[2] == 3.toByte()
-                && bytes[3] == 4.toByte()
-            if (lower.endsWith(".zip") || (isZip && !lower.endsWith(".jar"))) {
-                return open(context, filesDir, bytes, origin, guard)
+            var baseName = File((displayName ?: "").replace('\\', '/')).name
+            val lower = baseName.lowercase(Locale.ROOT)
+            val hasZipMagic =
+                bytes.size >= 4 &&
+                    bytes[0] == 'P'.code.toByte() &&
+                    bytes[1] == 'K'.code.toByte() &&
+                    bytes[2] == 3.toByte() &&
+                    bytes[3] == 4.toByte()
+            if (lower.endsWith(".zip") || (hasZipMagic && !lower.endsWith(".jar"))) {
+                return openArchive(context, filesDir, bytes, origin, guard)
             }
+
             val text = Cms.document(bytes)
-            if (context != null && com.poixtig.kino.emby.CheckedScript.isBundle(text)) {
+            if (context != null && CheckedScript.isBundle(text)) {
                 guard.check()
                 val installedJson = com.poixtig.kino.catpaw.CatPawHost(context).install(text, null)
                 return LocalSourcePackage(Cms.parseConfig(installedJson, origin), origin, 0)
             }
-            if (preferLive || playlist(File(name))) {
+
+            if (preferLive || isPlaylistFile(File(baseName))) {
                 try {
-                    return savePlaylist(filesDir, text, guard)
-                } catch (error: Exception) {
-                    if (preferLive) throw error
+                    return persistPlaylist(filesDir, text, guard)
+                } catch (err: Exception) {
+                    if (preferLive) throw err
                 }
             }
-            val python = Cms.looksLikePySpider(text, name)
-            if (python || Cms.looksLikeJsSpider(text, name)) {
-                val suffix = if (python) ".py" else ".js"
-                if (!script(File(name))) name += suffix
-                var safe = RX_SAFE_FILENAME.matcher(name).replaceAll("_")
-                if (safe.toByteArray(StandardCharsets.UTF_8).size > 210) safe = "spider$suffix"
-                val source = text.toByteArray(StandardCharsets.UTF_8)
-                val dir = File(File(filesDir, "local_spiders"), digest(source))
-                val entry = File(dir, safe)
-                val scriptOrigin = Cms.fileUri(entry)
+
+            val isPy = Cms.looksLikePySpider(text, baseName)
+            if (isPy || Cms.looksLikeJsSpider(text, baseName)) {
+                val ext = if (isPy) ".py" else ".js"
+                if (!isScriptFile(File(baseName))) baseName += ext
+                var sanitized = UNSAFE_FILENAME_CHARS.matcher(baseName).replaceAll("_")
+                if (sanitized.toByteArray(StandardCharsets.UTF_8).size > 210) {
+                    sanitized = "spider$ext"
+                }
+                val encoded = text.toByteArray(StandardCharsets.UTF_8)
+                val targetDir = File(File(filesDir, "local_spiders"), sha256Hex(encoded))
+                val entryFile = File(targetDir, sanitized)
+                val scriptOrigin = Cms.fileUri(entryFile)
                 val parsed = Cms.parseConfig(text, scriptOrigin)
-                installFile(entry, source, guard)
+                atomicInstall(entryFile, encoded, guard)
                 return LocalSourcePackage(parsed, scriptOrigin, 0)
             }
+
             return try {
                 LocalSourcePackage(Cms.parseConfig(text, origin), origin, 0)
-            } catch (parseError: Exception) {
+            } catch (configError: Exception) {
                 try {
-                    savePlaylist(filesDir, text, guard)
+                    persistPlaylist(filesDir, text, guard)
                 } catch (_: Exception) {
-                    throw parseError
+                    throw configError
                 }
             }
         }
 
-        @Throws(Exception::class)
-        private fun savePlaylist(filesDir: File, text: String, guard: ImportGuard): LocalSourcePackage {
-            val channels = LiveCatalog.parse(text, "", null).channelCount()
-            if (channels <= 0) throw IOException("播放列表为空")
-            val data = text.toByteArray(StandardCharsets.UTF_8)
-            val entry = File(filesDir, "custom_live_${digest(data)}.txt")
-            installFile(entry, data, guard)
-            return LocalSourcePackage(null, Cms.fileUri(entry), channels)
-        }
-
-        @Throws(IOException::class)
-        private fun installFile(file: File, bytes: ByteArray, guard: ImportGuard) {
-            synchronized(FILE_INSTALL_LOCK) {
-                guard.check()
-                if (file.isFile) return
-                val parent = file.parentFile ?: throw IOException("无法创建导入目录")
-                if (!parent.isDirectory && !parent.mkdirs()) throw IOException("无法创建导入目录")
-                val stage = File.createTempFile("import-", ".tmp", parent)
-                try {
-                    FileOutputStream(stage).use { it.write(bytes) }
-                    guard.check()
-                    if (!stage.renameTo(file)) throw IOException("无法保存导入文件")
-                } finally {
-                    stage.delete()
-                }
-            }
-        }
-
-        @Throws(Exception::class)
-        private fun digest(bytes: ByteArray): String {
-            val sb = StringBuilder(64)
-            for (b in MessageDigest.getInstance("SHA-256").digest(bytes)) {
-                sb.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
-            }
-            return sb.toString()
-        }
-
-        /** Return null for standalone/remote sources; only an installed SHA-256 package grants data. */
         @JvmStatic
         @Throws(Exception::class)
         fun pythonPackage(filesDir: File, address: String?): PythonPackage? {
             if (address == null || !address.startsWith("file:")) return null
-            val store = File(filesDir, "source-packages").canonicalFile
+            val packageStore = File(filesDir, "source-packages").canonicalFile
             val requested = File(URI(address)).absoluteFile
-            val entry = requested.canonicalFile
-            val prefix = store.path + File.separator
-            if (!entry.path.startsWith(prefix)) {
-                if (requested.path.startsWith(prefix)) throw IOException("Python 本地包路径越界")
+            val resolved = requested.canonicalFile
+            val storePrefix = packageStore.path + File.separator
+            if (!resolved.path.startsWith(storePrefix)) {
+                if (requested.path.startsWith(storePrefix)) throw IOException("Python 本地包路径越界")
                 return null
             }
-            val relative = entry.path.substring(prefix.length)
-            val separator = relative.indexOf(File.separatorChar)
-            if (separator < 0 || !RX_HEX_64.matcher(relative.substring(0, separator)).matches()) {
+            val relPath = resolved.path.substring(storePrefix.length)
+            val slashIdx = relPath.indexOf(File.separatorChar)
+            if (slashIdx < 0 || !SHA256_HEX.matcher(relPath.substring(0, slashIdx)).matches()) {
                 throw IOException("Python 本地包标识无效")
             }
-            val root = File(store, relative.substring(0, separator)).canonicalFile
-            if (root.parentFile != store) throw IOException("Python 本地包路径越界")
-            return readPythonPackage(root, entry)
+            val packageRoot = File(packageStore, relPath.substring(0, slashIdx)).canonicalFile
+            if (packageRoot.parentFile != packageStore) throw IOException("Python 本地包路径越界")
+            return loadPythonSnapshot(packageRoot, resolved)
+        }
+
+        @JvmStatic
+        @Throws(Exception::class)
+        fun open(filesDir: File, bytes: ByteArray): LocalSourcePackage =
+            openArchive(null, filesDir, bytes, "", NOOP_GUARD)
+
+        @Throws(Exception::class)
+        private fun persistPlaylist(
+            filesDir: File,
+            text: String,
+            guard: ImportGuard,
+        ): LocalSourcePackage {
+            val channelCount = LiveCatalog.parse(text, "", null).channelCount()
+            if (channelCount <= 0) throw IOException("播放列表为空")
+            val payload = text.toByteArray(StandardCharsets.UTF_8)
+            val target = File(filesDir, "custom_live_${sha256Hex(payload)}.txt")
+            atomicInstall(target, payload, guard)
+            return LocalSourcePackage(null, Cms.fileUri(target), channelCount)
         }
 
         @Throws(IOException::class)
-        private fun readPythonPackage(packageRoot: File, source: File): PythonPackage {
+        private fun atomicInstall(target: File, bytes: ByteArray, guard: ImportGuard) {
+            synchronized(FILE_LOCK) {
+                guard.check()
+                if (target.isFile) return
+                val parent = target.parentFile ?: throw IOException("无法创建导入目录")
+                if (!parent.isDirectory && !parent.mkdirs()) throw IOException("无法创建导入目录")
+                val tmp = File.createTempFile("import-", ".tmp", parent)
+                try {
+                    FileOutputStream(tmp).use { it.write(bytes) }
+                    guard.check()
+                    if (!tmp.renameTo(target)) throw IOException("无法保存导入文件")
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }
+
+        @Throws(Exception::class)
+        private fun sha256Hex(bytes: ByteArray): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            val out = StringBuilder(digest.size * 2)
+            for (b in digest) {
+                out.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
+            }
+            return out.toString()
+        }
+
+        @Throws(IOException::class)
+        private fun loadPythonSnapshot(packageRoot: File, entryFile: File): PythonPackage {
             val root = packageRoot.canonicalFile
-            val entry = source.canonicalFile
+            val entry = entryFile.canonicalFile
             if (!entry.isFile || !entry.path.startsWith(root.path + File.separator)) {
                 throw IOException("Python 本地包缺少入口或入口越界")
             }
-            val files = LinkedHashMap<String, ByteArray>()
-            collectPythonFiles(root, root, files, IntArray(2))
-            val relative = root.toURI().relativize(entry.toURI()).path
-            if (!files.containsKey(relative)) throw IOException("Python 本地包缺少入口")
-            return PythonPackage(relative, files)
+            val collected = LinkedHashMap<String, ByteArray>()
+            walkPythonTree(root, root, collected, IntArray(2))
+            val relEntry = root.toURI().relativize(entry.toURI()).path
+            if (!collected.containsKey(relEntry)) throw IOException("Python 本地包缺少入口")
+            return PythonPackage(relEntry, collected)
         }
 
         @Throws(IOException::class)
-        private fun collectPythonFiles(
+        private fun walkPythonTree(
             root: File,
-            directory: File,
-            files: MutableMap<String, ByteArray>,
-            counts: IntArray
+            currentDir: File,
+            collected: MutableMap<String, ByteArray>,
+            counters: IntArray,
         ) {
-            val children = directory.listFiles() ?: throw IOException("无法读取 Python 本地包目录")
+            val children = currentDir.listFiles() ?: throw IOException("无法读取 Python 本地包目录")
             children.sortWith(compareBy { it.name })
             val rootPrefix = root.path + File.separator
             for (child in children) {
                 if (Thread.currentThread().isInterrupted) {
                     throw InterruptedIOException("Python 本地包读取已取消")
                 }
-                if (++counts[0] > 2048) throw IOException("Python 本地包目录数量超过限制")
+                if (++counters[0] > MAX_ARCHIVE_ENTRIES) {
+                    throw IOException("Python 本地包目录数量超过限制")
+                }
                 val canonical = child.canonicalFile
                 if (canonical != child.absoluteFile || !canonical.path.startsWith(rootPrefix)) {
                     throw IOException("Python 本地包不允许链接或包外文件")
                 }
-                var relative = root.toURI().relativize(canonical.toURI()).path
-                if (relative.endsWith("/")) relative = relative.substring(0, relative.length - 1)
-                if (relative.isEmpty()
-                    || relative.length > 512
-                    || RX_INVALID_PACKAGE_ENTRY.matcher(relative).find()
-                ) {
+                var rel = root.toURI().relativize(canonical.toURI()).path
+                if (rel.endsWith("/")) rel = rel.dropLast(1)
+                if (rel.isEmpty() || rel.length > 512 || FORBIDDEN_ENTRY_CHARS.matcher(rel).find()) {
                     throw IOException("Python 本地包文件名无效")
                 }
-                for (component in relative.split('/')) {
-                    if (component.isEmpty() || component == "." || component == "..") {
+                for (part in rel.split('/')) {
+                    if (part.isEmpty() || part == "." || part == "..") {
                         throw IOException("Python 本地包路径无效")
                     }
                 }
                 if (canonical.isDirectory) {
-                    collectPythonFiles(root, canonical, files, counts)
+                    walkPythonTree(root, canonical, collected, counters)
                     continue
                 }
-                if (!canonical.isFile || files.size >= 256) {
+                if (!canonical.isFile || collected.size >= MAX_PY_FILES) {
                     throw IOException("Python 本地包最多支持 256 个文件")
                 }
                 FileInputStream(canonical).use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
+                    val sink = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
                     while (true) {
-                        val n = input.read(buffer)
+                        val n = input.read(buf)
                         if (n == -1) break
                         if (Thread.currentThread().isInterrupted) {
                             throw InterruptedIOException("Python 本地包读取已取消")
                         }
-                        counts[1] += n
-                        if (out.size() + n > 2 * 1024 * 1024 || counts[1] > 6 * 1024 * 1024) {
+                        counters[1] += n
+                        if (sink.size() + n > MAX_PY_FILE_BYTES || counters[1] > MAX_PY_TOTAL_BYTES) {
                             throw IOException("Python 本地包单文件限 2 MiB、总计限 6 MiB")
                         }
-                        out.write(buffer, 0, n)
+                        sink.write(buf, 0, n)
                     }
-                    files[relative] = out.toByteArray()
+                    collected[rel] = sink.toByteArray()
                 }
             }
         }
 
         @Throws(IOException::class)
-        private fun pythonText(bytes: ByteArray): String =
+        private fun decodeStrictUtf8(bytes: ByteArray): String =
             StandardCharsets.UTF_8
                 .newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -381,92 +399,102 @@ internal class LocalSourcePackage {
                 .toString()
 
         @Throws(Exception::class)
-        private fun checkLocal(root: File, address: String?) {
+        private fun verifyInsideRoot(root: File, address: String?) {
             if (address == null || !address.startsWith("file:")) return
-            val resource = File(URI(RX_MD5_DELIM.split(address, 2)[0])).canonicalFile
-            if (!resource.path.startsWith(root.canonicalPath + File.separator) || !resource.isFile) {
+            val target = File(URI(MD5_SEPARATOR.split(address, 2)[0])).canonicalFile
+            if (!target.path.startsWith(root.canonicalPath + File.separator) || !target.isFile) {
                 throw IOException("本地包缺少资源或引用了包外文件")
             }
         }
 
-        private fun rank(entry: File): Int {
-            val index = CONFIG_ENTRY_NAMES.indexOf(entry.name.lowercase(Locale.ROOT))
-            return if (index < 0) CONFIG_ENTRY_NAMES.size else index
+        private fun configPriority(file: File): Int {
+            val idx = PREFERRED_CONFIGS.indexOf(file.name.lowercase(Locale.ROOT))
+            return if (idx < 0) PREFERRED_CONFIGS.size else idx
         }
 
-        private fun script(file: File): Boolean =
-            RX_SCRIPT_EXT.matcher(file.name.lowercase(Locale.ROOT)).matches()
-
-        private fun playlist(file: File): Boolean =
-            RX_LIVE_EXT.matcher(file.name.lowercase(Locale.ROOT)).matches()
-
-        private fun scriptRank(file: File): Int {
-            val stem = RX_TRAILING_EXT.matcher(file.name.lowercase(Locale.ROOT)).replaceFirst("")
-            val r = SCRIPT_ENTRY_STEMS.indexOf(stem)
-            return if (r < 0) SCRIPT_ENTRY_STEMS.size else r
+        private fun scriptPriority(file: File): Int {
+            val stem = EXT_SUFFIX_PAT.matcher(file.name.lowercase(Locale.ROOT)).replaceFirst("")
+            val idx = PREFERRED_SCRIPT_STEMS.indexOf(stem)
+            return if (idx < 0) PREFERRED_SCRIPT_STEMS.size else idx
         }
+
+        private fun isScriptFile(file: File): Boolean =
+            SCRIPT_EXT_PAT.matcher(file.name.lowercase(Locale.ROOT)).matches()
+
+        private fun isPlaylistFile(file: File): Boolean =
+            PLAYLIST_EXT_PAT.matcher(file.name.lowercase(Locale.ROOT)).matches()
 
         @Throws(IOException::class)
-        private fun chooseEntry(files: List<File>): File {
-            val json = ArrayList<File>()
-            val configs = ArrayList<File>()
-            val scripts = ArrayList<File>()
-            val playlists = ArrayList<File>()
+        private fun selectArchiveEntry(files: List<File>): File {
+            val jsonFiles = ArrayList<File>()
+            val configFiles = ArrayList<File>()
+            val scriptFiles = ArrayList<File>()
+            val playlistFiles = ArrayList<File>()
+
             for (file in files) {
                 if (file.name.lowercase(Locale.ROOT).endsWith(".json")) {
-                    json.add(file)
-                    if (configuration(file)) configs.add(file)
+                    jsonFiles.add(file)
+                    if (isValidConfigJson(file)) configFiles.add(file)
                 }
-                if (script(file)) scripts.add(file)
-                if (playlist(file)) playlists.add(file)
+                if (isScriptFile(file)) scriptFiles.add(file)
+                if (isPlaylistFile(file)) playlistFiles.add(file)
             }
-            configs.sortWith(compareBy { rank(it) })
-            scripts.sortWith(compareBy { scriptRank(it) })
-            // An explicitly named JSON config takes precedence over script helpers.
-            if (configs.isNotEmpty()) {
-                if (configs.size > 1 && rank(configs[0]) == rank(configs[1])) {
+
+            configFiles.sortWith(compareBy { configPriority(it) })
+            scriptFiles.sortWith(compareBy { scriptPriority(it) })
+
+            if (configFiles.isNotEmpty()) {
+                if (configFiles.size > 1 &&
+                    configPriority(configFiles[0]) == configPriority(configFiles[1])
+                ) {
                     throw IOException("本地包含多个同名 JSON 入口")
                 }
-                return configs[0]
+                return configFiles[0]
             }
-            // A named script may include JSON data beside it without making that data
-            // the subscription entry. Ambiguous script entries are never guessed.
-            if (scripts.isNotEmpty()) {
-                if (scripts.size > 1 && scriptRank(scripts[0]) == scriptRank(scripts[1])) {
-                    var spider: File? = null
-                    for (candidate in scripts) {
+
+            if (scriptFiles.isNotEmpty()) {
+                if (scriptFiles.size > 1 &&
+                    scriptPriority(scriptFiles[0]) == scriptPriority(scriptFiles[1])
+                ) {
+                    var spiderFile: File? = null
+                    for (candidate in scriptFiles) {
                         if (!candidate.name.lowercase(Locale.ROOT).endsWith(".py")) continue
-                        val source = FileInputStream(candidate).use { Cms.read(it, Cms.MAX_JSON) }
-                        if (!PYTHON_SPIDER.matcher(source).find()) continue
-                        if (spider != null) {
+                        val code = FileInputStream(candidate).use { Cms.read(it, Cms.MAX_JSON) }
+                        if (!PYTHON_SPIDER_CLASS.matcher(code).find()) continue
+                        if (spiderFile != null) {
                             throw IOException("本地包含多个 Python Spider，请用 config.json 指定片源")
                         }
-                        spider = candidate
+                        spiderFile = candidate
                     }
-                    if (spider != null && scriptRank(scripts[0]) == SCRIPT_ENTRY_STEMS.size) {
-                        return spider
+                    if (spiderFile != null &&
+                        scriptPriority(scriptFiles[0]) == PREFERRED_SCRIPT_STEMS.size
+                    ) {
+                        return spiderFile
                     }
                     throw IOException("本地包需要唯一的脚本入口，例如 main.py 或 index.js")
                 }
-                return scripts[0]
+                return scriptFiles[0]
             }
-            if (json.size == 1) return json[0]
-            if (json.isNotEmpty()) throw IOException("本地包需要唯一的 JSON 入口，例如 config.json")
-            if (playlists.size == 1) return playlists[0]
+
+            if (jsonFiles.size == 1) return jsonFiles[0]
+            if (jsonFiles.isNotEmpty()) throw IOException("本地包需要唯一的 JSON 入口，例如 config.json")
+            if (playlistFiles.size == 1) return playlistFiles[0]
             throw IOException("本地包需要明确的 JSON、JS、PY 或单播放列表入口")
         }
 
         @Throws(IOException::class)
-        private fun configuration(file: File): Boolean {
+        private fun isValidConfigJson(file: File): Boolean {
             return try {
-                val parsed = FileInputStream(file).use { input ->
-                    JSONTokener(Cms.withoutComments(Cms.read(input, Cms.MAX_JSON))).nextValue()
-                }
+                val parsed =
+                    FileInputStream(file).use { input ->
+                        JSONTokener(Cms.withoutComments(Cms.read(input, Cms.MAX_JSON))).nextValue()
+                    }
                 when (parsed) {
                     is JSONArray -> Cms.isSiteArray(parsed)
-                    is JSONObject -> parsed.optJSONArray("sites") != null
-                        || parsed.optString("api").isNotEmpty()
-                        || com.poixtig.kino.source.Warehouse.isCatalog(parsed)
+                    is JSONObject ->
+                        parsed.optJSONArray("sites") != null ||
+                            parsed.optString("api").isNotEmpty() ||
+                            Warehouse.isCatalog(parsed)
                     else -> false
                 }
             } catch (_: JSONException) {
@@ -474,123 +502,123 @@ internal class LocalSourcePackage {
             }
         }
 
-        @JvmStatic
         @Throws(Exception::class)
-        fun open(filesDir: File, bytes: ByteArray): LocalSourcePackage =
-            open(null, filesDir, bytes, "", ALWAYS)
-
-        @Throws(Exception::class)
-        private fun open(
+        private fun openArchive(
             context: Context?,
             filesDir: File,
             bytes: ByteArray,
             origin: String?,
-            guard: ImportGuard
+            guard: ImportGuard,
         ): LocalSourcePackage {
-            synchronized(PACKAGE_OPEN_LOCK) {
+            synchronized(ARCHIVE_LOCK) {
                 if (bytes.size > MAX_DOCUMENT_BYTES) throw IOException("本地包超过 28 MB")
                 val store = File(filesDir, "source-packages")
                 if (!store.isDirectory && !store.mkdirs()) throw IOException("无法创建本地包目录")
-                val installed = File(store, digest(bytes))
-                val stage = File(store, "import-${UUID.randomUUID()}")
-                if (!stage.mkdir()) throw IOException("无法准备本地包")
-                val entries = ArrayList<File>()
+                val installedDir = File(store, sha256Hex(bytes))
+                val stagingDir = File(store, "import-${UUID.randomUUID()}")
+                if (!stagingDir.mkdir()) throw IOException("无法准备本地包")
+
+                val extracted = ArrayList<File>()
                 try {
-                    val stageCanonical = stage.canonicalFile
-                    val prefix = stageCanonical.path + File.separator
-                    var size = 0L
-                    var count = 0
-                    ZipInputStream(ByteArrayInputStream(bytes)).use { input ->
-                        val buffer = ByteArray(8192)
+                    val stageCanon = stagingDir.canonicalFile
+                    val stagePrefix = stageCanon.path + File.separator
+                    var unpackedBytes = 0L
+                    var entryCount = 0
+
+                    ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
+                        val buf = ByteArray(8192)
                         while (true) {
-                            val entry = input.nextEntry ?: break
+                            val zipEntry = zis.nextEntry ?: break
                             guard.check()
-                            val name = entry.name.replace('\\', '/')
-                            val segments = name.split('/')
-                            if (++count > 2048
-                                || name.startsWith("/")
-                                || name.contains(":")
-                                || segments.contains("..")
+                            val normalized = zipEntry.name.replace('\\', '/')
+                            val parts = normalized.split('/')
+                            if (++entryCount > MAX_ARCHIVE_ENTRIES ||
+                                normalized.startsWith("/") ||
+                                normalized.contains(":") ||
+                                parts.contains("..")
                             ) {
                                 throw IOException("本地包目录或文件数量无效")
                             }
-                            val dest = File(stage, name).canonicalFile
-                            if (entry.isDirectory && dest == stageCanonical) continue
-                            if (!dest.path.startsWith(prefix)) throw IOException("本地包路径无效")
-                            if (entry.isDirectory) continue
+                            val dest = File(stagingDir, normalized).canonicalFile
+                            if (zipEntry.isDirectory && dest == stageCanon) continue
+                            if (!dest.path.startsWith(stagePrefix)) {
+                                throw IOException("本地包路径无效")
+                            }
+                            if (zipEntry.isDirectory) continue
                             val parent = dest.parentFile
-                            if (parent == null
-                                || (!parent.isDirectory && !parent.mkdirs())
-                                || !dest.createNewFile()
+                            if (parent == null ||
+                                (!parent.isDirectory && !parent.mkdirs()) ||
+                                !dest.createNewFile()
                             ) {
                                 throw IOException("本地包文件重复或路径无效")
                             }
                             FileOutputStream(dest).use { out ->
                                 while (true) {
-                                    val n = input.read(buffer)
+                                    val n = zis.read(buf)
                                     if (n == -1) break
-                                    size += n
-                                    if (size > 48L * 1024 * 1024) {
+                                    unpackedBytes += n
+                                    if (unpackedBytes > MAX_ARCHIVE_UNPACKED_BYTES) {
                                         throw IOException("本地包解压超过 48 MB")
                                     }
-                                    out.write(buffer, 0, n)
+                                    out.write(buf, 0, n)
                                 }
                             }
-                            if (!segments.contains("__MACOSX") && !dest.name.startsWith("._")) {
-                                entries.add(dest)
+                            if (!parts.contains("__MACOSX") && !dest.name.startsWith("._")) {
+                                extracted.add(dest)
                             }
                         }
                     }
-                    val entry = chooseEntry(entries)
+
+                    val entry = selectArchiveEntry(extracted)
                     val entryLower = entry.name.lowercase(Locale.ROOT)
-                    if (context != null
-                        && (entryLower.endsWith(".js")
-                            || entryLower.endsWith(".cjs")
-                            || entryLower.endsWith(".mjs"))
+                    if (context != null &&
+                        (entryLower.endsWith(".js") ||
+                            entryLower.endsWith(".cjs") ||
+                            entryLower.endsWith(".mjs"))
                     ) {
-                        val maybeBundle = readUtf8Capped(entry, 16 * 1024 * 1024)
-                        if (com.poixtig.kino.emby.CheckedScript.isBundle(maybeBundle)) {
+                        val maybeBundle = readCappedUtf8(entry, MAX_CATPAW_BUNDLE_BYTES)
+                        if (CheckedScript.isBundle(maybeBundle)) {
                             guard.check()
-                            val cfgText = readSiblingCatPawConfig(entry.parentFile)
+                            val cfgText = findSiblingCatPawConfig(entry.parentFile)
                             val installedJson =
                                 com.poixtig.kino.catpaw.CatPawHost(context).install(maybeBundle, cfgText)
-                            val effOrigin = origin ?: ""
+                            val effectiveOrigin = origin ?: ""
                             return LocalSourcePackage(
-                                Cms.parseConfig(installedJson, effOrigin),
-                                effOrigin,
-                                0
+                                Cms.parseConfig(installedJson, effectiveOrigin),
+                                effectiveOrigin,
+                                0,
                             )
                         }
                     }
-                    // Entries were canonicalized and checked against this exact prefix during extraction.
-                    // Keep the public origin spelling stable even on TVs where /data/user/0 aliases
-                    // /data/data.
-                    val relative = entry.path.substring(prefix.length)
-                    LocalSourcePackage(stage, entry)
+
+                    val relPath = entry.path.substring(stagePrefix.length)
+                    LocalSourcePackage(stagingDir, entry)
                     guard.check()
-                    if (!installed.isDirectory && !stage.renameTo(installed)) {
+                    if (!installedDir.isDirectory && !stagingDir.renameTo(installedDir)) {
                         throw IOException("无法保存本地包")
                     }
-                    return LocalSourcePackage(installed, File(installed, relative))
+                    return LocalSourcePackage(installedDir, File(installedDir, relPath))
                 } finally {
-                    discard(stage)
+                    deleteRecursively(stagingDir)
                 }
             }
         }
 
         @Throws(IOException::class)
-        private fun readUtf8Capped(file: File?, maxBytes: Int): String {
-            if (file == null || !file.isFile || file.length() > maxBytes) return ""
-            return FileInputStream(file).use { Cms.read(it, maxBytes) }
+        private fun readCappedUtf8(file: File?, limitBytes: Int): String {
+            if (file == null || !file.isFile || file.length() > limitBytes) return ""
+            return FileInputStream(file).use { Cms.read(it, limitBytes) }
         }
 
-        private fun readSiblingCatPawConfig(dir: File?): String? {
+        private fun findSiblingCatPawConfig(dir: File?): String? {
             if (dir == null || !dir.isDirectory) return null
-            for (candidate in CATPAW_CONFIG_CANDIDATES) {
-                val f = File(dir, candidate)
-                if (f.isFile && f.length() > 0 && f.length() <= 2 * 1024 * 1024) {
+            for (name in CATPAW_CONFIG_FILES) {
+                val candidate = File(dir, name)
+                if (candidate.isFile &&
+                    candidate.length() in 1L..MAX_CATPAW_CFG_BYTES.toLong()
+                ) {
                     try {
-                        return readUtf8Capped(f, 2 * 1024 * 1024)
+                        return readCappedUtf8(candidate, MAX_CATPAW_CFG_BYTES)
                     } catch (_: IOException) {
                     }
                 }
@@ -598,12 +626,9 @@ internal class LocalSourcePackage {
             return null
         }
 
-        private fun discard(file: File) {
-            val children = file.listFiles()
-            if (children != null) {
-                for (child in children) discard(child)
-            }
-            file.delete()
+        private fun deleteRecursively(target: File) {
+            target.listFiles()?.forEach { deleteRecursively(it) }
+            target.delete()
         }
     }
 }

@@ -24,7 +24,7 @@
 
 ### 2.1 来源绑定分集标识（`SourceBoundEpisodeId`）
 
-为支持用户同时配置多个兼容弹幕服务源（最多 `8` 个换行分隔地址）并在后续分集列表、分片拉取与 `410` 刷新时精准路由回原服务源，采用 Marco 标准自定义 URI 格式编码：
+为支持用户同时配置多个兼容弹幕服务源（最多 `8` 个换行分隔地址）并在后续分集列表、分片拉取与 `410` 刷新时精准路由回原服务源，采用 Kino 标准自定义 URI 格式编码：
 
 ```text
 mmdanmu://v1?src=<base64url_no_pad(normalizedOrigin)>&ep=<percent_encoded(rawEpisodeId)>

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import com.poixtig.kino.core.SpiderRuntime
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -21,15 +22,10 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.regex.Pattern
 import kotlin.math.abs
-import com.poixtig.kino.core.SpiderRuntime
 
 /**
- * Local crash report capture, privacy redaction, bounded storage, and GitHub Issue Markdown
- * formatting.
- *
- * Never records or surfaces reports while Privacy Space (`privateMode`) is active. Strict API 23
- * compatibility: all Android 11+ (`ApplicationExitInfo`) APIs are isolated in
- * [Api30ExitReasonHelper].
+ * Bounded local crash-report store, privacy-safe log collector, Android 11+ exit-reason importer,
+ * and GitHub Issue Markdown bridge. Never records or exposes reports while Privacy Space is active.
  */
 internal object CrashReportStore {
     const val GITHUB_REPO = "Poixtig/Kino"
@@ -50,9 +46,12 @@ internal object CrashReportStore {
     const val KIND_ANR = "anr"
     const val KIND_DIAGNOSTIC = "manual_diagnostic"
 
-    private val NEWLINE_PATTERN = Pattern.compile("\n")
-    private val METHOD_NAME_PATTERN = Pattern.compile("[\\w.$<>]+")
-    private val exitStateSerial = AtomicInteger()
+    private val LINE_SPLIT_PAT = Pattern.compile("\n")
+    private val FRAME_METHOD_PAT = Pattern.compile("[\\w.$<>]+")
+    private val exitStateSeq = AtomicInteger()
+
+    private val ENGINE_LABELS = arrayOf("Exo", "System", "IJK", "MPV")
+    private val DECODER_LABELS = arrayOf("Auto", "Hardware", "Software preferred")
 
     enum class ExitPhase {
         STARTUP,
@@ -87,37 +86,36 @@ internal object CrashReportStore {
         @JvmField var submittedIssueUrl: String = ""
 
         @Throws(Exception::class)
-        fun toJson(): JSONObject {
-            val o = JSONObject()
-            o.put("id", id)
-            o.put("timestampMs", timestampMs)
-            o.put("kind", kind)
-            o.put("screen", screen)
-            o.put("summary", summary)
-            o.put("fingerprint", fingerprint)
-            o.put("appVersion", appVersion)
-            o.put("appVersionCode", appVersionCode)
-            o.put("edition", edition)
-            o.put("deviceModel", deviceModel)
-            o.put("manufacturer", manufacturer)
-            o.put("board", board)
-            o.put("hardware", hardware)
-            o.put("abi", abi)
-            o.put("androidRelease", androidRelease)
-            o.put("sdkInt", sdkInt)
-            o.put("memoryClassMb", memoryClassMb)
-            o.put("playbackSnapshot", playbackSnapshot)
-            o.put("stackTrace", stackTrace)
-            o.put("recentLogs", recentLogs)
-            o.put("submitted", submitted)
-            o.put("submittedIssueNumber", submittedIssueNumber)
-            o.put("submittedIssueUrl", submittedIssueUrl)
-            return o
-        }
+        fun toJson(): JSONObject =
+            JSONObject().apply {
+                put("id", id)
+                put("timestampMs", timestampMs)
+                put("kind", kind)
+                put("screen", screen)
+                put("summary", summary)
+                put("fingerprint", fingerprint)
+                put("appVersion", appVersion)
+                put("appVersionCode", appVersionCode)
+                put("edition", edition)
+                put("deviceModel", deviceModel)
+                put("manufacturer", manufacturer)
+                put("board", board)
+                put("hardware", hardware)
+                put("abi", abi)
+                put("androidRelease", androidRelease)
+                put("sdkInt", sdkInt)
+                put("memoryClassMb", memoryClassMb)
+                put("playbackSnapshot", playbackSnapshot)
+                put("stackTrace", stackTrace)
+                put("recentLogs", recentLogs)
+                put("submitted", submitted)
+                put("submittedIssueNumber", submittedIssueNumber)
+                put("submittedIssueUrl", submittedIssueUrl)
+            }
 
         fun displayTime(): String {
-            val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
-            return fmt.format(Date(if (timestampMs > 0) timestampMs else System.currentTimeMillis()))
+            val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
+            return SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(ts))
         }
 
         fun kindLabel(): String =
@@ -133,31 +131,32 @@ internal object CrashReportStore {
             @JvmStatic
             fun fromJson(o: JSONObject?): CrashReport? {
                 if (o == null) return null
-                val r = CrashReport()
-                r.id = o.optString("id", "")
-                r.timestampMs = o.optLong("timestampMs", 0L)
-                r.kind = o.optString("kind", KIND_JAVA)
-                r.screen = o.optString("screen", "未知页面")
-                r.summary = o.optString("summary", "")
-                r.fingerprint = o.optString("fingerprint", "")
-                r.appVersion = o.optString("appVersion", "")
-                r.appVersionCode = o.optInt("appVersionCode", 0)
-                r.edition = o.optString("edition", "android-tv")
-                r.deviceModel = o.optString("deviceModel", "")
-                r.manufacturer = o.optString("manufacturer", "")
-                r.board = o.optString("board", "")
-                r.hardware = o.optString("hardware", "")
-                r.abi = o.optString("abi", "")
-                r.androidRelease = o.optString("androidRelease", "")
-                r.sdkInt = o.optInt("sdkInt", 0)
-                r.memoryClassMb = o.optInt("memoryClassMb", 0)
-                r.playbackSnapshot = o.optString("playbackSnapshot", "")
-                r.stackTrace = o.optString("stackTrace", "")
-                r.recentLogs = o.optString("recentLogs", "")
-                r.submitted = o.optBoolean("submitted", false)
-                r.submittedIssueNumber = o.optInt("submittedIssueNumber", 0)
-                r.submittedIssueUrl = o.optString("submittedIssueUrl", "")
-                return if (r.id.isEmpty()) null else r
+                val report = CrashReport().apply {
+                    id = o.optString("id", "")
+                    timestampMs = o.optLong("timestampMs", 0L)
+                    kind = o.optString("kind", KIND_JAVA)
+                    screen = o.optString("screen", "未知页面")
+                    summary = o.optString("summary", "")
+                    fingerprint = o.optString("fingerprint", "")
+                    appVersion = o.optString("appVersion", "")
+                    appVersionCode = o.optInt("appVersionCode", 0)
+                    edition = o.optString("edition", "android-tv")
+                    deviceModel = o.optString("deviceModel", "")
+                    manufacturer = o.optString("manufacturer", "")
+                    board = o.optString("board", "")
+                    hardware = o.optString("hardware", "")
+                    abi = o.optString("abi", "")
+                    androidRelease = o.optString("androidRelease", "")
+                    sdkInt = o.optInt("sdkInt", 0)
+                    memoryClassMb = o.optInt("memoryClassMb", 0)
+                    playbackSnapshot = o.optString("playbackSnapshot", "")
+                    stackTrace = o.optString("stackTrace", "")
+                    recentLogs = o.optString("recentLogs", "")
+                    submitted = o.optBoolean("submitted", false)
+                    submittedIssueNumber = o.optInt("submittedIssueNumber", 0)
+                    submittedIssueUrl = o.optString("submittedIssueUrl", "")
+                }
+                return report.takeIf { it.id.isNotEmpty() }
             }
         }
     }
@@ -165,7 +164,6 @@ internal object CrashReportStore {
     @JvmStatic
     fun reportDir(filesDir: File?): File = File(filesDir, DIR_NAME)
 
-    /** Strips URLs, tokens, cookies, credentials, LAN IPs, and storage paths before writing. */
     @JvmStatic
     fun sanitize(raw: String?): String = KinoCrashReportFormatAndRedactSupport.sanitize(raw)
 
@@ -179,53 +177,50 @@ internal object CrashReportStore {
 
     @JvmStatic
     fun collectSanitizedAppLogs(maxLines: Int): String {
-        val all = AppLog.entries()
-        if (all.isEmpty()) return ""
-        val start = maxOf(0, all.size - maxOf(1, maxLines))
-        val sb = StringBuilder()
-        for (i in start until all.size) {
-            if (sb.isNotEmpty()) sb.append('\n')
-            sb.append(sanitize(all[i]))
+        val entries = AppLog.entries()
+        if (entries.isEmpty()) return ""
+        val start = maxOf(0, entries.size - maxOf(1, maxLines))
+        return buildString {
+            for (i in start until entries.size) {
+                if (isNotEmpty()) append('\n')
+                append(sanitize(entries[i]))
+            }
         }
-        return sb.toString()
     }
 
-    /**
-     * Synchronously captures an uncaught Java crash on the crashing thread before handing control
-     * to the system default uncaught exception handler.
-     */
     @JvmStatic
     fun recordUncaughtCrash(activity: MainActivity?, thread: Thread?, error: Throwable?) {
         if (activity == null || activity.privateMode || error == null) return
         try {
             val filesDir = activity.filesDir ?: return
-            val report = createBaseReport(activity, KIND_JAVA)
-            report.screen = detectScreenLabel(activity)
-            val baseSnap = capturePlaybackSnapshot(activity)
-        val spiderSnap = SpiderRuntime.formatDiagnosticSummary()
-        report.playbackSnapshot = if (baseSnap.isEmpty()) "spider={$spiderSnap}" else "$baseSnap | spider={$spiderSnap}"
-            var exName = error.javaClass.simpleName
-            if (exName.isEmpty()) exName = error.javaClass.name
-            var msg = sanitize(error.message)
-            if (msg.length > 120) msg = "${msg.substring(0, 120)}…"
-            report.summary = "${report.screen} · $exName${if (msg.isEmpty()) "" else ": $msg"}"
-            val threadName = if (thread == null) "?" else sanitize(thread.name)
-            report.stackTrace = "Thread: $threadName\n${formatStackTrace(error)}"
+            val report = buildBaseReport(activity, KIND_JAVA)
+            report.screen = resolveScreenLabel(activity)
+            val playbackSnap = buildPlaybackSnapshot(activity)
+            val spiderSnap = SpiderRuntime.formatDiagnosticSummary()
+            report.playbackSnapshot =
+                if (playbackSnap.isEmpty()) "spider={$spiderSnap}"
+                else "$playbackSnap | spider={$spiderSnap}"
+
+            val exName = error.javaClass.simpleName.ifEmpty { error.javaClass.name }
+            val cleanMsg =
+                sanitize(error.message).let { if (it.length > 120) "${it.substring(0, 120)}…" else it }
+            report.summary =
+                "${report.screen} · $exName${if (cleanMsg.isEmpty()) "" else ": $cleanMsg"}"
+            val threadLabel = if (thread == null) "?" else sanitize(thread.name)
+            report.stackTrace = "Thread: $threadLabel\n${formatStackTrace(error)}"
             report.fingerprint = computeFingerprint(KIND_JAVA, exName, report.stackTrace)
             report.recentLogs = collectSanitizedAppLogs(MAX_APPLOG_LINES)
             saveReport(filesDir, report)
         } catch (_: Throwable) {
-            // Never throw inside an uncaught exception handler.
         }
     }
 
-    /** Creates a manual sanitized diagnostic snapshot (never written inside Privacy Space). */
     @JvmStatic
     fun buildManualDiagnostic(activity: MainActivity): CrashReport {
-        val report = createBaseReport(activity, KIND_DIAGNOSTIC)
+        val report = buildBaseReport(activity, KIND_DIAGNOSTIC)
         report.screen = "设置 · 运行诊断"
         report.summary = "手动反馈运行诊断日志"
-        report.playbackSnapshot = capturePlaybackSnapshot(activity)
+        report.playbackSnapshot = buildPlaybackSnapshot(activity)
         report.stackTrace = "(用户手动导出当前运行态日志，无未捕获异常堆栈)"
         report.fingerprint =
             computeFingerprint(
@@ -237,83 +232,6 @@ internal object CrashReportStore {
         return report
     }
 
-    private fun createBaseReport(activity: MainActivity, kind: String): CrashReport {
-        val r = CrashReport()
-        val now = System.currentTimeMillis()
-        r.timestampMs = now
-        r.kind = kind
-        r.id = "crash_${now}_${String.format(Locale.US, "%04x", (now and 0xffff).toInt())}"
-        try {
-            r.appVersion = UpdateManager.installedVersion(activity)
-            r.appVersionCode = UpdateManager.installedCode(activity)
-            r.edition = if (activity.isTvDevice()) "android-tv" else "android-mobile"
-        } catch (_: Throwable) {
-        }
-        r.deviceModel = safeStr(Build.MODEL)
-        r.manufacturer = safeStr(Build.MANUFACTURER)
-        r.board = safeStr(Build.BOARD)
-        r.hardware = safeStr(Build.HARDWARE)
-        r.androidRelease = safeStr(Build.VERSION.RELEASE)
-        r.sdkInt = Build.VERSION.SDK_INT
-        @Suppress("DEPRECATION")
-        r.abi =
-            if (Build.VERSION.SDK_INT >= 21 && !Build.SUPPORTED_ABIS.isNullOrEmpty()) {
-                safeStr(Build.SUPPORTED_ABIS[0])
-            } else {
-                safeStr(Build.CPU_ABI)
-            }
-        try {
-            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            if (am != null) r.memoryClassMb = am.memoryClass
-        } catch (_: Throwable) {
-        }
-        return r
-    }
-
-    private fun detectScreenLabel(a: MainActivity): String {
-        return try {
-            val cur = a.current ?: return "启动中"
-            when {
-                cur.player -> if (a.isLive()) "直播播放页" else "点播播放页"
-                cur.home -> "首页"
-                a.searchScreen != null -> "搜索页"
-                else -> "详情/浏览页"
-            }
-        } catch (_: Throwable) {
-            "未知页面"
-        }
-    }
-
-    private fun capturePlaybackSnapshot(a: MainActivity): String {
-        return try {
-            val sb = StringBuilder()
-            val prefs = a.prefs
-            if (prefs != null) {
-                val engine = prefs.getInt(Prefs.PLAYER_ENGINE, 0)
-                val dec = prefs.getInt(Prefs.DECODER_MODE, 0)
-                val out = prefs.getInt(Prefs.VIDEO_OUTPUT, 0)
-                sb.append("engine=").append(engine)
-                    .append(", decoder=").append(dec)
-                    .append(", output=").append(out)
-            }
-            val player = a.player
-            if (player != null) {
-                sb.append(", prepared=").append(a.prepared)
-                sb.append(", hdr=").append(player.isHdrVideo())
-                val res = sanitize(player.videoResolution())
-                if (res.isNotEmpty()) sb.append(", res=").append(res)
-            }
-            sb.toString()
-        } catch (_: Throwable) {
-            ""
-        }
-    }
-
-    /**
-     * On Android 11+ (API 30+), imports recent Native crashes / LMK OOM kills / ANRs from
-     * [ActivityManager.getHistoricalProcessExitReasons] so even native/LMK exits (e.g. Android 14
-     * TV boxes) can be reviewed and reported on next launch.
-     */
     @JvmStatic
     fun collectHistoricalExitReasons(activity: MainActivity?) {
         if (activity == null || activity.privateMode || Build.VERSION.SDK_INT < 30) return
@@ -326,24 +244,24 @@ internal object CrashReportStore {
     @JvmStatic
     fun notePlayerState(activity: MainActivity, phase: ExitPhase) {
         val prefs = activity.prefs
-        var activeEngine = prefs?.getInt(Prefs.PLAYER_ENGINE, 0) ?: 0
-        when (activity.player) {
-            is MpvPlayer -> activeEngine = 3
-            is SystemPlayer -> activeEngine = 1
-            null -> {}
-            else -> activeEngine = 0
-        }
-        noteExitState(activity, phase, activeEngine, prefs?.getInt(Prefs.DECODER_MODE, 0) ?: 0)
+        val engine =
+            when (activity.player) {
+                is MpvPlayer -> 3
+                is SystemPlayer -> 1
+                null -> prefs?.getInt(Prefs.PLAYER_ENGINE, 0) ?: 0
+                else -> 0
+            }
+        noteExitState(activity, phase, engine, prefs?.getInt(Prefs.DECODER_MODE, 0) ?: 0)
     }
 
     @JvmStatic
     fun noteExitState(activity: MainActivity, phase: ExitPhase, engine: Int, decoder: Int) {
         if (Build.VERSION.SDK_INT < 30) return
-        val state = if (activity.privateMode) null else encodeExitState(phase, engine, decoder)
-        val serial = exitStateSerial.incrementAndGet()
+        val encoded = if (activity.privateMode) null else encodeExitState(phase, engine, decoder)
+        val serial = exitStateSeq.incrementAndGet()
         activity.worker.execute {
-            if (serial == exitStateSerial.get()) {
-                Api30ExitReasonHelper.updateState(activity, state, serial)
+            if (serial == exitStateSeq.get()) {
+                Api30ExitReasonHelper.updateState(activity, encoded, serial)
             }
         }
     }
@@ -372,134 +290,50 @@ internal object CrashReportStore {
         ) {
             return ""
         }
-        val engines = arrayOf("Exo", "System", "IJK", "MPV")
-        val decoders = arrayOf("Auto", "Hardware", "Software preferred")
-        val out = StringBuilder(phases[state[3].toInt()].name)
-        val engIdx = state[4].toInt()
-        if (engIdx in engines.indices) {
-            out.append(" / Requested engine: ").append(engines[engIdx])
+        return buildString {
+            append(phases[state[3].toInt()].name)
+            val engIdx = state[4].toInt()
+            if (engIdx in ENGINE_LABELS.indices) {
+                append(" / Requested engine: ").append(ENGINE_LABELS[engIdx])
+            }
+            val decIdx = state[5].toInt()
+            if (decIdx in DECODER_LABELS.indices) {
+                append(" / Requested decoder: ").append(DECODER_LABELS[decIdx])
+            }
         }
-        val decIdx = state[5].toInt()
-        if (decIdx in decoders.indices) {
-            out.append(" / Requested decoder: ").append(decoders[decIdx])
-        }
-        return out.toString()
     }
 
-    /** Only Java frame names from the main thread enter a user-reviewable ANR report. */
     @JvmStatic
     @Throws(IOException::class)
     fun mainThreadFrames(trace: InputStream?): String {
         if (trace == null) return ""
-        val buffer = ByteArray(96 * 1024)
-        var total = 0
-        while (total < buffer.size) {
-            val n = trace.read(buffer, total, buffer.size - total)
+        val buf = ByteArray(96 * 1024)
+        var filled = 0
+        while (filled < buf.size) {
+            val n = trace.read(buf, filled, buf.size - filled)
             if (n <= 0) break
-            total += n
+            filled += n
         }
-        val frames = StringBuilder()
-        var main = false
-        var count = 0
-        for (raw in NEWLINE_PATTERN.split(String(buffer, 0, total, StandardCharsets.UTF_8))) {
-            val line = raw.trim()
+        val out = StringBuilder()
+        var inMain = false
+        var frameCount = 0
+        for (rawLine in LINE_SPLIT_PAT.split(String(buf, 0, filled, StandardCharsets.UTF_8))) {
+            val line = rawLine.trim()
             if (line.startsWith("\"")) {
-                if (main) break
-                main = line.startsWith("\"main\"")
-            } else if (main && line.startsWith("at ")) {
-                val end = line.indexOf('(')
-                if (end in 4..240) {
-                    val method = line.substring(3, end)
-                    if (METHOD_NAME_PATTERN.matcher(method).matches()) {
-                        frames.append("\n  at ").append(method)
-                        if (++count == 16) break
+                if (inMain) break
+                inMain = line.startsWith("\"main\"")
+            } else if (inMain && line.startsWith("at ")) {
+                val paren = line.indexOf('(')
+                if (paren in 4..240) {
+                    val method = line.substring(3, paren)
+                    if (FRAME_METHOD_PAT.matcher(method).matches()) {
+                        out.append("\n  at ").append(method)
+                        if (++frameCount == 16) break
                     }
                 }
             }
         }
-        return frames.toString()
-    }
-
-    private object Api30ExitReasonHelper {
-        private var writtenState: ByteArray? = null
-
-        @Synchronized
-        fun updateState(context: Context, state: ByteArray?, serial: Int) {
-            if (serial != exitStateSerial.get() || Arrays.equals(writtenState, state)) return
-            try {
-                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                if (am != null) {
-                    am.setProcessStateSummary(state)
-                    writtenState = state
-                }
-            } catch (_: RuntimeException) {
-                // Some television variants restrict or throttle process summaries.
-            }
-        }
-
-        fun collect(activity: MainActivity) {
-            if (Build.VERSION.SDK_INT < 30) return
-            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val prefs = activity.prefs
-            val filesDir = activity.filesDir
-            if (am == null || prefs == null || filesDir == null) return
-            val lastSeenTs = prefs.getLong(Prefs.CRASH_LAST_EXIT_TS, 0L)
-            val reasons = am.getHistoricalProcessExitReasons(activity.packageName, 0, 5)
-            if (reasons.isNullOrEmpty()) return
-
-            val existing = ArrayList(loadReports(filesDir))
-            var newestTs = lastSeenTs
-            for (info in reasons) {
-                if (info == null) continue
-                val ts = info.timestamp
-                if (ts <= lastSeenTs) continue
-                if (ts > newestTs) newestTs = ts
-                val reason = info.reason
-                val kind =
-                    when (reason) {
-                        ApplicationExitInfo.REASON_CRASH_NATIVE -> KIND_NATIVE
-                        ApplicationExitInfo.REASON_LOW_MEMORY -> KIND_LOW_MEMORY
-                        ApplicationExitInfo.REASON_ANR -> KIND_ANR
-                        else -> continue
-                    }
-                // Dedupe if a Java uncaught crash already captured the same process death (±5s).
-                val nearExisting = existing.any { abs(it.timestampMs - ts) <= 5000L }
-                if (nearExisting) continue
-
-                val r = createBaseReport(activity, kind)
-                r.timestampMs = ts
-                r.id = "exit_${ts}_${String.format(Locale.US, "%04x", reason and 0xffff)}"
-                r.screen = "上次运行进程异常终止"
-                var desc = sanitize(info.description)
-                if (desc.length > 140) desc = "${desc.substring(0, 140)}…"
-                r.summary =
-                    "${r.kindLabel()} (status=${info.status}${if (desc.isEmpty()) ")" else ", $desc)"}"
-                r.stackTrace =
-                    "ProcessExitReason: $reason\n" +
-                        "Status/Signal: ${info.status}\n" +
-                        "PSS(KB): ${info.pss} / RSS(KB): ${info.rss}" +
-                        (if (desc.isEmpty()) "" else "\nDescription: $desc")
-                val state = describeExitState(info.processStateSummary)
-                if (state.isNotEmpty()) r.stackTrace += "\nLast playback state: $state"
-                var frames = ""
-                if (reason == ApplicationExitInfo.REASON_ANR) {
-                    try {
-                        info.traceInputStream?.use { input -> frames = mainThreadFrames(input) }
-                    } catch (_: Exception) {
-                        // Some television firmware supplies an exit reason without a trace.
-                    }
-                    r.stackTrace +=
-                        if (frames.isEmpty()) "\nMain thread: no Java frames available from Android"
-                        else "\nMain thread:$frames"
-                }
-                r.fingerprint = computeFingerprint(kind, "reason_${reason}_sig_${info.status}", frames)
-                saveReport(filesDir, r)
-                existing.add(r)
-            }
-            if (newestTs > lastSeenTs) {
-                prefs.edit().putLong(Prefs.CRASH_LAST_EXIT_TS, newestTs).apply()
-            }
-        }
+        return out.toString()
     }
 
     @JvmStatic
@@ -509,18 +343,17 @@ internal object CrashReportStore {
         val dir = reportDir(filesDir)
         if (!dir.exists() && !dir.mkdirs()) return
         try {
-            val data = encodeBoundedJson(report)
+            val payload = encodeWithinBudget(report)
             val target = File(dir, "${sanitizeFileName(report.id)}.json")
             val tmp = File(dir, "${target.name}.tmp")
-            FileOutputStream(tmp).use { out ->
-                out.write(data)
-                out.flush()
+            FileOutputStream(tmp).use {
+                it.write(payload)
+                it.flush()
             }
             if (!tmp.renameTo(target)) {
-                // Fallback direct overwrite on filesystems where rename over existing fails.
-                FileOutputStream(target).use { out ->
-                    out.write(data)
-                    out.flush()
+                FileOutputStream(target).use {
+                    it.write(payload)
+                    it.flush()
                 }
                 tmp.delete()
             }
@@ -529,49 +362,30 @@ internal object CrashReportStore {
         }
     }
 
-    @Throws(Exception::class)
-    private fun encodeBoundedJson(report: CrashReport): ByteArray {
-        var raw = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
-        if (raw.size <= MAX_REPORT_BYTES) return raw
-        if (report.recentLogs.length > 2048) {
-            report.recentLogs = report.recentLogs.substring(report.recentLogs.length - 2048)
-            raw = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
-        }
-        if (raw.size > MAX_REPORT_BYTES && report.stackTrace.length > 4096) {
-            report.stackTrace =
-                "${report.stackTrace.substring(0, 4096)}\n... [truncated to 60KB budget]"
-            raw = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
-        }
-        return raw
-    }
-
     @JvmStatic
     @Synchronized
     fun loadReports(filesDir: File?): List<CrashReport> {
-        val list = ArrayList<CrashReport>()
-        if (filesDir == null) return list
+        val loaded = ArrayList<CrashReport>()
+        if (filesDir == null) return loaded
         pruneReports(filesDir, System.currentTimeMillis())
-        val dir = reportDir(filesDir)
-        val files = dir.listFiles() ?: return list
-        for (f in files) {
-            if (!f.isFile || !f.name.endsWith(".json")) continue
+        val files = reportDir(filesDir).listFiles() ?: return loaded
+        for (file in files) {
+            if (!file.isFile || !file.name.endsWith(".json")) continue
             try {
-                val bytes = readAllBytes(f, MAX_REPORT_BYTES + 4096)
-                val obj = JSONObject(String(bytes, StandardCharsets.UTF_8))
-                val r = CrashReport.fromJson(obj)
-                if (r != null) list.add(r)
+                val bytes = readBoundedFile(file, MAX_REPORT_BYTES + 4096)
+                val report = CrashReport.fromJson(JSONObject(String(bytes, StandardCharsets.UTF_8)))
+                if (report != null) loaded.add(report)
             } catch (_: Exception) {
-                f.delete()
+                file.delete()
             }
         }
-        list.sortWith { a, b -> b.timestampMs.compareTo(a.timestampMs) }
-        return list
+        loaded.sortWith { a, b -> b.timestampMs.compareTo(a.timestampMs) }
+        return loaded
     }
 
     @JvmStatic
-    fun loadUnsubmittedReports(filesDir: File?): List<CrashReport> {
-        return loadReports(filesDir).filter { !it.submitted }
-    }
+    fun loadUnsubmittedReports(filesDir: File?): List<CrashReport> =
+        loadReports(filesDir).filter { !it.submitted }
 
     @JvmStatic
     @Synchronized
@@ -582,13 +396,13 @@ internal object CrashReportStore {
         issueUrl: String?,
     ) {
         if (filesDir == null || reports == null) return
-        for (r in reports) {
-            if (r.id.isEmpty()) continue
-            r.submitted = true
-            r.submittedIssueNumber = issueNumber
-            r.submittedIssueUrl = issueUrl ?: ""
-            if (KIND_DIAGNOSTIC != r.kind) {
-                saveReport(filesDir, r)
+        for (report in reports) {
+            if (report.id.isEmpty()) continue
+            report.submitted = true
+            report.submittedIssueNumber = issueNumber
+            report.submittedIssueUrl = issueUrl ?: ""
+            if (report.kind != KIND_DIAGNOSTIC) {
+                saveReport(filesDir, report)
             }
         }
     }
@@ -597,35 +411,30 @@ internal object CrashReportStore {
     @Synchronized
     fun clearAll(filesDir: File?) {
         if (filesDir == null) return
-        val dir = reportDir(filesDir)
-        val files = dir.listFiles() ?: return
-        for (f in files) {
-            f.delete()
-        }
+        reportDir(filesDir).listFiles()?.forEach { it.delete() }
     }
 
     @JvmStatic
     @Synchronized
     fun pruneReports(filesDir: File?, nowMs: Long) {
-        val dir = reportDir(filesDir)
-        val files = dir.listFiles()
-        if (files == null || files.isEmpty()) return
-        val valid = ArrayList<File>()
-        for (f in files) {
-            if (!f.isFile || !f.name.endsWith(".json")) {
-                f.delete()
+        val files = reportDir(filesDir).listFiles()
+        if (files.isNullOrEmpty()) return
+        val kept = ArrayList<File>()
+        for (file in files) {
+            if (!file.isFile || !file.name.endsWith(".json")) {
+                file.delete()
                 continue
             }
-            if (nowMs - f.lastModified() > MAX_AGE_MS && f.lastModified() > 0) {
-                f.delete()
+            if (file.lastModified() > 0L && nowMs - file.lastModified() > MAX_AGE_MS) {
+                file.delete()
                 continue
             }
-            valid.add(f)
+            kept.add(file)
         }
-        if (valid.size <= MAX_REPORTS) return
-        valid.sortWith { a, b -> b.lastModified().compareTo(a.lastModified()) }
-        for (i in MAX_REPORTS until valid.size) {
-            valid[i].delete()
+        if (kept.size <= MAX_REPORTS) return
+        kept.sortWith { a, b -> b.lastModified().compareTo(a.lastModified()) }
+        for (i in MAX_REPORTS until kept.size) {
+            kept[i].delete()
         }
     }
 
@@ -645,29 +454,200 @@ internal object CrashReportStore {
             MAX_GITHUB_URL_BODY_CHARS,
         )
 
+    @JvmStatic
+    fun buildIssueLabels(primary: CrashReport?): List<String> =
+        KinoCrashReportFormatAndRedactSupport.buildIssueLabels(primary)
+
+    private fun buildBaseReport(activity: MainActivity, kind: String): CrashReport {
+        val now = System.currentTimeMillis()
+        val report = CrashReport().apply {
+            timestampMs = now
+            this.kind = kind
+            id = "crash_${now}_${String.format(Locale.US, "%04x", (now and 0xFFFF).toInt())}"
+            deviceModel = trimOrEmpty(Build.MODEL)
+            manufacturer = trimOrEmpty(Build.MANUFACTURER)
+            board = trimOrEmpty(Build.BOARD)
+            hardware = trimOrEmpty(Build.HARDWARE)
+            androidRelease = trimOrEmpty(Build.VERSION.RELEASE)
+            sdkInt = Build.VERSION.SDK_INT
+            @Suppress("DEPRECATION")
+            abi =
+                if (Build.VERSION.SDK_INT >= 21 && !Build.SUPPORTED_ABIS.isNullOrEmpty()) {
+                    trimOrEmpty(Build.SUPPORTED_ABIS[0])
+                } else {
+                    trimOrEmpty(Build.CPU_ABI)
+                }
+        }
+        try {
+            report.appVersion = UpdateManager.installedVersion(activity)
+            report.appVersionCode = UpdateManager.installedCode(activity)
+            report.edition = if (activity.isTvDevice()) "android-tv" else "android-mobile"
+        } catch (_: Throwable) {
+        }
+        try {
+            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am != null) report.memoryClassMb = am.memoryClass
+        } catch (_: Throwable) {
+        }
+        return report
+    }
+
+    private fun resolveScreenLabel(activity: MainActivity): String =
+        try {
+            val current = activity.current
+            when {
+                current == null -> "启动中"
+                current.player -> if (activity.isLive()) "直播播放页" else "点播播放页"
+                current.home -> "首页"
+                activity.searchScreen != null -> "搜索页"
+                else -> "详情/浏览页"
+            }
+        } catch (_: Throwable) {
+            "未知页面"
+        }
+
+    private fun buildPlaybackSnapshot(activity: MainActivity): String =
+        try {
+            buildString {
+                activity.prefs?.let { prefs ->
+                    append("engine=").append(prefs.getInt(Prefs.PLAYER_ENGINE, 0))
+                    append(", decoder=").append(prefs.getInt(Prefs.DECODER_MODE, 0))
+                    append(", output=").append(prefs.getInt(Prefs.VIDEO_OUTPUT, 0))
+                }
+                activity.player?.let { player ->
+                    append(", prepared=").append(activity.prepared)
+                    append(", hdr=").append(player.isHdrVideo())
+                    val res = sanitize(player.videoResolution())
+                    if (res.isNotEmpty()) append(", res=").append(res)
+                }
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+
+    @Throws(Exception::class)
+    private fun encodeWithinBudget(report: CrashReport): ByteArray {
+        var encoded = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
+        if (encoded.size <= MAX_REPORT_BYTES) return encoded
+        if (report.recentLogs.length > 2048) {
+            report.recentLogs = report.recentLogs.substring(report.recentLogs.length - 2048)
+            encoded = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
+        }
+        if (encoded.size > MAX_REPORT_BYTES && report.stackTrace.length > 4096) {
+            report.stackTrace =
+                "${report.stackTrace.substring(0, 4096)}\n... [truncated to 60KB budget]"
+            encoded = report.toJson().toString().toByteArray(StandardCharsets.UTF_8)
+        }
+        return encoded
+    }
+
     private fun sanitizeFileName(raw: String?): String =
         KinoCrashReportFormatAndRedactSupport.sanitizeFileName(raw)
 
-    private fun safeStr(s: String?): String = s?.trim() ?: ""
+    private fun trimOrEmpty(text: String?): String = text?.trim() ?: ""
 
     @Throws(IOException::class)
-    private fun readAllBytes(file: File, maxBytes: Int): ByteArray {
+    private fun readBoundedFile(file: File, limitBytes: Int): ByteArray {
         FileInputStream(file).use { input ->
-            val out = ByteArrayOutputStream()
+            val sink = ByteArrayOutputStream()
             val buf = ByteArray(4096)
             var total = 0
             while (true) {
                 val n = input.read(buf)
                 if (n == -1) break
                 total += n
-                if (total > maxBytes) throw IOException("Crash report exceeds size limit")
-                out.write(buf, 0, n)
+                if (total > limitBytes) throw IOException("Crash report exceeds size limit")
+                sink.write(buf, 0, n)
             }
-            return out.toByteArray()
+            return sink.toByteArray()
         }
     }
 
-    @JvmStatic
-    fun buildIssueLabels(primary: CrashReport?): List<String> =
-        KinoCrashReportFormatAndRedactSupport.buildIssueLabels(primary)
+    private object Api30ExitReasonHelper {
+        private var lastWrittenState: ByteArray? = null
+
+        @Synchronized
+        fun updateState(context: Context, state: ByteArray?, serial: Int) {
+            if (serial != exitStateSeq.get() || Arrays.equals(lastWrittenState, state)) return
+            try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                if (am != null) {
+                    am.setProcessStateSummary(state)
+                    lastWrittenState = state
+                }
+            } catch (_: RuntimeException) {
+            }
+        }
+
+        fun collect(activity: MainActivity) {
+            if (Build.VERSION.SDK_INT < 30) return
+            val am = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val prefs = activity.prefs
+            val filesDir = activity.filesDir
+            if (am == null || prefs == null || filesDir == null) return
+
+            val lastSeenTs = prefs.getLong(Prefs.CRASH_LAST_EXIT_TS, 0L)
+            val reasons = am.getHistoricalProcessExitReasons(activity.packageName, 0, 5)
+            if (reasons.isNullOrEmpty()) return
+
+            val existing = ArrayList(loadReports(filesDir))
+            var newestTs = lastSeenTs
+            for (info in reasons) {
+                if (info == null) continue
+                val ts = info.timestamp
+                if (ts <= lastSeenTs) continue
+                if (ts > newestTs) newestTs = ts
+
+                val reason = info.reason
+                val kind =
+                    when (reason) {
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> KIND_NATIVE
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> KIND_LOW_MEMORY
+                        ApplicationExitInfo.REASON_ANR -> KIND_ANR
+                        else -> continue
+                    }
+                if (existing.any { abs(it.timestampMs - ts) <= 5000L }) continue
+
+                val report = buildBaseReport(activity, kind)
+                report.timestampMs = ts
+                report.id = "exit_${ts}_${String.format(Locale.US, "%04x", reason and 0xFFFF)}"
+                report.screen = "上次运行进程异常终止"
+                val desc =
+                    sanitize(info.description).let {
+                        if (it.length > 140) "${it.substring(0, 140)}…" else it
+                    }
+                report.summary =
+                    "${report.kindLabel()} (status=${info.status}${if (desc.isEmpty()) ")" else ", $desc)"}"
+                report.stackTrace = buildString {
+                    append("ProcessExitReason: ").append(reason)
+                    append("\nStatus/Signal: ").append(info.status)
+                    append("\nPSS(KB): ").append(info.pss).append(" / RSS(KB): ").append(info.rss)
+                    if (desc.isNotEmpty()) append("\nDescription: ").append(desc)
+                    val stateText = describeExitState(info.processStateSummary)
+                    if (stateText.isNotEmpty()) append("\nLast playback state: ").append(stateText)
+                }
+
+                var anrFrames = ""
+                if (reason == ApplicationExitInfo.REASON_ANR) {
+                    try {
+                        info.traceInputStream?.use { anrFrames = mainThreadFrames(it) }
+                    } catch (_: Exception) {
+                    }
+                    report.stackTrace +=
+                        if (anrFrames.isEmpty()) {
+                            "\nMain thread: no Java frames available from Android"
+                        } else {
+                            "\nMain thread:$anrFrames"
+                        }
+                }
+                report.fingerprint =
+                    computeFingerprint(kind, "reason_${reason}_sig_${info.status}", anrFrames)
+                saveReport(filesDir, report)
+                existing.add(report)
+            }
+            if (newestTs > lastSeenTs) {
+                prefs.edit().putLong(Prefs.CRASH_LAST_EXIT_TS, newestTs).apply()
+            }
+        }
+    }
 }

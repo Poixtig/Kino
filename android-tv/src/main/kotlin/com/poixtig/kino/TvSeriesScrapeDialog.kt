@@ -1,61 +1,84 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
-import com.poixtig.kino.scrape.KinoSeriesScrapeDialogSupport
 
 import android.content.Context
-import com.poixtig.kino.core.KinoAppHost
-import com.poixtig.kino.core.KinoSettingsRepository
-
 import android.content.DialogInterface
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.View
-import android.widget.Button
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import com.poixtig.kino.compose.KinoComposeScrapeModal
+import com.poixtig.kino.compose.clearComposeEpisodeMetaCache
+import com.poixtig.kino.core.KinoAppHost
+import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoHttpClient
+import com.poixtig.kino.core.KinoSettingsRepository
+import com.poixtig.kino.scrape.KinoSeriesScrapeDialogSupport
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLEncoder
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.Future
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import org.json.JSONObject
 
 /**
- * Interactive TV in-series scraping & episode-correction hub. Works uniformly for ALL resources
- * (subscription CMS/plugins, cloud drives, AList, Emby, and local USB drives) and can be launched
- * from either the TV Detail Screen or the Player menu.
+ * Unified TV metadata scraping, season/episode alignment, and Danmu binding hub.
  */
 internal object TvSeriesScrapeDialog {
 
-    private val HTTP =
-        com.poixtig.kino.core.KinoHttpClient.withTimeouts(
-            connectMs = 6_000,
-            readMs = 8_000,
-            followRedirects = true,
-        )
+    private val HTTP_CLIENT = KinoHttpClient.withTimeouts(
+        connectMs = 6_000,
+        readMs = 8_000,
+        followRedirects = true,
+    )
 
-    private val OFFSET_PRESETS = intArrayOf(-24, -12, -3, -2, -1, 0, 1, 2, 3, 12, 24, 36, 50)
-    private const val MAX_SCRAPE_BODY_BYTES = 2 * 1024 * 1024
+    private val OFFSET_CHOICES = intArrayOf(-24, -12, -3, -2, -1, 0, 1, 2, 3, 12, 24, 36, 50)
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    private const val CACHE_TTL_MS = 10L * 60L * 1000L
+    private const val CACHE_CAPACITY = 64
+    private const val DEFAULT_TMDB_API_BASE = "https://api.themoviedb.org"
+    private const val DEFAULT_TMDB_IMG_BASE = "https://image.tmdb.org"
+
+    private val candidateCache = LinkedHashMap<String, CacheEntry>(32, 0.75f, true)
+    private val scrapeExecutor: ExecutorService
+        get() = KinoExecutors.racePool()
+
+    private class CacheEntry(
+        val candidates: List<MediaCandidate>,
+        val timestampMs: Long,
+    )
+
+    private class TmdbEndpointConfig(
+        val apiKey: String,
+        val apiPrefix: String,
+        val imgPrefix: String,
+        val isBearer: Boolean,
+    )
+
+    private class TmdbSeasonMeta(
+        val seasonNumber: Int,
+        val name: String,
+        val episodeCount: Int,
+        val airYear: String,
+        val posterUrl: String,
+        val overview: String,
+    )
 
     internal class MediaCandidate(
-        @JvmField val source: String, // "douban" or "bangumi" or "tmdb"
+        @JvmField val source: String,
         @JvmField val subjectId: String,
-        @JvmField val kind: String, // "tv" or "movie" or "anime"
+        @JvmField val kind: String,
         @JvmField val title: String,
         @JvmField val year: String,
         @JvmField val score: Double,
@@ -64,9 +87,8 @@ internal object TvSeriesScrapeDialog {
         @JvmField val synopsis: String,
     ) {
         fun displayLabel(): String {
-            val src = if ("bangumi" == source) "Bangumi" else "豆瓣"
-            val sb = StringBuilder()
-            sb.append('[').append(src).append("] ").append(title)
+            val tag = if ("bangumi" == source) "Bangumi" else "豆瓣"
+            val sb = StringBuilder().append('[').append(tag).append("] ").append(title)
             if (year.isNotEmpty()) sb.append(" (").append(year).append(')')
             if (score > 0.1) sb.append(String.format(Locale.US, " · %.1f分", score))
             if (totalEpisodes > 0) sb.append(" · ").append(totalEpisodes).append('集')
@@ -77,8 +99,7 @@ internal object TvSeriesScrapeDialog {
     @JvmStatic
     fun isLikelyMovieVideo(site: Cms.Site?, video: Cms.Video?, activeLine: Cms.Line?): Boolean {
         if (video == null) return false
-        val tag = video.tag?.trim().orEmpty()
-        if ("电影" == tag) return true
+        if ("电影" == video.tag?.trim().orEmpty()) return true
         val title = video.title?.trim().orEmpty()
         if (TvSeriesScraper.extractSeasonNumber(title) > 0) return false
         val epCount = activeLine?.episodes?.size
@@ -86,8 +107,9 @@ internal object TvSeriesScrapeDialog {
             ?: 0
         if (epCount == 1) {
             val remarks = video.remarks?.trim().orEmpty()
-            val ongoingTv = remarks.contains("更新至") || remarks.contains("全") && (remarks.contains("集") || remarks.contains("话"))
-            if (!ongoingTv) return true
+            val ongoingSeries = remarks.contains("更新至") ||
+                (remarks.contains("全") && (remarks.contains("集") || remarks.contains("话")))
+            if (!ongoingSeries) return true
         }
         return false
     }
@@ -113,10 +135,10 @@ internal object TvSeriesScrapeDialog {
         onUpdated: Runnable?,
     ) {
         if (a == null || video == null) return
-        val sKey = site?.key ?: ""
-        val vId = video.id ?: ""
-        val rTitle = video.title?.trim() ?: ""
-        com.poixtig.kino.compose.KinoComposeScrapeModal.show(
+        val siteKey = site?.key.orEmpty()
+        val videoId = video.id.orEmpty()
+        val rawTitle = video.title?.trim().orEmpty()
+        KinoComposeScrapeModal.show(
             a = a,
             site = site,
             video = video,
@@ -124,983 +146,20 @@ internal object TvSeriesScrapeDialog {
             onUpdated = onUpdated,
             onApplyCandidate = { cand, record, seasonFilter ->
                 if ("tmdb" == cand.source && "movie" != cand.kind) {
-                    pickTmdbSeasonAndApply(a, sKey, vId, rTitle, video, cand, record, onUpdated, seasonFilter)
+                    resolveTmdbSeasonAndApply(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, seasonFilter)
                 } else {
-                    applyCandidateAsync(a, sKey, vId, rTitle, video, cand, record, onUpdated, -1)
+                    commitCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1)
                 }
             },
             onOpenAdvancedTools = {
-                showLegacySeriesToolHub(a, site, video, activeLine, onUpdated)
+                openAdvancedToolsDialog(a, site, video, activeLine, onUpdated)
             },
         )
-    }
-
-    private fun showLegacySeriesToolHub(
-        a: KinoAppHost?,
-        site: Cms.Site?,
-        video: Cms.Video?,
-        activeLine: Cms.Line?,
-        onUpdated: Runnable?,
-    ) {
-        if (a == null || video == null) return
-        val siteKey = site?.key ?: ""
-        val videoId = video.id ?: ""
-        val rawTitle = video.title?.trim() ?: ""
-
-        val existing = SeriesScrapeStore.load(a.asActivity(), siteKey, videoId, rawTitle)
-        val recordRef = arrayOf(existing ?: SeriesScrapeStore.OverrideRecord())
-
-        val line =
-            activeLine
-                ?: if (video.lines != null && video.lines.isNotEmpty()) video.lines[0] else null
-        val episodes: List<Cms.Episode> = line?.episodes ?: emptyList()
-        val scrapedRef = arrayOf(TvSeriesScraper.scrapeLine(rawTitle, episodes, recordRef[0]))
-
-        val body = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        body.clipChildren = false
-        body.clipToPadding = false
-        body.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-
-        val summaryView =
-            scrapeText(a, 
-                buildStatusSummary(rawTitle, episodes, scrapedRef[0], recordRef[0]),
-                13f,
-                0xffd0d6e2.toInt(),
-            )
-        summaryView.setLineSpacing(a.dpPx(3f).toFloat(), 1f)
-        summaryView.setPadding(a.dpPx(4f), 0, a.dpPx(4f), a.dpPx(10f))
-        body.addView(summaryView, LinearLayout.LayoutParams(-1, -2))
-
-        val titleViews = arrayOfNulls<TextView>(8)
-        val badgeViews = arrayOfNulls<TextView>(8)
-        val rowViews = arrayOfNulls<LinearLayout>(8)
-
-        val refreshRows = Runnable {
-            val rec = recordRef[0]
-            scrapedRef[0] = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
-            val sc = scrapedRef[0]
-            val effectiveSort =
-                if (rec.sortPreferenceExplicit) rec.sortByScrapedEpisode else sc.sourceOrderScrambled
-            summaryView.text = buildStatusSummary(rawTitle, episodes, sc, rec)
-
-            val offsetText =
-                if (rec.episodeOffset == 0) {
-                    "0（无偏移）"
-                } else {
-                    (if (rec.episodeOffset > 0) "+" else "") + rec.episodeOffset
-                }
-            val titles =
-                arrayOf(
-                    "手动刮削剧集（TMDB）",
-                    "集数整体偏移校正",
-                    "↕ 按刮削集数智能排序",
-                    "选集标题显示",
-                    "隐藏预告 / 花絮 / SP 特辑",
-                    "手动校正单集集号",
-                    "绑定精准弹幕番剧（解决弹幕错集）",
-                    "↺ 清除本剧刮削覆盖（恢复自动识别）",
-                )
-            val badges =
-                arrayOf(
-                    if (rec.metadataSource.isEmpty()) "去搜索" else "TMDB",
-                    offsetText,
-                    if (effectiveSort) "已开启" else "已关闭",
-                    if (rec.preferRawEpisodeNames) "原始清理名" else "精简刮削名",
-                    if (rec.hideSpecials) "已隐藏" else "全部显示",
-                    if (rec.episodeNumberOverrides.isEmpty()) {
-                        "未校正"
-                    } else {
-                        "已校正 ${rec.episodeNumberOverrides.size} 集"
-                    },
-                    if (rec.danmuAnimeId.isEmpty()) "未绑定" else "已绑定",
-                    "重置",
-                )
-            val positiveBadges =
-                booleanArrayOf(
-                    rec.metadataSource.isNotEmpty(),
-                    rec.episodeOffset != 0,
-                    effectiveSort,
-                    rec.preferRawEpisodeNames,
-                    rec.hideSpecials,
-                    rec.episodeNumberOverrides.isNotEmpty(),
-                    rec.danmuAnimeId.isNotEmpty(),
-                    false,
-                )
-            for (i in 0 until 8) {
-                titleViews[i]?.text = titles[i]
-                badgeViews[i]?.text = badges[i]
-                val rv = rowViews[i]
-                if (rv != null) {
-                    styleScrapeRow(
-                        a,
-                        rv,
-                        titleViews[i],
-                        badgeViews[i],
-                        rv.hasFocus(),
-                        positiveBadges[i],
-                    )
-                }
-            }
-        }
-
-        for (i in 0 until 8) {
-            val which = i
-            val row = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
-            row.tag = "scrape-opt:$i"
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-            row.minimumHeight = a.dpPx(44f)
-            row.isFocusable = true
-            row.isFocusableInTouchMode = false
-            row.isClickable = true
-            UiCompat.setDefaultFocusHighlightEnabled(row, false)
-
-            val titleTv = scrapeText(a, "", 13.5f, 0xfff5f5f7.toInt())
-            titleTv.isSingleLine = true
-            titleTv.ellipsize = TextUtils.TruncateAt.END
-            row.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
-
-            val badgeTv = scrapeText(a, "", 12f, 0xffd0d6e2.toInt())
-            badgeTv.isSingleLine = true
-            badgeTv.setTypeface(null, Typeface.BOLD)
-            badgeTv.setPadding(a.dpPx(10f), a.dpPx(4f), a.dpPx(10f), a.dpPx(4f))
-            val blp = LinearLayout.LayoutParams(-2, -2)
-            blp.leftMargin = a.dpPx(10f)
-            row.addView(badgeTv, blp)
-
-            rowViews[i] = row
-            titleViews[i] = titleTv
-            badgeViews[i] = badgeTv
-
-            row.setOnFocusChangeListener { _, _ -> refreshRows.run() }
-            row.setOnClickListener {
-                val rec = recordRef[0]
-                val onSubUpdated = Runnable {
-                    refreshRows.run()
-                    onUpdated?.run()
-                }
-                when (which) {
-                    0 -> showUnifiedManualScrapeModal(a, site, video, line, onSubUpdated)
-                    1 -> showOffsetPicker(a, siteKey, videoId, rawTitle, rec, onSubUpdated)
-                    2 -> {
-                        val curSort =
-                            if (rec.sortPreferenceExplicit) {
-                                rec.sortByScrapedEpisode
-                            } else {
-                                scrapedRef[0].sourceOrderScrambled
-                            }
-                        rec.sortPreferenceExplicit = true
-                        rec.sortByScrapedEpisode = !curSort
-                        TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
-                        a.showToast(
-                            if (rec.sortByScrapedEpisode) "已开启按刮削集数智能排序" else "已切换为片源原始顺序",
-                        )
-                        refreshRows.run()
-                        row.requestFocus()
-                        onUpdated?.run()
-                    }
-                    3 -> {
-                        rec.preferRawEpisodeNames = !rec.preferRawEpisodeNames
-                        TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
-                        a.showToast(
-                            if (rec.preferRawEpisodeNames) {
-                                "已切换为原始清理名显示（适合复杂综艺/合集）"
-                            } else {
-                                "已恢复自动刮削精简名显示"
-                            },
-                        )
-                        refreshRows.run()
-                        row.requestFocus()
-                        onUpdated?.run()
-                    }
-                    4 -> {
-                        rec.hideSpecials = !rec.hideSpecials
-                        TvMdbListClient.invalidateCache()
-                        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, rec)
-                        a.showToast(if (rec.hideSpecials) "已隐藏预告与特辑" else "已恢复显示全部条目")
-                        refreshRows.run()
-                        row.requestFocus()
-                        onUpdated?.run()
-                    }
-                    5 ->
-                        showEpisodeManualCorrectList(
-                            a,
-                            siteKey,
-                            videoId,
-                            rawTitle,
-                            line,
-                            rec,
-                            onSubUpdated,
-                        )
-                    6 -> showDanmuAnimeBinder(a, siteKey, videoId, rawTitle, rec, onSubUpdated)
-                    7 -> {
-                        SeriesScrapeStore.remove(a.asActivity(), siteKey, videoId, rawTitle)
-                        recordRef[0] = SeriesScrapeStore.OverrideRecord()
-                        a.showToast("已清除本剧刮削覆盖，恢复自动识别")
-                        refreshRows.run()
-                        row.requestFocus()
-                        onUpdated?.run()
-                    }
-                }
-            }
-            val rlp = LinearLayout.LayoutParams(-1, -2)
-            rlp.bottomMargin = a.dpPx(6f)
-            body.addView(row, rlp)
-        }
-        refreshRows.run()
-
-        AppDialog.Builder(a)
-            .setTitle("剧集内刮削与集数校正")
-            .setWide(true)
-            .setView(body)
-            .setNegativeButton("关闭", null)
-            .show()
-    }
-
-    private fun buildStatusSummary(
-        rawTitle: String,
-        episodes: List<Cms.Episode>,
-        scraped: TvSeriesScraper.ScrapedLine,
-        record: SeriesScrapeStore.OverrideRecord,
-    ): String =
-        KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, scraped, record)
-
-    private fun styleScrapeRow(
-        a: KinoAppHost,
-        row: LinearLayout,
-        titleTv: TextView?,
-        badgeTv: TextView?,
-        focused: Boolean,
-        positive: Boolean,
-    ) {
-        row.background =
-            TvSurface.rounded(
-                if (focused) 0xfff5f5f7.toInt() else 0x18ffffff,
-                a.dpPx(12f).toFloat(),
-                if (focused) 0xffffffff.toInt() else 0x24ffffff,
-                maxOf(1, a.dpPx(if (focused) 1.5f else 1f)),
-            )
-        row.scaleX = if (focused && !a.isReducedMotion) 1.012f else 1f
-        row.scaleY = if (focused && !a.isReducedMotion) 1.012f else 1f
-        if (titleTv != null) {
-            titleTv.setTextColor(if (focused) 0xff101013.toInt() else 0xfff5f5f7.toInt())
-            titleTv.setTypeface(null, if (focused) Typeface.BOLD else Typeface.NORMAL)
-        }
-        if (badgeTv != null) {
-            if (focused) {
-                badgeTv.background =
-                    TvSurface.rounded(0x1f000000, a.dpPx(999f).toFloat(), 0x33000000, 1)
-                badgeTv.setTextColor(0xff101013.toInt())
-            } else if (positive) {
-                badgeTv.background =
-                    TvSurface.rounded(0x33FFFFFF, a.dpPx(999f).toFloat(), 0x73FFFFFF, 1)
-                badgeTv.setTextColor(0xFFE8ECF2.toInt())
-            } else {
-                badgeTv.background =
-                    TvSurface.rounded(0x1effffff, a.dpPx(999f).toFloat(), 0x26ffffff, 1)
-                badgeTv.setTextColor(0xffd0d6e2.toInt())
-            }
-        }
-    }
-
-    private fun showOffsetPicker(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-    ) {
-        val labels = arrayOfNulls<String>(OFFSET_PRESETS.size)
-        var checked = 5
-        for (i in OFFSET_PRESETS.indices) {
-            val v = OFFSET_PRESETS[i]
-            if (v == record.episodeOffset) checked = i
-            labels[i] =
-                when {
-                    v == 0 -> "0（不偏移 / 默认）"
-                    v > 0 -> "+$v 集（例如源第1集实际为第${1 + v}集）"
-                    else -> "$v 集（例如源多出 ${-v} 个前导项）"
-                }
-        }
-        AppDialog.Builder(a)
-            .setTitle("集数整体偏移校正")
-            .setMessage("当多季连播或片源缺少前导集导致整体错位时，可统一修正显示集号与弹幕匹配集号。")
-            .setSingleChoiceItems(labels, checked) { _, idx ->
-                record.episodeOffset = OFFSET_PRESETS[idx]
-                TvMdbListClient.invalidateCache()
-                SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
-                a.showToast(
-                    if (record.episodeOffset == 0) {
-                        "已恢复集数偏移为 0"
-                    } else {
-                        "已设置集数偏移：${if (record.episodeOffset > 0) "+" else ""}${record.episodeOffset}"
-                    },
-                )
-                onUpdated?.run()
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showEpisodeManualCorrectList(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        line: Cms.Line?,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-    ) {
-        if (line == null || line.episodes == null || line.episodes.isEmpty()) {
-            a.showToast("当前线路没有可校正的剧集")
-            return
-        }
-        val scraped = TvSeriesScraper.scrapeLine(rawTitle, line.episodes, record)
-        val count = minOf(scraped.episodes.size, 200)
-        val labels = arrayOfNulls<String>(count)
-        for (i in 0 until count) {
-            val ep = scraped.episodes[i]
-            val recognized =
-                if (ep.isSpecial) {
-                    "特辑：${ep.specialLabel}"
-                } else if (ep.episodeNumber > 0) {
-                    ep.cleanDisplayLabel + if (ep.manualOverride) "（已手动指定）" else ""
-                } else {
-                    "未识别集号"
-                }
-            labels[i] = "${i + 1}. ${ep.rawName}  →  $recognized"
-        }
-        AppDialog.Builder(a)
-            .setTitle("选择要校正集号的条目")
-            .setWide(true)
-            .setItems(labels) { _, idx ->
-                showSingleEpisodeNumberInput(
-                    a,
-                    siteKey,
-                    videoId,
-                    rawTitle,
-                    line,
-                    idx,
-                    scraped.episodes[idx],
-                    record,
-                    onUpdated,
-                )
-            }
-            .setNegativeButton("返回", null)
-            .show()
-    }
-
-    private fun showSingleEpisodeNumberInput(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        @Suppress("UNUSED_PARAMETER") line: Cms.Line?,
-        sourceIndex: Int,
-        current: TvSeriesScraper.ScrapedEpisode?,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-    ) {
-        val input = EditText(a.asActivity())
-        input.inputType = InputType.TYPE_CLASS_NUMBER
-        input.isSingleLine = true
-        input.setTextColor(0xfff5f5f7.toInt())
-        input.setHintTextColor(0x88ffffff.toInt())
-        input.hint = "输入真实集号（如 5，留空则恢复自动识别）"
-        if (current != null && current.episodeNumber > 0) {
-            input.setText(current.episodeNumber.toString())
-            input.setSelection(input.text.length)
-        }
-        input.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-        input.background = scrapeBg(a, 0x28ffffff, 12f)
-        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        box.clipChildren = false
-        box.clipToPadding = false
-        box.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-        box.addView(TvQrInputHelper.wrap(a, input, "单集真实集号"), LinearLayout.LayoutParams(-1, -2))
-
-        AppDialog.Builder(a)
-            .setTitle("校正单集集号")
-            .setMessage("原始条目：${current?.rawName ?: ""}")
-            .setView(box)
-            .setPositiveButton("保存") { _, _ ->
-                val valStr = input.text.toString().trim()
-                if (valStr.isEmpty()) {
-                    record.episodeNumberOverrides.remove(sourceIndex)
-                    a.showToast("已清除该集手动覆盖")
-                } else {
-                    val num = TvSeriesScraper.parsePositiveInt(valStr)
-                    if (num <= 0 || num > 5000) {
-                        a.showToast("请输入 1–5000 之间的有效集号")
-                        return@setPositiveButton
-                    }
-                    record.episodeNumberOverrides[sourceIndex] = num
-                    a.showToast("已将该集校正为第 $num 集")
-                }
-                TvMdbListClient.invalidateCache()
-                SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
-                onUpdated?.run()
-            }
-            .setNegativeButton("取消", null)
-            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-            .show()
-    }
-
-    private class TmdbSeasonInfo(
-        val seasonNumber: Int,
-        name: String?,
-        val episodeCount: Int,
-        airYear: String?,
-        posterUrl: String?,
-        overview: String?,
-    ) {
-        val name: String = name ?: ""
-        val airYear: String = airYear ?: ""
-        val posterUrl: String = posterUrl ?: ""
-        val overview: String = overview ?: ""
-    }
-
-    private fun pickTmdbSeasonAndApply(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        video: Cms.Video?,
-        cand: MediaCandidate,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-        preferredSeason: Int = 0,
-    ) {
-        a.showToast(
-            if (preferredSeason > 0) {
-                "正在定位「${cand.title}」第 $preferredSeason 季…"
-            } else {
-                "正在获取「${cand.title}」季数列表…"
-            },
-        )
-        val ticket = a.hostGeneration
-        a.workerExecutor.execute {
-            val seasons = fetchTmdbSeasons(a, cand.subjectId)
-            a.uiHandler.post {
-                if (!a.isHostAlive() || ticket != a.hostGeneration) return@post
-                if (seasons.isEmpty()) {
-                    applyCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1)
-                    return@post
-                }
-                // Auto-apply matched season directly without forcing a second modal!
-                if (preferredSeason > 0) {
-                    for (s in seasons) {
-                        if (s.seasonNumber == preferredSeason) {
-                            val seasonCand =
-                                MediaCandidate(
-                                    cand.source,
-                                    cand.subjectId,
-                                    cand.kind,
-                                    cand.title,
-                                    if (s.airYear.isEmpty()) cand.year else s.airYear,
-                                    cand.score,
-                                    if (s.episodeCount > 0) s.episodeCount else cand.totalEpisodes,
-                                    if (s.posterUrl.isEmpty()) cand.posterUrl else s.posterUrl,
-                                    if (s.overview.isEmpty()) cand.synopsis else s.overview,
-                                )
-                            applyCandidateAsync(
-                                a,
-                                siteKey,
-                                videoId,
-                                rawTitle,
-                                video,
-                                seasonCand,
-                                record,
-                                onUpdated,
-                                s.seasonNumber,
-                            )
-                            return@post
-                        }
-                    }
-                }
-                if (seasons.size == 1) {
-                    applyCandidateAsync(
-                        a,
-                        siteKey,
-                        videoId,
-                        rawTitle,
-                        video,
-                        cand,
-                        record,
-                        onUpdated,
-                        seasons[0].seasonNumber,
-                    )
-                    return@post
-                }
-                var sourceEps = 0
-                if (video?.lines != null) {
-                    for (ln in video.lines) {
-                        if (ln?.episodes != null && ln.episodes.size > sourceEps) {
-                            sourceEps = ln.episodes.size
-                        }
-                    }
-                }
-                val srcEpSnap = sourceEps
-                val offerFullSeries = seasons.size >= 2
-                val offsetIdx = if (offerFullSeries) 1 else 0
-                val labels = arrayOfNulls<String>(seasons.size + offsetIdx)
-                if (offerFullSeries) {
-                    labels[0] = "整部合集（自动跨季映射全部分集名称）"
-                }
-                for (i in seasons.indices) {
-                    val s = seasons[i]
-                    val sb = StringBuilder()
-                    if (s.name.isNotEmpty()) {
-                        sb.append(s.name)
-                    } else if (s.seasonNumber == 0) {
-                        sb.append("特别篇")
-                    } else {
-                        sb.append("第 ").append(s.seasonNumber).append(" 季")
-                    }
-                    if (s.episodeCount > 0) sb.append(" · ").append(s.episodeCount).append('集')
-                    if (s.airYear.isNotEmpty()) sb.append(" · ").append(s.airYear)
-                    labels[i + offsetIdx] = sb.toString()
-                }
-                AppDialog.Builder(a)
-                    .setTitle("选择季数 · ${cand.title}")
-                    .setItems(labels) { _, which ->
-                        if (offerFullSeries && which == 0) {
-                            record.episodeOffset = 0
-                            applyCandidateAsync(
-                                a,
-                                siteKey,
-                                videoId,
-                                rawTitle,
-                                video,
-                                cand,
-                                record,
-                                onUpdated,
-                                -1,
-                            )
-                            return@setItems
-                        }
-                        val sIdx = which - offsetIdx
-                        if (sIdx in seasons.indices) {
-                            val picked = seasons[sIdx]
-                            val seasonCand =
-                                MediaCandidate(
-                                    cand.source,
-                                    cand.subjectId,
-                                    cand.kind,
-                                    cand.title,
-                                    if (picked.airYear.isEmpty()) cand.year else picked.airYear,
-                                    cand.score,
-                                    if (picked.episodeCount > 0) picked.episodeCount else cand.totalEpisodes,
-                                    if (picked.posterUrl.isEmpty()) cand.posterUrl else picked.posterUrl,
-                                    if (picked.overview.isEmpty()) cand.synopsis else picked.overview,
-                                )
-                            if (picked.seasonNumber > 0 && srcEpSnap >= 6 && picked.episodeCount >= srcEpSnap + 6) {
-                                val secondOffset = maxOf(1, picked.episodeCount - srcEpSnap)
-                                val splitOpts =
-                                    arrayOf(
-                                        "前半段（第 1–$srcEpSnap 集）",
-                                        "后半段（第 ${secondOffset + 1}–${picked.episodeCount} 集 · 自动偏移 +$secondOffset）",
-                                        "整季（不拆分 · 共 ${picked.episodeCount} 集）",
-                                    )
-                                AppDialog.Builder(a)
-                                    .setTitle("TMDB 合并季分段 · ${cand.title}")
-                                    .setItems(splitOpts) { _, splitIdx ->
-                                        record.episodeOffset = if (splitIdx == 1) secondOffset else 0
-                                        applyCandidateAsync(
-                                            a,
-                                            siteKey,
-                                            videoId,
-                                            rawTitle,
-                                            video,
-                                            seasonCand,
-                                            record,
-                                            onUpdated,
-                                            picked.seasonNumber,
-                                        )
-                                    }
-                                    .setNegativeButton("取消", null)
-                                    .show()
-                                return@setItems
-                            }
-                            applyCandidateAsync(
-                                a,
-                                siteKey,
-                                videoId,
-                                rawTitle,
-                                video,
-                                seasonCand,
-                                record,
-                                onUpdated,
-                                picked.seasonNumber,
-                            )
-                        }
-                    }
-                    .setNegativeButton("取消", null)
-                    .show()
-            }
-        }
-    }
-
-    private fun fetchTmdbSeasons(a: KinoAppHost, tmdbId: String?): List<TmdbSeasonInfo> {
-        val out = ArrayList<TmdbSeasonInfo>()
-        val specials = ArrayList<TmdbSeasonInfo>()
-        try {
-            val key = TvTmdbArtworkClient.getApiKey(a.asActivity())
-            if (key.isNullOrEmpty() || tmdbId.isNullOrEmpty()) return out
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a.asActivity())
-            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a.asActivity())
-            if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
-            if (imgBase.isNullOrEmpty()) imgBase = "https://image.tmdb.org"
-            apiBase = apiBase.trimEnd('/')
-            imgBase = imgBase.trimEnd('/')
-            val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
-            val imgPrefix = if (imgBase.endsWith("/t/p")) imgBase else "$imgBase/t/p"
-            val bearer = TvTmdbArtworkClient.isBearerToken(key)
-            val url =
-                "$apiBase$pathPrefix/tv/$tmdbId?language=zh-CN" +
-                    if (bearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
-            val rb =
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "Kino-TV/1.0")
-            if (bearer) rb.header("Authorization", "Bearer $key")
-            var body: String? = null
-            TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute().use { resp ->
-                if (resp.isSuccessful) body = readBoundedUtf8(resp.body, MAX_SCRAPE_BODY_BYTES)
-            }
-            if (body.isNullOrEmpty()) return out
-            val root = JSONObject(body!!)
-            val seasons = root.optJSONArray("seasons") ?: return out
-            for (i in 0 until seasons.length()) {
-                val s = seasons.optJSONObject(i) ?: continue
-                val sNum = s.optInt("season_number", -1)
-                if (sNum < 0) continue
-                val epCnt = s.optInt("episode_count", 0)
-                val name = s.optString("name", "").trim()
-                val air = s.optString("air_date", "").trim()
-                val airYear = if (air.length >= 4) air.substring(0, 4) else ""
-                val posterPath = s.optString("poster_path", "").trim()
-                val poster = if (posterPath.startsWith("/")) "$imgPrefix/w342$posterPath" else ""
-                val overview = s.optString("overview", "").trim()
-                val info = TmdbSeasonInfo(sNum, name, epCnt, airYear, poster, overview)
-                if (sNum == 0) {
-                    if (epCnt > 0) specials.add(info)
-                } else {
-                    out.add(info)
-                }
-            }
-            out.addAll(specials)
-        } catch (_: Throwable) {
-        }
-        return out
-    }
-
-    private fun fetchTmdbSeasonEpisodeTitles(
-        a: KinoAppHost,
-        tmdbId: String?,
-        seasonNumber: Int,
-    ): Map<Int, String> {
-        val out = LinkedHashMap<Int, String>()
-        try {
-            val key = TvTmdbArtworkClient.getApiKey(a.asActivity())
-            if (key.isNullOrEmpty() || tmdbId.isNullOrEmpty() || seasonNumber < 0) {
-                return out
-            }
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a.asActivity())
-            if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
-            apiBase = apiBase.trimEnd('/')
-            val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
-            val bearer = TvTmdbArtworkClient.isBearerToken(key)
-            val url =
-                "$apiBase$pathPrefix/tv/$tmdbId/season/$seasonNumber?language=zh-CN" +
-                    if (bearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
-            val rb =
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "Kino-TV/1.0")
-            if (bearer) rb.header("Authorization", "Bearer $key")
-            var body: String? = null
-            TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute().use { resp ->
-                if (resp.isSuccessful) body = readBoundedUtf8(resp.body, MAX_SCRAPE_BODY_BYTES)
-            }
-            if (body.isNullOrEmpty()) return out
-            val root = JSONObject(body!!)
-            val eps = root.optJSONArray("episodes") ?: return out
-            for (i in 0 until eps.length()) {
-                val ep = eps.optJSONObject(i) ?: continue
-                val num = ep.optInt("episode_number", i + 1)
-                val name = ep.optString("name", "").trim()
-                if (num > 0 && name.isNotEmpty()) {
-                    out[num] = name
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        return out
-    }
-
-    private fun applyCandidateAsync(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        video: Cms.Video?,
-        cand: MediaCandidate,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-        tmdbSeasonNumber: Int = -1,
-    ) {
-        val seasonSuffix = if (tmdbSeasonNumber > 0) " 第${tmdbSeasonNumber}季" else ""
-        a.showToast("正在同步「${cand.title}$seasonSuffix」分集信息…")
-        a.workerExecutor.execute {
-            var epTitles: Map<Int, String> = LinkedHashMap()
-            var poster = cand.posterUrl
-            var synopsis = cand.synopsis
-            var score = cand.score
-            var totalEps = cand.totalEpisodes
-            var year = cand.year
-
-            if ("tmdb" == cand.source && tmdbSeasonNumber >= 0) {
-                epTitles = fetchTmdbSeasonEpisodeTitles(a, cand.subjectId, tmdbSeasonNumber)
-                if (epTitles.isNotEmpty() && totalEps <= 0) {
-                    totalEps = epTitles.size
-                }
-            } else if ("bangumi" == cand.source) {
-                epTitles = fetchBangumiEpisodeTitles(cand.subjectId)
-            } else if ("douban" == cand.source) {
-                val detail = fetchDoubanDetail(cand.kind, cand.subjectId)
-                if (detail != null) {
-                    val intro = detail.optString("intro", "").trim()
-                    if (intro.isNotEmpty()) synopsis = intro
-                    val pic = detail.optJSONObject("pic")
-                    if (pic != null) {
-                        val large = pic.optString("large", "").trim()
-                        if (large.isNotEmpty()) poster = large
-                    }
-                    val rating = detail.optJSONObject("rating")
-                    if (rating != null && rating.optDouble("value", 0.0) > 0) {
-                        score = rating.optDouble("value", score)
-                    }
-                    val epCnt = detail.optInt("episodes_count", 0)
-                    if (epCnt > 0) totalEps = epCnt
-                    val y = detail.optString("year", "").trim()
-                    if (y.isNotEmpty()) year = y
-                }
-            }
-
-            val sameWork =
-                cand.subjectId == record.subjectId && cand.source == record.metadataSource
-            record.matchedTitle = cand.title
-            record.metadataSource = cand.source
-            record.subjectId = cand.subjectId
-            record.posterUrl = poster
-            record.synopsis = synopsis
-            record.year = year
-            record.doubanScore = score
-            record.totalEpisodes = totalEps
-            record.danmuTitleOverride = cand.title
-            if (epTitles.isNotEmpty()) {
-                record.officialEpisodeTitles.clear()
-                record.officialEpisodeTitles.putAll(epTitles)
-            }
-            var backdropUrl: String? = if (sameWork) record.backdropUrl else ""
-            var logoUrl = ""
-            if (TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
-                val artParsed = TvSeriesScraper.parseScrapeQuery(rawTitle)
-                val artTargetSeason = artParsed.seasonNumber
-                var tmdb: TvTmdbArtworkClient.ArtworkResult? = null
-                if ("tmdb".equals(cand.source, ignoreCase = true) && cand.subjectId.trim().isNotEmpty()) {
-                    tmdb =
-                        TvTmdbArtworkClient.resolveArtworkById(
-                            a.asActivity(),
-                            if ("movie" == cand.kind) "movie" else "tv",
-                            cand.subjectId,
-                            cand.title,
-                            artTargetSeason,
-                        )
-                }
-                if (tmdb == null) {
-                    val candParsed = TvSeriesScraper.parseScrapeQuery(cand.title)
-                    val artQueryTitle =
-                        if (candParsed.baseTitle.isNotEmpty()) candParsed.baseTitle else cand.title
-                    tmdb =
-                        TvTmdbArtworkClient.resolveArtwork(
-                            a.asActivity(),
-                            artQueryTitle,
-                            year,
-                            "movie" != cand.kind,
-                        )
-                }
-                if (tmdb != null) {
-                    if (tmdb.hasBackdrop()) {
-                        backdropUrl = tmdb.backdropUrl
-                    } else if (tmdb.backdropOriginalUrl.isNotEmpty()) {
-                        backdropUrl = tmdb.backdropOriginalUrl
-                    } else if (tmdb.seasonPosterUrl.isNotEmpty()) {
-                        backdropUrl = tmdb.seasonPosterUrl
-                    }
-                    if (tmdb.seasonPosterUrl.isNotEmpty()) {
-                        record.posterUrl = tmdb.seasonPosterUrl
-                    }
-                    if (tmdb.overview.isNotEmpty() && record.synopsis.isEmpty()) {
-                        record.synopsis = tmdb.overview
-                    }
-                    if (tmdb.hasLogo()) logoUrl = tmdb.logoUrl
-                }
-            }
-            if (logoUrl.isEmpty()) {
-                val galleryUrl =
-                    TvClearLogoResolver.findPreferredGalleryLogo(
-                        cand.title,
-                        year,
-                        "movie" != cand.kind,
-                    )
-                if (!galleryUrl.isNullOrEmpty()) {
-                    logoUrl = galleryUrl
-                } else if (sameWork) {
-                    logoUrl = record.logoUrl
-                }
-            }
-            record.backdropUrl = backdropUrl ?: ""
-            record.logoUrl = logoUrl
-            TvMdbListClient.invalidateCache()
-            TvEpisodeMetadata.clearCache()
-            com.poixtig.kino.compose.clearComposeEpisodeMetaCache()
-            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), rawTitle, video?.year ?: "")
-            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), cand.title, year)
-            SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
-            if (record.backdropUrl.isNotEmpty() || record.logoUrl.isNotEmpty()) {
-                SeriesScrapeStore.saveArtworkOverride(
-                    a.asActivity(),
-                    siteKey,
-                    videoId,
-                    cand.title,
-                    record.backdropUrl,
-                    record.logoUrl,
-                )
-            }
-
-            val hydratedCount = epTitles.size
-            a.uiHandler.post {
-                if (!a.isHostAlive()) return@post
-                applyOverrideToVideo(video, record)
-                var msg = "已绑定「${cand.title}」"
-                if (hydratedCount > 0) {
-                    msg += " · 已同步 $hydratedCount 集官方标题"
-                }
-                a.showToast(msg)
-                onUpdated?.run()
-            }
-        }
     }
 
     @JvmStatic
     fun applyOverrideToVideo(video: Cms.Video?, record: SeriesScrapeStore.OverrideRecord?) {
         KinoSeriesScrapeDialogSupport.applyOverrideToVideo(video, record)
-    }
-
-    private fun showDanmuAnimeBinder(
-        a: KinoAppHost,
-        siteKey: String,
-        videoId: String,
-        rawTitle: String,
-        record: SeriesScrapeStore.OverrideRecord,
-        onUpdated: Runnable?,
-    ) {
-        val cfg = DanmuSettingsPanel.loadConfig(a.asActivity(), a.isTvMode())
-        val provider = cfg.createProvider()
-        if (provider.configuredOrigins.isEmpty()) {
-            a.showToast("尚未配置弹幕服务源，请先在播放器的「弹幕设置」中填写弹幕服务器地址")
-            return
-        }
-        val defaultQuery =
-            if (record.danmuTitleOverride.isNotEmpty()) {
-                record.danmuTitleOverride
-            } else if (record.matchedTitle.isNotEmpty()) {
-                record.matchedTitle
-            } else {
-                TvSeriesScraper.cleanWorkTitle(rawTitle)
-            }
-        val input = EditText(a.asActivity())
-        input.isSingleLine = true
-        input.setText(defaultQuery)
-        input.setSelection(defaultQuery.length)
-        input.setTextColor(0xfff5f5f7.toInt())
-        input.setHintTextColor(0x88ffffff.toInt())
-        input.hint = "输入番剧 / 剧集名称搜索弹幕库"
-        input.setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-        input.background = scrapeBg(a, 0x28ffffff, 12f)
-        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        box.clipChildren = false
-        box.clipToPadding = false
-        box.setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-        box.addView(TvQrInputHelper.wrap(a, input, "弹幕番剧名称"), LinearLayout.LayoutParams(-1, -2))
-
-        AppDialog.Builder(a)
-            .setTitle("绑定精准弹幕番剧")
-            .setMessage("绑定后，本剧所有剧集都将固定从所选番剧按刮削后的真实集号拉取弹幕。")
-            .setView(box)
-            .setPositiveButton("搜索弹幕库") { _, _ ->
-                val typed = input.text.toString().trim()
-                val q = typed.ifEmpty { defaultQuery }
-                a.showToast("正在检索弹幕番剧「$q」…")
-                a.workerExecutor.execute {
-                    try {
-                        val token = DanmuProvider.CancellationToken()
-                        val found =
-                            provider.matchOrSearch(DanmuProvider.MatchQuery(q, "", 0, 0L), token)
-                        val uniqueAnime = LinkedHashMap<String, DanmuProvider.Candidate>()
-                        if (found != null) {
-                            for (c in found) {
-                                if (c == null || c.animeId.isNullOrEmpty()) continue
-                                val k = "${c.sourceOrigin}|${c.animeId}"
-                                if (!uniqueAnime.containsKey(k)) {
-                                    uniqueAnime[k] = c
-                                }
-                            }
-                        }
-                        val animeList = ArrayList(uniqueAnime.values)
-                        a.uiHandler.post {
-                            if (!a.isHostAlive()) return@post
-                            if (animeList.isEmpty()) {
-                                a.showToast("弹幕库未找到匹配番剧，请更换关键词")
-                                return@post
-                            }
-                            val opts =
-                                Array(animeList.size) { i ->
-                                    val c = animeList[i]
-                                    "${c.animeTitle}  (ID: ${c.animeId})"
-                                }
-                            AppDialog.Builder(a)
-                                .setTitle("选择要绑定的弹幕番剧")
-                                .setWide(true)
-                                .setItems(opts) { _, idx ->
-                                    val picked = animeList[idx]
-                                    record.danmuAnimeId = picked.animeId
-                                    record.danmuTitleOverride = picked.animeTitle
-                                    record.danmuOrigin = picked.sourceOrigin
-                                    TvMdbListClient.invalidateCache()
-                                    SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
-                                    a.showToast("已绑定弹幕番剧：${picked.animeTitle}")
-                                    onUpdated?.run()
-                                }
-                                .setNegativeButton("取消", null)
-                                .show()
-                        }
-                    } catch (e: Exception) {
-                        AppLog.w("TvSeriesScrapeDialog", "Danmu search failed", e)
-                        a.uiHandler.post { a.showToast("弹幕番剧搜索失败，请检查弹幕服务地址") }
-                    }
-                }
-            }
-            .setNegativeButton("取消", null)
-            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-            .show()
     }
 
     @JvmStatic
@@ -1110,17 +169,6 @@ internal object TvSeriesScrapeDialog {
     @JvmStatic
     fun searchDoubanAndBangumi(query: String): List<MediaCandidate> =
         searchAllCandidatesProgressive(KinoSettingsRepository.appContextOrNull(), query, false, 0, null)
-
-    private class CachedScrapeEntry(
-        val items: List<MediaCandidate>,
-        val savedAtMs: Long,
-    )
-
-    private const val SCRAPE_CACHE_TTL_MS = 10L * 60L * 1000L
-    private const val SCRAPE_CACHE_MAX_ENTRIES = 64
-    private val SCRAPE_CACHE = LinkedHashMap<String, CachedScrapeEntry>(32, 0.75f, true)
-    private val SCRAPE_POOL: java.util.concurrent.ExecutorService =
-        com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-scrape-io", 4, 20L)
 
     @JvmStatic
     @JvmOverloads
@@ -1143,291 +191,1024 @@ internal object TvSeriesScrapeDialog {
         val merged = ArrayList<MediaCandidate>()
         if (a == null || !TvTmdbArtworkClient.hasValidApiKey(a)) return merged
         val parsed = TvSeriesScraper.parseScrapeQuery(query)
-        val baseTitle =
-            if (parsed.baseTitle.isNotEmpty()) parsed.baseTitle else TvSeriesScraper.cleanWorkTitle(query)
+        val baseTitle = parsed.baseTitle.ifEmpty { TvSeriesScraper.cleanWorkTitle(query) }
         if (baseTitle.isEmpty()) return merged
-        val targetSeason =
-            if (explicitTargetSeason > 0) explicitTargetSeason else parsed.seasonNumber
-        val targetYear = if (parsed.year.isNotEmpty()) parsed.year else extractOptionalYear(query)
+        val targetSeason = if (explicitTargetSeason > 0) explicitTargetSeason else parsed.seasonNumber
+        val targetYear = parsed.year.ifEmpty { KinoSeriesScrapeDialogSupport.extractOptionalYear(query) }
         val cacheKey = "${baseTitle.lowercase()}|$targetSeason|$preferAnime|$targetYear"
+
         val now = System.currentTimeMillis()
-        synchronized(SCRAPE_CACHE) {
-            val hit = SCRAPE_CACHE[cacheKey]
-            if (hit != null && (now - hit.savedAtMs) < SCRAPE_CACHE_TTL_MS) {
-                return ArrayList(hit.items)
+        synchronized(candidateCache) {
+            val cached = candidateCache[cacheKey]
+            if (cached != null && (now - cached.timestampMs) < CACHE_TTL_MS) {
+                return ArrayList(cached.candidates)
             }
         }
 
-        val shortPrefix = TvTmdbArtworkClient.extractAnimeShortPrefix(baseTitle)
-        val hasAltPrefix = shortPrefix.isNotEmpty() && shortPrefix != baseTitle
+        val altPrefix = TvTmdbArtworkClient.extractAnimeShortPrefix(baseTitle)
+        val runSecondary = altPrefix.isNotEmpty() && altPrefix != baseTitle
 
-        // Fire primary and short-prefix TMDB searches concurrently instead of sequential waterfall
-        val primaryFuture: Future<List<MediaCandidate>> =
-            SCRAPE_POOL.submit<List<MediaCandidate>> { searchTmdb(a, baseTitle) }
-        val secondaryFuture: Future<List<MediaCandidate>>? = if (hasAltPrefix) {
-            SCRAPE_POOL.submit<List<MediaCandidate>> { searchTmdb(a, shortPrefix) }
+        val primaryTask: Future<List<MediaCandidate>> =
+            scrapeExecutor.submit<List<MediaCandidate>> { queryTmdbCandidates(a, baseTitle) }
+        val secondaryTask: Future<List<MediaCandidate>>? = if (runSecondary) {
+            scrapeExecutor.submit<List<MediaCandidate>> { queryTmdbCandidates(a, altPrefix) }
         } else {
             null
         }
 
-        val seenKeys = HashSet<String>()
-        val primaryList = try {
-            primaryFuture.get(4000L, TimeUnit.MILLISECONDS)
-        } catch (_: Throwable) {
-            primaryFuture.cancel(true)
-            emptyList()
+        val seen = HashSet<String>()
+        val primaryHits = awaitFuture(primaryTask, 4_000L)
+        for (item in primaryHits) {
+            if (seen.add("${item.source}:${item.subjectId}")) merged.add(item)
         }
-        for (c in primaryList) {
-            if (seenKeys.add("${c.source}:${c.subjectId}")) merged.add(c)
-        }
-        if (merged.size > 1) {
-            merged.sortWith { c1, c2 ->
-                val sa = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c1)
-                val sb = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c2)
-                sb.compareTo(sa)
-            }
-        }
-        // Deliver primary results immediately so UI renders list without waiting for secondary enrichment
-        if (merged.isNotEmpty() && onPartial != null && secondaryFuture != null) {
+        sortCandidates(merged, baseTitle, targetSeason, targetYear, preferAnime)
+
+        if (merged.isNotEmpty() && onPartial != null && secondaryTask != null) {
             onPartial(ArrayList(merged))
         }
 
-        if (secondaryFuture != null) {
-            val secondaryList = try {
-                secondaryFuture.get(2200L, TimeUnit.MILLISECONDS)
-            } catch (_: Throwable) {
-                secondaryFuture.cancel(true)
-                emptyList()
-            }
-            var addedExtra = false
-            for (c in secondaryList) {
-                if (seenKeys.add("${c.source}:${c.subjectId}")) {
-                    merged.add(c)
-                    addedExtra = true
+        if (secondaryTask != null) {
+            val secondaryHits = awaitFuture(secondaryTask, 2_200L)
+            var changed = false
+            for (item in secondaryHits) {
+                if (seen.add("${item.source}:${item.subjectId}")) {
+                    merged.add(item)
+                    changed = true
                 }
             }
-            if (addedExtra && merged.size > 1) {
-                merged.sortWith { c1, c2 ->
-                    val sa = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c1)
-                    val sb = scoreCandidateWithSeason(baseTitle, baseTitle, targetSeason, targetYear, preferAnime, c2)
-                    sb.compareTo(sa)
-                }
+            if (changed) {
+                sortCandidates(merged, baseTitle, targetSeason, targetYear, preferAnime)
             }
         }
 
         if (merged.isNotEmpty()) {
-            synchronized(SCRAPE_CACHE) {
-                if (SCRAPE_CACHE.size >= SCRAPE_CACHE_MAX_ENTRIES) {
-                    val eldest = SCRAPE_CACHE.entries.iterator().next().key
-                    SCRAPE_CACHE.remove(eldest)
+            synchronized(candidateCache) {
+                if (candidateCache.size >= CACHE_CAPACITY) {
+                    val eldestKey = candidateCache.entries.iterator().next().key
+                    candidateCache.remove(eldestKey)
                 }
-                SCRAPE_CACHE[cacheKey] = CachedScrapeEntry(ArrayList(merged), System.currentTimeMillis())
+                candidateCache[cacheKey] = CacheEntry(ArrayList(merged), System.currentTimeMillis())
             }
         }
         return merged
     }
 
-    private fun scoreCandidateWithSeason(
-        scoringQuery: String,
-        baseTitle: String,
-        targetSeason: Int,
-        targetYear: String,
-        preferAnime: Boolean,
-        c: MediaCandidate,
-    ): Int =
-        KinoSeriesScrapeDialogSupport.scoreCandidateWithSeason(
-            scoringQuery,
-            baseTitle,
-            targetSeason,
-            targetYear,
-            preferAnime,
-            c,
-        )
-
-    private fun searchTmdbEndpoint(
-        apiBase: String,
-        pathPrefix: String,
-        imgPrefix: String,
-        key: String,
-        bearer: Boolean,
-        endpoint: String,
-        forcedType: String,
-        query: String,
-        maxItems: Int,
-    ): List<MediaCandidate> {
-        val out = ArrayList<MediaCandidate>()
-        try {
-            val url =
-                "$apiBase$pathPrefix/$endpoint?language=zh-CN&include_adult=false&query=${URLEncoder.encode(query, "UTF-8")}" +
-                    if (bearer) "" else "&api_key=${URLEncoder.encode(key, "UTF-8")}"
-            val rb =
-                Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("User-Agent", "Kino-TV/1.0")
-            if (bearer) rb.header("Authorization", "Bearer $key")
-            var body: String? = null
-            TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(rb.build()).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    body = readBoundedUtf8(resp.body, MAX_SCRAPE_BODY_BYTES)
-                }
-            }
-            if (body.isNullOrEmpty()) return out
-            val root = JSONObject(body!!)
-            val results = root.optJSONArray("results") ?: return out
-            for (i in 0 until results.length()) {
-                if (out.size >= maxItems) break
-                val obj = results.optJSONObject(i) ?: continue
-                val mediaType = forcedType.ifEmpty { obj.optString("media_type", "") }
-                if ("tv" != mediaType && "movie" != mediaType) continue
-                val title =
-                    if ("movie" == mediaType) {
-                        obj.optString("title", "").trim()
-                    } else {
-                        obj.optString("name", "").trim()
-                    }
-                if (title.isEmpty()) continue
-                val dateStr =
-                    if ("movie" == mediaType) {
-                        obj.optString("release_date", "")
-                    } else {
-                        obj.optString("first_air_date", "")
-                    }
-                val year = if (dateStr.length >= 4) dateStr.substring(0, 4) else ""
-                val posterPath = obj.optString("poster_path", "").trim()
-                val poster = if (posterPath.startsWith("/")) "$imgPrefix/w342$posterPath" else ""
-                var isAnimation = false
-                val genres = obj.optJSONArray("genre_ids")
-                if (genres != null) {
-                    for (g in 0 until genres.length()) {
-                        if (genres.optInt(g) == 16) {
-                            isAnimation = true
-                            break
-                        }
-                    }
-                }
-                val kind = if ("movie" == mediaType) "movie" else if (isAnimation) "anime" else "tv"
-                val score = obj.optDouble("vote_average", 0.0)
-                val overview = obj.optString("overview", "").trim()
-                val id = obj.optInt("id").toString()
-                out.add(MediaCandidate("tmdb", id, kind, title, year, score, 0, poster, overview))
-            }
-        } catch (_: Throwable) {
-        }
-        return out
-    }
-
-    private fun searchTmdb(a: Context, query: String): List<MediaCandidate> {
-        val out = ArrayList<MediaCandidate>()
-        try {
-            val key = TvTmdbArtworkClient.getApiKey(a)
-            if (key.isNullOrEmpty()) return out
-            var apiBase = TvTmdbArtworkClient.getApiBaseUrl(a)
-            var imgBase = TvTmdbArtworkClient.getImageBaseUrl(a)
-            if (apiBase.isNullOrEmpty()) apiBase = "https://api.themoviedb.org"
-            if (imgBase.isNullOrEmpty()) imgBase = "https://image.tmdb.org"
-            apiBase = apiBase.trimEnd('/')
-            imgBase = imgBase.trimEnd('/')
-            val pathPrefix = if (apiBase.endsWith("/3")) "" else "/3"
-            val imgPrefix = if (imgBase.endsWith("/t/p")) imgBase else "$imgBase/t/p"
-            val bearer = TvTmdbArtworkClient.isBearerToken(key)
-            val seen = HashSet<String>()
-            // For short titles like 《一一》, /search/multi top slots are often crowded by "person" hits;
-            // query /search/movie + /search/tv directly alongside /search/multi so famous short titles always appear.
-            val multi = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/multi", "", query, 12)
-            for (c in multi) {
-                if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
-            }
-            if (query.trim().length <= 4 || out.size < 4) {
-                val movies = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/movie", "movie", query, 8)
-                for (c in movies) {
-                    if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
-                }
-                val tvs = searchTmdbEndpoint(apiBase, pathPrefix, imgPrefix, key, bearer, "search/tv", "tv", query, 8)
-                for (c in tvs) {
-                    if (seen.add("${c.kind}:${c.subjectId}")) out.add(c)
-                }
-            }
-        } catch (_: Throwable) {
-        }
-        return out
-    }
-
-    private fun extractOptionalYear(raw: String): String =
-        KinoSeriesScrapeDialogSupport.extractOptionalYear(raw)
-
     @JvmStatic
     fun fetchDoubanDetail(kind: String, subjectId: String?): JSONObject? {
         if (subjectId.isNullOrEmpty()) return null
-        try {
+        return try {
             val url = "https://m.douban.com/rexxar/api/v2/$kind/$subjectId"
-            val body =
-                httpGet(
-                    url,
-                    "https://m.douban.com/",
-                    "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
-                )
-            if (body.trim().startsWith("{")) {
-                return JSONObject(body)
-            }
+            val body = executeGet(
+                url = url,
+                referer = "https://m.douban.com/",
+                userAgent = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
+            )
+            if (body.trim().startsWith("{")) JSONObject(body) else null
         } catch (_: Exception) {
+            null
         }
-        return null
     }
 
     @JvmStatic
     fun fetchBangumiEpisodeTitles(subjectId: String?): Map<Int, String> {
-        val map = LinkedHashMap<Int, String>()
-        if (subjectId.isNullOrEmpty()) return map
+        val result = LinkedHashMap<Int, String>()
+        if (subjectId.isNullOrEmpty()) return result
         try {
-            val url =
-                "https://api.bgm.tv/v0/episodes?subject_id=" +
-                    URLEncoder.encode(subjectId, StandardCharsets.UTF_8.name()) +
-                    "&type=0&limit=100"
-            val body = httpGet(url, null, "Kino/0.0.1 (AndroidTV)")
-            if (body.isEmpty()) return map
-            val root = JSONObject(body)
-            val data = root.optJSONArray("data") ?: return map
+            val encodedId = URLEncoder.encode(subjectId, StandardCharsets.UTF_8.name())
+            val url = "https://api.bgm.tv/v0/episodes?subject_id=$encodedId&type=0&limit=100"
+            val body = executeGet(url = url, referer = null, userAgent = "Kino/0.0.1 (AndroidTV)")
+            if (body.isEmpty()) return result
+            val data = JSONObject(body).optJSONArray("data") ?: return result
             for (i in 0 until data.length()) {
                 val ep = data.optJSONObject(i) ?: continue
-                val epNum = ep.optDouble("ep", ep.optDouble("sort", 0.0)).roundToInt()
-                if (epNum <= 0) continue
-                val nameCn = ep.optString("name_cn", "").trim()
-                val name = nameCn.ifEmpty { ep.optString("name", "").trim() }
-                if (name.isNotEmpty()) {
-                    map[epNum] = name
-                }
+                val num = ep.optDouble("ep", ep.optDouble("sort", 0.0)).roundToInt()
+                if (num <= 0) continue
+                val title = ep.optString("name_cn", "").trim()
+                    .ifEmpty { ep.optString("name", "").trim() }
+                if (title.isNotEmpty()) result[num] = title
             }
         } catch (_: Exception) {
         }
-        return map
+        return result
+    }
+
+    private fun openAdvancedToolsDialog(
+        a: KinoAppHost?,
+        site: Cms.Site?,
+        video: Cms.Video?,
+        activeLine: Cms.Line?,
+        onUpdated: Runnable?,
+    ) {
+        if (a == null || video == null) return
+        val siteKey = site?.key.orEmpty()
+        val videoId = video.id.orEmpty()
+        val rawTitle = video.title?.trim().orEmpty()
+
+        val recordBox = arrayOf(
+            SeriesScrapeStore.load(a.asActivity(), siteKey, videoId, rawTitle)
+                ?: SeriesScrapeStore.OverrideRecord()
+        )
+        val resolvedLine = activeLine ?: video.lines?.firstOrNull()
+        val episodes: List<Cms.Episode> = resolvedLine?.episodes ?: emptyList()
+        val scrapedBox = arrayOf(TvSeriesScraper.scrapeLine(rawTitle, episodes, recordBox[0]))
+
+        val container = LinearLayout(a.asActivity()).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
+        }
+
+        val summaryTv = buildLabel(
+            a,
+            KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, scrapedBox[0], recordBox[0]),
+            13f,
+            0xFFD0D6E2.toInt(),
+        ).apply {
+            setLineSpacing(a.dpPx(3f).toFloat(), 1f)
+            setPadding(a.dpPx(4f), 0, a.dpPx(4f), a.dpPx(10f))
+        }
+        container.addView(summaryTv, LinearLayout.LayoutParams(-1, -2))
+
+        val rowCount = 8
+        val titleLabels = arrayOfNulls<TextView>(rowCount)
+        val badgeLabels = arrayOfNulls<TextView>(rowCount)
+        val rowViews = arrayOfNulls<LinearLayout>(rowCount)
+
+        val rowTitles = arrayOf(
+            "手动刮削剧集（TMDB）",
+            "集数整体偏移校正",
+            "↕ 按刮削集数智能排序",
+            "选集标题显示",
+            "隐藏预告 / 花絮 / SP 特辑",
+            "手动校正单集集号",
+            "绑定精准弹幕番剧（解决弹幕错集）",
+            "↺ 清除本剧刮削覆盖（恢复自动识别）",
+        )
+
+        val refreshUi = Runnable {
+            val rec = recordBox[0]
+            scrapedBox[0] = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
+            val sc = scrapedBox[0]
+            val sortActive = if (rec.sortPreferenceExplicit) rec.sortByScrapedEpisode else sc.sourceOrderScrambled
+            summaryTv.text = KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, sc, rec)
+
+            val offsetBadge = when {
+                rec.episodeOffset == 0 -> "0（无偏移）"
+                rec.episodeOffset > 0 -> "+${rec.episodeOffset}"
+                else -> rec.episodeOffset.toString()
+            }
+            val badges = arrayOf(
+                if (rec.metadataSource.isEmpty()) "去搜索" else "TMDB",
+                offsetBadge,
+                if (sortActive) "已开启" else "已关闭",
+                if (rec.preferRawEpisodeNames) "原始清理名" else "精简刮削名",
+                if (rec.hideSpecials) "已隐藏" else "全部显示",
+                if (rec.episodeNumberOverrides.isEmpty()) "未校正" else "已校正 ${rec.episodeNumberOverrides.size} 集",
+                if (rec.danmuAnimeId.isEmpty()) "未绑定" else "已绑定",
+                "重置",
+            )
+            val highlights = booleanArrayOf(
+                rec.metadataSource.isNotEmpty(),
+                rec.episodeOffset != 0,
+                sortActive,
+                rec.preferRawEpisodeNames,
+                rec.hideSpecials,
+                rec.episodeNumberOverrides.isNotEmpty(),
+                rec.danmuAnimeId.isNotEmpty(),
+                false,
+            )
+            for (i in 0 until rowCount) {
+                titleLabels[i]?.text = rowTitles[i]
+                badgeLabels[i]?.text = badges[i]
+                rowViews[i]?.let { row ->
+                    applyOptionRowStyle(a, row, titleLabels[i], badgeLabels[i], row.hasFocus(), highlights[i])
+                }
+            }
+        }
+
+        for (index in 0 until rowCount) {
+            val row = LinearLayout(a.asActivity()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                isBaselineAligned = false
+                tag = "scrape-opt:$index"
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+                minimumHeight = a.dpPx(44f)
+                isFocusable = true
+                isFocusableInTouchMode = false
+                isClickable = true
+            }
+            UiCompat.setDefaultFocusHighlightEnabled(row, false)
+
+            val titleTv = buildLabel(a, "", 13.5f, 0xFFF5F5F7.toInt()).apply {
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            row.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
+
+            val badgeTv = buildLabel(a, "", 12f, 0xFFD0D6E2.toInt()).apply {
+                isSingleLine = true
+                setTypeface(null, Typeface.BOLD)
+                setPadding(a.dpPx(10f), a.dpPx(4f), a.dpPx(10f), a.dpPx(4f))
+            }
+            val badgeLp = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = a.dpPx(10f) }
+            row.addView(badgeTv, badgeLp)
+
+            rowViews[index] = row
+            titleLabels[index] = titleTv
+            badgeLabels[index] = badgeTv
+
+            row.setOnFocusChangeListener { _, _ -> refreshUi.run() }
+            row.setOnClickListener {
+                val rec = recordBox[0]
+                val subUpdated = Runnable {
+                    refreshUi.run()
+                    onUpdated?.run()
+                }
+                when (index) {
+                    0 -> showUnifiedManualScrapeModal(a, site, video, resolvedLine, subUpdated)
+                    1 -> openOffsetDialog(a, siteKey, videoId, rawTitle, rec, subUpdated)
+                    2 -> {
+                        val currentSort = if (rec.sortPreferenceExplicit) {
+                            rec.sortByScrapedEpisode
+                        } else {
+                            scrapedBox[0].sourceOrderScrambled
+                        }
+                        rec.sortPreferenceExplicit = true
+                        rec.sortByScrapedEpisode = !currentSort
+                        persistOverride(a, siteKey, videoId, rawTitle, rec)
+                        a.showToast(if (rec.sortByScrapedEpisode) "已开启按刮削集数智能排序" else "已切换为片源原始顺序")
+                        refreshUi.run()
+                        row.requestFocus()
+                        onUpdated?.run()
+                    }
+                    3 -> {
+                        rec.preferRawEpisodeNames = !rec.preferRawEpisodeNames
+                        persistOverride(a, siteKey, videoId, rawTitle, rec)
+                        a.showToast(
+                            if (rec.preferRawEpisodeNames) "已切换为原始清理名显示（适合复杂综艺/合集）"
+                            else "已恢复自动刮削精简名显示"
+                        )
+                        refreshUi.run()
+                        row.requestFocus()
+                        onUpdated?.run()
+                    }
+                    4 -> {
+                        rec.hideSpecials = !rec.hideSpecials
+                        persistOverride(a, siteKey, videoId, rawTitle, rec)
+                        a.showToast(if (rec.hideSpecials) "已隐藏预告与特辑" else "已恢复显示全部条目")
+                        refreshUi.run()
+                        row.requestFocus()
+                        onUpdated?.run()
+                    }
+                    5 -> openEpisodeOverrideList(a, siteKey, videoId, rawTitle, resolvedLine, rec, subUpdated)
+                    6 -> openDanmuBindingDialog(a, siteKey, videoId, rawTitle, rec, subUpdated)
+                    7 -> {
+                        SeriesScrapeStore.remove(a.asActivity(), siteKey, videoId, rawTitle)
+                        recordBox[0] = SeriesScrapeStore.OverrideRecord()
+                        a.showToast("已清除本剧刮削覆盖，恢复自动识别")
+                        refreshUi.run()
+                        row.requestFocus()
+                        onUpdated?.run()
+                    }
+                }
+            }
+            val rowLp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dpPx(6f) }
+            container.addView(row, rowLp)
+        }
+
+        refreshUi.run()
+
+        AppDialog.Builder(a)
+            .setTitle("剧集内刮削与集数校正")
+            .setWide(true)
+            .setView(container)
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    private fun persistOverride(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        record: SeriesScrapeStore.OverrideRecord,
+    ) {
+        TvMdbListClient.invalidateCache()
+        SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
+    }
+
+    private fun applyOptionRowStyle(
+        a: KinoAppHost,
+        row: LinearLayout,
+        titleTv: TextView?,
+        badgeTv: TextView?,
+        focused: Boolean,
+        positive: Boolean,
+    ) {
+        row.background = TvSurface.rounded(
+            if (focused) 0xFFF5F5F7.toInt() else 0x18FFFFFF,
+            a.dpPx(12f).toFloat(),
+            if (focused) 0xFFFFFFFF.toInt() else 0x24FFFFFF,
+            maxOf(1, a.dpPx(if (focused) 1.5f else 1f)),
+        )
+        val scale = if (focused && !a.isReducedMotion) 1.012f else 1f
+        row.scaleX = scale
+        row.scaleY = scale
+        titleTv?.let {
+            it.setTextColor(if (focused) 0xFF101013.toInt() else 0xFFF5F5F7.toInt())
+            it.setTypeface(null, if (focused) Typeface.BOLD else Typeface.NORMAL)
+        }
+        badgeTv?.let {
+            when {
+                focused -> {
+                    it.background = TvSurface.rounded(0x1F000000, a.dpPx(999f).toFloat(), 0x33000000, 1)
+                    it.setTextColor(0xFF101013.toInt())
+                }
+                positive -> {
+                    it.background = TvSurface.rounded(0x33FFFFFF, a.dpPx(999f).toFloat(), 0x73FFFFFF, 1)
+                    it.setTextColor(0xFFE8ECF2.toInt())
+                }
+                else -> {
+                    it.background = TvSurface.rounded(0x1EFFFFFF, a.dpPx(999f).toFloat(), 0x26FFFFFF, 1)
+                    it.setTextColor(0xFFD0D6E2.toInt())
+                }
+            }
+        }
+    }
+
+    private fun openOffsetDialog(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+    ) {
+        var selectedIdx = 5
+        val items = Array<String?>(OFFSET_CHOICES.size) { i ->
+            val v = OFFSET_CHOICES[i]
+            if (v == record.episodeOffset) selectedIdx = i
+            when {
+                v == 0 -> "0（不偏移 / 默认）"
+                v > 0 -> "+$v 集（例如源第1集实际为第${1 + v}集）"
+                else -> "$v 集（例如源多出 ${-v} 个前导项）"
+            }
+        }
+        AppDialog.Builder(a)
+            .setTitle("集数整体偏移校正")
+            .setMessage("当多季连播或片源缺少前导集导致整体错位时，可统一修正显示集号与弹幕匹配集号。")
+            .setSingleChoiceItems(items, selectedIdx) { _, idx ->
+                record.episodeOffset = OFFSET_CHOICES[idx]
+                persistOverride(a, siteKey, videoId, rawTitle, record)
+                val toastMsg = if (record.episodeOffset == 0) {
+                    "已恢复集数偏移为 0"
+                } else {
+                    "已设置集数偏移：${if (record.episodeOffset > 0) "+" else ""}${record.episodeOffset}"
+                }
+                a.showToast(toastMsg)
+                onUpdated?.run()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun openEpisodeOverrideList(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        line: Cms.Line?,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+    ) {
+        val eps = line?.episodes
+        if (eps.isNullOrEmpty()) {
+            a.showToast("当前线路没有可校正的剧集")
+            return
+        }
+        val scraped = TvSeriesScraper.scrapeLine(rawTitle, eps, record)
+        val count = minOf(scraped.episodes.size, 200)
+        val items = Array<String?>(count) { i ->
+            val ep = scraped.episodes[i]
+            val parsedLabel = when {
+                ep.isSpecial -> "特辑：${ep.specialLabel}"
+                ep.episodeNumber > 0 -> ep.cleanDisplayLabel + if (ep.manualOverride) "（已手动指定）" else ""
+                else -> "未识别集号"
+            }
+            "${i + 1}. ${ep.rawName}  →  $parsedLabel"
+        }
+        AppDialog.Builder(a)
+            .setTitle("选择要校正集号的条目")
+            .setWide(true)
+            .setItems(items) { _, idx ->
+                openSingleEpisodeEditor(a, siteKey, videoId, rawTitle, idx, scraped.episodes[idx], record, onUpdated)
+            }
+            .setNegativeButton("返回", null)
+            .show()
+    }
+
+    private fun openSingleEpisodeEditor(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        sourceIndex: Int,
+        current: TvSeriesScraper.ScrapedEpisode?,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+    ) {
+        val input = EditText(a.asActivity()).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            setTextColor(0xFFF5F5F7.toInt())
+            setHintTextColor(0x88FFFFFF.toInt())
+            hint = "输入真实集号（如 5，留空则恢复自动识别）"
+            if (current != null && current.episodeNumber > 0) {
+                setText(current.episodeNumber.toString())
+                setSelection(text.length)
+            }
+            setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+            background = buildRoundedBg(a, 0x28FFFFFF, 12f)
+        }
+        val wrapper = LinearLayout(a.asActivity()).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
+            addView(TvQrInputHelper.wrap(a, input, "单集真实集号"), LinearLayout.LayoutParams(-1, -2))
+        }
+
+        AppDialog.Builder(a)
+            .setTitle("校正单集集号")
+            .setMessage("原始条目：${current?.rawName.orEmpty()}")
+            .setView(wrapper)
+            .setPositiveButton("保存") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isEmpty()) {
+                    record.episodeNumberOverrides.remove(sourceIndex)
+                    a.showToast("已清除该集手动覆盖")
+                } else {
+                    val parsed = TvSeriesScraper.parsePositiveInt(raw)
+                    if (parsed <= 0 || parsed > 5000) {
+                        a.showToast("请输入 1–5000 之间的有效集号")
+                        return@setPositiveButton
+                    }
+                    record.episodeNumberOverrides[sourceIndex] = parsed
+                    a.showToast("已将该集校正为第 $parsed 集")
+                }
+                persistOverride(a, siteKey, videoId, rawTitle, record)
+                onUpdated?.run()
+            }
+            .setNegativeButton("取消", null)
+            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
+            .show()
+    }
+
+    private fun resolveTmdbSeasonAndApply(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        video: Cms.Video?,
+        cand: MediaCandidate,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+        preferredSeason: Int = 0,
+    ) {
+        a.showToast(
+            if (preferredSeason > 0) "正在定位「${cand.title}」第 $preferredSeason 季…"
+            else "正在获取「${cand.title}」季数列表…"
+        )
+        val gen = a.hostGeneration
+        a.workerExecutor.execute {
+            val seasons = loadTmdbSeasons(a, cand.subjectId)
+            a.uiHandler.post {
+                if (!a.isHostAlive() || gen != a.hostGeneration) return@post
+                if (seasons.isEmpty()) {
+                    commitCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1)
+                    return@post
+                }
+                if (preferredSeason > 0) {
+                    val exact = seasons.firstOrNull { it.seasonNumber == preferredSeason }
+                    if (exact != null) {
+                        commitCandidateAsync(
+                            a, siteKey, videoId, rawTitle, video,
+                            mergeSeasonCandidate(cand, exact), record, onUpdated, exact.seasonNumber,
+                        )
+                        return@post
+                    }
+                }
+                if (seasons.size == 1) {
+                    commitCandidateAsync(
+                        a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, seasons[0].seasonNumber,
+                    )
+                    return@post
+                }
+
+                var maxSourceEps = 0
+                video?.lines?.forEach { ln ->
+                    val count = ln?.episodes?.size ?: 0
+                    if (count > maxSourceEps) maxSourceEps = count
+                }
+                val offerAll = seasons.size >= 2
+                val headOffset = if (offerAll) 1 else 0
+                val labels = arrayOfNulls<String>(seasons.size + headOffset)
+                if (offerAll) labels[0] = "整部合集（自动跨季映射全部分集名称）"
+                for (i in seasons.indices) {
+                    val s = seasons[i]
+                    val sb = StringBuilder()
+                    when {
+                        s.name.isNotEmpty() -> sb.append(s.name)
+                        s.seasonNumber == 0 -> sb.append("特别篇")
+                        else -> sb.append("第 ").append(s.seasonNumber).append(" 季")
+                    }
+                    if (s.episodeCount > 0) sb.append(" · ").append(s.episodeCount).append('集')
+                    if (s.airYear.isNotEmpty()) sb.append(" · ").append(s.airYear)
+                    labels[i + headOffset] = sb.toString()
+                }
+
+                AppDialog.Builder(a)
+                    .setTitle("选择季数 · ${cand.title}")
+                    .setItems(labels) { _, which ->
+                        if (offerAll && which == 0) {
+                            record.episodeOffset = 0
+                            commitCandidateAsync(a, siteKey, videoId, rawTitle, video, cand, record, onUpdated, -1)
+                            return@setItems
+                        }
+                        val idx = which - headOffset
+                        if (idx !in seasons.indices) return@setItems
+                        val chosen = seasons[idx]
+                        val seasonCand = mergeSeasonCandidate(cand, chosen)
+                        if (chosen.seasonNumber > 0 && maxSourceEps >= 6 && chosen.episodeCount >= maxSourceEps + 6) {
+                            val secondHalfOffset = maxOf(1, chosen.episodeCount - maxSourceEps)
+                            val splitChoices = arrayOf(
+                                "前半段（第 1–$maxSourceEps 集）",
+                                "后半段（第 ${secondHalfOffset + 1}–${chosen.episodeCount} 集 · 自动偏移 +$secondHalfOffset）",
+                                "整季（不拆分 · 共 ${chosen.episodeCount} 集）",
+                            )
+                            AppDialog.Builder(a)
+                                .setTitle("TMDB 合并季分段 · ${cand.title}")
+                                .setItems(splitChoices) { _, splitIdx ->
+                                    record.episodeOffset = if (splitIdx == 1) secondHalfOffset else 0
+                                    commitCandidateAsync(
+                                        a, siteKey, videoId, rawTitle, video,
+                                        seasonCand, record, onUpdated, chosen.seasonNumber,
+                                    )
+                                }
+                                .setNegativeButton("取消", null)
+                                .show()
+                            return@setItems
+                        }
+                        commitCandidateAsync(
+                            a, siteKey, videoId, rawTitle, video,
+                            seasonCand, record, onUpdated, chosen.seasonNumber,
+                        )
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun mergeSeasonCandidate(base: MediaCandidate, season: TmdbSeasonMeta): MediaCandidate =
+        MediaCandidate(
+            source = base.source,
+            subjectId = base.subjectId,
+            kind = base.kind,
+            title = base.title,
+            year = season.airYear.ifEmpty { base.year },
+            score = base.score,
+            totalEpisodes = if (season.episodeCount > 0) season.episodeCount else base.totalEpisodes,
+            posterUrl = season.posterUrl.ifEmpty { base.posterUrl },
+            synopsis = season.overview.ifEmpty { base.synopsis },
+        )
+
+    private fun commitCandidateAsync(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        video: Cms.Video?,
+        cand: MediaCandidate,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+        tmdbSeasonNumber: Int = -1,
+    ) {
+        val seasonTag = if (tmdbSeasonNumber > 0) " 第${tmdbSeasonNumber}季" else ""
+        a.showToast("正在同步「${cand.title}$seasonTag」分集信息…")
+        a.workerExecutor.execute {
+            var epTitles: Map<Int, String> = LinkedHashMap()
+            var poster = cand.posterUrl
+            var synopsis = cand.synopsis
+            var score = cand.score
+            var totalEps = cand.totalEpisodes
+            var year = cand.year
+
+            when {
+                "tmdb" == cand.source && tmdbSeasonNumber >= 0 -> {
+                    epTitles = loadTmdbSeasonEpisodeTitles(a, cand.subjectId, tmdbSeasonNumber)
+                    if (epTitles.isNotEmpty() && totalEps <= 0) totalEps = epTitles.size
+                }
+                "bangumi" == cand.source -> {
+                    epTitles = fetchBangumiEpisodeTitles(cand.subjectId)
+                }
+                "douban" == cand.source -> {
+                    val detail = fetchDoubanDetail(cand.kind, cand.subjectId)
+                    if (detail != null) {
+                        detail.optString("intro", "").trim().takeIf { it.isNotEmpty() }?.let { synopsis = it }
+                        detail.optJSONObject("pic")?.optString("large", "")?.trim()
+                            ?.takeIf { it.isNotEmpty() }?.let { poster = it }
+                        val ratingVal = detail.optJSONObject("rating")?.optDouble("value", 0.0) ?: 0.0
+                        if (ratingVal > 0.0) score = ratingVal
+                        val epCnt = detail.optInt("episodes_count", 0)
+                        if (epCnt > 0) totalEps = epCnt
+                        detail.optString("year", "").trim().takeIf { it.isNotEmpty() }?.let { year = it }
+                    }
+                }
+            }
+
+            val sameSubject = cand.subjectId == record.subjectId && cand.source == record.metadataSource
+            record.matchedTitle = cand.title
+            record.metadataSource = cand.source
+            record.subjectId = cand.subjectId
+            record.posterUrl = poster
+            record.synopsis = synopsis
+            record.year = year
+            record.doubanScore = score
+            record.totalEpisodes = totalEps
+            record.danmuTitleOverride = cand.title
+            if (epTitles.isNotEmpty()) {
+                record.officialEpisodeTitles.clear()
+                record.officialEpisodeTitles.putAll(epTitles)
+            }
+
+            var backdropUrl = if (sameSubject) record.backdropUrl else ""
+            var logoUrl = ""
+            if (TvTmdbArtworkClient.hasValidApiKey(a.asActivity())) {
+                val targetSeason = TvSeriesScraper.parseScrapeQuery(rawTitle).seasonNumber
+                var artwork: TvTmdbArtworkClient.ArtworkResult? = null
+                if ("tmdb".equals(cand.source, ignoreCase = true) && cand.subjectId.trim().isNotEmpty()) {
+                    artwork = TvTmdbArtworkClient.resolveArtworkById(
+                        a.asActivity(),
+                        if ("movie" == cand.kind) "movie" else "tv",
+                        cand.subjectId,
+                        cand.title,
+                        targetSeason,
+                    )
+                }
+                if (artwork == null) {
+                    val queryTitle = TvSeriesScraper.parseScrapeQuery(cand.title).baseTitle.ifEmpty { cand.title }
+                    artwork = TvTmdbArtworkClient.resolveArtwork(
+                        a.asActivity(), queryTitle, year, "movie" != cand.kind,
+                    )
+                }
+                if (artwork != null) {
+                    backdropUrl = when {
+                        artwork.hasBackdrop() -> artwork.backdropUrl
+                        artwork.backdropOriginalUrl.isNotEmpty() -> artwork.backdropOriginalUrl
+                        artwork.seasonPosterUrl.isNotEmpty() -> artwork.seasonPosterUrl
+                        else -> backdropUrl
+                    }
+                    if (artwork.seasonPosterUrl.isNotEmpty()) record.posterUrl = artwork.seasonPosterUrl
+                    if (artwork.overview.isNotEmpty() && record.synopsis.isEmpty()) record.synopsis = artwork.overview
+                    if (artwork.hasLogo()) logoUrl = artwork.logoUrl
+                }
+            }
+            if (logoUrl.isEmpty()) {
+                val galleryLogo = TvClearLogoResolver.findPreferredGalleryLogo(cand.title, year, "movie" != cand.kind)
+                logoUrl = when {
+                    !galleryLogo.isNullOrEmpty() -> galleryLogo
+                    sameSubject -> record.logoUrl
+                    else -> ""
+                }
+            }
+
+            record.backdropUrl = backdropUrl
+            record.logoUrl = logoUrl
+            TvMdbListClient.invalidateCache()
+            TvEpisodeMetadata.clearCache()
+            clearComposeEpisodeMetaCache()
+            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), rawTitle, video?.year.orEmpty())
+            ImmersivePoster.invalidateCachedBackdrop(a.asActivity(), cand.title, year)
+            SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
+            if (record.backdropUrl.isNotEmpty() || record.logoUrl.isNotEmpty()) {
+                SeriesScrapeStore.saveArtworkOverride(
+                    a.asActivity(), siteKey, videoId, cand.title, record.backdropUrl, record.logoUrl,
+                )
+            }
+
+            val syncedCount = epTitles.size
+            a.uiHandler.post {
+                if (!a.isHostAlive()) return@post
+                applyOverrideToVideo(video, record)
+                val suffix = if (syncedCount > 0) " · 已同步 $syncedCount 集官方标题" else ""
+                a.showToast("已绑定「${cand.title}」$suffix")
+                onUpdated?.run()
+            }
+        }
+    }
+
+    private fun openDanmuBindingDialog(
+        a: KinoAppHost,
+        siteKey: String,
+        videoId: String,
+        rawTitle: String,
+        record: SeriesScrapeStore.OverrideRecord,
+        onUpdated: Runnable?,
+    ) {
+        val provider = DanmuSettingsPanel.loadConfig(a.asActivity(), a.isTvMode()).createProvider()
+        if (provider.configuredOrigins.isEmpty()) {
+            a.showToast("尚未配置弹幕服务源，请先在播放器的「弹幕设置」中填写弹幕服务器地址")
+            return
+        }
+        val initialQuery = record.danmuTitleOverride
+            .ifEmpty { record.matchedTitle }
+            .ifEmpty { TvSeriesScraper.cleanWorkTitle(rawTitle) }
+
+        val input = EditText(a.asActivity()).apply {
+            isSingleLine = true
+            setText(initialQuery)
+            setSelection(initialQuery.length)
+            setTextColor(0xFFF5F5F7.toInt())
+            setHintTextColor(0x88FFFFFF.toInt())
+            hint = "输入番剧 / 剧集名称搜索弹幕库"
+            setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
+            background = buildRoundedBg(a, 0x28FFFFFF, 12f)
+        }
+        val wrapper = LinearLayout(a.asActivity()).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
+            addView(TvQrInputHelper.wrap(a, input, "弹幕番剧名称"), LinearLayout.LayoutParams(-1, -2))
+        }
+
+        AppDialog.Builder(a)
+            .setTitle("绑定精准弹幕番剧")
+            .setMessage("绑定后，本剧所有剧集都将固定从所选番剧按刮削后的真实集号拉取弹幕。")
+            .setView(wrapper)
+            .setPositiveButton("搜索弹幕库") { _, _ ->
+                val keyword = input.text.toString().trim().ifEmpty { initialQuery }
+                a.showToast("正在检索弹幕番剧「$keyword」…")
+                a.workerExecutor.execute {
+                    try {
+                        val token = DanmuProvider.CancellationToken()
+                        val matches = provider.matchOrSearch(DanmuProvider.MatchQuery(keyword, "", 0, 0L), token)
+                        val deduped = LinkedHashMap<String, DanmuProvider.Candidate>()
+                        matches?.forEach { cand ->
+                            if (cand != null && !cand.animeId.isNullOrEmpty()) {
+                                val key = "${cand.sourceOrigin}|${cand.animeId}"
+                                if (!deduped.containsKey(key)) deduped[key] = cand
+                            }
+                        }
+                        val animeList = ArrayList(deduped.values)
+                        a.uiHandler.post {
+                            if (!a.isHostAlive()) return@post
+                            if (animeList.isEmpty()) {
+                                a.showToast("弹幕库未找到匹配番剧，请更换关键词")
+                                return@post
+                            }
+                            val labels = Array(animeList.size) { idx ->
+                                val item = animeList[idx]
+                                "${item.animeTitle}  (ID: ${item.animeId})"
+                            }
+                            AppDialog.Builder(a)
+                                .setTitle("选择要绑定的弹幕番剧")
+                                .setWide(true)
+                                .setItems(labels) { _, idx ->
+                                    val chosen = animeList[idx]
+                                    record.danmuAnimeId = chosen.animeId
+                                    record.danmuTitleOverride = chosen.animeTitle
+                                    record.danmuOrigin = chosen.sourceOrigin
+                                    persistOverride(a, siteKey, videoId, rawTitle, record)
+                                    a.showToast("已绑定弹幕番剧：${chosen.animeTitle}")
+                                    onUpdated?.run()
+                                }
+                                .setNegativeButton("取消", null)
+                                .show()
+                        }
+                    } catch (e: Exception) {
+                        AppLog.w("TvSeriesScrapeDialog", "Danmu search failed", e)
+                        a.uiHandler.post { a.showToast("弹幕番剧搜索失败，请检查弹幕服务地址") }
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
+            .show()
+    }
+
+    private fun resolveTmdbConfig(ctx: Context): TmdbEndpointConfig? {
+        val key = TvTmdbArtworkClient.getApiKey(ctx)
+        if (key.isNullOrEmpty()) return null
+        val apiBase = TvTmdbArtworkClient.getApiBaseUrl(ctx)?.ifEmpty { DEFAULT_TMDB_API_BASE }?.trimEnd('/')
+            ?: DEFAULT_TMDB_API_BASE
+        val imgBase = TvTmdbArtworkClient.getImageBaseUrl(ctx)?.ifEmpty { DEFAULT_TMDB_IMG_BASE }?.trimEnd('/')
+            ?: DEFAULT_TMDB_IMG_BASE
+        val apiPrefix = if (apiBase.endsWith("/3")) apiBase else "$apiBase/3"
+        val imgPrefix = if (imgBase.endsWith("/t/p")) imgBase else "$imgBase/t/p"
+        return TmdbEndpointConfig(key, apiPrefix, imgPrefix, TvTmdbArtworkClient.isBearerToken(key))
+    }
+
+    private fun executeTmdbGet(cfg: TmdbEndpointConfig, pathAndQuery: String): String? {
+        val url = if (cfg.isBearer) {
+            "${cfg.apiPrefix}$pathAndQuery"
+        } else {
+            val sep = if (pathAndQuery.contains('?')) "&" else "?"
+            "${cfg.apiPrefix}$pathAndQuery${sep}api_key=${URLEncoder.encode(cfg.apiKey, "UTF-8")}"
+        }
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "Kino-TV/1.0")
+        if (cfg.isBearer) reqBuilder.header("Authorization", "Bearer ${cfg.apiKey}")
+        TvTmdbArtworkClient.getTmdbOkHttpClient().newCall(reqBuilder.build()).execute().use { resp ->
+            return if (resp.isSuccessful) readBoundedUtf8(resp.body, MAX_RESPONSE_BYTES) else null
+        }
+    }
+
+    private fun loadTmdbSeasons(a: KinoAppHost, tmdbId: String?): List<TmdbSeasonMeta> {
+        val seasons = ArrayList<TmdbSeasonMeta>()
+        val specials = ArrayList<TmdbSeasonMeta>()
+        if (tmdbId.isNullOrEmpty()) return seasons
+        try {
+            val cfg = resolveTmdbConfig(a.asActivity()) ?: return seasons
+            val body = executeTmdbGet(cfg, "/tv/$tmdbId?language=zh-CN") ?: return seasons
+            val arr = JSONObject(body).optJSONArray("seasons") ?: return seasons
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val num = obj.optInt("season_number", -1)
+                if (num < 0) continue
+                val epCnt = obj.optInt("episode_count", 0)
+                val name = obj.optString("name", "").trim()
+                val airDate = obj.optString("air_date", "").trim()
+                val airYear = if (airDate.length >= 4) airDate.substring(0, 4) else ""
+                val posterPath = obj.optString("poster_path", "").trim()
+                val poster = if (posterPath.startsWith("/")) "${cfg.imgPrefix}/w342$posterPath" else ""
+                val overview = obj.optString("overview", "").trim()
+                val meta = TmdbSeasonMeta(num, name, epCnt, airYear, poster, overview)
+                if (num == 0) {
+                    if (epCnt > 0) specials.add(meta)
+                } else {
+                    seasons.add(meta)
+                }
+            }
+            seasons.addAll(specials)
+        } catch (_: Throwable) {
+        }
+        return seasons
+    }
+
+    private fun loadTmdbSeasonEpisodeTitles(
+        a: KinoAppHost,
+        tmdbId: String?,
+        seasonNumber: Int,
+    ): Map<Int, String> {
+        val titles = LinkedHashMap<Int, String>()
+        if (tmdbId.isNullOrEmpty() || seasonNumber < 0) return titles
+        try {
+            val cfg = resolveTmdbConfig(a.asActivity()) ?: return titles
+            val body = executeTmdbGet(cfg, "/tv/$tmdbId/season/$seasonNumber?language=zh-CN") ?: return titles
+            val eps = JSONObject(body).optJSONArray("episodes") ?: return titles
+            for (i in 0 until eps.length()) {
+                val obj = eps.optJSONObject(i) ?: continue
+                val num = obj.optInt("episode_number", i + 1)
+                val name = obj.optString("name", "").trim()
+                if (num > 0 && name.isNotEmpty()) titles[num] = name
+            }
+        } catch (_: Throwable) {
+        }
+        return titles
+    }
+
+    private fun queryTmdbCandidates(ctx: Context, query: String): List<MediaCandidate> {
+        val results = ArrayList<MediaCandidate>()
+        try {
+            val cfg = resolveTmdbConfig(ctx) ?: return results
+            val seen = HashSet<String>()
+            val multiHits = queryTmdbEndpoint(cfg, "search/multi", "", query, 12)
+            for (c in multiHits) {
+                if (seen.add("${c.kind}:${c.subjectId}")) results.add(c)
+            }
+            if (query.trim().length <= 4 || results.size < 4) {
+                for (c in queryTmdbEndpoint(cfg, "search/movie", "movie", query, 8)) {
+                    if (seen.add("${c.kind}:${c.subjectId}")) results.add(c)
+                }
+                for (c in queryTmdbEndpoint(cfg, "search/tv", "tv", query, 8)) {
+                    if (seen.add("${c.kind}:${c.subjectId}")) results.add(c)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        return results
+    }
+
+    private fun queryTmdbEndpoint(
+        cfg: TmdbEndpointConfig,
+        endpoint: String,
+        forcedType: String,
+        query: String,
+        limit: Int,
+    ): List<MediaCandidate> {
+        val list = ArrayList<MediaCandidate>()
+        try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val body = executeTmdbGet(cfg, "/$endpoint?language=zh-CN&include_adult=false&query=$encoded")
+                ?: return list
+            val arr = JSONObject(body).optJSONArray("results") ?: return list
+            for (i in 0 until arr.length()) {
+                if (list.size >= limit) break
+                val obj = arr.optJSONObject(i) ?: continue
+                val mediaType = forcedType.ifEmpty { obj.optString("media_type", "") }
+                if (mediaType != "tv" && mediaType != "movie") continue
+                val title = if (mediaType == "movie") {
+                    obj.optString("title", "").trim()
+                } else {
+                    obj.optString("name", "").trim()
+                }
+                if (title.isEmpty()) continue
+                val date = if (mediaType == "movie") {
+                    obj.optString("release_date", "")
+                } else {
+                    obj.optString("first_air_date", "")
+                }
+                val year = if (date.length >= 4) date.substring(0, 4) else ""
+                val posterPath = obj.optString("poster_path", "").trim()
+                val poster = if (posterPath.startsWith("/")) "${cfg.imgPrefix}/w342$posterPath" else ""
+                var animated = false
+                val genres = obj.optJSONArray("genre_ids")
+                if (genres != null) {
+                    for (g in 0 until genres.length()) {
+                        if (genres.optInt(g) == 16) {
+                            animated = true
+                            break
+                        }
+                    }
+                }
+                val kind = when {
+                    mediaType == "movie" -> "movie"
+                    animated -> "anime"
+                    else -> "tv"
+                }
+                list.add(
+                    MediaCandidate(
+                        source = "tmdb",
+                        subjectId = obj.optInt("id").toString(),
+                        kind = kind,
+                        title = title,
+                        year = year,
+                        score = obj.optDouble("vote_average", 0.0),
+                        totalEpisodes = 0,
+                        posterUrl = poster,
+                        synopsis = obj.optString("overview", "").trim(),
+                    ),
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        return list
+    }
+
+    private fun awaitFuture(future: Future<List<MediaCandidate>>, timeoutMs: Long): List<MediaCandidate> {
+        return try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            future.cancel(true)
+            emptyList()
+        }
+    }
+
+    private fun sortCandidates(
+        items: MutableList<MediaCandidate>,
+        baseTitle: String,
+        targetSeason: Int,
+        targetYear: String,
+        preferAnime: Boolean,
+    ) {
+        if (items.size <= 1) return
+        items.sortWith { a, b ->
+            val sa = KinoSeriesScrapeDialogSupport.scoreCandidateWithSeason(
+                baseTitle, baseTitle, targetSeason, targetYear, preferAnime, a,
+            )
+            val sb = KinoSeriesScrapeDialogSupport.scoreCandidateWithSeason(
+                baseTitle, baseTitle, targetSeason, targetYear, preferAnime, b,
+            )
+            sb.compareTo(sa)
+        }
     }
 
     @Throws(IOException::class)
-    private fun httpGet(url: String, referer: String?, ua: String): String =
-        httpGetWithCookie(url, referer, ua, null)
-
-    @Throws(IOException::class)
-    private fun httpGetWithCookie(
-        url: String,
-        referer: String?,
-        ua: String,
-        cookie: String?,
-    ): String {
-        val rb =
-            Request.Builder()
-                .url(url)
-                .header("User-Agent", ua)
-                .header("Accept", "application/json, text/plain, */*")
-        if (!referer.isNullOrEmpty()) {
-            rb.header("Referer", referer)
-        }
-        if (!cookie.isNullOrEmpty()) {
-            rb.header("Cookie", cookie)
-        }
-        HTTP.newCall(rb.build()).execute().use { resp ->
+    private fun executeGet(url: String, referer: String?, userAgent: String): String {
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Accept", "application/json, text/plain, */*")
+        if (!referer.isNullOrEmpty()) builder.header("Referer", referer)
+        HTTP_CLIENT.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return ""
-            return readBoundedUtf8(resp.body, MAX_SCRAPE_BODY_BYTES) ?: ""
+            return readBoundedUtf8(resp.body, MAX_RESPONSE_BYTES).orEmpty()
         }
     }
 
@@ -1439,26 +1220,26 @@ internal object TvSeriesScrapeDialog {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             while (true) {
-                val n = input.read(buf)
-                if (n == -1) break
-                if (out.size() + n > maxBytes) return null
-                out.write(buf, 0, n)
+                val read = input.read(buf)
+                if (read == -1) break
+                if (out.size() + read > maxBytes) return null
+                out.write(buf, 0, read)
             }
             return String(out.toByteArray(), StandardCharsets.UTF_8)
         }
     }
 
-    private fun scrapeBg(host: KinoAppHost, color: Int, radius: Float): GradientDrawable =
+    private fun buildRoundedBg(host: KinoAppHost, color: Int, radiusDp: Float): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
-            cornerRadius = host.dpPx(radius).toFloat()
+            cornerRadius = host.dpPx(radiusDp).toFloat()
         }
 
-    private fun scrapeText(host: KinoAppHost, s: String?, size: Float, color: Int): TextView =
+    private fun buildLabel(host: KinoAppHost, content: String?, sizeSp: Float, color: Int): TextView =
         TextView(host.asActivity()).apply {
-            text = s
+            text = content
             setTextColor(color)
-            textSize = size
+            textSize = sizeSp
             fontFeatureSettings = "kern"
         }
 }

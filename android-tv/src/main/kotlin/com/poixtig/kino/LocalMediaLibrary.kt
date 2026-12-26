@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -9,7 +9,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.charset.StandardCharsets
-import java.util.ArrayList
 import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -19,28 +18,27 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Local USB hard drive media library: smart movie/series grouping, Kodi/Emby `.nfo` parsing,
- * integration with [TvSeriesScraper], conversion into standard [Cms.Video] objects for
- * native playback/detail screens, and atomic JSON disk cache.
+ * Local USB storage library organizer: groups scanned files into movies and episodic series,
+ * merges Kodi/Emby `.nfo` metadata, converts entries into [Cms.Video], and persists an atomic
+ * bounded JSON snapshot on disk.
  */
 internal object LocalMediaLibrary {
     const val LOCAL_SITE_KEY = "local_drive"
     private const val CACHE_FILE = "local-drive-library-v1.json"
+    private const val MAX_NFO_BYTES = 512 * 1024
+    private const val MAX_CACHE_BYTES = 8 * 1024 * 1024
 
-    private val SEASON_DIR_PATTERN: Pattern =
-        Pattern.compile(
-            "(?i)^(?:season\\s*\\d{1,2}|s0*\\d{1,2}|第\\s*[0-9一二三四五六七八九十]+\\s*季|specials?)$"
-        )
-    private val YEAR_PATTERN: Pattern =
-        Pattern.compile("(?<![0-9])(19[4-9]\\d|20[0-3]\\d)(?![0-9])")
-    private val RELEASE_SPLIT_PATTERN: Pattern =
-        Pattern.compile(
-            "(?i)(?:[.\\s_\\-\\[\\(](?:2160p|1080p|720p|480p|4k|8k|hdr|hdr10|dv|dovi|web-?dl|webrip|bluray|blu-?ray|bdrip|remux|h\\.?265|h\\.?264|x\\.?265|x\\.?264|hevc|avc|aac|ddp|dts|atmos|60fps|10bit|国语|粤语|中字|双语|complete|s0*\\d{1,2}e0*\\d{1,3}).*$)"
-        )
-    private val NFO_TITLE: Pattern = Pattern.compile("(?is)<title>\\s*([^<]+?)\\s*</title>")
-    private val NFO_YEAR: Pattern = Pattern.compile("(?is)<year>\\s*(\\d{4})\\s*</year>")
-    private val NFO_PLOT: Pattern = Pattern.compile("(?is)<plot>\\s*([^<]+?)\\s*</plot>")
-    private val NFO_RATING: Pattern = Pattern.compile("(?is)<rating>\\s*([0-9.]+)\\s*</rating>")
+    private val SEASON_DIR_RX: Pattern = Pattern.compile(
+        "(?i)^(?:season\\s*\\d{1,2}|s0*\\d{1,2}|第\\s*[0-9一二三四五六七八九十]+\\s*季|specials?)$",
+    )
+    private val YEAR_RX: Pattern = Pattern.compile("(?<![0-9])(19[4-9]\\d|20[0-3]\\d)(?![0-9])")
+    private val RELEASE_CUT_RX: Pattern = Pattern.compile(
+        "(?i)(?:[.\\s_\\-\\[\\(](?:2160p|1080p|720p|480p|4k|8k|hdr|hdr10|dv|dovi|web-?dl|webrip|bluray|blu-?ray|bdrip|remux|h\\.?265|h\\.?264|x\\.?265|x\\.?264|hevc|avc|aac|ddp|dts|atmos|60fps|10bit|国语|粤语|中字|双语|complete|s0*\\d{1,2}e0*\\d{1,3}).*$)",
+    )
+    private val NFO_TITLE_RX: Pattern = Pattern.compile("(?is)<title>\\s*([^<]+?)\\s*</title>")
+    private val NFO_YEAR_RX: Pattern = Pattern.compile("(?is)<year>\\s*(\\d{4})\\s*</year>")
+    private val NFO_PLOT_RX: Pattern = Pattern.compile("(?is)<plot>\\s*([^<]+?)\\s*</plot>")
+    private val NFO_RATING_RX: Pattern = Pattern.compile("(?is)<rating>\\s*([0-9.]+)\\s*</rating>")
 
     class LocalEpisode(
         name: String?,
@@ -48,11 +46,11 @@ internal object LocalMediaLibrary {
         sizeBytes: Long,
         @JvmField val season: Int,
         @JvmField val episodeNumber: Int,
-        subtitleUris: List<String>?
+        subtitleUris: List<String>?,
     ) {
-        @JvmField val name: String = name ?: ""
-        @JvmField val uri: String = uri ?: ""
-        @JvmField val sizeBytes: Long = Math.max(0L, sizeBytes)
+        @JvmField val name: String = name.orEmpty()
+        @JvmField val uri: String = uri.orEmpty()
+        @JvmField val sizeBytes: Long = sizeBytes.coerceAtLeast(0L)
         @JvmField val subtitleUris: List<String> = subtitleUris ?: Collections.emptyList()
     }
 
@@ -75,16 +73,16 @@ internal object LocalMediaLibrary {
         @JvmField val episodes: MutableList<LocalEpisode> = ArrayList()
 
         fun toCmsVideo(): Cms.Video {
-            val v = Cms.Video()
-            v.id = id
-            v.title = if (title.isEmpty()) rawTitle else title
-            v.poster = posterUrl
-            v.year = year
-            v.description = synopsis
-            v.tag = if (isSeries) "本地剧集" else "本地电影"
-            v.remarks = remarks
+            val video = Cms.Video()
+            video.id = id
+            video.title = if (title.isEmpty()) rawTitle else title
+            video.poster = posterUrl
+            video.year = year
+            video.description = synopsis
+            video.tag = if (isSeries) "本地剧集" else "本地电影"
+            video.remarks = remarks
             if (doubanScore > 0.1) {
-                v.doubanScore = String.format(Locale.US, "%.1f", doubanScore)
+                video.doubanScore = String.format(Locale.US, "%.1f", doubanScore)
             }
             val line = Cms.Line()
             line.name = if (driveLabel.isEmpty()) "移动硬盘" else driveLabel
@@ -92,113 +90,96 @@ internal object LocalMediaLibrary {
                 val ce = Cms.Episode()
                 ce.name = ep.name
                 ce.url = ep.uri
-                if (ep.subtitleUris.isNotEmpty()) {
-                    try {
-                        val subArr = JSONArray()
-                        val limit = Math.min(6, ep.subtitleUris.size)
-                        for (i in 0 until limit) {
-                            val subUri = ep.subtitleUris[i]
-                            if (subUri.isBlank()) continue
-                            val displayName = subDisplayName(subUri)
-                            val langBucket = SubtitlePreferenceStore.detectLangBucket(displayName)
-                            val lang = if (langBucket.startsWith("zh")) "zh" else "und"
-                            subArr.put(
-                                JSONObject()
-                                    .put("name", "本地字幕 · $displayName")
-                                    .put("url", subUri)
-                                    .put("language", lang)
-                            )
-                        }
-                        if (subArr.length() > 0) {
-                            ce.media.put("subtitles", subArr)
-                        }
-                    } catch (_: JSONException) {
-                    }
-                }
+                attachLocalSubtitles(ce, ep.subtitleUris)
                 line.episodes.add(ce)
             }
-            v.lines.add(line)
-            return v
+            video.lines.add(line)
+            return video
+        }
+
+        private fun attachLocalSubtitles(episode: Cms.Episode, subtitleUris: List<String>) {
+            if (subtitleUris.isEmpty()) return
+            try {
+                val array = JSONArray()
+                val cap = minOf(6, subtitleUris.size)
+                for (idx in 0 until cap) {
+                    val uri = subtitleUris[idx]
+                    if (uri.isBlank()) continue
+                    val label = subDisplayName(uri)
+                    val lang = if (SubtitlePreferenceStore.detectLangBucket(label).startsWith("zh")) "zh" else "und"
+                    array.put(
+                        JSONObject()
+                            .put("name", "本地字幕 · $label")
+                            .put("url", uri)
+                            .put("language", lang),
+                    )
+                }
+                if (array.length() > 0) {
+                    episode.media.put("subtitles", array)
+                }
+            } catch (_: JSONException) {
+            }
         }
     }
 
     @JvmStatic
-    fun localSite(driveLabel: String?): Cms.Site {
-        val site = Cms.Site()
-        site.key = LOCAL_SITE_KEY
-        site.name = if (driveLabel.isNullOrBlank()) "移动硬盘" else driveLabel.trim()
-        site.api = "local://drive"
-        site.type = 0
-        site.searchable = false
-        return site
+    fun localSite(driveLabel: String?): Cms.Site = Cms.Site().apply {
+        key = LOCAL_SITE_KEY
+        name = if (driveLabel.isNullOrBlank()) "移动硬盘" else driveLabel.trim()
+        api = "local://drive"
+        type = 0
+        searchable = false
     }
 
     @JvmStatic
-    fun isSeasonFolderName(name: String?): Boolean {
-        return name != null && SEASON_DIR_PATTERN.matcher(name.trim()).matches()
-    }
+    fun isSeasonFolderName(name: String?): Boolean =
+        name != null && SEASON_DIR_RX.matcher(name.trim()).matches()
 
     @JvmStatic
     fun extractCleanMediaTitle(raw: String?): String {
         if (raw == null) return ""
-        var s = LocalDriveScanner.stripExtension(raw).trim()
-        s = RELEASE_SPLIT_PATTERN.matcher(s).replaceFirst("")
-        s = YEAR_PATTERN.matcher(s).replaceAll(" ")
-        s = TvSeriesScraper.cleanWorkTitle(s)
-        return if (s.isEmpty()) LocalDriveScanner.stripExtension(raw).trim() else s
+        val stripped = LocalDriveScanner.stripExtension(raw).trim()
+        val cut = RELEASE_CUT_RX.matcher(stripped).replaceFirst("")
+        val noYear = YEAR_RX.matcher(cut).replaceAll(" ")
+        val cleaned = TvSeriesScraper.cleanWorkTitle(noYear)
+        return cleaned.ifEmpty { stripped }
     }
 
     @JvmStatic
     fun extractYear(raw: String?): String {
         if (raw == null) return ""
-        val m = YEAR_PATTERN.matcher(raw)
-        var found = ""
-        while (m.find()) {
-            found = m.group(1) ?: ""
+        val matcher = YEAR_RX.matcher(raw)
+        var lastYear = ""
+        while (matcher.find()) {
+            lastYear = matcher.group(1).orEmpty()
         }
-        return found
+        return lastYear
     }
 
     @JvmStatic
-    fun detectQualityTag(raw: String?): String {
-        return KinoLocalMediaLibraryCodecSupport.detectQualityTag(raw)
-    }
+    fun detectQualityTag(raw: String?): String =
+        KinoLocalMediaLibraryCodecSupport.detectQualityTag(raw)
 
-    /**
-     * Pure-JVM smart grouping of scanned USB files into Movies and TV Series.
-     */
     @JvmStatic
     fun groupScannedFiles(
         files: List<LocalDriveScanner.ScannedFile>?,
-        existingById: Map<String, LocalVideoItem>?
+        existingById: Map<String, LocalVideoItem>?,
     ): List<LocalVideoItem> {
         if (files.isNullOrEmpty()) return Collections.emptyList()
-
         val buckets = LinkedHashMap<String, MutableList<LocalDriveScanner.ScannedFile>>()
-        for (f in files) {
-            val bucketKey = resolveBucketKey(f)
-            var list = buckets[bucketKey]
-            if (list == null) {
-                list = ArrayList()
-                buckets[bucketKey] = list
-            }
-            list.add(f)
+        for (file in files) {
+            val key = bucketKeyFor(file)
+            val group = buckets[key] ?: ArrayList<LocalDriveScanner.ScannedFile>().also { buckets[key] = it }
+            group.add(file)
         }
-
-        val items = ArrayList<LocalVideoItem>()
-        for ((key, group) in buckets) {
-            if (group.size == 1) {
-                items.add(buildSingleMovieItem(group[0], existingById))
-            } else if (looksLikeSeriesBucket(group)) {
-                items.add(buildSeriesItem(key, group, existingById))
-            } else {
-                // Flat movie folder: treat each file as an independent movie card!
-                for (f in group) {
-                    items.add(buildSingleMovieItem(f, existingById))
-                }
+        val items = ArrayList<LocalVideoItem>(buckets.size)
+        for ((bucketKey, group) in buckets) {
+            when {
+                group.size == 1 -> items.add(createMovieItem(group[0], existingById))
+                isSeriesBucket(group) -> items.add(createSeriesItem(bucketKey, group, existingById))
+                else -> group.forEach { items.add(createMovieItem(it, existingById)) }
             }
         }
-
         items.sortWith { a, b ->
             if (a.isSeries != b.isSeries) {
                 if (a.isSeries) -1 else 1
@@ -209,200 +190,158 @@ internal object LocalMediaLibrary {
         return items
     }
 
-    private fun resolveBucketKey(f: LocalDriveScanner.ScannedFile): String {
-        if (isSeasonFolderName(f.folderName) && f.parentFolderName.isNotEmpty()) {
-            val lastSlash = Math.max(f.folderPath.lastIndexOf('/'), f.folderPath.lastIndexOf('\\'))
-            if (lastSlash > 0) {
-                return "${f.driveId}::${f.folderPath.substring(0, lastSlash)}"
-            }
+    private fun bucketKeyFor(file: LocalDriveScanner.ScannedFile): String {
+        if (isSeasonFolderName(file.folderName) && file.parentFolderName.isNotEmpty()) {
+            val sep = maxOf(file.folderPath.lastIndexOf('/'), file.folderPath.lastIndexOf('\\'))
+            if (sep > 0) return "${file.driveId}::${file.folderPath.substring(0, sep)}"
         }
-        return "${f.driveId}::${f.folderPath}"
+        return "${file.driveId}::${file.folderPath}"
     }
 
-    private fun looksLikeSeriesBucket(group: List<LocalDriveScanner.ScannedFile>): Boolean {
-        var episodeMarked = 0
-        var insideSeasonDir = false
-        for (f in group) {
-            if (isSeasonFolderName(f.folderName)) insideSeasonDir = true
-            if (TvSeriesScraper.extractEpisodeNumber(f.fileName) > 0 ||
-                TvSeriesScraper.isSpecialEpisode(f.fileName)
+    private fun isSeriesBucket(group: List<LocalDriveScanner.ScannedFile>): Boolean {
+        var episodic = 0
+        for (file in group) {
+            if (isSeasonFolderName(file.folderName)) return true
+            if (TvSeriesScraper.extractEpisodeNumber(file.fileName) > 0 ||
+                TvSeriesScraper.isSpecialEpisode(file.fileName)
             ) {
-                episodeMarked++
+                episodic++
             }
         }
-        if (insideSeasonDir) return true
-        return episodeMarked >= 2 && (episodeMarked * 2 >= group.size)
+        return episodic >= 2 && episodic * 2 >= group.size
     }
 
-    private fun buildSingleMovieItem(
-        f: LocalDriveScanner.ScannedFile,
-        existingById: Map<String, LocalVideoItem>?
+    private fun createMovieItem(
+        file: LocalDriveScanner.ScannedFile,
+        existingById: Map<String, LocalVideoItem>?,
     ): LocalVideoItem {
-        val item = LocalVideoItem()
-        item.id = "local_${shortHash(f.mediaUri)}"
-        item.driveId = f.driveId
-        item.driveLabel = f.driveLabel
-        item.folderPath = f.folderPath
-        item.rawTitle = LocalDriveScanner.stripExtension(f.fileName)
-        item.title = extractCleanMediaTitle(f.fileName)
-        item.isSeries = false
-        item.year = extractYear(f.fileName)
-        if (item.year.isEmpty()) item.year = extractYear(f.folderName)
-        item.posterUrl = f.localPosterUri
-        item.backdropUrl = f.localFanartUri
-        item.lastModified = f.lastModified
-
-        val qual = detectQualityTag(f.fileName)
-        val sizeStr = if (f.sizeBytes > 0) LocalDriveScanner.formatBytes(f.sizeBytes) else ""
-        item.remarks =
-            when {
-                qual.isNotEmpty() && sizeStr.isNotEmpty() -> "$qual · $sizeStr"
-                qual.isNotEmpty() -> qual
-                else -> sizeStr
-            }
-
-        item.episodes.add(
-            LocalEpisode(item.rawTitle, f.mediaUri, f.sizeBytes, -1, -1, f.subtitleUris)
-        )
-
-        applyNfoMetadata(item, f.nfoPath)
-        mergeCachedScrape(item, existingById)
+        val item = LocalVideoItem().apply {
+            id = "local_${shortHash(file.mediaUri)}"
+            driveId = file.driveId
+            driveLabel = file.driveLabel
+            folderPath = file.folderPath
+            rawTitle = LocalDriveScanner.stripExtension(file.fileName)
+            title = extractCleanMediaTitle(file.fileName)
+            isSeries = false
+            year = extractYear(file.fileName).ifEmpty { extractYear(file.folderName) }
+            posterUrl = file.localPosterUri
+            backdropUrl = file.localFanartUri
+            lastModified = file.lastModified
+        }
+        val quality = detectQualityTag(file.fileName)
+        val sizeText = if (file.sizeBytes > 0L) LocalDriveScanner.formatBytes(file.sizeBytes) else ""
+        item.remarks = when {
+            quality.isNotEmpty() && sizeText.isNotEmpty() -> "$quality · $sizeText"
+            quality.isNotEmpty() -> quality
+            else -> sizeText
+        }
+        item.episodes.add(LocalEpisode(item.rawTitle, file.mediaUri, file.sizeBytes, -1, -1, file.subtitleUris))
+        mergeNfoFromDisk(item, file.nfoPath)
+        mergePreviousScrape(item, existingById)
         return item
     }
 
-    private fun buildSeriesItem(
+    private fun createSeriesItem(
         bucketKey: String,
         group: List<LocalDriveScanner.ScannedFile>,
-        existingById: Map<String, LocalVideoItem>?
+        existingById: Map<String, LocalVideoItem>?,
     ): LocalVideoItem {
-        val first = group[0]
-        var showDirName =
-            if (isSeasonFolderName(first.folderName) && first.parentFolderName.isNotEmpty()) {
-                first.parentFolderName
-            } else {
-                first.folderName
-            }
-        if (showDirName.isNullOrBlank()) {
-            showDirName = extractCleanMediaTitle(first.fileName)
+        val head = group[0]
+        val showFolder = when {
+            isSeasonFolderName(head.folderName) && head.parentFolderName.isNotEmpty() -> head.parentFolderName
+            head.folderName.isNotBlank() -> head.folderName
+            else -> extractCleanMediaTitle(head.fileName)
+        }
+        val item = LocalVideoItem().apply {
+            id = "local_${shortHash(bucketKey)}"
+            driveId = head.driveId
+            driveLabel = head.driveLabel
+            folderPath = head.folderPath
+            rawTitle = showFolder.trim()
+            title = extractCleanMediaTitle(showFolder).ifEmpty { rawTitle }
+            isSeries = true
+            year = extractYear(showFolder)
+            lastModified = head.lastModified
         }
 
-        val item = LocalVideoItem()
-        item.id = "local_${shortHash(bucketKey)}"
-        item.driveId = first.driveId
-        item.driveLabel = first.driveLabel
-        item.folderPath = first.folderPath
-        item.rawTitle = showDirName.trim()
-        item.title = extractCleanMediaTitle(showDirName)
-        if (item.title.isEmpty()) item.title = item.rawTitle
-        item.isSeries = true
-        item.year = extractYear(showDirName)
-        item.lastModified = first.lastModified
-
-        val rawEps = ArrayList<Cms.Episode>(group.size)
-        var localPoster = ""
-        var localFanart = ""
+        val rawEpisodes = ArrayList<Cms.Episode>(group.size)
         var nfoPath = ""
-        var bestQual = ""
-        for (f in group) {
-            if (f.lastModified > item.lastModified) item.lastModified = f.lastModified
-            if (localPoster.isEmpty() && f.localPosterUri.isNotEmpty()) {
-                localPoster = f.localPosterUri
-            }
-            if (localFanart.isEmpty() && f.localFanartUri.isNotEmpty()) {
-                localFanart = f.localFanartUri
-            }
-            if (nfoPath.isEmpty() && f.nfoPath.isNotEmpty()) nfoPath = f.nfoPath
-            if (bestQual.isEmpty()) bestQual = detectQualityTag(f.fileName)
-            val ce = Cms.Episode()
-            ce.name = LocalDriveScanner.stripExtension(f.fileName)
-            ce.url = f.mediaUri
-            rawEps.add(ce)
-        }
-        item.posterUrl = localPoster
-        item.backdropUrl = localFanart
-
-        val scraped = TvSeriesScraper.scrapeLine(item.title, rawEps, null)
-        val order = scraped.orderedIndices(true, false, false)
-        for (idx in order) {
-            val f = group[idx]
-            val se = scraped.atSourceIndex(idx)
-            val s = se?.season ?: -1
-            val epNum = se?.episodeNumber ?: -1
-            item.episodes.add(
-                LocalEpisode(
-                    LocalDriveScanner.stripExtension(f.fileName),
-                    f.mediaUri,
-                    f.sizeBytes,
-                    s,
-                    epNum,
-                    f.subtitleUris
-                )
+        var quality = ""
+        for (file in group) {
+            if (file.lastModified > item.lastModified) item.lastModified = file.lastModified
+            if (item.posterUrl.isEmpty() && file.localPosterUri.isNotEmpty()) item.posterUrl = file.localPosterUri
+            if (item.backdropUrl.isEmpty() && file.localFanartUri.isNotEmpty()) item.backdropUrl = file.localFanartUri
+            if (nfoPath.isEmpty() && file.nfoPath.isNotEmpty()) nfoPath = file.nfoPath
+            if (quality.isEmpty()) quality = detectQualityTag(file.fileName)
+            rawEpisodes.add(
+                Cms.Episode().apply {
+                    name = LocalDriveScanner.stripExtension(file.fileName)
+                    url = file.mediaUri
+                },
             )
         }
 
-        val epCount = if (scraped.regularCount > 0) scraped.regularCount else item.episodes.size
-        item.remarks =
-            if (bestQual.isNotEmpty()) "$bestQual · 共 $epCount 集" else "共 $epCount 集"
+        val scraped = TvSeriesScraper.scrapeLine(item.title, rawEpisodes, null)
+        for (idx in scraped.orderedIndices(true, false, false)) {
+            val file = group[idx]
+            val meta = scraped.atSourceIndex(idx)
+            item.episodes.add(
+                LocalEpisode(
+                    LocalDriveScanner.stripExtension(file.fileName),
+                    file.mediaUri,
+                    file.sizeBytes,
+                    meta?.season ?: -1,
+                    meta?.episodeNumber ?: -1,
+                    file.subtitleUris,
+                ),
+            )
+        }
 
-        applyNfoMetadata(item, nfoPath)
-        mergeCachedScrape(item, existingById)
+        val count = if (scraped.regularCount > 0) scraped.regularCount else item.episodes.size
+        item.remarks = if (quality.isNotEmpty()) "$quality · 共 $count 集" else "共 $count 集"
+        mergeNfoFromDisk(item, nfoPath)
+        mergePreviousScrape(item, existingById)
         return item
     }
 
     @JvmStatic
     fun parseNfoInto(item: LocalVideoItem?, nfoXml: String?) {
         if (item == null || nfoXml.isNullOrBlank()) return
-        val nativeParsed = KinoNfoNativeBridge.tryParseNfoMetadata(nfoXml)
-        if (nativeParsed != null && nativeParsed.size >= 4) {
-            if (nativeParsed[0].isNotEmpty()) item.title = nativeParsed[0]
-            if (nativeParsed[1].isNotEmpty()) item.year = nativeParsed[1]
-            if (nativeParsed[2].isNotEmpty()) item.synopsis = nativeParsed[2]
-            if (nativeParsed[3].isNotEmpty()) {
-                try {
-                    val r = nativeParsed[3].toDouble()
-                    if (r > 0 && r <= 10.0) item.doubanScore = r
-                } catch (_: NumberFormatException) {
-                }
-            }
+        val nativeFields = KinoNfoNativeBridge.tryParseNfoMetadata(nfoXml)
+        if (nativeFields != null && nativeFields.size >= 4) {
+            if (nativeFields[0].isNotEmpty()) item.title = nativeFields[0]
+            if (nativeFields[1].isNotEmpty()) item.year = nativeFields[1]
+            if (nativeFields[2].isNotEmpty()) item.synopsis = nativeFields[2]
+            nativeFields[3].toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }?.let { item.doubanScore = it }
             return
         }
-        val mt = NFO_TITLE.matcher(nfoXml)
-        if (mt.find()) {
-            val t = mt.group(1)?.trim() ?: ""
-            if (t.isNotEmpty()) item.title = t
+        NFO_TITLE_RX.matcher(nfoXml).takeIf { it.find() }?.group(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            item.title = it
         }
-        val my = NFO_YEAR.matcher(nfoXml)
-        if (my.find()) item.year = my.group(1)?.trim() ?: ""
-        val mp = NFO_PLOT.matcher(nfoXml)
-        if (mp.find()) {
-            val p = mp.group(1)?.trim() ?: ""
-            if (p.isNotEmpty()) item.synopsis = p
+        NFO_YEAR_RX.matcher(nfoXml).takeIf { it.find() }?.group(1)?.trim()?.let { item.year = it }
+        NFO_PLOT_RX.matcher(nfoXml).takeIf { it.find() }?.group(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            item.synopsis = it
         }
-        val mr = NFO_RATING.matcher(nfoXml)
-        if (mr.find()) {
-            try {
-                val r = (mr.group(1)?.trim() ?: "").toDouble()
-                if (r > 0 && r <= 10.0) item.doubanScore = r
-            } catch (_: NumberFormatException) {
-            }
-        }
+        NFO_RATING_RX.matcher(nfoXml).takeIf { it.find() }?.group(1)?.trim()?.toDoubleOrNull()
+            ?.takeIf { it > 0.0 && it <= 10.0 }
+            ?.let { item.doubanScore = it }
     }
 
-    private fun readFileBytesBounded(file: File, maxBytes: Int): ByteArray? {
+    private fun readBounded(file: File, maxBytes: Int): ByteArray? {
         if (!file.exists() || !file.canRead()) return null
-        val len = file.length()
-        if (len <= 0L || len > maxBytes.toLong()) return null
+        val size = file.length()
+        if (size <= 0L || size > maxBytes.toLong()) return null
         return try {
-            FileInputStream(file).use { input ->
-                val out = ByteArrayOutputStream(Math.min(len.toInt(), 64 * 1024))
+            FileInputStream(file).use { stream ->
+                val out = ByteArrayOutputStream(minOf(size.toInt(), 64 * 1024))
                 val buf = ByteArray(8192)
                 var total = 0
                 while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    total += n
+                    val read = stream.read(buf)
+                    if (read < 0) break
+                    total += read
                     if (total > maxBytes) return null
-                    out.write(buf, 0, n)
+                    out.write(buf, 0, read)
                 }
                 if (total == 0) null else out.toByteArray()
             }
@@ -411,22 +350,16 @@ internal object LocalMediaLibrary {
         }
     }
 
-    private fun applyNfoMetadata(item: LocalVideoItem, nfoPath: String?) {
+    private fun mergeNfoFromDisk(item: LocalVideoItem, nfoPath: String?) {
         if (nfoPath.isNullOrEmpty()) return
-        val data = readFileBytesBounded(File(nfoPath), 512 * 1024) ?: return
-        parseNfoInto(item, String(data, StandardCharsets.UTF_8))
+        val bytes = readBounded(File(nfoPath), MAX_NFO_BYTES) ?: return
+        parseNfoInto(item, String(bytes, StandardCharsets.UTF_8))
     }
 
-    private fun mergeCachedScrape(
-        item: LocalVideoItem,
-        existingById: Map<String, LocalVideoItem>?
-    ) {
-        if (existingById == null) return
-        val prev = existingById[item.id] ?: return
+    private fun mergePreviousScrape(item: LocalVideoItem, existingById: Map<String, LocalVideoItem>?) {
+        val prev = existingById?.get(item.id) ?: return
         if (item.posterUrl.isEmpty() && prev.posterUrl.isNotEmpty()) item.posterUrl = prev.posterUrl
-        if (item.backdropUrl.isEmpty() && prev.backdropUrl.isNotEmpty()) {
-            item.backdropUrl = prev.backdropUrl
-        }
+        if (item.backdropUrl.isEmpty() && prev.backdropUrl.isNotEmpty()) item.backdropUrl = prev.backdropUrl
         if (item.synopsis.isEmpty() && prev.synopsis.isNotEmpty()) item.synopsis = prev.synopsis
         if (item.year.isEmpty() && prev.year.isNotEmpty()) item.year = prev.year
         if (item.doubanScore <= 0.1 && prev.doubanScore > 0.1) item.doubanScore = prev.doubanScore
@@ -437,55 +370,50 @@ internal object LocalMediaLibrary {
     @JvmStatic
     fun loadCache(context: Context?): List<LocalVideoItem> {
         if (context == null) return Collections.emptyList()
-        val buf = readFileBytesBounded(File(context.filesDir, CACHE_FILE), 8 * 1024 * 1024)
+        val bytes = readBounded(File(context.filesDir, CACHE_FILE), MAX_CACHE_BYTES)
             ?: return Collections.emptyList()
-        return parseLibraryJson(String(buf, StandardCharsets.UTF_8))
+        return parseLibraryJson(String(bytes, StandardCharsets.UTF_8))
     }
 
     @JvmStatic
     fun saveCache(context: Context?, items: List<LocalVideoItem>?) {
         if (context == null || items == null) return
-        val bytes = serializeLibraryJson(items).toByteArray(StandardCharsets.UTF_8)
+        val payload = serializeLibraryJson(items).toByteArray(StandardCharsets.UTF_8)
         val target = File(context.filesDir, CACHE_FILE)
-        val tmp = File(context.filesDir, "$CACHE_FILE.tmp")
+        val staging = File(context.filesDir, "$CACHE_FILE.tmp")
         try {
-            FileOutputStream(tmp).use { out ->
-                out.write(bytes)
+            FileOutputStream(staging).use { out ->
+                out.write(payload)
                 out.flush()
             }
         } catch (_: Exception) {
-            tmp.delete()
+            staging.delete()
             return
         }
-        if (!tmp.renameTo(target)) {
-            // Fallback overwrite on devices where rename over existing fails
+        if (!staging.renameTo(target)) {
             try {
                 FileOutputStream(target).use { out ->
-                    out.write(bytes)
+                    out.write(payload)
                     out.flush()
                 }
             } catch (_: Exception) {
             }
-            tmp.delete()
+            staging.delete()
         }
     }
 
     @JvmStatic
-    fun serializeLibraryJson(items: List<LocalVideoItem>?): String {
-        return KinoLocalMediaLibraryCodecSupport.serializeLibraryJson(items)
-    }
+    fun serializeLibraryJson(items: List<LocalVideoItem>?): String =
+        KinoLocalMediaLibraryCodecSupport.serializeLibraryJson(items)
 
     @JvmStatic
-    fun parseLibraryJson(raw: String?): List<LocalVideoItem> {
-        return KinoLocalMediaLibraryCodecSupport.parseLibraryJson(raw)
-    }
+    fun parseLibraryJson(raw: String?): List<LocalVideoItem> =
+        KinoLocalMediaLibraryCodecSupport.parseLibraryJson(raw)
 
-    private fun subDisplayName(uri: String): String {
-        return KinoLocalMediaLibraryCodecSupport.subDisplayName(uri)
-    }
+    private fun subDisplayName(uri: String): String =
+        KinoLocalMediaLibraryCodecSupport.subDisplayName(uri)
 
     @JvmStatic
-    fun shortHash(input: String?): String {
-        return KinoLocalMediaLibraryCodecSupport.shortHash(input)
-    }
+    fun shortHash(input: String?): String =
+        KinoLocalMediaLibraryCodecSupport.shortHash(input)
 }

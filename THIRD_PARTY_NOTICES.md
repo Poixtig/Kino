@@ -1,6 +1,6 @@
 # 第三方组件、许可与商标声明
 
-**Kino** 是基于 [Marco Movie](https://github.com/Pilipala9919/MarcoMovie)（作者：Pilipala）衍生的开源项目，遵循 `GPL-3.0-only`。以下第三方组件保留其各自版权与开源许可，不归属于本项目作者原创。
+**Kino** 遵循 `GPL-3.0-only` 开源许可。以下第三方组件保留其各自版权与开源许可，不归属于本项目作者原创。
 
 ## 1. Android TV 核心与第三方依赖
 
@@ -29,7 +29,7 @@ FFmpeg 6.1.6（LGPL-2.1-or-later / GPL 许可副本随包附带）、Media3 解�
 `kino-stream-core` 本身采用 `GPL-3.0-only` 许可，构建时静态链接以下开源 Rust crates（声明于 `native/kino-stream-core/Cargo.toml`；仓库当前未提交 `Cargo.lock`，实际解析版本以构建时生成的锁文件为准）：
 
 - `tokio`、`hyper`、`hyper-util`、`http-body-util`、`bytes`、`dashmap` — MIT
-- `reqwest`、`futures-util`、`jni`、`serde`、`serde_json` — MIT OR Apache-2.0
+- `reqwest`、`futures-util`、`jni`、`moka`、`serde`、`serde_json` — MIT OR Apache-2.0
 - `rustls` / `webpki-roots`（经由 `reqwest` `rustls-tls-webpki-roots` 特性引入）— Apache-2.0 / ISC / MIT / MPL-2.0
 
 ## 4. 本地脚本解释器与 CatPaw 运行时

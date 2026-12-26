@@ -575,24 +575,26 @@ class GlobalSearchScreen(
         searchAgain: Boolean,
         restoredCandidatePage: Int,
     ) {
-        updateResultHeader()
-        if (reuse) {
-            edited = if (TvSearchMatcher.isBlankQuery(restored)) "" else restored.trim()
-            changed()
-            restoringResults = true
-            renderFilters()
-            renderResults()
-        } else {
-            changed()
-            showHistory()
-            if (searchAgain && !TvSearchMatcher.isBlankQuery(restored)) submit()
+        composeBridge.runBatchedSync {
+            composeBridge.mountIfTv()
+            updateResultHeader()
+            if (reuse) {
+                edited = if (TvSearchMatcher.isBlankQuery(restored)) "" else restored.trim()
+                changed()
+                restoringResults = true
+                renderFilters()
+                renderResults()
+            } else {
+                changed()
+                showHistory()
+                if (searchAgain && !TvSearchMatcher.isBlankQuery(restored)) submit()
+            }
+            if (restoredCandidatePage != 0) {
+                candidatePage = restoredCandidatePage
+                renderCandidates()
+            }
+            composeBridge.requestSync(immediate = true)
         }
-        if (restoredCandidatePage != 0) {
-            candidatePage = restoredCandidatePage
-            renderCandidates()
-        }
-        composeBridge.mountIfTv()
-        composeBridge.requestSync(immediate = true)
     }
 
     private fun createSearchEditText(tvStyle: Boolean): EditText =

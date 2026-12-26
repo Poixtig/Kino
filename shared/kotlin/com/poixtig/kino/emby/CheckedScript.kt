@@ -1,4 +1,5 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.emby
 
 import android.util.Base64
@@ -14,55 +15,70 @@ import java.util.regex.Pattern
 import kotlin.math.max
 import kotlin.math.min
 
-/** A .js.md5 / .cjs.md5 URL describes a sibling file, not a JSON or TVBox API. */
+/**
+ * Fetches and MD5-verifies sibling JavaScript/CommonJS script subscriptions
+ * referenced via `.js.md5` or `.cjs.md5` checksum URLs.
+ */
 class CheckedScript private constructor(
     @JvmField val code: String,
     @JvmField val base: String,
 ) {
-    private class ImportError(reason: String) : IOException(reason)
+    private class VerificationException(message: String) : IOException(message)
 
-    private class Response(val url: URI, val bytes: ByteArray)
+    private data class FetchedPayload(val resolvedUri: URI, val bytes: ByteArray)
 
     companion object {
-        private val CONTROL = Pattern.compile("[\\p{Cntrl}]")
-        private val START = Pattern.compile(
+        private const val TOTAL_DEADLINE_NS = 25_000_000_000L
+        private const val MAX_CONNECT_TIMEOUT_MS = 8_000
+        private const val MAX_READ_TIMEOUT_MS = 10_000
+        private const val MAX_REDIRECT_HOPS = 4
+        private const val MAX_LOCATION_LENGTH = 8_192
+        private const val MAX_CHECKSUM_BYTES = 1_024
+        private const val MAX_BUNDLE_BYTES = 16 * 1024 * 1024
+        private const val MAX_STANDALONE_BYTES = 2 * 1024 * 1024
+
+        private val CONTROL_CHARS = Pattern.compile("[\\p{Cntrl}]")
+        private val BUNDLE_START_EXPORT = Pattern.compile(
             "\\b(?:module\\s{0,64}\\.\\s{0,64})?exports\\s{0,64}\\.\\s{0,64}start\\s{0,64}=(?!=)" +
                 "|\\bmodule\\s{0,64}\\.\\s{0,64}exports\\s{0,64}=(?!=)\\s{0,64}\\{(?:[^{}]{0,1024},)?\\s{0,64}(?:start|'start'|\"start\")\\s{0,64}:",
         )
-        private const val HEX = "[a-fA-F0-9]{32}"
-        private val HEX_PATTERN = Pattern.compile(HEX)
-        private val GNU = Pattern.compile("($HEX)[ \\t]+\\*?([^\\r\\n/]+)")
-        private val BSD = Pattern.compile("(?i)MD5[ \\t]*\\(([^()\\r\\n/]+)\\)[ \\t]*=[ \\t]*($HEX)")
-        private const val FILE = "\"file\"\\s*:\\s*\"([^\"\\\\/\\p{Cntrl}]+)\""
-        private val JSON = Pattern.compile(
-            "\\{\\s*(?:$FILE\\s*,\\s*)?\"(?:md5|MD5|hash|checksum)\"\\s*:\\s*\"($HEX)\"(?:\\s*,\\s*$FILE)?\\s*\\}",
+
+        private const val MD5_HEX = "[a-fA-F0-9]{32}"
+        private val RAW_HEX_REGEX = Pattern.compile(MD5_HEX)
+        private val GNU_CHECKSUM_REGEX = Pattern.compile("($MD5_HEX)[ \\t]+\\*?([^\\r\\n/]+)")
+        private val BSD_CHECKSUM_REGEX = Pattern.compile("(?i)MD5[ \\t]*\\(([^()\\r\\n/]+)\\)[ \\t]*=[ \\t]*($MD5_HEX)")
+        private const val JSON_FILE_FIELD = "\"file\"\\s*:\\s*\"([^\"\\\\/\\p{Cntrl}]+)\""
+        private val JSON_CHECKSUM_REGEX = Pattern.compile(
+            "\\{\\s*(?:$JSON_FILE_FIELD\\s*,\\s*)?\"(?:md5|MD5|hash|checksum)\"\\s*:\\s*\"($MD5_HEX)\"(?:\\s*,\\s*$JSON_FILE_FIELD)?\\s*\\}",
         )
 
         @JvmStatic
         fun matches(input: String?): Boolean {
+            if (input.isNullOrEmpty()) return false
             return try {
-                val path = URL(input).path.lowercase(Locale.US)
-                path.endsWith(".js.md5") || path.endsWith(".cjs.md5")
+                val lowerPath = URL(input).path.lowercase(Locale.US)
+                lowerPath.endsWith(".js.md5") || lowerPath.endsWith(".cjs.md5")
             } catch (_: Exception) {
                 false
             }
         }
 
-        /** True for CatPaw / CatVod companion config entry URLs (e.g. index.config.js / .cjs). */
+        /** True when [input] points to a CatPaw/CatVod companion `index.config.js` or `.cjs` file. */
         @JvmStatic
         fun isConfigJs(input: String?): Boolean {
+            if (input.isNullOrEmpty()) return false
             return try {
-                val path = URL(input).path.lowercase(Locale.US)
-                path.endsWith("/index.config.js") ||
-                    path.endsWith("/index.config.cjs") ||
-                    path == "index.config.js" ||
-                    path == "index.config.cjs"
+                val lowerPath = URL(input).path.lowercase(Locale.US)
+                lowerPath.endsWith("/index.config.js") ||
+                    lowerPath.endsWith("/index.config.cjs") ||
+                    lowerPath == "index.config.js" ||
+                    lowerPath == "index.config.cjs"
             } catch (_: Exception) {
                 false
             }
         }
 
-        /** True if the input URL contains userinfo credentials in the authority segment. */
+        /** True when [input] carries HTTP(S) userinfo credentials in its authority. */
         @JvmStatic
         fun hasCredentials(input: String?): Boolean {
             if (input == null) return false
@@ -79,45 +95,45 @@ class CheckedScript private constructor(
         }
 
         /**
-         * Derives sibling CatPaw bundle entry URLs from an `index.config.js` /
-         * `index.config.cjs` URL while preserving authority, credentials, and query parameters.
+         * Produces sibling CatPaw bundle entry candidates for an `index.config.js` / `.cjs` URL,
+         * retaining scheme, authority (including credentials), and query string.
          */
         @JvmStatic
         fun companionBundleCandidates(input: String?): Array<String> {
             if (input == null || !isConfigJs(input)) return emptyArray()
             return try {
-                val original = URI(input.trim())
-                val rawPath = original.rawPath ?: return emptyArray()
-                val slash = rawPath.lastIndexOf('/')
-                val dir = if (slash >= 0) rawPath.substring(0, slash + 1) else "/"
-                val prefix = "${original.scheme}://${original.rawAuthority}$dir"
-                val query = if (original.rawQuery == null) "" else "?${original.rawQuery}"
+                val uri = URI(input.trim())
+                val rawPath = uri.rawPath ?: return emptyArray()
+                val slashIdx = rawPath.lastIndexOf('/')
+                val dirPath = if (slashIdx >= 0) rawPath.substring(0, slashIdx + 1) else "/"
+                val basePrefix = "${uri.scheme}://${uri.rawAuthority}$dirPath"
+                val querySuffix = uri.rawQuery?.let { "?$it" } ?: ""
                 arrayOf(
-                    "${prefix}index.js.md5$query",
-                    "${prefix}index.cjs.md5$query",
-                    "${prefix}index.js$query",
-                    "${prefix}index.cjs$query",
+                    "${basePrefix}index.js.md5$querySuffix",
+                    "${basePrefix}index.cjs.md5$querySuffix",
+                    "${basePrefix}index.js$querySuffix",
+                    "${basePrefix}index.cjs$querySuffix",
                 )
             } catch (_: Exception) {
                 emptyArray()
             }
         }
 
-        /** Shared with the local service host; Lite can classify without linking that API 21+ host. */
+        /** Identifies whether [code] is a multi-site CatPaw server bundle rather than a standalone script. */
         @JvmStatic
         fun isBundle(code: String?): Boolean {
-            return code != null &&
-                code.contains("catServerFactory") &&
-                (code.contains("catDartServerPort") || START.matcher(code).find())
+            if (code == null) return false
+            return code.contains("catServerFactory") &&
+                (code.contains("catDartServerPort") || BUNDLE_START_EXPORT.matcher(code).find())
         }
 
         @JvmStatic
         @Throws(Exception::class)
         fun read(input: String?): CheckedScript {
             return try {
-                checked(input ?: "")
-            } catch (safe: ImportError) {
-                throw safe
+                downloadAndVerify(input ?: "")
+            } catch (ex: VerificationException) {
+                throw ex
             } catch (_: InterruptedIOException) {
                 throw InterruptedIOException("脚本订阅读取超时或已取消")
             } catch (_: Exception) {
@@ -126,150 +142,199 @@ class CheckedScript private constructor(
         }
 
         @Throws(Exception::class)
-        private fun checked(input: String): CheckedScript {
-            val original = URI(input)
-            val secure = "https".equals(original.scheme, ignoreCase = true)
-            if ((!secure && !"http".equals(original.scheme, ignoreCase = true)) ||
-                original.host == null ||
-                !matches(input) ||
-                original.port > 65535 ||
-                original.port == 0
+        private fun downloadAndVerify(rawUrl: String): CheckedScript {
+            val parsed = URI(rawUrl)
+            val isHttps = "https".equals(parsed.scheme, ignoreCase = true)
+            val isHttp = "http".equals(parsed.scheme, ignoreCase = true)
+            if ((!isHttps && !isHttp) ||
+                parsed.host == null ||
+                !matches(rawUrl) ||
+                parsed.port > 65535 ||
+                parsed.port == 0
             ) {
-                throw ImportError("请输入有效的脚本订阅地址")
+                throw VerificationException("请输入有效的脚本订阅地址")
             }
-            val credentials = original.userInfo
-            if (credentials != null && !secure) throw ImportError("带账号密码的脚本订阅请使用 HTTPS")
-            if (credentials != null) {
-                val raw = original.rawUserInfo
-                val colon = raw.indexOf(':')
-                if (colon <= 0 ||
-                    raw.substring(0, colon).lowercase(Locale.US).contains("%3a") ||
-                    CONTROL.matcher(credentials).find()
-                ) {
-                    throw ImportError("请检查脚本订阅的账号和密码格式")
+
+            val authHeader = buildBasicAuthHeader(parsed, isHttps)
+            val deadlineNs = System.nanoTime() + TOTAL_DEADLINE_NS
+
+            val checksumUri = stripUserInfo(parsed, parsed.rawPath)
+            val checksumResp = fetchBounded(checksumUri, authHeader, MAX_CHECKSUM_BYTES, deadlineNs)
+            val resolvedPath = checksumResp.resolvedUri.rawPath
+            val resolvedLower = resolvedPath.lowercase(Locale.US)
+            if (!resolvedLower.endsWith(".js.md5") && !resolvedLower.endsWith(".cjs.md5")) {
+                throw VerificationException("脚本订阅跳转后的地址不是校验文件")
+            }
+
+            val scriptUri = stripUserInfo(
+                checksumResp.resolvedUri,
+                resolvedPath.substring(0, resolvedPath.length - 4),
+            )
+            val scriptName = scriptUri.path.substring(scriptUri.path.lastIndexOf('/') + 1)
+            val expectedMd5 = extractExpectedDigest(String(checksumResp.bytes, Charsets.UTF_8), scriptName)
+
+            val scriptResp = fetchBounded(scriptUri, authHeader, MAX_BUNDLE_BYTES, deadlineNs)
+            val actualMd5 = computeMd5Hex(scriptResp.bytes)
+            if (!expectedMd5.equals(actualMd5, ignoreCase = true)) {
+                throw VerificationException("脚本校验不一致，请稍后重新导入")
+            }
+
+            val sourceText = String(scriptResp.bytes, Charsets.UTF_8)
+            if (scriptResp.bytes.size > MAX_STANDALONE_BYTES && !isBundle(sourceText)) {
+                throw VerificationException("独立脚本超过 2 MB")
+            }
+            return CheckedScript(sourceText, scriptResp.resolvedUri.toASCIIString())
+        }
+
+        @Throws(VerificationException::class)
+        private fun buildBasicAuthHeader(uri: URI, isHttps: Boolean): String? {
+            val userInfo = uri.userInfo ?: return null
+            if (!isHttps) {
+                throw VerificationException("带账号密码的脚本订阅请使用 HTTPS")
+            }
+            val rawInfo = uri.rawUserInfo ?: ""
+            val colonIdx = rawInfo.indexOf(':')
+            if (colonIdx <= 0 ||
+                rawInfo.substring(0, colonIdx).lowercase(Locale.US).contains("%3a") ||
+                CONTROL_CHARS.matcher(userInfo).find()
+            ) {
+                throw VerificationException("请检查脚本订阅的账号和密码格式")
+            }
+            val encoded = Base64.encodeToString(userInfo.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            return "Basic $encoded"
+        }
+
+        @Throws(VerificationException::class)
+        private fun extractExpectedDigest(rawText: String, expectedFilename: String): String {
+            var trimmed = rawText.trim()
+            if (trimmed.startsWith("\uFEFF")) {
+                trimmed = trimmed.substring(1).trim()
+            }
+            if (RAW_HEX_REGEX.matcher(trimmed).matches()) {
+                return trimmed
+            }
+            val gnu = GNU_CHECKSUM_REGEX.matcher(trimmed)
+            if (gnu.matches() && expectedFilename == gnu.group(2)) {
+                return gnu.group(1) ?: ""
+            }
+            val bsd = BSD_CHECKSUM_REGEX.matcher(trimmed)
+            if (bsd.matches() && expectedFilename == bsd.group(1)) {
+                return bsd.group(2) ?: ""
+            }
+            val json = JSON_CHECKSUM_REGEX.matcher(trimmed)
+            if (json.matches()) {
+                val fileBefore = json.group(1)
+                val fileAfter = json.group(3)
+                val singleFileField = fileBefore == null || fileAfter == null
+                val matchesBefore = fileBefore == null || expectedFilename == fileBefore
+                val matchesAfter = fileAfter == null || expectedFilename == fileAfter
+                if (singleFileField && matchesBefore && matchesAfter) {
+                    return json.group(2) ?: ""
                 }
             }
-            val auth = if (credentials == null) {
-                null
-            } else {
-                "Basic " + Base64.encodeToString(credentials.toByteArray(charset("UTF-8")), Base64.NO_WRAP)
-            }
-            val deadline = System.nanoTime() + 25_000_000_000L
-            val clean = withoutCredentials(original, original.rawPath)
-            val checksum = fetch(clean, auth, 1024, deadline)
-            val path = checksum.url.rawPath
-            val lowerPath = path.lowercase(Locale.US)
-            if (!lowerPath.endsWith(".js.md5") && !lowerPath.endsWith(".cjs.md5")) {
-                throw ImportError("脚本订阅跳转后的地址不是校验文件")
-            }
-            val script = withoutCredentials(checksum.url, path.substring(0, path.length - 4))
-            val filename = script.path.substring(script.path.lastIndexOf('/') + 1)
-            val digest = parseDigest(String(checksum.bytes, charset("UTF-8")), filename)
-            val body = fetch(script, auth, 16 * 1024 * 1024, deadline)
-            val actual = StringBuilder()
-            for (b in MessageDigest.getInstance("MD5").digest(body.bytes)) {
-                actual.append(String.format(Locale.US, "%02x", b.toInt() and 255))
-            }
-            if (!digest.equals(actual.toString(), ignoreCase = true)) {
-                throw ImportError("脚本校验不一致，请稍后重新导入")
-            }
-            val text = String(body.bytes, charset("UTF-8"))
-            if (body.bytes.size > 2 * 1024 * 1024 && !isBundle(text)) {
-                throw ImportError("独立脚本超过 2 MB")
-            }
-            return CheckedScript(text, body.url.toASCIIString())
+            throw VerificationException("订阅没有返回有效的 MD5 摘要")
         }
 
-        @Throws(IOException::class)
-        private fun parseDigest(raw: String, filename: String): String {
-            var value = raw.trim()
-            if (value.startsWith("\uFEFF")) value = value.substring(1).trim()
-            if (HEX_PATTERN.matcher(value).matches()) return value
-            val gnu = GNU.matcher(value)
-            if (gnu.matches() && filename == gnu.group(2)) return gnu.group(1) ?: ""
-            val bsd = BSD.matcher(value)
-            if (bsd.matches() && filename == bsd.group(1)) return bsd.group(2) ?: ""
-            val json = JSON.matcher(value)
-            if (json.matches() &&
-                (json.group(1) == null || json.group(3) == null) &&
-                (json.group(1) == null || filename == json.group(1)) &&
-                (json.group(3) == null || filename == json.group(3))
-            ) {
-                return json.group(2) ?: ""
+        private fun computeMd5Hex(data: ByteArray): String {
+            val digest = MessageDigest.getInstance("MD5").digest(data)
+            val sb = StringBuilder(digest.size * 2)
+            for (byte in digest) {
+                sb.append(String.format(Locale.US, "%02x", byte.toInt() and 0xff))
             }
-            throw ImportError("订阅没有返回有效的 MD5 摘要")
+            return sb.toString()
         }
 
         @Throws(Exception::class)
-        private fun withoutCredentials(uri: URI, path: String): URI {
-            val authority = uri.rawAuthority
-            return URI(
-                "${uri.scheme}://${authority.substring(authority.lastIndexOf('@') + 1)}$path" +
-                    if (uri.rawQuery == null) "" else "?${uri.rawQuery}",
-            )
+        private fun stripUserInfo(uri: URI, rawPath: String): URI {
+            val rawAuthority = uri.rawAuthority
+            val hostPort = rawAuthority.substring(rawAuthority.lastIndexOf('@') + 1)
+            val querySuffix = uri.rawQuery?.let { "?$it" } ?: ""
+            return URI("${uri.scheme}://$hostPort$rawPath$querySuffix")
         }
 
-        private fun port(url: URI): Int = if (url.port == -1) 443 else url.port
+        private fun effectiveHttpsPort(uri: URI): Int = if (uri.port == -1) 443 else uri.port
 
         @Throws(IOException::class)
-        private fun timeout(deadline: Long, maximum: Int): Int {
-            val left = deadline - System.nanoTime()
-            if (left <= 0L || Thread.currentThread().isInterrupted) throw InterruptedIOException()
-            return min(maximum.toLong(), max(1L, left / 1_000_000L)).toInt()
+        private fun remainingTimeoutMs(deadlineNs: Long, capMs: Int): Int {
+            val remainingNs = deadlineNs - System.nanoTime()
+            if (remainingNs <= 0L || Thread.currentThread().isInterrupted) {
+                throw InterruptedIOException()
+            }
+            return min(capMs.toLong(), max(1L, remainingNs / 1_000_000L)).toInt()
         }
 
         @Throws(Exception::class)
-        private fun fetch(initial: URI, auth: String?, limit: Int, deadline: Long): Response {
-            var current = initial
-            var hops = 0
+        private fun fetchBounded(
+            initialUri: URI,
+            authHeader: String?,
+            maxBytes: Int,
+            deadlineNs: Long,
+        ): FetchedPayload {
+            var currentUri = initialUri
+            var redirectCount = 0
+
             while (true) {
-                val connect = timeout(deadline, 8000)
-                val c = current.toURL().openConnection() as HttpURLConnection
+                val connectMs = remainingTimeoutMs(deadlineNs, MAX_CONNECT_TIMEOUT_MS)
+                val conn = currentUri.toURL().openConnection() as HttpURLConnection
                 try {
-                    c.instanceFollowRedirects = false
-                    c.useCaches = false
-                    c.connectTimeout = connect
-                    c.readTimeout = timeout(deadline, 10000)
-                    c.setRequestProperty("User-Agent", "okhttp/3.15")
-                    if (auth != null) c.setRequestProperty("Authorization", auth)
-                    val status = c.responseCode
-                    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                        val location = c.getHeaderField("Location")
-                        if (hops >= 4 || location == null || location.trim().isEmpty() || location.length > 8192) {
-                            throw ImportError("脚本订阅跳转无效或次数过多")
+                    conn.instanceFollowRedirects = false
+                    conn.useCaches = false
+                    conn.connectTimeout = connectMs
+                    conn.readTimeout = remainingTimeoutMs(deadlineNs, MAX_READ_TIMEOUT_MS)
+                    conn.setRequestProperty("User-Agent", "okhttp/3.15")
+                    if (authHeader != null) {
+                        conn.setRequestProperty("Authorization", authHeader)
+                    }
+
+                    val code = conn.responseCode
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        val location = conn.getHeaderField("Location")
+                        if (redirectCount >= MAX_REDIRECT_HOPS ||
+                            location.isNullOrBlank() ||
+                            location.length > MAX_LOCATION_LENGTH
+                        ) {
+                            throw VerificationException("脚本订阅跳转无效或次数过多")
                         }
                         val target = location.trim()
-                        val next = current.resolve(
-                            URI(if (target.startsWith("?")) current.rawPath + target else target),
+                        val resolved = currentUri.resolve(
+                            URI(if (target.startsWith("?")) currentUri.rawPath + target else target),
                         )
-                        if (!"https".equals(initial.scheme, ignoreCase = true) ||
-                            !initial.scheme.equals(next.scheme, ignoreCase = true) ||
-                            !initial.host.equals(next.host, ignoreCase = true) ||
-                            next.rawUserInfo != null ||
-                            port(initial) != port(next)
-                        ) {
-                            throw ImportError("仅允许脚本订阅在同一 HTTPS 来源内跳转")
+                        val sameHttpsOrigin = "https".equals(initialUri.scheme, ignoreCase = true) &&
+                            initialUri.scheme.equals(resolved.scheme, ignoreCase = true) &&
+                            initialUri.host.equals(resolved.host, ignoreCase = true) &&
+                            resolved.rawUserInfo == null &&
+                            effectiveHttpsPort(initialUri) == effectiveHttpsPort(resolved)
+                        if (!sameHttpsOrigin) {
+                            throw VerificationException("仅允许脚本订阅在同一 HTTPS 来源内跳转")
                         }
-                        current = withoutCredentials(next, next.rawPath)
-                        hops++
+                        currentUri = stripUserInfo(resolved, resolved.rawPath)
+                        redirectCount++
                         continue
                     }
-                    if (status == 401) throw ImportError("脚本订阅认证失败（HTTP 401），请检查账号和密码")
-                    if (status != 200) throw ImportError("脚本订阅读取失败（HTTP $status）")
-                    c.inputStream.use { input ->
-                        val out = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        var n: Int
-                        while (input.read(buffer).also { n = it } != -1) {
-                            timeout(deadline, 10000)
-                            if (out.size() + n > limit) throw ImportError("脚本订阅超过大小限制")
-                            out.write(buffer, 0, n)
+
+                    if (code == 401) {
+                        throw VerificationException("脚本订阅认证失败（HTTP 401），请检查账号和密码")
+                    }
+                    if (code != 200) {
+                        throw VerificationException("脚本订阅读取失败（HTTP $code）")
+                    }
+
+                    conn.inputStream.use { stream ->
+                        val buffer = ByteArray(8_192)
+                        val sink = ByteArrayOutputStream()
+                        var bytesRead: Int
+                        while (stream.read(buffer).also { bytesRead = it } != -1) {
+                            remainingTimeoutMs(deadlineNs, MAX_READ_TIMEOUT_MS)
+                            if (sink.size() + bytesRead > maxBytes) {
+                                throw VerificationException("脚本订阅超过大小限制")
+                            }
+                            sink.write(buffer, 0, bytesRead)
                         }
-                        timeout(deadline, 10000)
-                        return Response(current, out.toByteArray())
+                        remainingTimeoutMs(deadlineNs, MAX_READ_TIMEOUT_MS)
+                        return FetchedPayload(currentUri, sink.toByteArray())
                     }
                 } finally {
-                    c.disconnect()
+                    conn.disconnect()
                 }
             }
         }

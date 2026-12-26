@@ -308,7 +308,6 @@ object PlaybackController {
         val loading = a.playbackLoading ?: return
         (loading.parent as? ViewGroup)?.removeView(loading)
         a.playbackLoading = null
-        a.playerChrome?.update()
         val prevFocus = a.playbackLoadingFocus
         if (prevFocus != null && UiCompat.isAttached(prevFocus)) {
             prevFocus.requestFocus()

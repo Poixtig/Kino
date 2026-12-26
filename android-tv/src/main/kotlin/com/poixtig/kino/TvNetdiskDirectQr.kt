@@ -1,22 +1,21 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 import com.poixtig.kino.core.KinoHttpClient
 import java.io.IOException
-import okhttp3.Call
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import org.json.JSONObject
 import kotlin.math.min
+import okhttp3.Call
+import org.json.JSONObject
 
 /**
- * Native official QR login service for Android TV covering Quark, UC Web (扫码①), Baidu, and
- * Aliyun Drive.
+ * Direct QR-code sign-in client for Android TV supporting Quark, UC Web, Baidu Netdisk, and Aliyun Drive.
  */
 class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) {
     enum class PollState {
@@ -24,7 +23,7 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         SCANNED,
         CONFIRMED,
         EXPIRED,
-        ERROR
+        ERROR,
     }
 
     class Endpoints {
@@ -57,10 +56,10 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
 
         fun abort() {
             aborted.set(true)
-            val call = activeCall.getAndSet(null)
-            if (call != null) {
+            val inflight = activeCall.getAndSet(null)
+            if (inflight != null) {
                 try {
-                    call.cancel()
+                    inflight.cancel()
                 } catch (_: Throwable) {
                 }
             }
@@ -71,7 +70,7 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         @JvmField val state: PollState,
         credential: String?,
         quarkMobileTicket: String?,
-        message: String?
+        message: String?,
     ) {
         @JvmField val credential: String = credential?.trim() ?: ""
         @JvmField val quarkMobileTicket: String = quarkMobileTicket?.trim() ?: ""
@@ -82,16 +81,16 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         @JvmField val body: String = body ?: ""
     }
 
-    private val endpoints: Endpoints = endpoints ?: Endpoints()
+    private val cfg: Endpoints = endpoints ?: Endpoints()
 
     @Throws(IOException::class)
     fun startSession(driveKey: String?): QrSession {
-        if (driveKey == null) throw IOException("网盘类型为空")
-        return when (driveKey.trim().lowercase(Locale.ROOT)) {
-            "quark" -> startQuark()
-            "uc" -> startUc()
-            "baidu" -> startBaidu()
-            "ali" -> startAli()
+        val key = driveKey?.trim()?.lowercase(Locale.ROOT) ?: throw IOException("网盘类型为空")
+        return when (key) {
+            "quark" -> beginQuarkQr()
+            "uc" -> beginUcQr()
+            "baidu" -> beginBaiduQr()
+            "ali" -> beginAliQr()
             else -> throw IOException("不支持内置扫码的网盘：$driveKey")
         }
     }
@@ -102,10 +101,10 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         }
         return try {
             when (session.driveKey) {
-                "quark" -> pollQuark(session)
-                "uc" -> pollUc(session)
-                "baidu" -> pollBaidu(session)
-                "ali" -> pollAli(session)
+                "quark" -> pollQuarkQr(session)
+                "uc" -> pollUcQr(session)
+                "baidu" -> pollBaiduQr(session)
+                "ali" -> pollAliQr(session)
                 else -> PollResult(PollState.ERROR, "", "", "不支持的网盘类型")
             }
         } catch (_: IOException) {
@@ -114,223 +113,201 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
             } else {
                 PollResult(PollState.WAITING, "", "", "网络波动，继续等待确认…")
             }
-        } catch (t: Throwable) {
-            PollResult(PollState.ERROR, "", "", t.javaClass.simpleName)
+        } catch (err: Throwable) {
+            PollResult(PollState.ERROR, "", "", err.javaClass.simpleName)
         }
     }
 
     // ---- Quark ----
 
     @Throws(IOException::class)
-    private fun startQuark(): QrSession {
-        val now = System.currentTimeMillis()
-        val url = "${endpoints.quarkUopBase}/cas/ajax/getTokenForQrcodeLogin?client_id=532&v=1.2&request_id=$now"
+    private fun beginQuarkQr(): QrSession {
+        val ts = System.currentTimeMillis()
+        val url = "${cfg.quarkUopBase}/cas/ajax/getTokenForQrcodeLogin?client_id=532&v=1.2&request_id=$ts"
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Origin" to endpoints.quarkPanBase,
-            "Referer" to "${endpoints.quarkPanBase}/",
-            "Cache-Control" to "no-cache"
+            "Origin" to cfg.quarkPanBase,
+            "Referer" to "${cfg.quarkPanBase}/",
+            "Cache-Control" to "no-cache",
         )
-        val res = httpGet(url, headers, 12_000, null, null)
-        val json = parseJson(res.body)
-        if (json.optInt("status", -1) != 2000000) {
-            throw IOException("获取夸克登录二维码失败（status=${json.optInt("status", -1)}）")
+        val json = parseJson(httpGet(url, headers, 12_000, null, null).body)
+        val status = json.optInt("status", -1)
+        if (status != 2000000) {
+            throw IOException("获取夸克登录二维码失败（status=$status）")
         }
-        val members = json.optJSONObject("data")?.optJSONObject("members")
-        val token = members?.optString("token", "")?.trim() ?: ""
+        val token = json.optJSONObject("data")?.optJSONObject("members")?.optString("token", "")?.trim() ?: ""
         if (token.isEmpty()) throw IOException("夸克二维码 token 为空")
         val qrUrl =
-            "${endpoints.quarkSuBase}/4_eMHBJ?uc_param_str=dsdnfrpfbivesscpgimibtbmnijblauputogpintnwktprchmt&token=" +
+            "${cfg.quarkSuBase}/4_eMHBJ?uc_param_str=dsdnfrpfbivesscpgimibtbmnijblauputogpintnwktprchmt&token=" +
                 urlEncode(token) +
                 "&client_id=532&ssb=weblogin&uc_biz_str=S%3Acustom%7COPT%3ASAREA%400%7COPT%3AIMMERSIVE%401%7COPT%3ABACK_BTN_STYLE%400"
         return QrSession("quark", qrUrl, token, "")
     }
 
     @Throws(IOException::class)
-    private fun pollQuark(session: QrSession): PollResult {
-        var st = session.cachedTicket.get()
-        if (st.isNullOrEmpty()) {
-            val now = System.currentTimeMillis()
+    private fun pollQuarkQr(session: QrSession): PollResult {
+        var ticket = session.cachedTicket.get()
+        if (ticket.isNullOrEmpty()) {
+            val ts = System.currentTimeMillis()
             val url =
-                "${endpoints.quarkUopBase}/cas/ajax/getServiceTicketByQrcodeToken?client_id=532&v=1.2&token=" +
-                    "${urlEncode(session.token)}&request_id=$now"
+                "${cfg.quarkUopBase}/cas/ajax/getServiceTicketByQrcodeToken?client_id=532&v=1.2" +
+                    "&token=${urlEncode(session.token)}&request_id=$ts"
             val headers = linkedMapOf(
                 "User-Agent" to DESKTOP_UA,
-                "Origin" to endpoints.quarkPanBase,
-                "Referer" to "${endpoints.quarkPanBase}/"
+                "Origin" to cfg.quarkPanBase,
+                "Referer" to "${cfg.quarkPanBase}/",
             )
-            val res = httpGet(url, headers, 12_000, null, session)
-            val json = parseJson(res.body)
-            val status = json.optInt("status", -1)
-            if (status == 50004001) {
-                return PollResult(PollState.WAITING, "", "", "夸克 App 扫码 · 支持全源同步")
+            val json = parseJson(httpGet(url, headers, 12_000, null, session).body)
+            when (json.optInt("status", -1)) {
+                50004001 -> return PollResult(PollState.WAITING, "", "", "夸克 App 扫码 · 支持全源同步")
+                50004002 -> return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
+                2000000 -> Unit
+                else -> return PollResult(PollState.WAITING, "", "", "等待夸克 App 确认…")
             }
-            if (status == 50004002) {
-                return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
-            }
-            if (status != 2000000) {
+            ticket = json.optJSONObject("data")?.optJSONObject("members")?.optString("service_ticket", "")?.trim() ?: ""
+            if (ticket.isEmpty()) {
                 return PollResult(PollState.WAITING, "", "", "等待夸克 App 确认…")
             }
-            val members = json.optJSONObject("data")?.optJSONObject("members")
-            st = members?.optString("service_ticket", "")?.trim() ?: ""
-            if (st.isEmpty()) {
-                return PollResult(PollState.WAITING, "", "", "等待夸克 App 确认…")
-            }
-            session.cachedTicket.set(st)
+            session.cachedTicket.set(ticket)
         }
-        val exchanged = exchangeQuarkServiceTicket(st, session)
-        if (exchanged == null || exchanged.size < 2 || !hasUsableQuarkOrUcCookie(exchanged[0])) {
+        val pair = exchangeQuarkServiceTicket(ticket, session)
+        if (pair == null || pair.size < 2 || !hasUsableQuarkOrUcCookie(pair[0])) {
             return PollResult(PollState.ERROR, "", "", "夸克未返回有效 Cookie，请刷新重试")
         }
-        return PollResult(PollState.CONFIRMED, exchanged[0], exchanged[1], "夸克网盘登录成功")
+        return PollResult(PollState.CONFIRMED, pair[0], pair[1], "夸克网盘登录成功")
     }
 
     @Throws(IOException::class)
     fun exchangeQuarkServiceTicket(st: String?, session: QrSession?): Array<String>? {
-        if (st.isNullOrBlank()) return null
-        val ticket = st.trim()
+        val ticket = st?.trim() ?: return null
+        if (ticket.isEmpty()) return null
         val jar: MutableMap<String, String> = session?.cookies ?: ConcurrentHashMap()
-        val headers = linkedMapOf(
+        val baseHeaders = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Referer" to "${endpoints.quarkPanBase}/"
+            "Referer" to "${cfg.quarkPanBase}/",
         )
-        try {
-            httpGet(
-                "${endpoints.quarkPanBase}/account/info?st=${urlEncode(ticket)}&lw=scan",
-                headers,
-                15_000,
-                jar,
-                session
-            )
-        } catch (e: IOException) {
-            if (session != null && session.aborted.get()) throw e
+        runIgnoringNonAbortIo(session) {
+            httpGet("${cfg.quarkPanBase}/account/info?st=${urlEncode(ticket)}&lw=scan", baseHeaders, 15_000, jar, session)
         }
+
         var mobileTicket = ""
         for (client in arrayOf("h5", "pc")) {
-            try {
-                val mHeaders = LinkedHashMap(headers)
+            runIgnoringNonAbortIo(session) {
+                val reqHeaders = LinkedHashMap(baseHeaders)
                 val ck = formatCookieMap(jar)
-                if (ck.isNotEmpty()) mHeaders["Cookie"] = ck
-                val mRes = httpGet(
-                    "${endpoints.quarkPanBase}/account/mobileinfo?pr=ucpro&fr=$client&st=${urlEncode(ticket)}",
-                    mHeaders,
+                if (ck.isNotEmpty()) reqHeaders["Cookie"] = ck
+                val res = httpGet(
+                    "${cfg.quarkPanBase}/account/mobileinfo?pr=ucpro&fr=$client&st=${urlEncode(ticket)}",
+                    reqHeaders,
                     8_000,
                     jar,
-                    session
+                    session,
                 )
-                val mData = parseJsonSafe(mRes.body)?.optJSONObject("data")
-                if (mData != null) {
-                    val pus = mData.optString("__pus", "").trim()
+                val data = parseJsonSafe(res.body)?.optJSONObject("data")
+                if (data != null) {
+                    val pus = data.optString("__pus", "").trim()
                     if (pus.isNotEmpty()) jar["__pus"] = pus
-                    val tk = mData.optString("serviceTicket", "").trim()
-                    if (mobileTicket.isEmpty() && TvFtyQuarkSession.validQuarkServiceTicket(tk)) {
-                        mobileTicket = tk
+                    val candidateTk = data.optString("serviceTicket", "").trim()
+                    if (mobileTicket.isEmpty() && TvFtyQuarkSession.validQuarkServiceTicket(candidateTk)) {
+                        mobileTicket = candidateTk
                     }
                 }
-                if (mobileTicket.isNotEmpty() && hasCookie(jar, "__pus")) break
-            } catch (e: IOException) {
-                if (session != null && session.aborted.get()) throw e
             }
+            if (mobileTicket.isNotEmpty() && hasCookie(jar, "__pus")) break
         }
+
         var cookieHeader = formatCookieMap(jar)
         if (!hasUsableQuarkOrUcCookie(cookieHeader)) {
-            val fallbackUrls = arrayOf(
-                "${endpoints.quarkPanBase}/account/info?fr=pc&platform=pc&st=${urlEncode(ticket)}",
-                "${endpoints.quarkDriveBase}/1/clouddrive/member?pr=ucpro&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true&st=${urlEncode(ticket)}"
+            val fallbacks = arrayOf(
+                "${cfg.quarkPanBase}/account/info?fr=pc&platform=pc&st=${urlEncode(ticket)}",
+                "${cfg.quarkDriveBase}/1/clouddrive/member?pr=ucpro&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true&st=${urlEncode(ticket)}",
             )
-            for (fUrl in fallbackUrls) {
-                try {
-                    httpGet(fUrl, headers, 10_000, jar, session)
+            for (fallbackUrl in fallbacks) {
+                runIgnoringNonAbortIo(session) {
+                    httpGet(fallbackUrl, baseHeaders, 10_000, jar, session)
                     cookieHeader = formatCookieMap(jar)
-                    if (hasUsableQuarkOrUcCookie(cookieHeader)) break
-                } catch (e: IOException) {
-                    if (session != null && session.aborted.get()) throw e
                 }
+                if (hasUsableQuarkOrUcCookie(cookieHeader)) break
             }
         }
         if (!hasUsableQuarkOrUcCookie(cookieHeader)) return null
+
         try {
-            val memberHeaders = linkedMapOf(
+            val warmHeaders = linkedMapOf(
                 "User-Agent" to DESKTOP_UA,
-                "Referer" to "${endpoints.quarkPanBase}/",
-                "Cookie" to cookieHeader
+                "Referer" to "${cfg.quarkPanBase}/",
+                "Cookie" to cookieHeader,
             )
             httpGet(
-                "${endpoints.quarkDriveBase}/1/clouddrive/member?pr=ucpro&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true",
-                memberHeaders,
+                "${cfg.quarkDriveBase}/1/clouddrive/member?pr=ucpro&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true",
+                warmHeaders,
                 10_000,
                 jar,
-                session
+                session,
             )
             val warmed = formatCookieMap(jar)
             if (hasUsableQuarkOrUcCookie(warmed)) cookieHeader = warmed
         } catch (_: IOException) {
         }
+
         if (mobileTicket.isEmpty() && TvFtyQuarkSession.validQuarkServiceTicket(ticket)) {
             mobileTicket = ticket
         }
         return arrayOf(cookieHeader, mobileTicket)
     }
 
-    // ---- UC Web (扫码①) ----
+    // ---- UC Web ----
 
     @Throws(IOException::class)
-    private fun startUc(): QrSession {
-        val now = System.currentTimeMillis()
-        val url = "${endpoints.ucOpenBase}/cas/ajax/getTokenForQrcodeLogin?client_id=381&v=1.2&request_id=$now"
+    private fun beginUcQr(): QrSession {
+        val ts = System.currentTimeMillis()
+        val url = "${cfg.ucOpenBase}/cas/ajax/getTokenForQrcodeLogin?client_id=381&v=1.2&request_id=$ts"
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Origin" to endpoints.ucDriveBase,
-            "Referer" to "${endpoints.ucDriveBase}/"
+            "Origin" to cfg.ucDriveBase,
+            "Referer" to "${cfg.ucDriveBase}/",
         )
-        val res = httpGet(url, headers, 12_000, null, null)
-        val json = parseJson(res.body)
-        if (json.optInt("status", -1) != 2000000) {
-            throw IOException("获取 UC 网盘二维码失败（status=${json.optInt("status", -1)}）")
+        val json = parseJson(httpGet(url, headers, 12_000, null, null).body)
+        val status = json.optInt("status", -1)
+        if (status != 2000000) {
+            throw IOException("获取 UC 网盘二维码失败（status=$status）")
         }
-        val members = json.optJSONObject("data")?.optJSONObject("members")
-        val token = members?.optString("token", "")?.trim() ?: ""
+        val token = json.optJSONObject("data")?.optJSONObject("members")?.optString("token", "")?.trim() ?: ""
         if (token.isEmpty()) throw IOException("UC 二维码 token 为空")
         val qrUrl =
-            "${endpoints.ucSuBase}/1_n0ZCv?uc_param_str=dsdnfrpfbivesscpgimibtbmnijblauputogpintnwktprchmt&token=" +
+            "${cfg.ucSuBase}/1_n0ZCv?uc_param_str=dsdnfrpfbivesscpgimibtbmnijblauputogpintnwktprchmt&token=" +
                 urlEncode(token) +
                 "&client_id=381&uc_biz_str=S%3Acustom%7CC%3Atitlebar_fix"
         return QrSession("uc", qrUrl, token, "")
     }
 
     @Throws(IOException::class)
-    private fun pollUc(session: QrSession): PollResult {
-        var st = session.cachedTicket.get()
-        if (st.isNullOrEmpty()) {
-            val now = System.currentTimeMillis()
+    private fun pollUcQr(session: QrSession): PollResult {
+        var ticket = session.cachedTicket.get()
+        if (ticket.isNullOrEmpty()) {
+            val ts = System.currentTimeMillis()
             val url =
-                "${endpoints.ucOpenBase}/cas/ajax/getServiceTicketByQrcodeToken?client_id=381&v=1.2&token=" +
-                    "${urlEncode(session.token)}&request_id=$now"
+                "${cfg.ucOpenBase}/cas/ajax/getServiceTicketByQrcodeToken?client_id=381&v=1.2" +
+                    "&token=${urlEncode(session.token)}&request_id=$ts"
             val headers = linkedMapOf(
                 "User-Agent" to DESKTOP_UA,
-                "Origin" to endpoints.ucDriveBase,
-                "Referer" to "${endpoints.ucDriveBase}/"
+                "Origin" to cfg.ucDriveBase,
+                "Referer" to "${cfg.ucDriveBase}/",
             )
-            val res = httpGet(url, headers, 12_000, null, session)
-            val json = parseJson(res.body)
-            val status = json.optInt("status", -1)
-            if (status == 50004001) {
-                return PollResult(PollState.WAITING, "", "", "UC App 扫码① · 网页分享凭据")
+            val json = parseJson(httpGet(url, headers, 12_000, null, session).body)
+            when (json.optInt("status", -1)) {
+                50004001 -> return PollResult(PollState.WAITING, "", "", "UC App 扫码① · 网页分享凭据")
+                50004002 -> return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
+                2000000 -> Unit
+                else -> return PollResult(PollState.WAITING, "", "", "等待 UC App 确认…")
             }
-            if (status == 50004002) {
-                return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
-            }
-            if (status != 2000000) {
+            ticket = json.optJSONObject("data")?.optJSONObject("members")?.optString("service_ticket", "")?.trim() ?: ""
+            if (ticket.isEmpty()) {
                 return PollResult(PollState.WAITING, "", "", "等待 UC App 确认…")
             }
-            val members = json.optJSONObject("data")?.optJSONObject("members")
-            st = members?.optString("service_ticket", "")?.trim() ?: ""
-            if (st.isEmpty()) {
-                return PollResult(PollState.WAITING, "", "", "等待 UC App 确认…")
-            }
-            session.cachedTicket.set(st)
+            session.cachedTicket.set(ticket)
         }
-        val cookie = exchangeUcServiceTicket(st, session)
+        val cookie = exchangeUcServiceTicket(ticket, session)
         if (!hasUsableQuarkOrUcCookie(cookie)) {
             return PollResult(PollState.ERROR, "", "", "UC 登录未返回有效 Cookie，请刷新重试")
         }
@@ -339,43 +316,36 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
 
     @Throws(IOException::class)
     fun exchangeUcServiceTicket(st: String?, session: QrSession?): String {
-        if (st.isNullOrBlank()) return ""
-        val ticket = st.trim()
+        val ticket = st?.trim() ?: return ""
+        if (ticket.isEmpty()) return ""
         val jar: MutableMap<String, String> = session?.cookies ?: ConcurrentHashMap()
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Referer" to "${endpoints.ucDriveBase}/"
+            "Referer" to "${cfg.ucDriveBase}/",
         )
         val res = httpGet(
-            "${endpoints.ucDriveBase}/account/mobileinfo?pr=UCBrowser&fr=h5&st=${urlEncode(ticket)}",
+            "${cfg.ucDriveBase}/account/mobileinfo?pr=UCBrowser&fr=h5&st=${urlEncode(ticket)}",
             headers,
             15_000,
             jar,
-            session
+            session,
         )
         val pus = parseJsonSafe(res.body)?.optJSONObject("data")?.optString("__pus", "")?.trim() ?: ""
         if (pus.isNotEmpty()) jar["__pus"] = pus
+
         var cookie = formatCookieMap(jar)
         if (!hasUsableQuarkOrUcCookie(cookie)) {
             try {
-                httpGet(
-                    "${endpoints.ucDriveBase}/account/info?st=${urlEncode(ticket)}&lw=scan",
-                    headers,
-                    10_000,
-                    jar,
-                    session
-                )
+                httpGet("${cfg.ucDriveBase}/account/info?st=${urlEncode(ticket)}&lw=scan", headers, 10_000, jar, session)
                 cookie = formatCookieMap(jar)
             } catch (_: IOException) {
             }
         }
         if (!hasUsableQuarkOrUcCookie(cookie)) return ""
-        if (endpoints.warmUcPcCookie) {
+        if (cfg.warmUcPcCookie) {
             try {
                 val warmed = refreshedUcCookie(cookie)
-                if (hasUsableQuarkOrUcCookie(warmed)) {
-                    cookie = warmed
-                }
+                if (hasUsableQuarkOrUcCookie(warmed)) cookie = warmed
             } catch (_: Throwable) {
             }
         }
@@ -385,98 +355,88 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
     // ---- Baidu ----
 
     @Throws(IOException::class)
-    private fun startBaidu(): QrSession {
-        val now = System.currentTimeMillis()
+    private fun beginBaiduQr(): QrSession {
+        val ts = System.currentTimeMillis()
         val gid = UUID.randomUUID().toString().uppercase(Locale.ROOT)
-        val cb = "tangram_guid_$now"
+        val callback = "tangram_guid_$ts"
         val url =
-            "${endpoints.baiduPassportBase}/v2/api/getqrcode?lp=pc&qrloginfrom=pc&gid=${urlEncode(gid)}" +
-                "&callback=$cb&apiver=v3&tt=$now&tpl=netdisk&logPage=traceId:pc_loginv5_$now,logPage:loginv5&_=$now"
+            "${cfg.baiduPassportBase}/v2/api/getqrcode?lp=pc&qrloginfrom=pc&gid=${urlEncode(gid)}" +
+                "&callback=$callback&apiver=v3&tt=$ts&tpl=netdisk&logPage=traceId:pc_loginv5_$ts,logPage:loginv5&_=$ts"
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Referer" to "${endpoints.baiduPanBase}/"
+            "Referer" to "${cfg.baiduPanBase}/",
         )
-        val temp = QrSession("baidu", "", "", gid)
-        val res = httpGet(url, headers, 12_000, temp.cookies, null)
-        val json = parseJsonpOrJson(res.body)
+        val tempJar = ConcurrentHashMap<String, String>()
+        val json = parseJsonpOrJson(httpGet(url, headers, 12_000, tempJar, null).body)
         val sign = json.optString("sign", "").trim()
         if (sign.isEmpty()) throw IOException("获取百度网盘二维码失败")
-        val serverSec = json.optLong("time", now / 1000L)
+        val serverSec = json.optLong("time", ts / 1000L)
         val qrUrl =
-            "${endpoints.baiduWappassBase}/wp/?qrlogin&t=$serverSec&error=0&sign=${urlEncode(sign)}" +
+            "${cfg.baiduWappassBase}/wp/?qrlogin&t=$serverSec&error=0&sign=${urlEncode(sign)}" +
                 "&cmd=login&lp=pc&adapter=3&qrloginfrom=pc"
-        val ready = QrSession("baidu", qrUrl, sign, gid)
-        ready.cookies.putAll(temp.cookies)
-        return ready
+        val session = QrSession("baidu", qrUrl, sign, gid)
+        session.cookies.putAll(tempJar)
+        return session
     }
 
     @Throws(IOException::class)
-    private fun pollBaidu(session: QrSession): PollResult {
+    private fun pollBaiduQr(session: QrSession): PollResult {
         var ticket = session.cachedTicket.get()
         if (ticket.isNullOrEmpty()) {
-            val now = System.currentTimeMillis()
-            val cb = "tangram_guid_$now"
+            val ts = System.currentTimeMillis()
+            val callback = "tangram_guid_$ts"
             val url =
-                "${endpoints.baiduPassportBase}/channel/unicast?channel_id=${urlEncode(session.token)}" +
-                    "&gid=${urlEncode(session.extra)}&tpl=netdisk&_sdkFrom=1&callback=$cb&apiver=v3&tt=$now&_=$now"
+                "${cfg.baiduPassportBase}/channel/unicast?channel_id=${urlEncode(session.token)}" +
+                    "&gid=${urlEncode(session.extra)}&tpl=netdisk&_sdkFrom=1&callback=$callback&apiver=v3&tt=$ts&_=$ts"
             val headers = linkedMapOf(
                 "User-Agent" to DESKTOP_UA,
-                "Referer" to "${endpoints.baiduPanBase}/"
+                "Referer" to "${cfg.baiduPanBase}/",
             )
-            if (session.cookies.isNotEmpty()) {
-                headers["Cookie"] = formatCookieMap(session.cookies)
-            }
-            val res = httpGet(url, headers, 38_000, session.cookies, session)
-            val json = parseJsonpOrJson(res.body)
+            if (session.cookies.isNotEmpty()) headers["Cookie"] = formatCookieMap(session.cookies)
+            val json = parseJsonpOrJson(httpGet(url, headers, 38_000, session.cookies, session).body)
             val errno = json.optInt("errno", -1)
-            if (errno == 1) {
-                return PollResult(PollState.WAITING, "", "", "百度网盘 App 扫码 · 支持全源同步")
+            if (errno == 1) return PollResult(PollState.WAITING, "", "", "百度网盘 App 扫码 · 支持全源同步")
+            if (errno != 0) return PollResult(PollState.WAITING, "", "", "等待百度网盘确认…")
+
+            val rawChannelV = json.optString("channel_v", "").trim()
+            val channelObj = if (rawChannelV.startsWith("{")) parseJsonSafe(rawChannelV) else json.optJSONObject("channel_v")
+            if (channelObj == null) return PollResult(PollState.WAITING, "", "", "等待百度网盘扫码…")
+
+            when (channelObj.optInt("status", -1)) {
+                1 -> return PollResult(PollState.SCANNED, "", "", "已扫码，请在手机端确认登录")
+                2 -> return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
+                0 -> Unit
+                else -> return PollResult(PollState.WAITING, "", "", "等待百度网盘扫码…")
             }
-            if (errno != 0) {
-                return PollResult(PollState.WAITING, "", "", "等待百度网盘确认…")
-            }
-            val channelVRaw = json.optString("channel_v", "").trim()
-            val channelV =
-                if (channelVRaw.startsWith("{")) parseJsonSafe(channelVRaw)
-                else json.optJSONObject("channel_v")
-            if (channelV == null) {
-                return PollResult(PollState.WAITING, "", "", "等待百度网盘扫码…")
-            }
-            val st = channelV.optInt("status", -1)
-            if (st == 1) return PollResult(PollState.SCANNED, "", "", "已扫码，请在手机端确认登录")
-            if (st == 2) return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
-            if (st != 0) return PollResult(PollState.WAITING, "", "", "等待百度网盘扫码…")
-            ticket = channelV.optString("v", "").trim()
+            ticket = channelObj.optString("v", "").trim()
             if (ticket.isEmpty()) return PollResult(PollState.WAITING, "", "", "等待确认…")
             session.cachedTicket.set(ticket)
         }
 
-        val now = System.currentTimeMillis()
+        val ts = System.currentTimeMillis()
         val exchangeUrl =
-            "${endpoints.baiduPassportBase}/v3/login/main/qrbdusslogin?v=$now&bduss=${urlEncode(ticket)}" +
-                "&u=${urlEncode("${endpoints.baiduPanBase}/disk/home")}&loginVersion=v4&qrcode=1&tpl=netdisk&apiver=v3&tt=$now"
+            "${cfg.baiduPassportBase}/v3/login/main/qrbdusslogin?v=$ts&bduss=${urlEncode(ticket)}" +
+                "&u=${urlEncode("${cfg.baiduPanBase}/disk/home")}&loginVersion=v4&qrcode=1&tpl=netdisk&apiver=v3&tt=$ts"
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Referer" to "${endpoints.baiduPanBase}/"
+            "Referer" to "${cfg.baiduPanBase}/",
         )
-        if (session.cookies.isNotEmpty()) {
-            headers["Cookie"] = formatCookieMap(session.cookies)
-        }
-        val exRes = httpGet(exchangeUrl, headers, 15_000, session.cookies, session)
-        val exJson = parseJsonpOrJson(exRes.body)
-        val sess = exJson.optJSONObject("data")?.optJSONObject("session")
-        if (sess != null) {
-            putIfNonEmpty(session.cookies, "BDUSS", sess.optString("bduss", ""))
-            putIfNonEmpty(session.cookies, "STOKEN", sess.optString("stoken", ""))
-            putIfNonEmpty(session.cookies, "PTOKEN", sess.optString("ptoken", ""))
+        if (session.cookies.isNotEmpty()) headers["Cookie"] = formatCookieMap(session.cookies)
+
+        val exJson = parseJsonpOrJson(httpGet(exchangeUrl, headers, 15_000, session.cookies, session).body)
+        val sessionObj = exJson.optJSONObject("data")?.optJSONObject("session")
+        if (sessionObj != null) {
+            putNonEmpty(session.cookies, "BDUSS", sessionObj.optString("bduss", ""))
+            putNonEmpty(session.cookies, "STOKEN", sessionObj.optString("stoken", ""))
+            putNonEmpty(session.cookies, "PTOKEN", sessionObj.optString("ptoken", ""))
         }
         try {
             val panHeaders = linkedMapOf(
                 "User-Agent" to DESKTOP_UA,
-                "Referer" to "${endpoints.baiduPanBase}/",
-                "Cookie" to formatCookieMap(session.cookies)
+                "Referer" to "${cfg.baiduPanBase}/",
+                "Cookie" to formatCookieMap(session.cookies),
             )
-            httpGet("${endpoints.baiduPanBase}/disk/home", panHeaders, 10_000, session.cookies, session)
+            httpGet("${cfg.baiduPanBase}/disk/home", panHeaders, 10_000, session.cookies, session)
         } catch (_: IOException) {
         }
         val finalBduss = cookieIgnoreCase(session.cookies, "BDUSS")
@@ -486,58 +446,58 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         return PollResult(PollState.CONFIRMED, formatCookieMap(session.cookies), "", "百度网盘登录成功")
     }
 
-    // ---- Ali (Alipan) ----
+    // ---- Aliyun Drive ----
 
     @Throws(IOException::class)
-    private fun startAli(): QrSession {
-        val now = System.currentTimeMillis()
+    private fun beginAliQr(): QrSession {
+        val ts = System.currentTimeMillis()
         val url =
-            "${endpoints.aliPassportBase}/newlogin/qrcode/generate.do?appName=aliyun_drive&fromSite=52" +
-                "&appEntrance=web&_csrf_token=&isMobile=false&lang=zh_CN&returnUrl=&hsbegin=$now"
-        val headers = linkedMapOf("User-Agent" to DESKTOP_UA)
-        val res = httpGet(url, headers, 12_000, null, null)
-        val json = parseJson(res.body)
-        val data = json.optJSONObject("content")?.optJSONObject("data")
-            ?: throw IOException("获取阿里云盘二维码失败")
-        val codeContent = data.optString("codeContent", "").trim()
+            "${cfg.aliPassportBase}/newlogin/qrcode/generate.do?appName=aliyun_drive&fromSite=52" +
+                "&appEntrance=web&_csrf_token=&isMobile=false&lang=zh_CN&returnUrl=&hsbegin=$ts"
+        val json = parseJson(httpGet(url, linkedMapOf("User-Agent" to DESKTOP_UA), 12_000, null, null).body)
+        val data = json.optJSONObject("content")?.optJSONObject("data") ?: throw IOException("获取阿里云盘二维码失败")
+        val content = data.optString("codeContent", "").trim()
         val ck = data.optString("ck", "").trim()
         val t = data.opt("t").toString()
-        if (codeContent.isEmpty() || ck.isEmpty()) throw IOException("阿里云盘二维码数据不完整")
-        return QrSession("ali", codeContent, ck, t)
+        if (content.isEmpty() || ck.isEmpty()) throw IOException("阿里云盘二维码数据不完整")
+        return QrSession("ali", content, ck, t)
     }
 
     @Throws(IOException::class)
-    private fun pollAli(session: QrSession): PollResult {
-        val url = "${endpoints.aliPassportBase}/newlogin/qrcode/query.do?appName=aliyun_drive&fromSite=52&_bx-v=2.2.3"
-        val form =
+    private fun pollAliQr(session: QrSession): PollResult {
+        val url = "${cfg.aliPassportBase}/newlogin/qrcode/query.do?appName=aliyun_drive&fromSite=52&_bx-v=2.2.3"
+        val body =
             "ck=${urlEncode(session.token)}&t=${urlEncode(session.extra)}" +
                 "&appName=aliyun_drive&appEntrance=web&fromSite=52&isMobile=false&lang=zh_CN"
         val headers = linkedMapOf(
             "User-Agent" to DESKTOP_UA,
-            "Content-Type" to "application/x-www-form-urlencoded; charset=UTF-8"
+            "Content-Type" to "application/x-www-form-urlencoded; charset=UTF-8",
         )
-        val res = httpPostForm(url, headers, form, 12_000, session)
-        val json = parseJson(res.body)
+        val json = parseJson(httpPostForm(url, headers, body, 12_000, session).body)
         val data = json.optJSONObject("content")?.optJSONObject("data")
             ?: return PollResult(PollState.WAITING, "", "", "阿里云盘 App 扫码 · 支持全源同步")
-        val status = data.optString("qrCodeStatus", "").trim().uppercase(Locale.ROOT)
-        if (status == "NEW" || status.isEmpty()) {
-            return PollResult(PollState.WAITING, "", "", "阿里云盘 App 扫码 · 支持全源同步")
+        return when (data.optString("qrCodeStatus", "").trim().uppercase(Locale.ROOT)) {
+            "", "NEW" -> PollResult(PollState.WAITING, "", "", "阿里云盘 App 扫码 · 支持全源同步")
+            "SCANED" -> PollResult(PollState.SCANNED, "", "", "已扫码，请在手机端确认登录")
+            "EXPIRED", "CANCELED" -> PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
+            "CONFIRMED" -> {
+                val refreshToken = parseAliRefreshTokenFromBizExt(data.optString("bizExt", "").trim())
+                if (refreshToken.isEmpty()) {
+                    PollResult(PollState.ERROR, "", "", "阿里云盘未返回有效 refreshToken")
+                } else {
+                    PollResult(PollState.CONFIRMED, refreshToken, "", "阿里云盘登录成功")
+                }
+            }
+            else -> PollResult(PollState.WAITING, "", "", "等待手机端确认…")
         }
-        if (status == "SCANED") {
-            return PollResult(PollState.SCANNED, "", "", "已扫码，请在手机端确认登录")
+    }
+
+    private inline fun runIgnoringNonAbortIo(session: QrSession?, block: () -> Unit) {
+        try {
+            block()
+        } catch (err: IOException) {
+            if (session != null && session.aborted.get()) throw err
         }
-        if (status == "EXPIRED" || status == "CANCELED") {
-            return PollResult(PollState.EXPIRED, "", "", "二维码已过期 · 按确定键刷新")
-        }
-        if (status != "CONFIRMED") {
-            return PollResult(PollState.WAITING, "", "", "等待手机端确认…")
-        }
-        val rt = parseAliRefreshTokenFromBizExt(data.optString("bizExt", "").trim())
-        if (rt.isEmpty()) {
-            return PollResult(PollState.ERROR, "", "", "阿里云盘未返回有效 refreshToken")
-        }
-        return PollResult(PollState.CONFIRMED, rt, "", "阿里云盘登录成功")
     }
 
     companion object {
@@ -549,8 +509,7 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         fun supports(driveKey: String?): Boolean = KinoNetdiskDirectQrSupport.supports(driveKey)
 
         @JvmStatic
-        fun scanPromptHint(driveKey: String?): String =
-            KinoNetdiskDirectQrSupport.scanPromptHint(driveKey)
+        fun scanPromptHint(driveKey: String?): String = KinoNetdiskDirectQrSupport.scanPromptHint(driveKey)
 
         @JvmStatic
         fun exchangeQuarkServiceTicket(st: String?): Array<String>? = try {
@@ -572,58 +531,57 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
 
         @Throws(IOException::class)
         private fun httpGet(
-            urlStr: String,
+            url: String,
             headers: Map<String, String>?,
             timeoutMs: Int,
             cookieJar: MutableMap<String, String>?,
-            session: QrSession?
-        ): HttpResult {
-            var trackedCall: Call? = null
-            return try {
-                val resp = KinoHttpClient.request(
-                    method = "GET",
-                    url = urlStr,
-                    headers = headers,
-                    connectMs = min(12_000, timeoutMs),
-                    readMs = timeoutMs,
-                    maxBytes = 2 * 1024 * 1024,
-                    followRedirects = false,
-                    includeErrorBody = true,
-                    throwOnOverflow = true,
-                    onCallCreated = { call ->
-                        trackedCall = call
-                        session?.activeCall?.set(call)
-                        if (session?.aborted?.get() == true) call.cancel()
-                    }
-                )
-                collectSetCookies(resp.headers, cookieJar)
-                HttpResult(resp.code, resp.bodyString())
-            } finally {
-                trackedCall?.let { session?.activeCall?.compareAndSet(it, null) }
-            }
-        }
+            session: QrSession?,
+        ): HttpResult = executeRequest("GET", url, headers, null, null, timeoutMs, cookieJar, session)
 
         @Throws(IOException::class)
         private fun httpPostForm(
-            urlStr: String,
+            url: String,
             headers: Map<String, String>?,
             formBody: String,
             timeoutMs: Int,
-            session: QrSession?
+            session: QrSession?,
         ): HttpResult {
-            var trackedCall: Call? = null
             val contentType = headers?.entries
                 ?.firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
                 ?.value
                 ?: "application/x-www-form-urlencoded; charset=utf-8"
+            return executeRequest(
+                method = "POST",
+                url = url,
+                headers = headers,
+                bodyBytes = formBody.toByteArray(StandardCharsets.UTF_8),
+                contentType = contentType,
+                timeoutMs = timeoutMs,
+                cookieJar = null,
+                session = session,
+            )
+        }
+
+        @Throws(IOException::class)
+        private fun executeRequest(
+            method: String,
+            url: String,
+            headers: Map<String, String>?,
+            bodyBytes: ByteArray?,
+            contentType: String?,
+            timeoutMs: Int,
+            cookieJar: MutableMap<String, String>?,
+            session: QrSession?,
+        ): HttpResult {
+            var trackedCall: Call? = null
             return try {
                 val resp = KinoHttpClient.request(
-                    method = "POST",
-                    url = urlStr,
-                    bodyBytes = formBody.toByteArray(StandardCharsets.UTF_8),
+                    method = method,
+                    url = url,
+                    bodyBytes = bodyBytes,
                     contentType = contentType,
                     headers = headers,
-                    connectMs = timeoutMs,
+                    connectMs = if (method == "GET") min(12_000, timeoutMs) else timeoutMs,
                     readMs = timeoutMs,
                     maxBytes = 2 * 1024 * 1024,
                     followRedirects = false,
@@ -633,19 +591,15 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
                         trackedCall = call
                         session?.activeCall?.set(call)
                         if (session?.aborted?.get() == true) call.cancel()
-                    }
+                    },
                 )
+                if (cookieJar != null) {
+                    KinoNetdiskDirectQrSupport.collectSetCookies(resp.headers, cookieJar)
+                }
                 HttpResult(resp.code, resp.bodyString())
             } finally {
                 trackedCall?.let { session?.activeCall?.compareAndSet(it, null) }
             }
-        }
-
-        private fun collectSetCookies(
-            headers: Map<String, List<String>>?,
-            jar: MutableMap<String, String>?
-        ) {
-            KinoNetdiskDirectQrSupport.collectSetCookies(headers, jar)
         }
 
         private fun hasCookie(jar: Map<String, String>, key: String): Boolean =
@@ -660,98 +614,85 @@ class TvNetdiskDirectQr @JvmOverloads constructor(endpoints: Endpoints? = null) 
         private fun formatCookieMap(jar: Map<String, String>): String =
             KinoNetdiskDirectQrSupport.formatCookieMap(jar)
 
-        private fun putIfNonEmpty(map: MutableMap<String, String>, key: String, value: String?) {
+        private fun putNonEmpty(map: MutableMap<String, String>, key: String, value: String?) {
             val trimmed = value?.trim()
             if (!trimmed.isNullOrEmpty()) map[key] = trimmed
         }
 
         @Throws(IOException::class)
-        private fun parseJson(body: String?): JSONObject =
-            KinoNetdiskDirectQrSupport.parseJson(body)
+        private fun parseJson(body: String?): JSONObject = KinoNetdiskDirectQrSupport.parseJson(body)
 
-        private fun parseJsonSafe(body: String?): JSONObject? =
-            KinoNetdiskDirectQrSupport.parseJsonSafe(body)
+        private fun parseJsonSafe(body: String?): JSONObject? = KinoNetdiskDirectQrSupport.parseJsonSafe(body)
 
         @JvmStatic
         @Throws(IOException::class)
-        fun parseJsonpOrJson(body: String?): JSONObject =
-            KinoNetdiskDirectQrSupport.parseJsonpOrJson(body)
+        fun parseJsonpOrJson(body: String?): JSONObject = KinoNetdiskDirectQrSupport.parseJsonpOrJson(body)
 
         private fun urlEncode(s: String?): String = KinoNetdiskDirectQrSupport.urlEncode(s)
 
         @JvmStatic
-        fun decodeBase64(input: String?): ByteArray =
-            KinoNetdiskDirectQrSupport.decodeBase64(input ?: "")
+        fun decodeBase64(input: String?): ByteArray = KinoNetdiskDirectQrSupport.decodeBase64(input ?: "")
 
         @JvmStatic
         @Throws(IOException::class)
         fun refreshedUcCookie(grantedCookie: String?): String {
             if (grantedCookie.isNullOrBlank()) return ""
-            val cookies = LinkedHashMap<String, String>()
-            val parts = grantedCookie.trim().split(';')
+            val jar = LinkedHashMap<String, String>()
             var hasPus = false
-            for (part in parts) {
-                val eq = part.indexOf('=')
+            for (segment in grantedCookie.trim().split(';')) {
+                val eq = segment.indexOf('=')
                 if (eq <= 0) continue
-                val k = part.substring(0, eq).trim()
-                val v = part.substring(eq + 1).trim()
-                if (k.isEmpty()) continue
-                if (k.equals("__pus", ignoreCase = true) && v.isNotEmpty()) hasPus = true
-                cookies[k] = v
+                val key = segment.substring(0, eq).trim()
+                val value = segment.substring(eq + 1).trim()
+                if (key.isEmpty()) continue
+                if (key.equals("__pus", ignoreCase = true) && value.isNotEmpty()) hasPus = true
+                jar[key] = value
             }
             if (hasPus) {
-                val it = cookies.keys.iterator()
-                while (it.hasNext()) {
-                    if (it.next().equals("__puus", ignoreCase = true)) it.remove()
+                val iter = jar.keys.iterator()
+                while (iter.hasNext()) {
+                    if (iter.next().equals("__puus", ignoreCase = true)) iter.remove()
                 }
             }
-            val urls = arrayOf(
+
+            val endpoints = arrayOf(
                 "https://pc-api.uc.cn/1/clouddrive/config?pr=UCBrowser&fr=pc",
-                "https://pc-api.uc.cn/1/clouddrive/member?pr=UCBrowser&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true"
+                "https://pc-api.uc.cn/1/clouddrive/member?pr=UCBrowser&fr=pc&uc_param_str=&fetch_subscribe=true&_ch=home&fetch_identity=true",
             )
-            for (i in urls.indices) {
-                val reqHeaders = LinkedHashMap<String, String>()
-                reqHeaders["User-Agent"] = DESKTOP_UA
-                reqHeaders["Referer"] = "https://drive.uc.cn/"
-                reqHeaders["Origin"] = "https://drive.uc.cn"
-                val hdr = StringBuilder()
-                for ((k, v) in cookies) {
-                    if (hdr.isNotEmpty()) hdr.append("; ")
-                    hdr.append(k).append('=').append(v)
-                }
-                if (hdr.isNotEmpty()) reqHeaders["Cookie"] = hdr.toString()
+            for (idx in endpoints.indices) {
+                val reqHeaders = linkedMapOf(
+                    "User-Agent" to DESKTOP_UA,
+                    "Referer" to "https://drive.uc.cn/",
+                    "Origin" to "https://drive.uc.cn",
+                )
+                val cookieStr = serializeCookies(jar)
+                if (cookieStr.isNotEmpty()) reqHeaders["Cookie"] = cookieStr
                 val resp = KinoHttpClient.get(
-                    url = urls[i],
+                    url = endpoints[idx],
                     headers = reqHeaders,
                     connectMs = 10_000,
                     readMs = 10_000,
                     maxBytes = 256 * 1024,
                     followRedirects = true,
-                    includeErrorBody = false
+                    includeErrorBody = false,
                 )
                 for (sc in resp.headers("Set-Cookie")) {
-                    val semi = sc.indexOf(';')
-                    val pair = if (semi >= 0) sc.substring(0, semi) else sc
+                    val pair = sc.substringBefore(';')
                     val eq = pair.indexOf('=')
                     if (eq <= 0) continue
                     val ck = pair.substring(0, eq).trim()
                     val cv = pair.substring(eq + 1).trim()
-                    if (ck.isNotEmpty()) cookies[ck] = cv
+                    if (ck.isNotEmpty()) jar[ck] = cv
                 }
-                if (i == 0 && resp.code == 401) {
+                if (idx == 0 && resp.code == 401) {
                     throw IOException("UC 网盘授权已失效，请在「网盘登录」重新扫码并同步")
                 }
-                val hasPuus = cookies.any { (k, v) ->
-                    k.equals("__puus", ignoreCase = true) && v.isNotEmpty()
-                }
-                if (hasPuus) break
+                if (jar.any { (k, v) -> k.equals("__puus", ignoreCase = true) && v.isNotEmpty() }) break
             }
-            val out = StringBuilder()
-            for ((k, v) in cookies) {
-                if (out.isNotEmpty()) out.append("; ")
-                out.append(k).append('=').append(v)
-            }
-            return out.toString()
+            return serializeCookies(jar)
         }
+
+        private fun serializeCookies(jar: Map<String, String>): String =
+            jar.entries.joinToString("; ") { (k, v) -> "$k=$v" }
     }
 }

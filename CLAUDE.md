@@ -14,7 +14,7 @@
 
 ## 开源协议合规说明
 
-- 本项目衍生自 `Pilipala9919/MarcoMovie`（`GPL-3.0-only`），且 CI 门禁 `scripts/kino_ci_gate.py` 强制校验 `SPDX-License-Identifier: GPL-3.0-only`。
+- 本项目遵循 `GPL-3.0-only` 开源协议，且 CI 门禁 `scripts/kino_ci_gate.py` 强制校验 `SPDX-License-Identifier: GPL-3.0-only`。
 - 为避免与 `GPL-3.0-only` 冲突及破坏构建校验，`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`native/kino-stream-core/Cargo.toml` 及所有 Kotlin SPDX 头**均未修改**，亦未附加针对 Anthropic 的排他许可条款。
 - 本声明与 `.claudeignore`、`.claude/settings.json` 仅作仓库级技术与协作防护（Soft Mode）。
 

@@ -1,31 +1,29 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
 /**
- * Pure-JVM playback output & black-screen watchdog state machine.
- *
- * Strictly separates file-opened, decoder-prepared, valid-surface, video-track presence, and
- * first-frame-rendered signals so UI loading dismissal, live stream quality scoring, and bounded
- * black-screen recovery never conflate audio-only playback, paused state, black-screen intros, or
- * MPV's unconfirmed `FILE_LOADED` event with a genuine "prepared but no picture" fault.
+ * Pure-JVM playback output and black-screen watchdog state machine.
+ * Separates file open, decoder preparation, valid surface binding, video track presence,
+ * and first-frame presentation so loading dismissal, live scoring, and bounded recovery
+ * never misclassify audio-only streams, paused playback, or MPV's unconfirmed output.
  */
 internal class PlaybackOutputState(
     @JvmField val sessionId: Int,
     @JvmField val mpvEngine: Boolean,
-    @JvmField var foreground: Boolean
+    @JvmField var foreground: Boolean,
 ) {
     enum class VideoFrameState {
         NONE,
         FIRST_FRAME_RENDERED,
         OUTPUT_UNCONFIRMED,
-        RECONFIRM_REQUIRED
+        RECONFIRM_REQUIRED,
     }
 
     enum class VideoTrackPresence {
         UNKNOWN,
         PRESENT,
-        ABSENT
+        ABSENT,
     }
 
     enum class FaultCategory {
@@ -36,14 +34,14 @@ internal class PlaybackOutputState(
         NO_VIDEO_TRACK,
         DECODE_FAILED,
         VIDEO_TRACK_NO_FIRST_FRAME,
-        SURFACE_LOST_PICTURE
+        SURFACE_LOST_PICTURE,
     }
 
     enum class WatchdogAction {
         NONE,
         REBIND_SURFACE,
         FALLBACK_ONCE,
-        REPORT_STALLED
+        REPORT_STALLED,
     }
 
     enum class UiOverlayMode {
@@ -51,19 +49,18 @@ internal class PlaybackOutputState(
         WAITING_FIRST_FRAME,
         PLAYBACK_BUFFERING,
         READY_CLEAN,
-        RECOVERY_STALLED_ERROR
+        RECOVERY_STALLED_ERROR,
     }
 
     companion object {
-        const val INITIAL_FIRST_FRAME_GRACE_MS = 4000L
-        const val REBIND_RECONFIRM_GRACE_MS = 3000L
-        const val ISO_INITIAL_FIRST_FRAME_GRACE_MS = 12000L
-        const val ISO_REBIND_RECONFIRM_GRACE_MS = 8000L
-        const val MAX_RECOVERY_ATTEMPTS = 2
+        const val INITIAL_FIRST_FRAME_GRACE_MS: Long = 4_000L
+        const val REBIND_RECONFIRM_GRACE_MS: Long = 3_000L
+        const val ISO_INITIAL_FIRST_FRAME_GRACE_MS: Long = 12_000L
+        const val ISO_REBIND_RECONFIRM_GRACE_MS: Long = 8_000L
+        const val MAX_RECOVERY_ATTEMPTS: Int = 2
     }
 
     @JvmField var isoSource: Boolean = false
-
     @JvmField var fileOpened: Boolean = false
     @JvmField var decoderPrepared: Boolean = false
     @JvmField var surfaceValid: Boolean = false
@@ -93,22 +90,9 @@ internal class PlaybackOutputState(
 
     fun isBuffering(): Boolean = buffering
 
-    private fun isActivelyWaitingForFrame(): Boolean {
-        return decoderPrepared &&
-            foreground &&
-            playing &&
-            userWantsPlay &&
-            !buffering &&
-            !completed &&
-            !reportedStalled &&
-            surfaceValid &&
-            videoTrack == VideoTrackPresence.PRESENT &&
-            (frameState == VideoFrameState.NONE || frameState == VideoFrameState.RECONFIRM_REQUIRED)
-    }
-
     fun onSurfaceAttached(surfaceId: Int, valid: Boolean, nowMs: Long) {
         val usable = valid && surfaceId != 0
-        val changed = usable && lastAttachedSurfaceId != 0 && lastAttachedSurfaceId != surfaceId
+        val swapped = usable && lastAttachedSurfaceId != 0 && lastAttachedSurfaceId != surfaceId
         surfaceIdentity = if (usable) surfaceId else 0
         surfaceValid = usable
         if (!usable) {
@@ -117,21 +101,17 @@ internal class PlaybackOutputState(
             return
         }
         lastAttachedSurfaceId = surfaceId
-        if (changed) {
+        if (swapped) {
             voConfiguredSurfaceId = 0
             if (decoderPrepared && videoTrack == VideoTrackPresence.PRESENT && !reportedStalled) {
-                if (frameState == VideoFrameState.FIRST_FRAME_RENDERED ||
-                    frameState == VideoFrameState.OUTPUT_UNCONFIRMED ||
-                    frameState == VideoFrameState.RECONFIRM_REQUIRED
-                ) {
+                if (frameState != VideoFrameState.NONE) {
                     frameState = VideoFrameState.RECONFIRM_REQUIRED
                 }
             }
         }
-        if (isActivelyWaitingForFrame()) {
-            waitingSinceMs = nowMs
-        } else if (!foreground || !playing || !userWantsPlay || buffering || completed) {
-            waitingSinceMs = 0L
+        when {
+            isAwaitingVideoFrame() -> waitingSinceMs = nowMs
+            !foreground || !playing || !userWantsPlay || buffering || completed -> waitingSinceMs = 0L
         }
     }
 
@@ -139,7 +119,6 @@ internal class PlaybackOutputState(
         surfaceValid = false
         surfaceIdentity = 0
         voConfiguredSurfaceId = 0
-        // Background / detached-Surface duration must NEVER accrue toward watchdog grace.
         waitingSinceMs = 0L
         if (decoderPrepared && videoTrack == VideoTrackPresence.PRESENT && !reportedStalled) {
             if (frameState == VideoFrameState.FIRST_FRAME_RENDERED ||
@@ -163,7 +142,7 @@ internal class PlaybackOutputState(
             ) {
                 fault = FaultCategory.NONE
             }
-        } else if (waitingSinceMs == 0L && isActivelyWaitingForFrame()) {
+        } else if (waitingSinceMs == 0L && isAwaitingVideoFrame()) {
             waitingSinceMs = nowMs
         }
     }
@@ -185,11 +164,8 @@ internal class PlaybackOutputState(
     }
 
     fun onFirstFrameRendered(surfaceId: Int, elapsedMs: Long) {
-        if (!surfaceValid ||
-            (surfaceIdentity != 0 && surfaceId != 0 && surfaceId != surfaceIdentity)
-        ) {
-            return
-        }
+        if (!surfaceValid) return
+        if (surfaceIdentity != 0 && surfaceId != 0 && surfaceId != surfaceIdentity) return
         frameState = VideoFrameState.FIRST_FRAME_RENDERED
         if (firstFrameMs < 0L && elapsedMs >= 0L) {
             firstFrameMs = elapsedMs
@@ -199,59 +175,38 @@ internal class PlaybackOutputState(
     }
 
     fun onVideoOutputUnconfirmed() {
-        if (frameState == VideoFrameState.NONE ||
-            frameState == VideoFrameState.RECONFIRM_REQUIRED
-        ) {
+        if (frameState == VideoFrameState.NONE || frameState == VideoFrameState.RECONFIRM_REQUIRED) {
             frameState = VideoFrameState.OUTPUT_UNCONFIRMED
         }
     }
 
-    /**
-     * Records a libmpv `vo-configured` state bound to a specific Surface identity. Stale
-     * callbacks belonging to a destroyed or replaced Surface are ignored.
-     */
     fun onMpvVoConfigured(surfaceId: Int, configured: Boolean, nowMs: Long) {
-        if (!mpvEngine ||
-            !surfaceValid ||
-            surfaceIdentity == 0 ||
-            surfaceId == 0 ||
-            surfaceId != surfaceIdentity
-        ) {
+        if (!mpvEngine || !surfaceValid || surfaceIdentity == 0 || surfaceId != surfaceIdentity) {
             return
         }
         if (configured) {
             voConfiguredSurfaceId = surfaceId
             if (decoderPrepared) {
-                if (frameState == VideoFrameState.NONE ||
-                    frameState == VideoFrameState.RECONFIRM_REQUIRED
-                ) {
-                    frameState = VideoFrameState.OUTPUT_UNCONFIRMED
-                }
-                if (!reportedStalled) {
-                    fault = FaultCategory.NONE
-                }
+                onVideoOutputUnconfirmed()
+                if (!reportedStalled) fault = FaultCategory.NONE
                 waitingSinceMs = 0L
             }
         } else {
-            if (voConfiguredSurfaceId == surfaceId) {
-                voConfiguredSurfaceId = 0
-            }
+            if (voConfiguredSurfaceId == surfaceId) voConfiguredSurfaceId = 0
             if (decoderPrepared &&
                 videoTrack == VideoTrackPresence.PRESENT &&
                 !reportedStalled &&
                 frameState == VideoFrameState.OUTPUT_UNCONFIRMED
             ) {
                 frameState = VideoFrameState.RECONFIRM_REQUIRED
-                waitingSinceMs = if (isActivelyWaitingForFrame()) nowMs else 0L
+                waitingSinceMs = if (isAwaitingVideoFrame()) nowMs else 0L
             }
         }
     }
 
     fun isVoConfiguredForCurrentSurface(mpvVoConfiguredForCurrentSurface: Boolean): Boolean {
         if (!mpvEngine || !surfaceValid || surfaceIdentity == 0) return false
-        if (voConfiguredSurfaceId != 0) {
-            return voConfiguredSurfaceId == surfaceIdentity
-        }
+        if (voConfiguredSurfaceId != 0) return voConfiguredSurfaceId == surfaceIdentity
         return mpvVoConfiguredForCurrentSurface && frameState == VideoFrameState.OUTPUT_UNCONFIRMED
     }
 
@@ -262,12 +217,7 @@ internal class PlaybackOutputState(
             waitingSinceMs = 0L
             return
         }
-        if (!wasForeground) {
-            // Fresh return to foreground: restart active wait timer from now (never count bg time).
-            waitingSinceMs = if (isActivelyWaitingForFrame()) nowMs else 0L
-        } else if (waitingSinceMs == 0L && isActivelyWaitingForFrame()) {
-            waitingSinceMs = nowMs
-        }
+        syncWaitTimer(nowMs, forceRestart = !wasForeground)
     }
 
     fun onPlayStateChanged(isPlaying: Boolean, wantsPlay: Boolean, nowMs: Long) {
@@ -278,21 +228,12 @@ internal class PlaybackOutputState(
             waitingSinceMs = 0L
             return
         }
-        if (!wasActive) {
-            // Fresh resume from pause/background: restart active wait timer from now.
-            waitingSinceMs = if (isActivelyWaitingForFrame()) nowMs else 0L
-        } else if (waitingSinceMs == 0L && isActivelyWaitingForFrame()) {
-            waitingSinceMs = nowMs
-        }
+        syncWaitTimer(nowMs, forceRestart = !wasActive)
     }
 
     fun onBufferingChanged(isBuffering: Boolean, nowMs: Long) {
         buffering = isBuffering
-        if (isBuffering) {
-            waitingSinceMs = 0L
-        } else if (isActivelyWaitingForFrame()) {
-            waitingSinceMs = nowMs
-        }
+        waitingSinceMs = if (!isBuffering && isAwaitingVideoFrame()) nowMs else 0L
     }
 
     fun onCompleted() {
@@ -306,11 +247,6 @@ internal class PlaybackOutputState(
         waitingSinceMs = 0L
     }
 
-    /**
-     * Dismiss loading overlay once playback has confirmed video output (or when no video frame is
-     * expected: audio-only, paused/background, terminal stalled error, or MPV with VO already
-     * configured for the current Surface).
-     */
     fun shouldDismissLoading(mpvVoConfigured: Boolean): Boolean {
         if (reportedStalled) return true
         if (!decoderPrepared) return false
@@ -321,55 +257,38 @@ internal class PlaybackOutputState(
             return frameState == VideoFrameState.OUTPUT_UNCONFIRMED &&
                 isVoConfiguredForCurrentSurface(mpvVoConfigured)
         }
-        // Keep loading indicator up while Media3/SystemPlayer is still waiting for its first frame
-        // on a stream with a confirmed video track (bounded by watchdog).
         return videoTrack == VideoTrackPresence.UNKNOWN && !surfaceValid
     }
 
-    /**
-     * Resolves the distinct UI overlay state so initial first-frame wait, mid-playback buffering,
-     * and terminal stalled recovery failure never overwrite each other on 1Hz UI clock ticks.
-     */
-    fun resolveOverlayMode(mpvVoConfigured: Boolean): UiOverlayMode {
-        if (reportedStalled) return UiOverlayMode.RECOVERY_STALLED_ERROR
-        if (!decoderPrepared) return UiOverlayMode.INITIAL_LOADING
-        if (buffering) return UiOverlayMode.PLAYBACK_BUFFERING
-        if (shouldDismissLoading(mpvVoConfigured)) return UiOverlayMode.READY_CLEAN
-        return UiOverlayMode.WAITING_FIRST_FRAME
-    }
+    fun resolveOverlayMode(mpvVoConfigured: Boolean): UiOverlayMode =
+        when {
+            reportedStalled -> UiOverlayMode.RECOVERY_STALLED_ERROR
+            !decoderPrepared -> UiOverlayMode.INITIAL_LOADING
+            buffering -> UiOverlayMode.PLAYBACK_BUFFERING
+            shouldDismissLoading(mpvVoConfigured) -> UiOverlayMode.READY_CLEAN
+            else -> UiOverlayMode.WAITING_FIRST_FRAME
+        }
 
-    /**
-     * Live stream quality scoring must NEVER mark a stream healthy solely on SPS video-size
-     * metadata when zero frames rendered. Allow only confirmed first frame, or audio-only live
-     * radio.
-     */
     fun shouldRecordLiveSuccess(): Boolean {
         if (!decoderPrepared) return false
-        if (videoTrack == VideoTrackPresence.ABSENT) return true
-        return frameState == VideoFrameState.FIRST_FRAME_RENDERED
+        return videoTrack == VideoTrackPresence.ABSENT ||
+            frameState == VideoFrameState.FIRST_FRAME_RENDERED
     }
 
-    /**
-     * Evaluates whether a genuine "prepared with video track but no rendered frame" fault requires
-     * bounded recovery. Strictly gated on foreground + user playing + valid surface + confirmed
-     * video track + non-buffering + non-completed + grace period elapsed.
-     */
     fun evaluateWatchdog(nowMs: Long, mpvVoConfigured: Boolean): WatchdogAction {
-        if (reportedStalled) return WatchdogAction.NONE
-        if (!decoderPrepared ||
+        if (reportedStalled ||
+            !decoderPrepared ||
             !foreground ||
             !playing ||
             !userWantsPlay ||
             buffering ||
-            completed
+            completed ||
+            videoTrack != VideoTrackPresence.PRESENT ||
+            !surfaceValid ||
+            frameState == VideoFrameState.FIRST_FRAME_RENDERED
         ) {
             return WatchdogAction.NONE
         }
-        if (videoTrack != VideoTrackPresence.PRESENT) return WatchdogAction.NONE
-        if (!surfaceValid) return WatchdogAction.NONE
-        if (frameState == VideoFrameState.FIRST_FRAME_RENDERED) return WatchdogAction.NONE
-        // MPV lacks a strict Surface presentation callback; when vo-configured is confirmed for the
-        // CURRENT Surface it stays "OUTPUT_UNCONFIRMED" rather than triggering a false fallback.
         if (mpvEngine &&
             frameState == VideoFrameState.OUTPUT_UNCONFIRMED &&
             isVoConfiguredForCurrentSurface(mpvVoConfigured)
@@ -380,17 +299,15 @@ internal class PlaybackOutputState(
             waitingSinceMs = nowMs
             return WatchdogAction.NONE
         }
-        val initialGrace =
-            if (isoSource) ISO_INITIAL_FIRST_FRAME_GRACE_MS else INITIAL_FIRST_FRAME_GRACE_MS
-        val rebindGrace =
-            if (isoSource) ISO_REBIND_RECONFIRM_GRACE_MS else REBIND_RECONFIRM_GRACE_MS
-        val grace =
-            if (frameState == VideoFrameState.RECONFIRM_REQUIRED || recoveryAttempts > 0) {
-                rebindGrace
-            } else {
-                initialGrace
-            }
-        if (nowMs - waitingSinceMs < grace) return WatchdogAction.NONE
+
+        val isReconfirm = frameState == VideoFrameState.RECONFIRM_REQUIRED || recoveryAttempts > 0
+        val graceMs = when {
+            isoSource && isReconfirm -> ISO_REBIND_RECONFIRM_GRACE_MS
+            isoSource -> ISO_INITIAL_FIRST_FRAME_GRACE_MS
+            isReconfirm -> REBIND_RECONFIRM_GRACE_MS
+            else -> INITIAL_FIRST_FRAME_GRACE_MS
+        }
+        if (nowMs - waitingSinceMs < graceMs) return WatchdogAction.NONE
 
         fault =
             if (frameState == VideoFrameState.RECONFIRM_REQUIRED) {
@@ -401,13 +318,13 @@ internal class PlaybackOutputState(
 
         if (!rebindRequested && recoveryAttempts < MAX_RECOVERY_ATTEMPTS) {
             rebindRequested = true
-            recoveryAttempts++
+            recoveryAttempts += 1
             waitingSinceMs = nowMs
             return WatchdogAction.REBIND_SURFACE
         }
         if (!fallbackRequested && recoveryAttempts < MAX_RECOVERY_ATTEMPTS) {
             fallbackRequested = true
-            recoveryAttempts++
+            recoveryAttempts += 1
             waitingSinceMs = nowMs
             return WatchdogAction.FALLBACK_ONCE
         }
@@ -416,13 +333,34 @@ internal class PlaybackOutputState(
         return WatchdogAction.REPORT_STALLED
     }
 
-    fun diagnosticStateName(): String {
-        if (videoTrack == VideoTrackPresence.ABSENT && decoderPrepared) return "AUDIO_ONLY"
-        if (frameState == VideoFrameState.FIRST_FRAME_RENDERED) return "FIRST_FRAME_RENDERED"
-        if (frameState == VideoFrameState.OUTPUT_UNCONFIRMED) return "OUTPUT_UNCONFIRMED"
-        if (frameState == VideoFrameState.RECONFIRM_REQUIRED) return "RECONFIRM_REQUIRED"
-        if (decoderPrepared) return "DECODER_PREPARED"
-        if (fileOpened) return "FILE_OPENED"
-        return "NONE"
+    fun diagnosticStateName(): String =
+        when {
+            videoTrack == VideoTrackPresence.ABSENT && decoderPrepared -> "AUDIO_ONLY"
+            frameState == VideoFrameState.FIRST_FRAME_RENDERED -> "FIRST_FRAME_RENDERED"
+            frameState == VideoFrameState.OUTPUT_UNCONFIRMED -> "OUTPUT_UNCONFIRMED"
+            frameState == VideoFrameState.RECONFIRM_REQUIRED -> "RECONFIRM_REQUIRED"
+            decoderPrepared -> "DECODER_PREPARED"
+            fileOpened -> "FILE_OPENED"
+            else -> "NONE"
+        }
+
+    private fun isAwaitingVideoFrame(): Boolean =
+        decoderPrepared &&
+            foreground &&
+            playing &&
+            userWantsPlay &&
+            !buffering &&
+            !completed &&
+            !reportedStalled &&
+            surfaceValid &&
+            videoTrack == VideoTrackPresence.PRESENT &&
+            (frameState == VideoFrameState.NONE || frameState == VideoFrameState.RECONFIRM_REQUIRED)
+
+    private fun syncWaitTimer(nowMs: Long, forceRestart: Boolean) {
+        if (forceRestart) {
+            waitingSinceMs = if (isAwaitingVideoFrame()) nowMs else 0L
+        } else if (waitingSinceMs == 0L && isAwaitingVideoFrame()) {
+            waitingSinceMs = nowMs
+        }
     }
 }

@@ -1,159 +1,321 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 'use strict';
+
 const { normalizeConfig } = require('./drpy-t4-extractor.cjs');
-// Only this generated source's isolated worker gets these CMS ABI methods.
-// Using a closure avoids the archived HTML core rewriting IDs and pagination.
-function installT4() {
-  var cache = null;
-  function fail(code) { unsupportedFeature(code || 'drpy_source_unavailable'); }
-  function object(v) { return v && typeof v === 'object' && !Array.isArray(v); }
-  function address(value, base) {
-    if (typeof value !== 'string' || !value || /[\x00-\x20\x7f\\]/.test(value)) fail('drpy_media_protocol');
-    var url; try { url = joinUrl(base || cfg.api, value); } catch (_) { fail('drpy_media_protocol'); }
-    var match = /^(https?):\/\/([^/?#]+)([^#]*)$/i.exec(url);
-    if (!match || match[2].indexOf('@') !== -1) fail('drpy_media_protocol');
-    return { url: url, origin: match[1].toLowerCase() + '://' + match[2].toLowerCase() };
+
+/**
+ * Installs isolated T4/CMS v1/v4 spider handlers onto __drpy inside the worker VM.
+ */
+function registerT4Handlers() {
+  var homeSnapshot = null;
+
+  function abort(code) {
+    unsupportedFeature(code || 'drpy_source_unavailable');
   }
-  function query(base, params) {
-    var separator = base.indexOf('?'), prefix = separator < 0 ? base : base.slice(0, separator);
-    var pairs = (separator < 0 ? '' : base.slice(separator + 1)).split('&').filter(Boolean);
-    pairs = pairs.filter(function (pair) {
-      var key; try { key = decodeURIComponent(pair.split('=')[0].replace(/\+/g, ' ')); } catch (_) { fail(); }
-      return !Object.prototype.hasOwnProperty.call(params, key);
-    });
-    Object.keys(params).forEach(function (key) { pairs.push(encodeURIComponent(key) + '=' + encodeURIComponent(String(params[key]))); });
-    return prefix + (pairs.length ? '?' + pairs.join('&') : '');
+
+  function isPlainMap(val) {
+    return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
   }
-  function get(url, json) {
-    address(url);
-    var response;
-    try { response = req(url, { headers: { 'User-Agent': cfg.userAgent, Accept: 'application/json,text/html,*/*' } }); }
-    catch (_) { fail(); }
-    var body = response && response.content;
-    if (typeof body !== 'string') fail();
-    if (/(?:SafeLineChallenge|__cdn_pow|Checking your browser|系统安全验证|正在验证您的浏览器|人机验证|verify you are human)/i.test(body) || /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(body)) fail('drpy_verification_required');
-    if (response.code < 200 || response.code >= 300) fail();
-    if (!json) return body;
-    var value; try { value = JSON.parse(body); } catch (_) { fail(); }
-    if (!object(value) || value.error || (Object.prototype.hasOwnProperty.call(value, 'code') && ![1, 200, '1', '200', true].includes(value.code))) fail();
-    return value;
+
+  function asText(val) {
+    return val === undefined || val === null ? '' : String(val);
   }
-  function text(value) { return value === undefined || value === null ? '' : String(value); }
-  function safePicture(value) {
-    if (!value) return '';
-    try {
-      var url = joinUrl(cfg.api, String(value));
-      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(url) && !/[\x00-\x20\x7f\\]/.test(url) ? url : '';
-    } catch (_) { return ''; }
-  }
-  function vod(value, detail) {
-    if (!object(value) || value.vod_id === undefined || value.vod_id === null || !text(value.vod_name)) fail();
-    var result = Object.assign(Object.create(null), value, { vod_id: text(value.vod_id), vod_name: text(value.vod_name), vod_pic: safePicture(value.vod_pic) });
-    if (detail) {
-      result.vod_content = pdfh('<div>' + text(value.vod_content || value.vod_blurb) + '</div>', 'div&&Text');
-      // Keep the legacy episode separators and opaque IDs intact. HTTP addresses
-      // are normalized only when a selected episode is resolved by play().
-      result.vod_play_from = text(value.vod_play_from);
-      result.vod_play_url = text(value.vod_play_url);
+
+  function resolveHttpTarget(raw, baseUrl) {
+    if (typeof raw !== 'string' || !raw || /[\x00-\x20\x7f\\]/.test(raw)) {
+      abort('drpy_media_protocol');
     }
-    return result;
+    var resolved;
+    try {
+      resolved = joinUrl(baseUrl || cfg.api, raw);
+    } catch (_) {
+      abort('drpy_media_protocol');
+    }
+    var parts = /^(https?):\/\/([^/?#]+)([^#]*)$/i.exec(resolved);
+    if (!parts || parts[2].indexOf('@') !== -1) {
+      abort('drpy_media_protocol');
+    }
+    return {
+      url: resolved,
+      origin: parts[1].toLowerCase() + '://' + parts[2].toLowerCase()
+    };
   }
-  function list(doc, detail) {
-    if (!Array.isArray(doc.list)) fail();
-    return doc.list.map(function (item) { return vod(item, detail); });
-  }
-  function number(value, fallback) {
-    if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value))) return fallback;
-    var n = Number(value); return Number.isSafeInteger(n) && n >= 0 && n <= 1000000000 ? n : fallback;
-  }
-  function page(doc, current, values) {
-    return { page: number(doc.page, current), pagecount: number(doc.pagecount, current), limit: number(doc.limit, values.length), total: number(doc.total, values.length), list: values };
-  }
-  function headers(value) {
-    if (typeof value === 'string') { try { value = JSON.parse(value); } catch (_) { fail('drpy_media_unresolved'); } }
-    if (value === undefined || value === null) return { 'User-Agent': cfg.userAgent };
-    if (!object(value) || Object.keys(value).length > 64) fail('drpy_media_unresolved');
-    var result = {};
-    Object.keys(value).forEach(function (key) {
-      if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(key) || typeof value[key] !== 'string' || value[key].length > 8192 || /[\r\n\0]/.test(value[key])) fail('drpy_media_unresolved');
-      if (!/^(host|connection|content-length|transfer-encoding)$/i.test(key)) result[key] = value[key];
+
+  function appendQueryParams(endpointUrl, additions) {
+    var qIdx = endpointUrl.indexOf('?');
+    var stem = qIdx < 0 ? endpointUrl : endpointUrl.slice(0, qIdx);
+    var rawPairs = (qIdx < 0 ? '' : endpointUrl.slice(qIdx + 1)).split('&').filter(Boolean);
+    var kept = rawPairs.filter(function (entry) {
+      var decodedKey;
+      try {
+        decodedKey = decodeURIComponent(entry.split('=')[0].replace(/\+/g, ' '));
+      } catch (_) {
+        abort();
+      }
+      return !Object.prototype.hasOwnProperty.call(additions, decodedKey);
     });
-    // These headers are explicitly returned by the selected playback endpoint.
-    // Imported implicit credentials remain owned by the host's same-origin rule.
-    return result;
+    Object.keys(additions).forEach(function (k) {
+      kept.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(additions[k])));
+    });
+    return stem + (kept.length ? '?' + kept.join('&') : '');
   }
+
+  function fetchEndpoint(targetUrl, expectJson) {
+    resolveHttpTarget(targetUrl);
+    var resp;
+    try {
+      resp = req(targetUrl, {
+        headers: {
+          'User-Agent': cfg.userAgent,
+          Accept: 'application/json,text/html,*/*'
+        }
+      });
+    } catch (_) {
+      abort();
+    }
+    var payload = resp && resp.content;
+    if (typeof payload !== 'string') abort();
+    if (
+      /(?:SafeLineChallenge|__cdn_pow|Checking your browser|系统安全验证|正在验证您的浏览器|人机验证|verify you are human)/i.test(payload) ||
+      /<input[^>]+(?:name|id)=["']?(?:verify|validate|captcha)/i.test(payload)
+    ) {
+      abort('drpy_verification_required');
+    }
+    if (resp.code < 200 || resp.code >= 300) abort();
+    if (!expectJson) return payload;
+    var parsed;
+    try {
+      parsed = JSON.parse(payload);
+    } catch (_) {
+      abort();
+    }
+    if (
+      !isPlainMap(parsed) ||
+      parsed.error ||
+      (Object.prototype.hasOwnProperty.call(parsed, 'code') &&
+        ![1, 200, '1', '200', true].includes(parsed.code))
+    ) {
+      abort();
+    }
+    return parsed;
+  }
+
+  function sanitizePoster(raw) {
+    if (!raw) return '';
+    try {
+      var joined = joinUrl(cfg.api, String(raw));
+      return /^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(joined) && !/[\x00-\x20\x7f\\]/.test(joined)
+        ? joined
+        : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function mapVodRecord(entry, includeDetail) {
+    if (!isPlainMap(entry) || entry.vod_id === undefined || entry.vod_id === null || !asText(entry.vod_name)) {
+      abort();
+    }
+    var out = Object.assign(Object.create(null), entry, {
+      vod_id: asText(entry.vod_id),
+      vod_name: asText(entry.vod_name),
+      vod_pic: sanitizePoster(entry.vod_pic)
+    });
+    if (includeDetail) {
+      out.vod_content = pdfh('<div>' + asText(entry.vod_content || entry.vod_blurb) + '</div>', 'div&&Text');
+      out.vod_play_from = asText(entry.vod_play_from);
+      out.vod_play_url = asText(entry.vod_play_url);
+    }
+    return out;
+  }
+
+  function mapVodList(doc, includeDetail) {
+    if (!Array.isArray(doc.list)) abort();
+    return doc.list.map(function (row) {
+      return mapVodRecord(row, includeDetail);
+    });
+  }
+
+  function boundedInt(val, fallback) {
+    if (typeof val !== 'number' && (typeof val !== 'string' || !/^\d+$/.test(val))) return fallback;
+    var num = Number(val);
+    return Number.isSafeInteger(num) && num >= 0 && num <= 1000000000 ? num : fallback;
+  }
+
+  function buildPageResult(doc, currentPage, items) {
+    return {
+      page: boundedInt(doc.page, currentPage),
+      pagecount: boundedInt(doc.pagecount, currentPage),
+      limit: boundedInt(doc.limit, items.length),
+      total: boundedInt(doc.total, items.length),
+      list: items
+    };
+  }
+
+  function sanitizePlaybackHeaders(rawHeaders) {
+    var hdr = rawHeaders;
+    if (typeof hdr === 'string') {
+      try {
+        hdr = JSON.parse(hdr);
+      } catch (_) {
+        abort('drpy_media_unresolved');
+      }
+    }
+    if (hdr === undefined || hdr === null) return { 'User-Agent': cfg.userAgent };
+    if (!isPlainMap(hdr) || Object.keys(hdr).length > 64) abort('drpy_media_unresolved');
+    var clean = {};
+    Object.keys(hdr).forEach(function (k) {
+      if (
+        !/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(k) ||
+        typeof hdr[k] !== 'string' ||
+        hdr[k].length > 8192 ||
+        /[\r\n\0]/.test(hdr[k])
+      ) {
+        abort('drpy_media_unresolved');
+      }
+      if (!/^(host|connection|content-length|transfer-encoding)$/i.test(k)) {
+        clean[k] = hdr[k];
+      }
+    });
+    return clean;
+  }
+
   __drpy.home = function () {
-    var doc = get(query(cfg.api, cfg.type === 4 ? { filter: 'true' } : {}), true);
-    if (!Array.isArray(doc.class)) fail();
-    var seen = Object.create(null), classes = doc.class.filter(function (item) {
-      if (!object(item) || item.type_id === undefined || !text(item.type_name)) fail();
-      var id = text(item.type_id), name = text(item.type_name);
-      if (seen[id] || (cfg.categories !== null && cfg.categories.indexOf(name) < 0) || (cfg.excludedCategories !== null && cfg.excludedCategories.indexOf(name) >= 0)) return false;
-      seen[id] = true; return true;
-    }).map(function (item) { return Object.assign({}, item, { type_id: text(item.type_id), type_name: text(item.type_name) }); });
-    var recommended = cfg.type === 1 ? get(query(cfg.api, { ac: 'detail' }), true) : doc;
-    cache = { at: Date.now(), list: list(recommended, false) };
-    // T4's original category request never forwards extend filters. Do not show
-    // server filter metadata as working controls without a supported contract.
-    return { class: classes, filters: {}, list: cache.list };
+    var doc = fetchEndpoint(appendQueryParams(cfg.api, cfg.type === 4 ? { filter: 'true' } : {}), true);
+    if (!Array.isArray(doc.class)) abort();
+    var seenIds = Object.create(null);
+    var categories = [];
+    doc.class.forEach(function (entry) {
+      if (!isPlainMap(entry) || entry.type_id === undefined || !asText(entry.type_name)) abort();
+      var cid = asText(entry.type_id);
+      var cname = asText(entry.type_name);
+      if (seenIds[cid]) return;
+      if (cfg.categories !== null && cfg.categories.indexOf(cname) < 0) return;
+      if (cfg.excludedCategories !== null && cfg.excludedCategories.indexOf(cname) >= 0) return;
+      seenIds[cid] = true;
+      categories.push(Object.assign({}, entry, { type_id: cid, type_name: cname }));
+    });
+    var feedDoc = cfg.type === 1 ? fetchEndpoint(appendQueryParams(cfg.api, { ac: 'detail' }), true) : doc;
+    homeSnapshot = { ts: Date.now(), list: mapVodList(feedDoc, false) };
+    return { class: categories, filters: {}, list: homeSnapshot.list };
   };
+
   __drpy.homeVod = function () {
-    if (!cache || Date.now() - cache.at > 30000) __drpy.home(false);
-    return { list: cache.list };
+    if (!homeSnapshot || Date.now() - homeSnapshot.ts > 30000) {
+      __drpy.home(false);
+    }
+    return { list: homeSnapshot.list };
   };
-  __drpy.category = function (id, pg, filter, extend) {
-    Object.keys(extend || {}).forEach(function (key) { var v = extend[key]; if (v !== undefined && v !== null && text(v).trim() !== '' && text(v).trim() !== '全部') fail('drpy_filter_not_supported'); });
-    var doc = get(query(cfg.api, { ac: 'detail', t: id, pg: pg }), true);
-    return page(doc, pg, list(doc, false));
+
+  __drpy.category = function (tid, pg, _filter, extend) {
+    Object.keys(extend || {}).forEach(function (k) {
+      var val = extend[k];
+      if (val !== undefined && val !== null && asText(val).trim() !== '' && asText(val).trim() !== '全部') {
+        abort('drpy_filter_not_supported');
+      }
+    });
+    var doc = fetchEndpoint(appendQueryParams(cfg.api, { ac: 'detail', t: tid, pg: pg }), true);
+    return buildPageResult(doc, pg, mapVodList(doc, false));
   };
-  __drpy.detail = function (id) {
-    var doc = get(query(cfg.api, { ac: 'detail', ids: id }), true);
-    return { list: list(doc, true) };
+
+  __drpy.detail = function (ids) {
+    var doc = fetchEndpoint(appendQueryParams(cfg.api, { ac: 'detail', ids: ids }), true);
+    return { list: mapVodList(doc, true) };
   };
-  __drpy.search = function (word, quick, pg) {
+
+  __drpy.search = function (keyword, _quick, pg) {
     var doc;
     if (cfg.searchBase) {
-      var html = get(cfg.searchBase + 'index.php/vod/search/page/' + pg + '/wd/' + encodeURIComponent(word) + '.html', false);
-      var ids = [], seen = Object.create(null);
-      pdfa(html, 'a[href*="index.php/vod/detail"]').forEach(function (a) {
-        var href = pdfh(a, 'a&&href'), match = /(?:^|\/)id\/([^/?#]+)\.html(?:[?#]|$)/.exec(href);
-        if (!match || pdfh(a, 'a&&Text').indexOf(word) < 0) return;
-        var id; try { id = decodeURIComponent(match[1]); } catch (_) { fail(); }
-        if (!seen[id]) { seen[id] = true; ids.push(id); }
+      var searchUrl = cfg.searchBase + 'index.php/vod/search/page/' + pg + '/wd/' + encodeURIComponent(keyword) + '.html';
+      var html = fetchEndpoint(searchUrl, false);
+      var matchedIds = [];
+      var dedup = Object.create(null);
+      pdfa(html, 'a[href*="index.php/vod/detail"]').forEach(function (anchor) {
+        var href = pdfh(anchor, 'a&&href');
+        var m = /(?:^|\/)id\/([^/?#]+)\.html(?:[?#]|$)/.exec(href);
+        if (!m || pdfh(anchor, 'a&&Text').indexOf(keyword) < 0) return;
+        var decodedId;
+        try {
+          decodedId = decodeURIComponent(m[1]);
+        } catch (_) {
+          abort();
+        }
+        if (!dedup[decodedId]) {
+          dedup[decodedId] = true;
+          matchedIds.push(decodedId);
+        }
       });
-      if (!ids.length) {
-        // A known empty-search page is a valid empty result; an unrelated HTML
-        // error/login page is not evidence that no matching title exists.
-        if (!/(?:暂无相关|没有找到|未找到|搜索结果|搜索到|无相关)/.test(pdfh(html, 'body&&Text'))) fail();
+      if (!matchedIds.length) {
+        if (!/(?:暂无相关|没有找到|未找到|搜索结果|搜索到|无相关)/.test(pdfh(html, 'body&&Text'))) {
+          abort();
+        }
         return { page: pg, pagecount: pg, limit: 0, total: 0, list: [] };
       }
-      if (ids.length > 200) fail();
-      doc = get(query(cfg.api, { ac: 'detail', ids: ids.join(',') }), true);
-    } else doc = get(query(cfg.api, { ac: 'detail', wd: word, pg: pg }), true);
-    var values = list(doc, false).filter(function (item) { return item.vod_name.indexOf(word) >= 0; });
-    return page(doc, pg, values);
+      if (matchedIds.length > 200) abort();
+      doc = fetchEndpoint(appendQueryParams(cfg.api, { ac: 'detail', ids: matchedIds.join(',') }), true);
+    } else {
+      doc = fetchEndpoint(appendQueryParams(cfg.api, { ac: 'detail', wd: keyword, pg: pg }), true);
+    }
+    var filtered = mapVodList(doc, false).filter(function (row) {
+      return row.vod_name.indexOf(keyword) >= 0;
+    });
+    return buildPageResult(doc, pg, filtered);
   };
-  __drpy.play = function (flag, id) {
+
+  __drpy.play = function (flag, epId) {
     var doc;
-    if (cfg.type === 4) doc = get(query(cfg.api, { play: id, flag: flag }), true);
-    else if (cfg.playUrl) doc = get(cfg.playUrl + id, true);
-    else return { parse: 0, url: address(id).url, header: { 'User-Agent': cfg.userAgent } };
-    if (typeof doc.url !== 'string' || !doc.url) fail('drpy_media_unresolved');
-    var result = Object.assign({}, doc, { url: address(doc.url).url, header: headers(doc.header === undefined ? doc.headers : doc.header) });
-    result.parse = doc.parse === undefined ? 0 : Number(doc.parse);
-    if (![0, 1].includes(result.parse)) fail('drpy_media_unresolved');
-    delete result.headers;
-    return result;
+    if (cfg.type === 4) {
+      doc = fetchEndpoint(appendQueryParams(cfg.api, { play: epId, flag: flag }), true);
+    } else if (cfg.playUrl) {
+      doc = fetchEndpoint(cfg.playUrl + epId, true);
+    } else {
+      return {
+        parse: 0,
+        url: resolveHttpTarget(epId).url,
+        header: { 'User-Agent': cfg.userAgent }
+      };
+    }
+    if (typeof doc.url !== 'string' || !doc.url) abort('drpy_media_unresolved');
+    var out = Object.assign({}, doc, {
+      url: resolveHttpTarget(doc.url).url,
+      header: sanitizePlaybackHeaders(doc.header === undefined ? doc.headers : doc.header)
+    });
+    out.parse = doc.parse === undefined ? 0 : Number(doc.parse);
+    if (![0, 1].includes(out.parse)) abort('drpy_media_unresolved');
+    delete out.headers;
+    return out;
   };
 }
+
 module.exports = function t4Rule(config) {
-  if (!config || typeof config !== 'object' || typeof config.userAgent !== 'string' || !config.userAgent || /[\r\n\0]/.test(config.userAgent) || config.userAgent.length > 8192) throw Error('guard_artifact_invalid');
-  const normalized = normalizeConfig({ siteUrl: config.api, type: config.type,
+  if (
+    !config ||
+    typeof config !== 'object' ||
+    typeof config.userAgent !== 'string' ||
+    !config.userAgent ||
+    /[\r\n\0]/.test(config.userAgent) ||
+    config.userAgent.length > 8192
+  ) {
+    throw Error('guard_artifact_invalid');
+  }
+  const normalized = normalizeConfig({
+    siteUrl: config.api,
+    type: config.type,
     ...(config.categories === null ? {} : { categories: config.categories }),
     ...(config.excludedCategories === null ? {} : { rmCategories: config.excludedCategories }),
     ...(config.searchBase ? { searchMode: 'web&' + config.searchBase } : {}),
-    ...(config.playUrl ? { playUrl: config.playUrl } : {}) });
-  if (config.origin !== normalized.origin) throw Error('guard_artifact_invalid');
+    ...(config.playUrl ? { playUrl: config.playUrl } : {})
+  });
+  if (config.origin !== normalized.origin) {
+    throw Error('guard_artifact_invalid');
+  }
   normalized.userAgent = config.userAgent;
-  return 'var cfg=' + JSON.stringify(normalized) + ';\nvar rule={title:"T4",host:cfg.origin,homeUrl:cfg.api,searchable:2,quickSearch:1,filterable:0,timeout:8000,预处理:"js:rule._install();",_install:' + installT4.toString() + '};';
+  return (
+    'var cfg=' +
+    JSON.stringify(normalized) +
+    ';\nvar rule={title:"T4",host:cfg.origin,homeUrl:cfg.api,searchable:2,quickSearch:1,filterable:0,timeout:8000,预处理:"js:rule._install();",_install:' +
+    registerT4Handlers.toString() +
+    '};'
+  );
 };

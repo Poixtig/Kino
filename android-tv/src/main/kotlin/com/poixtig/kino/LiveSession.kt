@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -6,8 +6,9 @@ import java.util.IdentityHashMap
 import java.util.Locale
 
 /**
- * Pure-Kotlin stable catalogue order for cross-group channel stepping and numeric tuning, aligned
- * 1:1 with favorite ordering, custom per-group ordering, and blocked-group filters.
+ * Maintains the deterministic display order and flat playback sequence for live TV channels,
+ * keeping cross-group zapping and numeric tuning synchronized with favorites, hidden groups,
+ * and per-group custom ordering.
  */
 class LiveSession @JvmOverloads constructor(
     @JvmField val source: LiveCatalog.Source?,
@@ -20,8 +21,9 @@ class LiveSession @JvmOverloads constructor(
     @JvmField val channels: MutableList<LiveCatalog.Channel> = ArrayList()
     @JvmField @Volatile var epgGuide: LiveEpgService.Guide? = null
     @JvmField var index: Int = -1
-    private var pendingStep: LiveCatalog.Channel? = null
     @JvmField var digits: String = ""
+
+    private var queuedTarget: LiveCatalog.Channel? = null
 
     init {
         rebuild(favorites, blockedGroups, groupOrders)
@@ -34,24 +36,24 @@ class LiveSession @JvmOverloads constructor(
     ) {
         groups.clear()
         channels.clear()
-        val cat = catalog
-        if (cat == null || cat.groups == null) return
-        val display = buildDisplayGroups(cat, favorites, blockedGroups, "", groupOrders)
-        val seen = IdentityHashMap<LiveCatalog.Channel, Boolean>()
-        for (g in display) {
-            if (g == null || g.channels == null) continue
-            val playable = LiveCatalog.Group()
-            playable.name = g.name
-            for (ch in g.channels) {
-                if (ch != null && ch.streams != null && ch.streams.isNotEmpty()) {
-                    playable.channels.add(ch)
-                    if (seen.put(ch, true) == null) {
-                        channels.add(ch)
-                    }
+        val rawCatalog = catalog ?: return
+        if (rawCatalog.groups == null) return
+
+        val displayed = buildDisplayGroups(rawCatalog, favorites, blockedGroups, "", groupOrders)
+        val seenInstances = IdentityHashMap<LiveCatalog.Channel, Unit>()
+
+        for (group in displayed) {
+            val sourceChannels = group.channels ?: continue
+            val playableGroup = LiveCatalog.Group().apply { name = group.name }
+            for (channel in sourceChannels) {
+                if (channel == null || channel.streams.isNullOrEmpty()) continue
+                playableGroup.channels.add(channel)
+                if (seenInstances.put(channel, Unit) == null) {
+                    channels.add(channel)
                 }
             }
-            if (playable.channels.isNotEmpty()) {
-                groups.add(playable)
+            if (playableGroup.channels.isNotEmpty()) {
+                groups.add(playableGroup)
             }
         }
     }
@@ -61,66 +63,63 @@ class LiveSession @JvmOverloads constructor(
         blockedGroups: Set<String>?,
         groupOrders: Map<String, List<String>>?,
     ) {
-        val current = if (index >= 0 && index < channels.size) channels[index] else null
+        val activeChannel = channels.getOrNull(index)
         rebuild(favorites, blockedGroups, groupOrders)
-        if (current != null) {
-            val exact = channels.indexOf(current)
-            if (exact >= 0) {
-                index = exact
+        if (activeChannel != null) {
+            val sameInstanceIdx = channels.indexOf(activeChannel)
+            if (sameInstanceIdx >= 0) {
+                index = sameInstanceIdx
                 return
             }
-            val curKey = channelFavoriteKey(current)
-            if (curKey.isNotEmpty()) {
-                for (i in channels.indices) {
-                    if (curKey == channelFavoriteKey(channels[i])) {
-                        index = i
-                        return
-                    }
+            val activeKey = channelFavoriteKey(activeChannel)
+            if (activeKey.isNotEmpty()) {
+                val keyMatchIdx = channels.indexOfFirst { channelFavoriteKey(it) == activeKey }
+                if (keyMatchIdx >= 0) {
+                    index = keyMatchIdx
+                    return
                 }
             }
         }
-        index = if (channels.isEmpty()) -1 else index.coerceIn(0, channels.size - 1)
+        index = if (channels.isEmpty()) -1 else index.coerceIn(0, channels.lastIndex)
     }
 
-    fun step(direction: Int): Int = stepFrom(index, direction)
+    fun step(direction: Int): Int = resolveStepIndex(index, direction)
 
     fun queueStep(direction: Int): Boolean {
-        val pending = pendingStep
-        val pendingIndex = if (pending == null) -1 else channels.indexOf(pending)
-        val next = stepFrom(if (pendingIndex < 0) index else pendingIndex, direction)
-        pendingStep = if (next < 0) null else channels[next]
-        return pendingStep != null
+        val baseIdx = queuedTarget?.let { channels.indexOf(it) }?.takeIf { it >= 0 } ?: index
+        val nextIdx = resolveStepIndex(baseIdx, direction)
+        queuedTarget = channels.getOrNull(nextIdx)
+        return queuedTarget != null
     }
 
     fun takeQueuedStep(): Int {
-        val pending = pendingStep
-        val target = if (pending == null) -1 else channels.indexOf(pending)
-        pendingStep = null
-        return target
-    }
-
-    private fun stepFrom(current: Int, direction: Int): Int {
-        if (channels.isEmpty()) return -1
-        if (current < 0) return if (direction < 0) channels.size - 1 else 0
-        val n = channels.size
-        return ((current + direction) % n + n) % n
+        val target = queuedTarget
+        queuedTarget = null
+        return if (target == null) -1 else channels.indexOf(target)
     }
 
     fun digit(digit: Int): Boolean {
-        if (digit < 0 || digit > 9) return false
-        val max = maxOf(1, channels.size).toString().length
-        if (digits.length >= max) digits = ""
-        digits += digit
+        if (digit !in 0..9) return false
+        val maxDigits = maxOf(1, channels.size).toString().length
+        val prefix = if (digits.length >= maxDigits) "" else digits
+        digits = prefix + digit
         return true
     }
 
     fun selectedNumber(): Int {
-        val n = digits.toIntOrNull() ?: return -1
-        return if (n > 0 && n <= channels.size) n - 1 else -1
+        val parsed = digits.toIntOrNull() ?: return -1
+        return if (parsed in 1..channels.size) parsed - 1 else -1
     }
 
     fun clear() {
         digits = ""
+    }
+
+    private fun resolveStepIndex(origin: Int, delta: Int): Int {
+        val total = channels.size
+        if (total == 0) return -1
+        if (origin < 0) return if (delta < 0) total - 1 else 0
+        return ((origin + delta) % total + total) % total
     }
 
     companion object {
@@ -137,72 +136,60 @@ class LiveSession @JvmOverloads constructor(
             blockedGroups: Set<String>? = null,
             groupOrders: Map<String, List<String>>? = null,
         ): LiveSession {
-            if (source == null || catalog == null || channel == null) {
-                throw IllegalArgumentException("直播目录已失效")
-            }
+            require(source != null && catalog != null && channel != null) { "直播目录已失效" }
             val session = LiveSession(source, catalog, favorites, blockedGroups, groupOrders)
-            session.index = session.channels.indexOf(channel)
-            if (session.index < 0) throw IllegalArgumentException("频道不在当前直播目录中")
+            val resolvedIndex = session.channels.indexOf(channel)
+            require(resolvedIndex >= 0) { "频道不在当前直播目录中" }
+            session.index = resolvedIndex
             return session
         }
 
         @JvmStatic
-        fun channelFavoriteKey(channel: LiveCatalog.Channel?): String {
-            if (channel == null) return ""
-            return channelFavoriteKey(channel.name)
-        }
+        fun channelFavoriteKey(channel: LiveCatalog.Channel?): String =
+            channel?.let { channelFavoriteKey(it.name) } ?: ""
 
         @JvmStatic
         fun channelFavoriteKey(channelName: String?): String {
             if (channelName == null) return ""
-            val canon = LiveQualityPolicy.canonicalChannelName(channelName)
-            val clean = if (canon == null || canon.trim().isEmpty()) channelName.trim() else canon.trim()
-            return clean.lowercase(Locale.ROOT)
+            val canonical = LiveQualityPolicy.canonicalChannelName(channelName)?.trim()
+            val resolved = if (canonical.isNullOrEmpty()) channelName.trim() else canonical
+            return resolved.lowercase(Locale.ROOT)
         }
 
         @JvmStatic
         fun channelOrderBaseKey(channel: LiveCatalog.Channel?): String {
             if (channel == null) return ""
-            val raw = channel.name?.trim()?.lowercase(Locale.ROOT) ?: ""
-            return if (raw.isEmpty()) channelFavoriteKey(channel) else raw
+            val trimmed = channel.name?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            return trimmed.ifEmpty { channelFavoriteKey(channel) }
         }
 
         @JvmStatic
         fun assignGroupChannelKeys(channels: List<LiveCatalog.Channel>?): List<String> {
             if (channels.isNullOrEmpty()) return emptyList()
-            val counts = HashMap<String, Int>(channels.size)
+            val baseCounts = HashMap<String, Int>(channels.size)
             for (ch in channels) {
                 val base = channelOrderBaseKey(ch)
-                counts[base] = (counts[base] ?: 0) + 1
+                baseCounts[base] = (baseCounts[base] ?: 0) + 1
             }
-            val keys = ArrayList<String>(channels.size)
-            val used = LinkedHashSet<String>(channels.size)
-            for (ch in channels) {
+
+            val usedKeys = HashSet<String>(channels.size)
+            return channels.map { ch ->
                 val base = channelOrderBaseKey(ch)
-                val count = counts[base] ?: 0
-                var candidate = base
-                if (count > 1) {
-                    var disambig = ""
-                    if (ch != null && !ch.id.isNullOrBlank()) {
-                        disambig = ch.id.trim().lowercase(Locale.ROOT)
-                    } else if (ch != null && !ch.streams.isNullOrEmpty()) {
-                        val first = ch.streams[0]
-                        if (first != null && first.url != null) {
-                            disambig = LiveQualityPolicy.metricKey(first.url)
-                        }
+                val disambiguated =
+                    if ((baseCounts[base] ?: 0) > 1) {
+                        val suffix = disambiguationSuffix(ch)
+                        if (suffix.isNotEmpty()) "$base|$suffix" else base
+                    } else {
+                        base
                     }
-                    if (disambig.isNotEmpty()) {
-                        candidate = "$base|$disambig"
-                    }
+                var uniqueKey = disambiguated
+                var sequence = 1
+                while (!usedKeys.add(uniqueKey)) {
+                    sequence += 1
+                    uniqueKey = "$disambiguated#$sequence"
                 }
-                var unique = candidate
-                var seq = 1
-                while (!used.add(unique)) {
-                    unique = "$candidate#${++seq}"
-                }
-                keys.add(unique)
+                uniqueKey
             }
-            return keys
         }
 
         @JvmStatic
@@ -212,19 +199,20 @@ class LiveSession @JvmOverloads constructor(
         ): List<LiveCatalog.Channel> {
             if (channels.isNullOrEmpty()) return ArrayList()
             if (customOrder.isNullOrEmpty()) return ArrayList(channels)
+
             val keys = assignGroupChannelKeys(channels)
-            val byKey = LinkedHashMap<String, LiveCatalog.Channel>(channels.size)
+            val remaining = LinkedHashMap<String, LiveCatalog.Channel>(channels.size)
             for (i in channels.indices) {
-                byKey[keys[i]] = channels[i]
+                remaining[keys[i]] = channels[i]
             }
-            val ordered = ArrayList<LiveCatalog.Channel>(channels.size)
+
+            val result = ArrayList<LiveCatalog.Channel>(channels.size)
             for (key in customOrder) {
-                if (key == null) continue
-                val hit = byKey.remove(key)
-                if (hit != null) ordered.add(hit)
+                val matched = remaining.remove(key)
+                if (matched != null) result.add(matched)
             }
-            ordered.addAll(byKey.values)
-            return ordered
+            result.addAll(remaining.values)
+            return result
         }
 
         @JvmStatic
@@ -235,85 +223,115 @@ class LiveSession @JvmOverloads constructor(
             searchQuery: String?,
             groupOrders: Map<String, List<String>>?,
         ): List<LiveCatalog.Group> {
-            val out = ArrayList<LiveCatalog.Group>()
-            if (raw == null || raw.groups.isNullOrEmpty()) return out
-            val q = searchQuery?.trim()?.lowercase(Locale.ROOT) ?: ""
-            val favSet = favorites ?: emptySet()
-            val blockedSet = blockedGroups ?: emptySet()
+            val rawGroups = raw?.groups
+            if (rawGroups.isNullOrEmpty()) return ArrayList()
+
+            val normalizedQuery = searchQuery?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val favKeys = favorites ?: emptySet()
+            val hiddenGroups = blockedGroups ?: emptySet()
             val orders = groupOrders ?: emptyMap()
 
-            if (q.isNotEmpty()) {
-                val searchGroup = LiveCatalog.Group()
-                searchGroup.name = SEARCH_GROUP_NAME
-                val seen = LinkedHashSet<String>()
-                for (g in raw.groups) {
-                    if (g == null || g.channels == null) continue
-                    val gName = g.name?.trim() ?: ""
-                    if (gName.isNotEmpty() && blockedSet.contains(gName)) continue
-                    for (ch in g.channels) {
-                        if (ch == null || ch.name == null) continue
-                        val epg = ch.options?.get("epg")
-                        val matchName = ch.name.lowercase(Locale.ROOT).contains(q)
-                        val matchEpg = epg != null && epg.lowercase(Locale.ROOT).contains(q)
-                        if (matchName || matchEpg) {
-                            val key = "${channelFavoriteKey(ch)}|${ch.name}"
-                            if (seen.add(key)) {
-                                searchGroup.channels.add(ch)
-                            }
-                        }
-                    }
-                }
-                out.add(searchGroup)
-                return out
+            if (normalizedQuery.isNotEmpty()) {
+                return listOf(buildSearchGroup(rawGroups, hiddenGroups, normalizedQuery))
             }
 
-            val favByKey = LinkedHashMap<String, LiveCatalog.Channel>()
-            val visible = ArrayList<LiveCatalog.Group>(raw.groups.size)
+            val favMatches = LinkedHashMap<String, LiveCatalog.Channel>()
+            val visibleGroups = ArrayList<LiveCatalog.Group>(rawGroups.size)
 
-            for (g in raw.groups) {
-                if (g == null || g.channels.isNullOrEmpty()) continue
-                val gName = g.name?.trim() ?: ""
-                if (gName.isNotEmpty() && blockedSet.contains(gName)) continue
+            for (group in rawGroups) {
+                if (group == null || group.channels.isNullOrEmpty()) continue
+                val trimmedName = group.name?.trim().orEmpty()
+                if (trimmedName.isNotEmpty() && trimmedName in hiddenGroups) continue
 
-                val orderedGroup = LiveCatalog.Group()
-                orderedGroup.name = g.name
-                orderedGroup.channels.addAll(applyGroupChannelOrder(g.channels, orders[gName]))
-                visible.add(orderedGroup)
+                val ordered = applyGroupChannelOrder(group.channels, orders[trimmedName])
+                val copyGroup = LiveCatalog.Group().apply {
+                    name = group.name
+                    channels.addAll(ordered)
+                }
+                visibleGroups.add(copyGroup)
 
-                if (favSet.isNotEmpty()) {
-                    for (ch in orderedGroup.channels) {
-                        if (ch == null) continue
-                        val key = channelFavoriteKey(ch)
-                        if (key.isNotEmpty() && favSet.contains(key)) {
-                            val prev = favByKey[key]
-                            val prevEmpty = prev == null || prev.streams.isNullOrEmpty()
-                            val curPlayable = !ch.streams.isNullOrEmpty()
-                            if (prev == null || (prevEmpty && curPlayable)) {
-                                favByKey[key] = ch
-                            }
-                        }
+                if (favKeys.isNotEmpty()) {
+                    collectFavoriteCandidates(ordered, favKeys, favMatches)
+                }
+            }
+
+            val output = ArrayList<LiveCatalog.Group>(visibleGroups.size + 1)
+            buildFavoritesGroup(favKeys, favMatches, orders[FAVORITES_GROUP_NAME])?.let {
+                output.add(it)
+            }
+            output.addAll(visibleGroups)
+            return output
+        }
+
+        private fun disambiguationSuffix(channel: LiveCatalog.Channel?): String {
+            if (channel == null) return ""
+            val id = channel.id?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (id.isNotEmpty()) return id
+            val firstUrl = channel.streams?.firstOrNull()?.url ?: return ""
+            return LiveQualityPolicy.metricKey(firstUrl)
+        }
+
+        private fun buildSearchGroup(
+            rawGroups: List<LiveCatalog.Group?>,
+            hiddenGroups: Set<String>,
+            query: String,
+        ): LiveCatalog.Group {
+            val searchGroup = LiveCatalog.Group().apply { name = SEARCH_GROUP_NAME }
+            val seen = HashSet<String>()
+            for (group in rawGroups) {
+                val list = group?.channels ?: continue
+                val groupName = group.name?.trim().orEmpty()
+                if (groupName.isNotEmpty() && groupName in hiddenGroups) continue
+                for (ch in list) {
+                    val chName = ch?.name ?: continue
+                    val epgName = ch.options?.get("epg")
+                    val matched =
+                        chName.lowercase(Locale.ROOT).contains(query) ||
+                            (epgName != null && epgName.lowercase(Locale.ROOT).contains(query))
+                    if (matched && seen.add("${channelFavoriteKey(ch)}|$chName")) {
+                        searchGroup.channels.add(ch)
                     }
                 }
             }
-            if (favSet.isNotEmpty() && favByKey.isNotEmpty()) {
-                val favGroup = LiveCatalog.Group()
-                favGroup.name = FAVORITES_GROUP_NAME
-                for (favKey in favSet) {
-                    val hit = favByKey[favKey] ?: favByKey[channelFavoriteKey(favKey)]
-                    if (hit != null && !favGroup.channels.contains(hit)) {
-                        favGroup.channels.add(hit)
-                    }
-                }
-                if (favGroup.channels.isNotEmpty()) {
-                    val orderedFavs =
-                        applyGroupChannelOrder(favGroup.channels, orders[FAVORITES_GROUP_NAME])
-                    favGroup.channels.clear()
-                    favGroup.channels.addAll(orderedFavs)
-                    out.add(favGroup)
+            return searchGroup
+        }
+
+        private fun collectFavoriteCandidates(
+            orderedChannels: List<LiveCatalog.Channel>,
+            favKeys: Set<String>,
+            favMatches: MutableMap<String, LiveCatalog.Channel>,
+        ) {
+            for (ch in orderedChannels) {
+                val key = channelFavoriteKey(ch)
+                if (key.isEmpty() || key !in favKeys) continue
+                val existing = favMatches[key]
+                val existingUnplayable = existing == null || existing.streams.isNullOrEmpty()
+                val currentPlayable = !ch.streams.isNullOrEmpty()
+                if (existing == null || (existingUnplayable && currentPlayable)) {
+                    favMatches[key] = ch
                 }
             }
-            out.addAll(visible)
-            return out
+        }
+
+        private fun buildFavoritesGroup(
+            favKeys: Set<String>,
+            favMatches: Map<String, LiveCatalog.Channel>,
+            customFavOrder: List<String>?,
+        ): LiveCatalog.Group? {
+            if (favKeys.isEmpty() || favMatches.isEmpty()) return null
+            val picked = ArrayList<LiveCatalog.Channel>()
+            for (favKey in favKeys) {
+                val matched = favMatches[favKey] ?: favMatches[channelFavoriteKey(favKey)]
+                if (matched != null && matched !in picked) {
+                    picked.add(matched)
+                }
+            }
+            if (picked.isEmpty()) return null
+            val orderedFavs = applyGroupChannelOrder(picked, customFavOrder)
+            return LiveCatalog.Group().apply {
+                name = FAVORITES_GROUP_NAME
+                channels.addAll(orderedFavs)
+            }
         }
     }
 }

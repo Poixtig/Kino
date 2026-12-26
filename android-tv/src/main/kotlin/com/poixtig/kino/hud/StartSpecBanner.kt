@@ -1,12 +1,10 @@
-// Copyright (C) 2026 Pilipala. SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Poixtig / Kino
+// SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.hud
-
-import com.poixtig.kino.KinoObsidianBadges
 
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -15,18 +13,16 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.poixtig.kino.KinoObsidianBadges
 import java.util.Collections
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Start-of-playback media specification banner with dual-channel group-safe badge fusion and
- * anti-overlap positioning relative to the top-left back button and safe insets.
- *
- * Uses solid high-contrast rounded pills only (zero blur, zero shaders, ARM32 TV safe).
+ * Brief start-of-playback specification badge banner that fuses real video/audio stream
+ * metadata with source labels, positioning itself clear of top OSD controls.
  */
 class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayout(context) {
-    /** Pure-data badge descriptor for dual-channel fusion and cross-layer rendering. */
     class Badge(
         @JvmField val id: String,
         @JvmField val label: String,
@@ -38,7 +34,6 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         @JvmField val textArgb: Int,
     )
 
-    /** Optional Wave 2 override hook so M1 MediaBadges can plug in without modifying M2 logic. */
     fun interface FusionProvider {
         fun fuse(
             trackBadges: List<String>?,
@@ -58,19 +53,16 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         const val MAX_BADGES: Int = 5
 
         @Volatile
-        private var externalFusionProvider: FusionProvider? = null
+        private var customFusionProvider: FusionProvider? = null
 
         @JvmStatic
         fun setExternalFusionProvider(provider: FusionProvider?) {
-            externalFusionProvider = provider
+            customFusionProvider = provider
         }
 
         /**
-         * Dual-channel group-safe badge fusion aligned with player-hud-spec.md §4.1.
-         *
-         * When real video dimensions (`videoWidth > 0 && videoHeight > 0`) are known, the
-         * `resolution` group is derived strictly from Channel A (actual stream track / video
-         * dimensions) so a low-resolution stream on a "4K" line is never mislabeled as 4K.
+         * Fuses Channel A (decoded stream tracks and actual pixel dimensions) with Channel B
+         * (line/episode metadata), keeping real resolution authoritative whenever dimensions exist.
          */
         @JvmStatic
         fun fuseSpecBadges(
@@ -80,100 +72,69 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
             lineName: String?,
             episodeName: String?,
         ): List<Badge> {
-            val provider = externalFusionProvider
-            if (provider != null) {
-                val custom = provider.fuse(trackBadges, videoWidth, videoHeight, lineName, episodeName)
-                if (custom != null) return custom
-            }
-            val trackText = StringBuilder()
-            if (trackBadges != null) {
-                for (b in trackBadges) {
-                    val trimmed = b.trim()
-                    if (trimmed.isNotEmpty()) {
-                        if (trackText.isNotEmpty()) trackText.append(' ')
-                        trackText.append(trimmed)
-                    }
-                }
-            }
-            val metaText = StringBuilder()
-            if (!lineName.isNullOrBlank()) {
-                metaText.append(lineName.trim())
-            }
-            if (!episodeName.isNullOrBlank()) {
-                if (metaText.isNotEmpty()) metaText.append(' ')
-                metaText.append(episodeName.trim())
-            }
+            customFusionProvider?.fuse(trackBadges, videoWidth, videoHeight, lineName, episodeName)
+                ?.let { return it }
 
-            val channelA = extractFromText(trackText.toString(), true).toMutableMap()
-            val hasRealDims = videoWidth > 0 && videoHeight > 0
-            if (hasRealDims) {
-                val realRes = resolutionFromDimensions(videoWidth, videoHeight)
-                if (realRes != null) {
-                    channelA["resolution"] = realRes
+            val trackText = trackBadges
+                ?.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+                ?.joinToString(" ")
+                .orEmpty()
+
+            val metaParts = ArrayList<String>(2)
+            lineName?.trim()?.takeIf(String::isNotEmpty)?.let { metaParts.add(it) }
+            episodeName?.trim()?.takeIf(String::isNotEmpty)?.let { metaParts.add(it) }
+            val metaText = metaParts.joinToString(" ")
+
+            val streamMap = KinoStartSpecBadgeExtractorSupport.extractFromText(trackText, true).toMutableMap()
+            val hasDimensions = videoWidth > 0 && videoHeight > 0
+            if (hasDimensions) {
+                val dimBadge = KinoStartSpecBadgeExtractorSupport.resolutionFromDimensions(videoWidth, videoHeight)
+                if (dimBadge != null) {
+                    streamMap["resolution"] = dimBadge
                 } else {
-                    channelA.remove("resolution")
+                    streamMap.remove("resolution")
                 }
             }
-            val channelB = extractFromText(metaText.toString(), false)
+            val metaMap = KinoStartSpecBadgeExtractorSupport.extractFromText(metaText, false)
 
-            val merged = LinkedHashMap<String, Badge>()
-            if (hasRealDims) {
-                channelA["resolution"]?.let { merged["resolution"] = it }
+            val combined = LinkedHashMap<String, Badge>()
+            val resolvedRes = if (hasDimensions) {
+                streamMap["resolution"]
             } else {
-                (channelA["resolution"] ?: channelB["resolution"])?.let { merged["resolution"] = it }
+                streamMap["resolution"] ?: metaMap["resolution"]
             }
+            if (resolvedRes != null) combined["resolution"] = resolvedRes
 
-            for (grp in arrayOf("dynamic_range", "audio", "codec")) {
-                (channelA[grp] ?: channelB[grp])?.let { merged[grp] = it }
+            for (groupKey in arrayOf("dynamic_range", "audio", "codec")) {
+                (streamMap[groupKey] ?: metaMap[groupKey])?.let { combined[groupKey] = it }
             }
+            metaMap["source_quality"]?.let { combined["source_quality"] = it }
 
-            channelB["source_quality"]?.let { merged["source_quality"] = it }
-
-            val dr = merged["dynamic_range"]
-            val aud = merged["audio"]
-            if (dr != null && "dr_dv" == dr.id && aud != null && "aud_atmos" == aud.id) {
-                merged.remove("dynamic_range")
-                merged.remove("audio")
-                merged["combo_dv_atmos"] = Badge(
-                    "combo_dv_atmos",
-                    "DV · ATMOS",
-                    "combo",
-                    18,
-                    0xE61E1E22.toInt(),
-                    0xF21E1E22.toInt(),
-                    0x38FFFFFF,
-                    0xFFF5F5F7.toInt(),
+            val dynamicRange = combined["dynamic_range"]
+            val audio = combined["audio"]
+            if (dynamicRange?.id == "dr_dv" && audio?.id == "aud_atmos") {
+                combined.remove("dynamic_range")
+                combined.remove("audio")
+                combined["combo_dv_atmos"] = Badge(
+                    id = "combo_dv_atmos",
+                    label = "DV · ATMOS",
+                    group = "combo",
+                    priority = 18,
+                    fillArgb = 0xE61E1E22.toInt(),
+                    solidFillArgb = 0xF21E1E22.toInt(),
+                    strokeArgb = 0x38FFFFFF,
+                    textArgb = 0xFFF5F5F7.toInt(),
                 )
             }
 
-            val ordered = ArrayList(merged.values)
-            ordered.sortWith { a, b ->
-                val c = a.priority.compareTo(b.priority)
-                if (c != 0) c else a.id.compareTo(b.id)
+            val sorted = ArrayList(combined.values)
+            sorted.sortWith { a, b ->
+                val cmp = a.priority.compareTo(b.priority)
+                if (cmp != 0) cmp else a.id.compareTo(b.id)
             }
-            if (ordered.size > MAX_BADGES) {
-                return ArrayList(ordered.subList(0, MAX_BADGES))
-            }
-            return ordered
+            return if (sorted.size > MAX_BADGES) ArrayList(sorted.subList(0, MAX_BADGES)) else sorted
         }
 
-        private fun resolutionFromDimensions(w: Int, h: Int): Badge? {
-            return KinoStartSpecBadgeExtractorSupport.resolutionFromDimensions(w, h)
-        }
-
-        private fun hasToken(lower: String, token: String): Boolean {
-            return KinoStartSpecBadgeExtractorSupport.hasToken(lower, token)
-        }
-
-        private fun extractFromText(raw: String, isTrack: Boolean): Map<String, Badge> {
-            return KinoStartSpecBadgeExtractorSupport.extractFromText(raw, isTrack)
-        }
-
-        /**
-         * Anti-overlap margin calculation aligned with player-hud-spec.md §4.1.
-         *
-         * @return `IntArray(2)` `{leftMarginPx, topMarginPx}`
-         */
         @JvmStatic
         fun computeSafeMargins(
             safeLeftPx: Int,
@@ -181,15 +142,13 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
             topHeaderBottomPx: Int,
             controlsVisible: Boolean,
             density: Float,
-        ): IntArray {
-            return KinoStartSpecBadgeExtractorSupport.computeSafeMargins(
-                safeLeftPx,
-                safeTopPx,
-                topHeaderBottomPx,
-                controlsVisible,
-                density,
-            )
-        }
+        ): IntArray = KinoStartSpecBadgeExtractorSupport.computeSafeMargins(
+            safeLeftPx,
+            safeTopPx,
+            topHeaderBottomPx,
+            controlsVisible,
+            density,
+        )
 
         @JvmStatic
         fun shouldDeferReveal(topControlsVisible: Boolean): Boolean = topControlsVisible
@@ -205,19 +164,20 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
 
     private var reducedMotion: Boolean = false
     private var reducedTransparency: Boolean = false
-    private var shownForCurrentEpisode: Boolean = false
-    private var pendingReveal: Boolean = false
-    private var scheduledReveal: Boolean = false
-    private var activeDisplay: Boolean = false
+    private var shownThisEpisode: Boolean = false
+    private var deferredReveal: Boolean = false
+    private var revealQueued: Boolean = false
+    private var currentlyVisible: Boolean = false
     private var miniModeSuppressed: Boolean = false
     private var topControlsVisible: Boolean = false
+
     private var safeLeftPx: Int = 0
     private var safeTopPx: Int = 0
     private var topHeaderBottomPx: Int = 0
-    private val latestBadgesList = ArrayList<Badge>()
+    private val activeBadges = ArrayList<Badge>()
 
-    private val showRunnable = Runnable { revealNow() }
-    private val hideRunnable = Runnable { fadeOutNow() }
+    private val revealTask = Runnable { showBannerNow() }
+    private val dismissTask = Runnable { hideBannerAnimated() }
 
     init {
         tag = "player-start-spec-banner"
@@ -226,42 +186,31 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         isFocusable = false
         isClickable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        val padH = dp(if (isTv) 12f else 10f)
-        val padV = dp(if (isTv) 7f else 6f)
-        setPadding(padH, padV, padH, padV)
-        applySurface()
+
+        val padX = dp(if (isTv) 12f else 10f)
+        val padY = dp(if (isTv) 7f else 6f)
+        setPadding(padX, padY, padX, padY)
+        updateSurfaceDrawable()
         visibility = View.GONE
         alpha = 0f
     }
 
-    private fun dp(v: Float): Int {
-        val d = resources?.displayMetrics?.density ?: 1f
-        return max(1, (v * d).roundToInt())
-    }
-
-    private fun applySurface() {
-        val bg = GradientDrawable()
-        bg.cornerRadius = dp(if (isTv) 10f else 9f).toFloat()
-        bg.setColor(if (reducedTransparency) 0xf51e1e22.toInt() else 0xd916161a.toInt())
-        bg.setStroke(max(1, dp(1f)), if (reducedTransparency) 0x73ffffff else 0x2bffffff)
-        background = bg
-    }
+    val latestBadges: List<Badge>
+        get() = Collections.unmodifiableList(activeBadges)
 
     fun setAccessibilityFlags(reducedMotion: Boolean, reducedTransparency: Boolean) {
         this.reducedMotion = reducedMotion
         if (this.reducedTransparency != reducedTransparency) {
             this.reducedTransparency = reducedTransparency
-            applySurface()
-            renderPills(latestBadgesList)
+            updateSurfaceDrawable()
+            rebuildBadgeViews(activeBadges)
         }
     }
 
     fun setMiniModeSuppressed(suppressed: Boolean) {
-        this.miniModeSuppressed = suppressed
+        miniModeSuppressed = suppressed
         if (suppressed) {
-            if (scheduledReveal) {
-                pendingReveal = true
-            }
+            if (revealQueued) deferredReveal = true
             cancel()
         }
     }
@@ -269,53 +218,54 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
     fun isMiniModeSuppressed(): Boolean = miniModeSuppressed
 
     fun updateSafeLayout(safeLeft: Int, safeTop: Int, topHeaderBottom: Int) {
-        this.safeLeftPx = max(0, safeLeft)
-        this.safeTopPx = max(0, safeTop)
-        this.topHeaderBottomPx = max(0, topHeaderBottom)
-        applyLayoutMargins()
+        safeLeftPx = max(0, safeLeft)
+        safeTopPx = max(0, safeTop)
+        topHeaderBottomPx = max(0, topHeaderBottom)
+        refreshMargins()
     }
 
     fun onControlsVisibilityChanged(controlsVisible: Boolean) {
-        this.topControlsVisible = controlsVisible
+        topControlsVisible = controlsVisible
         if (miniModeSuppressed) {
             cancel()
             return
         }
         if (controlsVisible) {
-            if (activeDisplay) {
+            if (currentlyVisible) {
                 cancel()
-            } else if (scheduledReveal) {
-                removeCallbacks(showRunnable)
-                scheduledReveal = false
-                pendingReveal = true
+            } else if (revealQueued) {
+                removeCallbacks(revealTask)
+                revealQueued = false
+                deferredReveal = true
             }
-        } else {
-            applyLayoutMargins()
-            if (!controlsVisible && pendingReveal && !miniModeSuppressed && latestBadgesList.isNotEmpty()) {
-                pendingReveal = false
-                renderPills(latestBadgesList)
-                removeCallbacks(showRunnable)
-                removeCallbacks(hideRunnable)
-                scheduledReveal = true
-                postDelayed(showRunnable, DELAY_MS)
-            }
+            return
+        }
+
+        refreshMargins()
+        if (shouldRevealOnControlsHidden(controlsVisible, deferredReveal, activeBadges.isNotEmpty(), miniModeSuppressed)) {
+            deferredReveal = false
+            rebuildBadgeViews(activeBadges)
+            removeCallbacks(revealTask)
+            removeCallbacks(dismissTask)
+            revealQueued = true
+            postDelayed(revealTask, DELAY_MS)
         }
     }
 
     fun resetEpisode() {
-        shownForCurrentEpisode = false
-        pendingReveal = false
-        scheduledReveal = false
-        latestBadgesList.clear()
+        shownThisEpisode = false
+        deferredReveal = false
+        revealQueued = false
+        activeBadges.clear()
         cancel()
     }
 
     fun cancel() {
-        removeCallbacks(showRunnable)
-        removeCallbacks(hideRunnable)
+        removeCallbacks(revealTask)
+        removeCallbacks(dismissTask)
         animate().withEndAction(null).cancel()
-        scheduledReveal = false
-        activeDisplay = false
+        revealQueued = false
+        currentlyVisible = false
         visibility = View.GONE
         alpha = 0f
     }
@@ -325,13 +275,6 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         super.onDetachedFromWindow()
     }
 
-    val latestBadges: List<Badge>
-        get() = Collections.unmodifiableList(latestBadgesList)
-
-    /**
-     * Triggers the start-of-playback spec banner once per episode after 350ms when video dimensions
-     * are valid and the HUD setting is enabled.
-     */
     fun scheduleIfReady(
         trackBadges: List<String>?,
         videoWidth: Int,
@@ -343,82 +286,92 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         miniMode: Boolean,
         controlsVisible: Boolean,
     ) {
-        this.topControlsVisible = controlsVisible
-        this.miniModeSuppressed = miniMode
-        if (miniMode) {
-            cancel()
-        }
+        topControlsVisible = controlsVisible
+        miniModeSuppressed = miniMode
+        if (miniMode) cancel()
         if (videoWidth <= 0 || videoHeight <= 0) return
+
         val badges = fuseSpecBadges(trackBadges, videoWidth, videoHeight, lineName, episodeName)
-        latestBadgesList.clear()
-        latestBadgesList.addAll(badges)
-        if (shownForCurrentEpisode || !enabled || liveStream || miniMode || badges.isEmpty()) {
-            return
-        }
-        shownForCurrentEpisode = true
-        renderPills(badges)
-        removeCallbacks(showRunnable)
-        removeCallbacks(hideRunnable)
-        scheduledReveal = false
+        activeBadges.clear()
+        activeBadges.addAll(badges)
+        if (shownThisEpisode || !enabled || liveStream || miniMode || badges.isEmpty()) return
+
+        shownThisEpisode = true
+        rebuildBadgeViews(badges)
+        removeCallbacks(revealTask)
+        removeCallbacks(dismissTask)
+        revealQueued = false
+
         if (shouldDeferReveal(controlsVisible)) {
-            pendingReveal = true
+            deferredReveal = true
             return
         }
-        pendingReveal = false
-        scheduledReveal = true
-        postDelayed(showRunnable, DELAY_MS)
+        deferredReveal = false
+        revealQueued = true
+        postDelayed(revealTask, DELAY_MS)
     }
 
-    private fun renderPills(badges: List<Badge>) {
+    private fun dp(value: Float): Int {
+        val d = resources?.displayMetrics?.density ?: 1f
+        return max(1, (value * d).roundToInt())
+    }
+
+    private fun updateSurfaceDrawable() {
+        background = GradientDrawable().apply {
+            cornerRadius = dp(if (isTv) 10f else 9f).toFloat()
+            setColor(if (reducedTransparency) 0xf51e1e22.toInt() else 0xd916161a.toInt())
+            setStroke(max(1, dp(1f)), if (reducedTransparency) 0x73ffffff else 0x2bffffff)
+        }
+    }
+
+    private fun rebuildBadgeViews(badges: List<Badge>) {
         removeAllViews()
-        val gap = dp(if (isTv) 6.5f else 5.5f)
-        val padH = dp(if (isTv) 10f else 8f)
-        val padV = dp(if (isTv) 4f else 3f)
-        val corner = dp(if (isTv) 7f else 6f).toFloat()
+        val gapPx = dp(if (isTv) 6.5f else 5.5f)
+        val padX = dp(if (isTv) 10f else 8f)
+        val padY = dp(if (isTv) 4f else 3f)
+        val cornerPx = dp(if (isTv) 7f else 6f).toFloat()
         val textSp = if (isTv) 13.5f else 12f
-        val badgeH = dp(if (isTv) 24f else 20f)
-        var rendered = 0
-        for (i in badges.indices) {
-            val b = badges[i]
-            val tokens = KinoObsidianBadges.expandBadgeTokens(b.label)
-            var matchedAny = false
-            for (tok in tokens) {
-                val img = KinoObsidianBadges.createBadgeView(context, tok, badgeH)
-                if (img != null) {
-                    val imgLp = LayoutParams(img.layoutParams?.width ?: -2, badgeH)
-                    if (rendered > 0) imgLp.leftMargin = gap
-                    addView(img, imgLp)
-                    rendered++
-                    matchedAny = true
-                }
+        val iconHeightPx = dp(if (isTv) 24f else 20f)
+        var addedCount = 0
+
+        for (badge in badges) {
+            var matchedOfficial = false
+            for (token in KinoObsidianBadges.expandBadgeTokens(badge.label)) {
+                val badgeView = KinoObsidianBadges.createBadgeView(context, token, iconHeightPx) ?: continue
+                val lp = LayoutParams(badgeView.layoutParams?.width ?: LayoutParams.WRAP_CONTENT, iconHeightPx)
+                if (addedCount > 0) lp.leftMargin = gapPx
+                addView(badgeView, lp)
+                addedCount++
+                matchedOfficial = true
             }
-            if (!matchedAny) {
-                val tv = TextView(context)
-                tv.text = b.label
-                tv.setTextColor(0xFFF5F5F7.toInt())
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
-                tv.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                tv.setSingleLine(true)
-                tv.includeFontPadding = false
-                tv.gravity = Gravity.CENTER
-                tv.setPadding(padH, padV, padH, padV)
-                val pillBg = GradientDrawable()
-                pillBg.cornerRadius = corner
-                pillBg.setColor(if (reducedTransparency) 0xCC1E1E22.toInt() else 0x00000000)
-                pillBg.setStroke(max(1, dp(if (isTv) 1.1f else 1f)), 0x76F5F5F7)
-                tv.background = pillBg
-                val lp = LayoutParams(-2, -2)
-                if (rendered > 0) lp.leftMargin = gap
-                addView(tv, lp)
-                rendered++
+            if (!matchedOfficial) {
+                val chip = TextView(context).apply {
+                    text = badge.label
+                    setTextColor(0xFFF5F5F7.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, textSp)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setSingleLine(true)
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                    setPadding(padX, padY, padX, padY)
+                    background = GradientDrawable().apply {
+                        cornerRadius = cornerPx
+                        setColor(if (reducedTransparency) 0xCC1E1E22.toInt() else 0x00000000)
+                        setStroke(max(1, dp(if (isTv) 1.1f else 1f)), 0x76F5F5F7)
+                    }
+                }
+                val lp = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                if (addedCount > 0) lp.leftMargin = gapPx
+                addView(chip, lp)
+                addedCount++
             }
         }
     }
 
-    private fun applyLayoutMargins() {
+    private fun refreshMargins() {
         val lp = layoutParams as? FrameLayout.LayoutParams ?: return
-        val d = resources?.displayMetrics?.density ?: 1f
-        val margins = computeSafeMargins(safeLeftPx, safeTopPx, topHeaderBottomPx, topControlsVisible, d)
+        val density = resources?.displayMetrics?.density ?: 1f
+        val margins = computeSafeMargins(safeLeftPx, safeTopPx, topHeaderBottomPx, topControlsVisible, density)
         if (lp.leftMargin != margins[0] || lp.topMargin != margins[1]) {
             lp.leftMargin = margins[0]
             lp.topMargin = margins[1]
@@ -426,24 +379,26 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
         }
     }
 
-    private fun revealNow() {
-        scheduledReveal = false
+    private fun showBannerNow() {
+        revealQueued = false
         if (miniModeSuppressed) {
-            pendingReveal = true
+            deferredReveal = true
             cancel()
             return
         }
-        if (latestBadgesList.isEmpty()) return
+        if (activeBadges.isEmpty()) return
         if (shouldDeferReveal(topControlsVisible)) {
-            pendingReveal = true
+            deferredReveal = true
             return
         }
-        pendingReveal = false
-        applyLayoutMargins()
-        activeDisplay = true
+
+        deferredReveal = false
+        refreshMargins()
+        currentlyVisible = true
         animate().cancel()
         visibility = View.VISIBLE
         alpha = 0f
+
         if (reducedMotion) {
             translationY = 0f
             animate()
@@ -462,20 +417,21 @@ class StartSpecBanner(context: Context, private val isTv: Boolean) : LinearLayou
                 .withEndAction(null)
                 .start()
         }
-        removeCallbacks(hideRunnable)
-        postDelayed(hideRunnable, DISPLAY_MS)
+
+        removeCallbacks(dismissTask)
+        postDelayed(dismissTask, DISPLAY_MS)
     }
 
-    private fun fadeOutNow() {
-        activeDisplay = false
+    private fun hideBannerAnimated() {
+        currentlyVisible = false
         animate().cancel()
-        val dur = if (reducedMotion) REDUCED_FADE_MS else FADE_OUT_MS
+        val duration = if (reducedMotion) REDUCED_FADE_MS else FADE_OUT_MS
         animate()
             .alpha(0f)
-            .setDuration(dur)
+            .setDuration(duration)
             .setInterpolator(LinearInterpolator())
             .withEndAction {
-                if (!activeDisplay) visibility = View.GONE
+                if (!currentlyVisible) visibility = View.GONE
             }
             .start()
     }

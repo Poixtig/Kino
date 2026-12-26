@@ -32,6 +32,9 @@ object KinoExecutors {
     private val cleanupPool: ThreadPoolExecutor =
         createBoundedPool("kino-cleanup", maxThreads = 2, keepAliveSeconds = 30L, backgroundPriority = true)
 
+    private val sharedRacePool: ThreadPoolExecutor =
+        createBoundedPool("kino-race", maxThreads = 6, keepAliveSeconds = 20L, backgroundPriority = true)
+
     @JvmStatic
     fun executeIo(task: Runnable) {
         ioPool.execute(task)
@@ -46,6 +49,9 @@ object KinoExecutors {
     fun executeCleanup(task: Runnable) {
         cleanupPool.execute(task)
     }
+
+    @JvmStatic
+    fun racePool(): ExecutorService = sharedRacePool
 
     @JvmStatic
     fun newBoundedPool(

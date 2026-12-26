@@ -12,7 +12,7 @@
 
 ### 1.2 平台视觉统一、性能底线与 HarmonyOS 隔离守卫
 - **iOS / iPadOS（`ios-v0.5.34` 基线原生 Liquid Glass 全局统一）**：
-  - 基线 `aa0adb3acd` 已正式上线完整 iOS 26 原生液态玻璃体系（`flutter/lib/ui/ios_liquid_glass.dart` + `flutter/ios_native/MarcoLiquidGlass.swift`）。为彻底消除旧版播放页暗色混合控件与右侧 16 项拥挤滚动条带来的跨页面割裂感，M2 新建 `flutter/lib/ui/player/ios_player_chrome.dart` **重构 iOS/iPadOS 播放页**，采用**「同心胶囊空间影院 HUD + 原生 iOS 26 弹窗/半屏面板 + 零多 `UiKitView` 视频层切片」**架构（详见第 4.0 节）。
+  - 基线 `aa0adb3acd` 已正式上线完整 iOS 26 原生液态玻璃体系（`flutter/lib/ui/ios_liquid_glass.dart` + `flutter/ios_native/KinoLiquidGlass.swift`）。为彻底消除旧版播放页暗色混合控件与右侧 16 项拥挤滚动条带来的跨页面割裂感，M2 新建 `flutter/lib/ui/player/ios_player_chrome.dart` **重构 iOS/iPadOS 播放页**，采用**「同心胶囊空间影院 HUD + 原生 iOS 26 弹窗/半屏面板 + 零多 `UiKitView` 视频层切片」**架构（详见第 4.0 节）。
   - `glasswork.frag` 折射高光层**仅在 HUD 可见或显隐动画期间挂载运行**，HUD 隐藏态实现零着色器开销；iOS 15–18 设备及开启系统「降低透明度」时自动平滑切换至高对比半透明层。
 - **Windows 桌面（Skia over ANGLE/D3D11）与 macOS 桌面（Impeller Metal）**：
   - Windows 端继续严格沿用 `apple_theme.dart` 中的 `winFastGlass` 半透明纯色高速面板（禁用实时模糊），保持窗口缩放与 4K 播放满帧；macOS 端采用桌面同心毛玻璃控制栏。
@@ -156,7 +156,7 @@ stateDiagram-v2
 
 1. **三段式同心液态玻璃空间布局（废弃旧版右侧 16 项拥挤竖条 `_buildScrollableToolDock`）**：
    - **顶部悬浮同心栏（Top Spatial Header）**：
-     - 左侧：`40pt` 高同心胶囊玻璃返回键（`borderRadius = 20pt`，高光细描边与色温对齐 `MarcoInteractiveCircleGlassControl`）；
+     - 左侧：`40pt` 高同心胶囊玻璃返回键（`borderRadius = 20pt`，高光细描边与色温对齐 `KinoInteractiveCircleGlassControl`）；
      - 中部：单行高对比片名 + 副标题（集数 · 线路名）+ **整合式动态媒体规格徽章行**（起播首帧就绪后展开显示前 5 枚同心胶囊徽章如 `4K`、`DV · ATMOS`、`HDR10+`，3 秒后柔和收拢为精简主规格胶囊常驻标题旁，彻底消除左上角悬浮卡片与返回键碰撞重叠的问题）；
      - 右侧：`40pt` 圆形玻璃快捷按钮组（最多 3 枚：`弹幕开关`、`音轨与字幕`、`更多与定时 …`，竖屏窄宽度下自动折叠进 `…`）。
    - **中央空间播控组（Center Refractive Transport）**：
@@ -164,10 +164,10 @@ stateDiagram-v2
    - **底部流体进度与精简胶囊坞（Bottom Fluid Scrubber & Action Capsule Dock）**：
      - 第一层——**流体伸缩进度胶囊（Fluid Expanding Scrubber）**：空闲展开态轨道高度为 `5pt`；当手指按下或水平拖动进度时，轨道通过 `hudPopup` 弹簧平滑膨胀至 `10pt` 高亮发光胶囊，两侧等宽数字（`tabularFigures`）实时显示当前/预览时间与剩余时长，并绘制片头/片尾跳过锚点刻度；
      - 第二层——**精简高频操作胶囊条**：横屏居中限宽悬浮、竖屏贴合安全区，仅保留最高频的 `<= 7` 项胶囊按钮（`选集`、`线路`、`倍速 1.0×`、`弹幕设置`、`画面/策略`、`锁屏`、`全屏/旋转`），低频开关（连播、循环、常驻时钟、跳过片头秒数设置、重播）统一收纳进顶栏右侧 `…` 菜单。
-2. **原生 iOS 26 弹窗与半屏面板深度联动（`MarcoLiquidGlass.swift` & `ios_liquid_glass.dart`）**：
-   - 在 `IosLiquidGlassBridge.isAvailable == true`（iOS 26+）时，点击 `倍速`、`定时关闭`、`画面/策略`、`音轨`、`字幕` 或顶栏 `…` 菜单，优先调用 `showAppleNativeActionSheet` 或扩展 `MarcoLiquidGlass.swift` 原生 `UISheetPresentationController` 半屏选择器（复用现有 `checked` 勾选态与 `subtitle` 能力）；
+2. **原生 iOS 26 弹窗与半屏面板深度联动（`KinoLiquidGlass.swift` & `ios_liquid_glass.dart`）**：
+   - 在 `IosLiquidGlassBridge.isAvailable == true`（iOS 26+）时，点击 `倍速`、`定时关闭`、`画面/策略`、`音轨`、`字幕` 或顶栏 `…` 菜单，优先调用 `showAppleNativeActionSheet` 或扩展 `KinoLiquidGlass.swift` 原生 `UISheetPresentationController` 半屏选择器（复用现有 `checked` 勾选态与 `subtitle` 能力）；
    - iOS 15–18 设备自动回退至同配色的 `AppleModalSheet` Flutter 毛玻璃半屏面板；
-   - 在 `MarcoLiquidGlass.swift` 的 `capabilities` 返回字典中新增 `"reduceTransparency": UIAccessibility.isReduceTransparencyEnabled`（并在 `UIApplicationWillEnterForegroundNotification` / 无障碍变更通知时刷新），使 `ios_player_chrome.dart` 与 `MediaBadge` 同步遵循系统「降低透明度」设置；
+   - 在 `KinoLiquidGlass.swift` 的 `capabilities` 返回字典中新增 `"reduceTransparency": UIAccessibility.isReduceTransparencyEnabled`（并在 `UIApplicationWillEnterForegroundNotification` / 无障碍变更通知时刷新），使 `ios_player_chrome.dart` 与 `MediaBadge` 同步遵循系统「降低透明度」设置；
    - 在 `ios_liquid_glass.dart` 新增静态辅助方法 `IosNativeRouteGate.runWithPlaceholders<T>(Future<T> Function() action)`，供 Wave 2 详情页进入播放器执行 `RepaintBoundary.toImage()` 前单帧将 `UiKitView` 替换为等尺寸 Flutter 玻璃占位符，彻底消除转场纹理中的原生控件黑洞。
 
 ### 4.1 起播规格提示与动态徽章融合（`StartSpecOverlay`）

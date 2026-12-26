@@ -1,8 +1,6 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
-
-import com.poixtig.kino.core.KinoAppHost
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,13 +10,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
-import com.poixtig.kino.emby.EmbyAccounts
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.net.ConnectException
+import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.core.KinoHttpClient
-import java.util.concurrent.TimeUnit
+import com.poixtig.kino.emby.EmbyAccounts
+import java.io.File
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
@@ -26,43 +22,35 @@ import java.util.Collections
 import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import javax.net.ssl.SSLException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Extracted artwork HTTP/Emby fetchers, URL upgraders, and Atmosphere wallpaper view. */
+/**
+ * Artwork HTTP/Emby transport helper, CDN resolution upgrader, and asynchronous TV wallpaper view.
+ */
 internal object ImageLoaderArtworkHttpSupport {
-    private val RX_EMBY_IMAGE_KIND: Pattern =
+    private val EMBY_IMAGE_KIND_RX: Pattern =
         Pattern.compile("(?i)(/Items/[a-zA-Z0-9_-]+/Images/)(Backdrop|Logo|Thumb|Banner)(?=[?#]|$)")
-    private val RX_DOUBAN_IMG_HOST: Pattern =
+    private val DOUBAN_IMG_HOST_RX: Pattern =
         Pattern.compile("https?://img[4-8]\\.doubanio\\.com/")
 
     private const val BROWSER_IMAGE_UA: String =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-    /**
-     * Resolves `X-Emby-Token` headers for any Emby artwork URL (`/Images/Primary`,
-     * `/Images/Backdrop`, `/Images/Logo`, etc.) by probing a sibling `/Images/Primary` path on
-     * `EmbyLibrary.imageHeaders(...)`.
-     */
     @JvmStatic
     fun resolveEmbyImageHeaders(context: Context?, urlStr: String?): Map<String, String> {
-        if (context == null || urlStr.isNullOrEmpty()) {
-            return Collections.emptyMap()
-        }
+        if (context == null || urlStr.isNullOrEmpty()) return Collections.emptyMap()
         return try {
-            val parsed = URL(urlStr)
-            val fragment = parsed.ref
-            if (fragment == null || !fragment.startsWith("mm-emby=")) {
-                return Collections.emptyMap()
-            }
+            val fragment = URL(urlStr).ref
+            if (fragment == null || !fragment.startsWith("mm-emby=")) return Collections.emptyMap()
             val accountId = fragment.substring(8).trim()
             if (accountId.isEmpty()) return Collections.emptyMap()
             val library = EmbyAccounts.open(context, "emby://account/$accountId")
-            val probeUrl = toEmbyPrimaryProbeUrl(urlStr)
-            library.imageHeaders(probeUrl) ?: Collections.emptyMap()
+            library.imageHeaders(toEmbyPrimaryProbeUrl(urlStr)) ?: Collections.emptyMap()
         } catch (_: Exception) {
             Collections.emptyMap()
         }
@@ -71,7 +59,7 @@ internal object ImageLoaderArtworkHttpSupport {
     @JvmStatic
     fun toEmbyPrimaryProbeUrl(urlStr: String?): String {
         if (urlStr.isNullOrEmpty()) return ""
-        return RX_EMBY_IMAGE_KIND.matcher(urlStr).replaceFirst("$1Primary")
+        return EMBY_IMAGE_KIND_RX.matcher(urlStr).replaceFirst("$1Primary")
     }
 
     @JvmStatic
@@ -81,46 +69,35 @@ internal object ImageLoaderArtworkHttpSupport {
         source: Cms.ImageRequest,
         resolvedUrl: String,
         targetUrl: String,
-        detail: Boolean
+        detail: Boolean,
     ): ByteArray? {
-        val candidates =
-            if (detail && targetUrl != resolvedUrl) {
-                arrayOf(targetUrl, upgradePosterUrl(resolvedUrl, false), resolvedUrl)
-            } else {
-                arrayOf(targetUrl, resolvedUrl)
-            }
-        var lastError: Exception? = null
+        val candidates = if (detail && targetUrl != resolvedUrl) {
+            arrayOf(targetUrl, upgradePosterUrl(resolvedUrl, false), resolvedUrl)
+        } else {
+            arrayOf(targetUrl, resolvedUrl)
+        }
         val tried = HashSet<String>()
         val customUa = ImageLoader.headerValueIgnoreCase(source.headers, "User-Agent")
         val hasCustomUa = !customUa.isNullOrBlank()
         val hasExplicitReferer = ImageLoader.hasHeaderIgnoreCase(source.headers, "Referer")
         val primaryUa = if (hasCustomUa) customUa else BROWSER_IMAGE_UA
-        val connectTimeoutMs = 2500
-        val readTimeoutMs = if (detail) 7500 else 6000
-        val maxPosterBytes = (if (detail) 8 else 3) * 1024 * 1024
+        val connectMs = 2500
+        val readMs = if (detail) 7500 else 6000
+        val maxBytes = (if (detail) 8 else 3) * 1024 * 1024
+        var lastError: Exception? = null
 
         for (candidate in candidates) {
-            if (candidate.isEmpty() || !tried.add(candidate)) continue
-            if (ImageLoader.isNegativeUrl(candidate)) continue
+            if (candidate.isEmpty() || !tried.add(candidate) || ImageLoader.isNegativeUrl(candidate)) continue
             val cached = ImageLoader.readDiskCachedPoster(a, candidate)
             if (cached != null) {
                 if (ImageLoader.isDecodablePosterBytes(cached)) return cached
                 ImageLoader.deleteDiskCachedPosterQuietly(a, candidate)
             }
-            var candHost = ""
-            try {
-                candHost = URL(candidate).host ?: ""
-            } catch (_: Exception) {
-            }
-            if (ImageLoader.isNegativeHost(candHost)) continue
-            if (candHost.isNotEmpty() && TvTmdbArtworkClient.shouldUseDohForHost(candHost)) {
-                val tmdbBytes =
-                    TvTmdbArtworkClient.fetchImageBytes(
-                        a.asActivity(),
-                        candidate,
-                        connectTimeoutMs,
-                        readTimeoutMs
-                    )
+            val host = try { URL(candidate).host.orEmpty() } catch (_: Exception) { "" }
+            if (ImageLoader.isNegativeHost(host)) continue
+
+            if (host.isNotEmpty() && TvTmdbArtworkClient.shouldUseDohForHost(host)) {
+                val tmdbBytes = TvTmdbArtworkClient.fetchImageBytes(a.asActivity(), candidate, connectMs, readMs)
                 if (tmdbBytes != null && ImageLoader.isDecodablePosterBytes(tmdbBytes)) {
                     ImageLoader.writeDiskCachedPoster(a, candidate, tmdbBytes)
                     return tmdbBytes
@@ -128,174 +105,103 @@ internal object ImageLoaderArtworkHttpSupport {
                 continue
             }
 
-            // Fast HTTP/2 pooled path for standard external CDNs (Douban, Bilibili, Bing, etc.)
-            if (TvArtworkHttp.canUsePooledClient(candidate)) {
-                val embyFast = resolveEmbyImageHeaders(a.asActivity(), candidate)
-                if (embyFast.isEmpty()) {
-                    val fastHeaders =
-                        LinkedHashMap<String, String>(
-                            ProxyAddress.requestHeaders(candidate, source.headers)
-                        )
-                    fastHeaders["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
-                    if (!hasExplicitReferer) {
-                        val ref = defaultArtworkReferer(candidate)
-                        if (ref.isNotEmpty()) {
-                            fastHeaders["Referer"] = ref
-                        }
-                    }
-                    if (!hasCustomUa && primaryUa != null) {
-                        fastHeaders["User-Agent"] = primaryUa
-                    }
-                    val fastRes =
-                        TvArtworkHttp.getBytesWithStatus(
-                            candidate,
-                            fastHeaders,
-                            connectTimeoutMs,
-                            readTimeoutMs,
-                            maxPosterBytes
-                        )
-                    if (fastRes != null &&
-                        fastRes.code in 200..299 &&
-                        fastRes.bytes != null &&
-                        ImageLoader.isDecodablePosterBytes(fastRes.bytes)
-                    ) {
-                        ImageLoader.clearNegativeHostStrikes(candHost)
-                        ImageLoader.writeDiskCachedPoster(a, candidate, fastRes.bytes)
-                        return fastRes.bytes
-                    }
-                    if (fastRes != null && fastRes.code == 403 && !hasExplicitReferer) {
-                        try {
-                            val cu = URL(candidate)
-                            val retryHeaders = LinkedHashMap<String, String>(fastHeaders)
-                            retryHeaders["Referer"] = "${cu.protocol}://${cu.host}/"
-                            if (!hasCustomUa) {
-                                retryHeaders["User-Agent"] = Cms.USER_AGENT
-                            }
-                            val retryRes =
-                                TvArtworkHttp.getBytesWithStatus(
-                                    candidate,
-                                    retryHeaders,
-                                    connectTimeoutMs,
-                                    readTimeoutMs,
-                                    maxPosterBytes
-                                )
-                            if (retryRes != null &&
-                                retryRes.code in 200..299 &&
-                                retryRes.bytes != null &&
-                                ImageLoader.isDecodablePosterBytes(retryRes.bytes)
-                            ) {
-                                ImageLoader.clearNegativeHostStrikes(candHost)
-                                ImageLoader.writeDiskCachedPoster(a, candidate, retryRes.bytes)
-                                return retryRes.bytes
-                            }
-                            if (retryRes != null && (retryRes.code == 404 || retryRes.code == 410)) {
-                                ImageLoader.recordNegativeUrl(
-                                    candidate,
-                                    ImageLoader.NEGATIVE_URL_TTL_MS
-                                )
-                                lastError = Cms.HttpStatusException(retryRes.code)
-                                continue
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
-                    if (fastRes != null && (fastRes.code == 404 || fastRes.code == 410)) {
-                        ImageLoader.recordNegativeUrl(candidate, ImageLoader.NEGATIVE_URL_TTL_MS)
-                        lastError = Cms.HttpStatusException(fastRes.code)
-                        continue
-                    }
+            if (TvArtworkHttp.canUsePooledClient(candidate) && resolveEmbyImageHeaders(a.asActivity(), candidate).isEmpty()) {
+                val pooled = tryPooledFetch(
+                    a = a,
+                    candidate = candidate,
+                    candHost = host,
+                    sourceHeaders = source.headers,
+                    hasExplicitReferer = hasExplicitReferer,
+                    hasCustomUa = hasCustomUa,
+                    primaryUa = primaryUa,
+                    connectMs = connectMs,
+                    readMs = readMs,
+                    maxBytes = maxBytes,
+                )
+                if (pooled.bytes != null) return pooled.bytes
+                if (pooled.terminalError != null) {
+                    lastError = pooled.terminalError
+                    continue
                 }
             }
 
             for (attempt in 0 until 2) {
-                val retryAfter403 = attempt == 1
+                val retry403 = attempt == 1
                 try {
                     var currentUrl = candidate
-                    var lastCode = 0
-                    var finalBytes: ByteArray? = null
+                    var statusCode = 0
+                    var bodyBytes: ByteArray? = null
                     for (hop in 0 until 4) {
                         val u = URL(currentUrl)
-                        val useDoh = TvTmdbArtworkClient.shouldUseDohForHost(u.host)
-                        val baseClient = if (useDoh) TvTmdbArtworkClient.getTmdbOkHttpClient() else KinoHttpClient.baseClient()
-                        val client = baseClient.newBuilder()
-                            .connectTimeout(maxOf(400, connectTimeoutMs).toLong(), TimeUnit.MILLISECONDS)
-                            .readTimeout(maxOf(500, readTimeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                        val base = if (TvTmdbArtworkClient.shouldUseDohForHost(u.host)) {
+                            TvTmdbArtworkClient.getTmdbOkHttpClient()
+                        } else {
+                            KinoHttpClient.baseClient()
+                        }
+                        val client = base.newBuilder()
+                            .connectTimeout(maxOf(400, connectMs).toLong(), TimeUnit.MILLISECONDS)
+                            .readTimeout(maxOf(500, readMs).toLong(), TimeUnit.MILLISECONDS)
                             .followRedirects(false)
                             .followSslRedirects(false)
                             .build()
-                        val mergedHeaders = ProxyAddress.requestHeaders(currentUrl, source.headers)
-                        val reqHeaders = LinkedHashMap<String, String>(mergedHeaders)
-                        reqHeaders["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
-                        val embyHeaders = resolveEmbyImageHeaders(a.asActivity(), currentUrl)
-                        reqHeaders.putAll(embyHeaders)
-                        if (!retryAfter403) {
-                            applyArtworkHeaders(reqHeaders, currentUrl, mergedHeaders)
+                        val merged = ProxyAddress.requestHeaders(currentUrl, source.headers)
+                        val headers = LinkedHashMap<String, String>(merged)
+                        headers["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
+                        headers.putAll(resolveEmbyImageHeaders(a.asActivity(), currentUrl))
+                        if (!retry403) {
+                            applyArtworkHeaders(headers, currentUrl, merged)
                         } else if (!hasExplicitReferer) {
-                            reqHeaders["Referer"] = "${u.protocol}://${u.host}/"
+                            headers["Referer"] = "${u.protocol}://${u.host}/"
                         }
-                        val ua = if (retryAfter403 && !hasCustomUa) Cms.USER_AGENT else primaryUa
-                        if (!hasCustomUa && ua != null) {
-                            reqHeaders["User-Agent"] = ua
-                        }
+                        val ua = if (retry403 && !hasCustomUa) Cms.USER_AGENT else primaryUa
+                        if (!hasCustomUa && ua != null) headers["User-Agent"] = ua
+
                         val resp = KinoHttpClient.getWithClient(
                             client = client,
                             url = currentUrl,
-                            headers = reqHeaders,
-                            maxBytes = maxPosterBytes,
+                            headers = headers,
+                            maxBytes = maxBytes,
                             includeErrorBody = false,
                             throwOnOverflow = true,
                             useCanonicalCacheUrl = true,
                         )
-                        lastCode = resp.code
-                        if (lastCode in 300..399 && lastCode != 304) {
+                        statusCode = resp.code
+                        if (statusCode in 300..399 && statusCode != 304) {
                             val loc = resp.location.trim()
                             if (loc.isEmpty()) break
                             currentUrl = Cms.normalizeHttp(URL(u, loc).toString())
                             continue
                         }
-                        if (lastCode in 200..299) {
-                            finalBytes = resp.body
-                        }
+                        if (statusCode in 200..299) bodyBytes = resp.body
                         break
                     }
-                    if (lastCode == 403 && !retryAfter403 && !hasExplicitReferer) {
-                        continue // single 403 fallback with origin Referer + Cms.USER_AGENT
-                    }
-                    if (lastCode == 404 || lastCode == 410) {
+                    if (statusCode == 403 && !retry403 && !hasExplicitReferer) continue
+                    if (statusCode == 404 || statusCode == 410) {
                         ImageLoader.recordNegativeUrl(candidate, ImageLoader.NEGATIVE_URL_TTL_MS)
-                        lastError = Cms.HttpStatusException(lastCode)
+                        lastError = Cms.HttpStatusException(statusCode)
                         break
                     }
-                    if (lastCode !in 200..299) {
-                        lastError = Cms.HttpStatusException(lastCode)
+                    if (statusCode !in 200..299) {
+                        lastError = Cms.HttpStatusException(statusCode)
                         break
                     }
-                    val bytes = finalBytes
-                    if (bytes != null && ImageLoader.isDecodablePosterBytes(bytes)) {
-                        ImageLoader.writeDiskCachedPoster(a, candidate, bytes)
-                        return bytes
+                    if (bodyBytes != null && ImageLoader.isDecodablePosterBytes(bodyBytes)) {
+                        ImageLoader.writeDiskCachedPoster(a, candidate, bodyBytes)
+                        return bodyBytes
                     }
                     break
                 } catch (e: Exception) {
-                    val isNetErr =
-                        e is UnknownHostException ||
-                            e is ConnectException ||
-                            e is SocketTimeoutException ||
-                            e is SSLException
                     lastError = e
-                    if (isNetErr) {
-                        if (candHost.isNotEmpty() &&
-                            TvTmdbArtworkClient.shouldUseDohForHost(candHost)
-                        ) {
-                            TvTmdbArtworkClient.markLastHostIpFailed(candHost)
-                            if (attempt == 0) {
-                                continue
-                            }
-                        } else if (candHost.isNotEmpty() && e !is SocketTimeoutException) {
-                            ImageLoader.recordNegativeHost(
-                                candHost,
-                                ImageLoader.NEGATIVE_HOST_TTL_MS
-                            )
+                    val isNetErr = e is UnknownHostException ||
+                        e is ConnectException ||
+                        e is SocketTimeoutException ||
+                        e is SSLException
+                    if (isNetErr && host.isNotEmpty()) {
+                        if (TvTmdbArtworkClient.shouldUseDohForHost(host)) {
+                            TvTmdbArtworkClient.markLastHostIpFailed(host)
+                            if (attempt == 0) continue
+                        } else if (e !is SocketTimeoutException) {
+                            ImageLoader.recordNegativeHost(host, ImageLoader.NEGATIVE_HOST_TTL_MS)
                         }
                     }
                     break
@@ -306,69 +212,113 @@ internal object ImageLoaderArtworkHttpSupport {
         return null
     }
 
-    @JvmStatic
-    fun upgradePosterUrl(rawUrl: String?, detail: Boolean): String {
-        return upgradePosterUrl(rawUrl, detail, false)
+    private class PooledAttempt(val bytes: ByteArray?, val terminalError: Exception?)
+
+    private fun tryPooledFetch(
+        a: KinoAppHost,
+        candidate: String,
+        candHost: String,
+        sourceHeaders: Map<String, String>?,
+        hasExplicitReferer: Boolean,
+        hasCustomUa: Boolean,
+        primaryUa: String?,
+        connectMs: Int,
+        readMs: Int,
+        maxBytes: Int,
+    ): PooledAttempt {
+        val headers = LinkedHashMap<String, String>(ProxyAddress.requestHeaders(candidate, sourceHeaders))
+        headers["Accept"] = "image/webp,image/png,image/jpeg,*/*;q=0.8"
+        if (!hasExplicitReferer) {
+            val ref = defaultArtworkReferer(candidate)
+            if (ref.isNotEmpty()) headers["Referer"] = ref
+        }
+        if (!hasCustomUa && primaryUa != null) headers["User-Agent"] = primaryUa
+
+        val first = TvArtworkHttp.getBytesWithStatus(candidate, headers, connectMs, readMs, maxBytes)
+        if (first != null && first.code in 200..299 && first.bytes != null && ImageLoader.isDecodablePosterBytes(first.bytes)) {
+            ImageLoader.clearNegativeHostStrikes(candHost)
+            ImageLoader.writeDiskCachedPoster(a, candidate, first.bytes)
+            return PooledAttempt(first.bytes, null)
+        }
+        if (first != null && first.code == 403 && !hasExplicitReferer) {
+            try {
+                val u = URL(candidate)
+                val retryHeaders = LinkedHashMap(headers)
+                retryHeaders["Referer"] = "${u.protocol}://${u.host}/"
+                if (!hasCustomUa) retryHeaders["User-Agent"] = Cms.USER_AGENT
+                val retry = TvArtworkHttp.getBytesWithStatus(candidate, retryHeaders, connectMs, readMs, maxBytes)
+                if (retry != null && retry.code in 200..299 && retry.bytes != null && ImageLoader.isDecodablePosterBytes(retry.bytes)) {
+                    ImageLoader.clearNegativeHostStrikes(candHost)
+                    ImageLoader.writeDiskCachedPoster(a, candidate, retry.bytes)
+                    return PooledAttempt(retry.bytes, null)
+                }
+                if (retry != null && (retry.code == 404 || retry.code == 410)) {
+                    ImageLoader.recordNegativeUrl(candidate, ImageLoader.NEGATIVE_URL_TTL_MS)
+                    return PooledAttempt(null, Cms.HttpStatusException(retry.code))
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (first != null && (first.code == 404 || first.code == 410)) {
+            ImageLoader.recordNegativeUrl(candidate, ImageLoader.NEGATIVE_URL_TTL_MS)
+            return PooledAttempt(null, Cms.HttpStatusException(first.code))
+        }
+        return PooledAttempt(null, null)
     }
+
+    @JvmStatic
+    fun upgradePosterUrl(rawUrl: String?, detail: Boolean): String = upgradePosterUrl(rawUrl, detail, false)
 
     @JvmStatic
     fun upgradePosterUrl(rawUrl: String?, detail: Boolean, landscape: Boolean): String {
         if (rawUrl.isNullOrEmpty()) return ""
         var url = rawUrl
         if (url.contains("doubanio.com")) {
-            val signedDouban = url.contains("qnmob") && url.contains("-sign.doubanio.com")
-            if (!signedDouban) {
+            val signed = url.contains("qnmob") && url.contains("-sign.doubanio.com")
+            if (!signed) {
                 url = url.replace("img9.doubanio.com", "img3.doubanio.com")
-                url = RX_DOUBAN_IMG_HOST.matcher(url).replaceAll("https://img1.doubanio.com/")
+                url = DOUBAN_IMG_HOST_RX.matcher(url).replaceAll("https://img1.doubanio.com/")
                 val qIdx = url.indexOf('?')
-                if (qIdx > 0 && url.substring(0, qIdx).endsWith(".jpg")) {
-                    url = url.substring(0, qIdx)
-                }
+                if (qIdx > 0 && url.substring(0, qIdx).endsWith(".jpg")) url = url.substring(0, qIdx)
             }
             if (detail || landscape) {
-                url =
-                    url.replace("/s_ratio_poster/", "/l_ratio_poster/")
-                        .replace("/m_ratio_poster/", "/l_ratio_poster/")
-                        .replace("/view/photo/spic/", "/view/photo/lpic/")
-                        .replace("/view/photo/mpic/", "/view/photo/lpic/")
-                        .replace("/view/photo/sqxs/", "/view/photo/l/")
-                        .replace("/view/photo/raw/", "/view/photo/l/")
-                        .replace("/view/photo/s/", "/view/photo/l/")
-                        .replace("/view/photo/m/", "/view/photo/l/")
-                        .replace("/view/photo/large/", "/view/photo/l/")
-                if (!signedDouban && url.endsWith(".webp")) {
-                    url = url.substring(0, url.length - 5) + ".jpg"
-                }
+                url = url
+                    .replace("/s_ratio_poster/", "/l_ratio_poster/")
+                    .replace("/m_ratio_poster/", "/l_ratio_poster/")
+                    .replace("/view/photo/spic/", "/view/photo/lpic/")
+                    .replace("/view/photo/mpic/", "/view/photo/lpic/")
+                    .replace("/view/photo/sqxs/", "/view/photo/l/")
+                    .replace("/view/photo/raw/", "/view/photo/l/")
+                    .replace("/view/photo/s/", "/view/photo/l/")
+                    .replace("/view/photo/m/", "/view/photo/l/")
+                    .replace("/view/photo/large/", "/view/photo/l/")
+                if (!signed && url.endsWith(".webp")) url = "${url.substring(0, url.length - 5)}.jpg"
             } else {
-                url =
-                    url.replace("/s_ratio_poster/", "/m_ratio_poster/")
-                        .replace("/view/photo/spic/", "/view/photo/mpic/")
+                url = url
+                    .replace("/s_ratio_poster/", "/m_ratio_poster/")
+                    .replace("/view/photo/spic/", "/view/photo/mpic/")
             }
         }
         if (url.contains("/t/p/")) {
-            if (landscape) {
-                val targetSize = if (detail) "/t/p/original/" else "/t/p/w1280/"
-                url =
-                    url.replace("/t/p/w185/", targetSize)
-                        .replace("/t/p/w300/", targetSize)
-                        .replace("/t/p/w342/", targetSize)
-                        .replace("/t/p/w500/", targetSize)
-                        .replace("/t/p/w780/", targetSize)
-            } else {
-                url =
-                    url.replace("/t/p/w185/", "/t/p/w780/")
-                        .replace("/t/p/w300/", "/t/p/w780/")
-                        .replace("/t/p/w342/", "/t/p/w780/")
-                        .replace("/t/p/w500/", "/t/p/w780/")
+            val target = when {
+                landscape && detail -> "/t/p/original/"
+                landscape -> "/t/p/w1280/"
+                else -> "/t/p/w780/"
             }
+            url = url
+                .replace("/t/p/w185/", target)
+                .replace("/t/p/w300/", target)
+                .replace("/t/p/w342/", target)
+                .replace("/t/p/w500/", target)
+            if (landscape) url = url.replace("/t/p/w780/", target)
         }
         if (detail || landscape) {
             if (url.contains("lain.bgm.tv") || url.contains("bgm.tv/pic/cover/")) {
-                url =
-                    url.replace("/pic/cover/c/", "/pic/cover/l/")
-                        .replace("/pic/cover/m/", "/pic/cover/l/")
-                        .replace("/pic/cover/s/", "/pic/cover/l/")
-                        .replace("/r/400/", "/r/800/")
+                url = url
+                    .replace("/pic/cover/c/", "/pic/cover/l/")
+                    .replace("/pic/cover/m/", "/pic/cover/l/")
+                    .replace("/pic/cover/s/", "/pic/cover/l/")
+                    .replace("/r/400/", "/r/800/")
             }
             if (url.contains("hdslb.com") || url.contains("biliimg.com")) {
                 val at = url.indexOf('@')
@@ -387,29 +337,18 @@ internal object ImageLoaderArtworkHttpSupport {
         if (url.isNullOrEmpty()) return ""
         val lower = url.lowercase(Locale.ROOT)
         return when {
-            lower.contains("doubanio.com") || lower.contains("douban.com") ->
-                "https://movie.douban.com/"
-            lower.contains("hdslb.com") ||
-                lower.contains("biliimg.com") ||
-                lower.contains("bilibili.com") ->
-                "https://www.bilibili.com/"
-            lower.contains("bcebos.com") || lower.contains("baidu.com") ->
-                "https://baike.baidu.com/"
-            lower.contains("bgm.tv") || lower.contains("bangumi.tv") ->
-                "https://bgm.tv/"
-            lower.contains("bing.net") || lower.contains("bing.com") ->
-                "https://cn.bing.com/"
-            lower.contains("qpic.cn") || lower.contains("gtimg.cn") ->
-                "https://v.qq.com/"
-            lower.contains("ykimg.com") ||
-                lower.contains("alicdn.com") ||
-                lower.contains("iqiyipic.com") ||
-                lower.contains("qiyipic.com") ||
-                lower.contains("mgtv.com") ||
-                lower.contains("hitv.com") -> {
+            lower.contains("doubanio.com") || lower.contains("douban.com") -> "https://movie.douban.com/"
+            lower.contains("hdslb.com") || lower.contains("biliimg.com") || lower.contains("bilibili.com") -> "https://www.bilibili.com/"
+            lower.contains("bcebos.com") || lower.contains("baidu.com") -> "https://baike.baidu.com/"
+            lower.contains("bgm.tv") || lower.contains("bangumi.tv") -> "https://bgm.tv/"
+            lower.contains("bing.net") || lower.contains("bing.com") -> "https://cn.bing.com/"
+            lower.contains("qpic.cn") || lower.contains("gtimg.cn") -> "https://v.qq.com/"
+            lower.contains("ykimg.com") || lower.contains("alicdn.com") ||
+                lower.contains("iqiyipic.com") || lower.contains("qiyipic.com") ||
+                lower.contains("mgtv.com") || lower.contains("hitv.com") -> {
                 try {
-                    val urlHost = URL(url).host
-                    if (!urlHost.isNullOrBlank()) "https://$urlHost/" else ""
+                    val h = URL(url).host
+                    if (!h.isNullOrBlank()) "https://$h/" else ""
                 } catch (_: Exception) {
                     ""
                 }
@@ -420,16 +359,10 @@ internal object ImageLoaderArtworkHttpSupport {
     }
 
     @JvmStatic
-    fun applyArtworkHeaders(
-        headers: MutableMap<String, String>,
-        url: String?,
-        existing: Map<String, String>?
-    ) {
+    fun applyArtworkHeaders(headers: MutableMap<String, String>, url: String?, existing: Map<String, String>?) {
         if (ImageLoader.hasHeaderIgnoreCase(existing, "Referer")) return
         val ref = defaultArtworkReferer(url)
-        if (ref.isNotEmpty()) {
-            headers["Referer"] = ref
-        }
+        if (ref.isNotEmpty()) headers["Referer"] = ref
     }
 
     @JvmStatic
@@ -443,41 +376,36 @@ internal object ImageLoaderArtworkHttpSupport {
     internal class Atmosphere(private val host: KinoAppHost) : View(host.asActivity()) {
         companion object {
             private val WALLPAPER_LOCK = Any()
-            private var cachedWallpaperKey: String = ""
-            private var cachedWallpaperBitmap: Bitmap? = null
+            private var cachedKey = ""
+            private var cachedBitmap: Bitmap? = null
 
             @JvmStatic
             fun clearCache() {
                 synchronized(WALLPAPER_LOCK) {
-                    cachedWallpaperKey = ""
-                    cachedWallpaperBitmap = null
+                    cachedKey = ""
+                    cachedBitmap = null
                 }
             }
 
-            private fun lookupCachedWallpaper(key: String): Bitmap? {
-                synchronized(WALLPAPER_LOCK) {
-                    val bmp = cachedWallpaperBitmap
-                    if (key == cachedWallpaperKey && bmp != null && !bmp.isRecycled) {
-                        return bmp
-                    }
-                    return null
-                }
+            private fun getCached(key: String): Bitmap? = synchronized(WALLPAPER_LOCK) {
+                val bmp = cachedBitmap
+                if (key == cachedKey && bmp != null && !bmp.isRecycled) bmp else null
             }
 
-            private fun storeCachedWallpaper(key: String, bmp: Bitmap) {
+            private fun putCached(key: String, bmp: Bitmap) {
                 synchronized(WALLPAPER_LOCK) {
-                    cachedWallpaperKey = key
-                    cachedWallpaperBitmap = bmp
+                    cachedKey = key
+                    cachedBitmap = bmp
                 }
             }
         }
 
         @JvmField val a: KinoAppHost = host
-        @JvmField val paint: Paint = Paint(3)
+        @JvmField val paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         @JvmField var wallpaper: Bitmap? = null
         @JvmField var decodeSerial: Int = 0
         @JvmField var detached: Boolean = false
-        private val wallpaperDst: RectF = RectF()
+        private val dstRect = RectF()
 
         init {
             reloadWallpaper()
@@ -485,19 +413,18 @@ internal object ImageLoaderArtworkHttpSupport {
 
         fun reloadWallpaper() {
             val serial = ++decodeSerial
-            val showWallpaper =
-                if (a.isTvMode()) {
-                    HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER
-                } else {
-                    a.hostPrefs.getBoolean(Prefs.WALLPAPER_ENABLED, false)
-                }
-            if (!showWallpaper) {
+            val enabled = if (a.isTvMode()) {
+                HomeAmbient.effectiveBgMode(a) == Prefs.BG_MODE_WALLPAPER
+            } else {
+                a.hostPrefs.getBoolean(Prefs.WALLPAPER_ENABLED, false)
+            }
+            if (!enabled) {
                 wallpaper = null
                 invalidate()
                 return
             }
-            val f = File(a.asActivity().filesDir, "wallpaper.jpg")
-            if (!f.exists()) {
+            val file = File(a.asActivity().filesDir, "wallpaper.jpg")
+            if (!file.exists()) {
                 wallpaper = null
                 clearCache()
                 invalidate()
@@ -505,76 +432,62 @@ internal object ImageLoaderArtworkHttpSupport {
             }
             val targetW = max(640, min(1920, a.hostWindowWidth()))
             val targetH = max(360, min(1080, a.hostWindowHeight()))
-            val revKey =
-                "${f.absolutePath}|${f.lastModified()}|${f.length()}|${targetW}x${targetH}"
-            val cached = lookupCachedWallpaper(revKey)
-            if (cached != null) {
-                wallpaper = cached
+            val revKey = "${file.absolutePath}|${file.lastModified()}|${file.length()}|${targetW}x${targetH}"
+            getCached(revKey)?.let {
+                wallpaper = it
                 invalidate()
                 return
             }
             wallpaper = null
             invalidate()
             a.workerExecutor.execute {
-                var decoded: Bitmap? = null
-                try {
-                    val bounds = BitmapFactory.Options()
-                    bounds.inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(f.absolutePath, bounds)
-                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                        val opts = BitmapFactory.Options()
-                        var sample = 1
-                        while ((bounds.outWidth / (sample * 2)) >= targetW &&
-                            (bounds.outHeight / (sample * 2)) >= targetH
-                        ) {
-                            sample *= 2
-                        }
-                        opts.inSampleSize = sample
-                        opts.inPreferredConfig = Bitmap.Config.RGB_565
-                        decoded = BitmapFactory.decodeFile(f.absolutePath, opts)
-                    }
-                } catch (_: Throwable) {
-                    decoded = null
-                }
-                if (decoded != null && !decoded.isRecycled) {
-                    storeCachedWallpaper(revKey, decoded)
-                }
-                val ready = decoded
+                val decoded = decodeSampledWallpaper(file, targetW, targetH)
+                if (decoded != null && !decoded.isRecycled) putCached(revKey, decoded)
                 a.uiHandler.post {
-                    if (detached ||
-                        serial != decodeSerial ||
-                        !a.isHostAlive() ||
-                        (ready != null && ready.isRecycled)
+                    if (detached || serial != decodeSerial || !a.isHostAlive() ||
+                        (decoded != null && decoded.isRecycled)
                     ) {
                         return@post
                     }
-                    wallpaper = ready
+                    wallpaper = decoded
                     invalidate()
                 }
             }
         }
 
-        override fun onDraw(canvas: Canvas) {
-            canvas.drawColor(0xff101013.toInt())
-            val bmp = wallpaper
-            if (bmp != null && !bmp.isRecycled) {
-                val scale =
-                    max(
-                        width.toFloat() / bmp.width,
-                        height.toFloat() / bmp.height
-                    )
-                val w = bmp.width * scale
-                val h = bmp.height * scale
-                wallpaperDst.set(
-                    (width - w) / 2f,
-                    (height - h) / 2f,
-                    (width + w) / 2f,
-                    (height + h) / 2f
+        private fun decodeSampledWallpaper(file: File, targetW: Int, targetH: Int): Bitmap? = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                var sample = 1
+                while ((bounds.outWidth / (sample * 2)) >= targetW && (bounds.outHeight / (sample * 2)) >= targetH) {
+                    sample *= 2
+                }
+                BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    },
                 )
-                canvas.drawBitmap(bmp, null, wallpaperDst, paint)
-                val dim = Prefs.clampWallpaperDim(a.hostPrefs.getInt(Prefs.WALLPAPER_DIM, 60))
-                canvas.drawColor(Color.argb((255 * dim / 100f).roundToInt(), 0, 0, 0))
+            } else {
+                null
             }
+        } catch (_: Throwable) {
+            null
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            canvas.drawColor(0xFF0E0E11.toInt())
+            val bmp = wallpaper ?: return
+            if (bmp.isRecycled) return
+            val scale = max(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
+            val w = bmp.width * scale
+            val h = bmp.height * scale
+            dstRect.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
+            canvas.drawBitmap(bmp, null, dstRect, paint)
+            val dim = Prefs.clampWallpaperDim(a.hostPrefs.getInt(Prefs.WALLPAPER_DIM, 60))
+            canvas.drawColor(Color.argb((255 * dim / 100f).roundToInt(), 0, 0, 0))
         }
 
         override fun onDetachedFromWindow() {

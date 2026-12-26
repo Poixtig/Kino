@@ -1,51 +1,39 @@
-// Copyright (C) 2026 Pilipala
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
-import com.poixtig.kino.live.KinoLiveDrawerChannelUiSupport
 
-import android.app.Dialog
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
 import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
-import android.view.Window
-import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import com.poixtig.kino.compose.KinoComposeLiveChannelDrawer
 import com.poixtig.kino.core.KinoLanServerRuntime
+import com.poixtig.kino.live.KinoLiveDrawerChannelUiSupport
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.lang.ref.WeakReference
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
-import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * In-player translucent 3-column Live TV channel drawer invoked via `OK` / `DPAD_LEFT`
- * (or playback toolbar channel button) without interrupting live playback. Supports instant one-key
- * favorites, live DPAD `UP/DOWN` channel reordering, inline EPG progress bars, and LAN phone
- * QR channel drag-and-drop ordering via [LiveOrderServer].
+ * Live TV channel drawer facade and LAN QR channel-ordering server.
+ *
+ * Delegates the 3-column in-player drawer UI to [KinoComposeLiveChannelDrawer] and channel
+ * presentation helpers to [KinoLiveDrawerChannelUiSupport], while hosting [LiveOrderServer] for
+ * real-time phone-to-TV channel reordering over the local network.
  */
 class TvLiveChannelDrawer private constructor() {
     class LiveOrderServer @Throws(IOException::class) constructor(
@@ -57,21 +45,24 @@ class TvLiveChannelDrawer private constructor() {
     ) : Closeable {
         interface Listener {
             fun onOrderSaved(orderedKeys: List<String>)
-
             fun onOrderReset()
         }
 
-        private val socket: ServerSocket
-        private val host: String = if (lanHost.isNullOrBlank()) "127.0.0.1" else lanHost.trim()
-        private val port: Int
-        private val token: String
-        private val expiresAtNanos: Long
-        private val groupName: String = groupName ?: ""
+        private val host: String = lanHost?.trim()?.takeIf { it.isNotEmpty() } ?: "127.0.0.1"
+        private val groupTitle: String = groupName ?: ""
+        private val token: String = generateHexToken()
+        private val expiresAtNanos: Long =
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TTL_MS)
+        private val serverSocket: ServerSocket =
+            ServerSocket(0, 8, InetAddress.getByName("0.0.0.0"))
+        private val listenPort: Int = serverSocket.localPort
+        private val workers: KinoLanServerRuntime.Session =
+            KinoLanServerRuntime.openSession("kino-live-order-http", 3, 0)
+
         private val defaultKeys: MutableList<String>
         private val defaultNames: MutableList<String>
         private val currentKeys: MutableList<String>
         private val currentNames: MutableList<String>
-        private val workers: KinoLanServerRuntime.Session
 
         @Volatile
         private var closed: Boolean = false
@@ -85,251 +76,253 @@ class TvLiveChannelDrawer private constructor() {
         ) : this(lanHost, groupName, channels, channels, listener)
 
         init {
-            this.currentKeys = ArrayList(LivePreferences.assignGroupChannelKeys(channels))
-            this.currentNames = ArrayList(channels?.size ?: 0)
-            if (channels != null) {
-                for (ch in channels) {
-                    this.currentNames.add(ch?.name ?: "")
-                }
-            }
-            val defSrc = if (!defaultChannels.isNullOrEmpty()) defaultChannels else channels
-            this.defaultKeys = ArrayList(LivePreferences.assignGroupChannelKeys(defSrc))
-            this.defaultNames = ArrayList(defSrc?.size ?: 0)
-            if (defSrc != null) {
-                for (ch in defSrc) {
-                    this.defaultNames.add(ch?.name ?: "")
-                }
-            }
-            val rawToken = ByteArray(16)
-            SecureRandom().nextBytes(rawToken)
-            val tok = StringBuilder(32)
-            for (b in rawToken) {
-                val u = b.toInt() and 0xff
-                tok.append(HEX_CHARS[u ushr 4])
-                tok.append(HEX_CHARS[u and 0x0f])
-            }
-            this.token = tok.toString()
-            this.expiresAtNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TTL_MS)
-            this.socket = ServerSocket(0, 8, InetAddress.getByName("0.0.0.0"))
-            this.port = this.socket.localPort
-            this.workers = KinoLanServerRuntime.openSession("kino-live-order-http", 3, 0)
-            val accept =
-                Thread(
-                    {
-                        while (!closed) {
+            currentKeys = ArrayList(LivePreferences.assignGroupChannelKeys(channels))
+            currentNames = ArrayList(channels?.map { it?.name ?: "" } ?: emptyList())
+            val baseline = if (!defaultChannels.isNullOrEmpty()) defaultChannels else channels
+            defaultKeys = ArrayList(LivePreferences.assignGroupChannelKeys(baseline))
+            defaultNames = ArrayList(baseline?.map { it?.name ?: "" } ?: emptyList())
+
+            Thread(
+                {
+                    while (!closed) {
+                        try {
+                            val client = serverSocket.accept()
                             try {
-                                val client = socket.accept()
+                                workers.execute { serveClient(client) }
+                            } catch (_: RejectedExecutionException) {
                                 try {
-                                    workers.execute { handle(client) }
-                                } catch (_: RejectedExecutionException) {
-                                    try {
-                                        client.close()
-                                    } catch (_: IOException) {
-                                    }
+                                    client.close()
+                                } catch (_: IOException) {
                                 }
-                            } catch (_: IOException) {
-                                break
                             }
+                        } catch (_: IOException) {
+                            break
                         }
-                    },
-                    "live-order-accept",
-                )
-            accept.isDaemon = true
-            accept.start()
+                    }
+                },
+                "kino-live-order-accept",
+            ).apply {
+                isDaemon = true
+                start()
+            }
         }
 
-        fun url(): String = "http://$host:$port/live-order/$token"
+        fun url(): String = "http://$host:$listenPort/live-order/$token"
 
-        fun port(): Int = port
+        fun port(): Int = listenPort
 
-        private fun handle(client: Socket) {
+        override fun close() {
+            closed = true
             try {
-                client.use { s ->
-                    s.soTimeout = 8000
-                    if (!ConfigTransferServer.isAllowedLanPeer(s.inetAddress)) {
-                        writeJson(s.getOutputStream(), 403, "{\"ok\":false,\"error\":\"lan_only\"}")
+                serverSocket.close()
+            } catch (_: IOException) {
+            }
+            workers.close()
+        }
+
+        private fun serveClient(client: Socket) {
+            try {
+                client.use { socket ->
+                    socket.soTimeout = 8000
+                    val out = socket.getOutputStream()
+                    if (!ConfigTransferServer.isAllowedLanPeer(socket.inetAddress)) {
+                        sendJson(out, 403, """{"ok":false,"error":"lan_only"}""")
                         return
                     }
-                    val input = s.getInputStream()
-                    val out = s.getOutputStream()
-                    val reqLine = ConfigTransferServer.line(input, 2048)
-                    if (reqLine.isNullOrEmpty()) return
-                    val parts = reqLine.split(' ')
+                    val input = socket.getInputStream()
+                    val requestLine = ConfigTransferServer.line(input, 2048)
+                    if (requestLine.isNullOrEmpty()) return
+                    val parts = requestLine.split(' ')
                     if (parts.size < 2) {
-                        writeJson(out, 400, "{\"ok\":false,\"error\":\"bad_request\"}")
+                        sendJson(out, 400, """{"ok":false,"error":"bad_request"}""")
                         return
                     }
                     val method = parts[0].trim()
-                    var path = parts[1].trim()
-                    val q = path.indexOf('?')
-                    if (q >= 0) path = path.substring(0, q)
+                    val path = parts[1].trim().substringBefore('?')
 
                     val headers = HashMap<String, String>()
-                    for (i in 0 until 48) {
-                        val h = ConfigTransferServer.line(input, 4096)
-                        if (h.isNullOrEmpty()) break
-                        val colon = h.indexOf(':')
-                        if (colon > 0) {
-                            headers[h.substring(0, colon).trim().lowercase(Locale.ROOT)] =
-                                h.substring(colon + 1).trim()
+                    repeat(48) {
+                        val line = ConfigTransferServer.line(input, 4096)
+                        if (line.isNullOrEmpty()) return@repeat
+                        val sep = line.indexOf(':')
+                        if (sep > 0) {
+                            headers[line.substring(0, sep).trim().lowercase(Locale.ROOT)] =
+                                line.substring(sep + 1).trim()
                         }
                     }
+
                     if (System.nanoTime() > expiresAtNanos) {
-                        writeJson(out, 410, "{\"ok\":false,\"error\":\"expired\"}")
+                        sendJson(out, 410, """{"ok":false,"error":"expired"}""")
                         return
                     }
-                    val expectedHost = "$host:$port"
-                    val reqHost = headers["host"]
-                    if (reqHost != null &&
-                        !reqHost.equals(expectedHost, ignoreCase = true) &&
-                        !reqHost.equals("127.0.0.1:$port", ignoreCase = true) &&
-                        !reqHost.equals("localhost:$port", ignoreCase = true)
-                    ) {
-                        writeJson(out, 403, "{\"ok\":false,\"error\":\"host_mismatch\"}")
+                    if (!isAllowedHostHeader(headers["host"])) {
+                        sendJson(out, 403, """{"ok":false,"error":"host_mismatch"}""")
                         return
                     }
 
-                    val base = "/live-order/$token"
-                    if (method == "GET" && path == base) {
-                        writeHtml(out, 200, buildEditorHtml(base))
+                    val basePath = "/live-order/$token"
+                    if (method == "GET" && path == basePath) {
+                        sendHtml(out, 200, renderEditorHtml(basePath))
                         return
                     }
-                    if (method == "POST" && (path == "$base/save" || path == "$base/reset")) {
-                        val secFetch = headers["sec-fetch-site"]
-                        if (secFetch != null &&
-                            !secFetch.equals("same-origin", ignoreCase = true) &&
-                            !secFetch.equals("none", ignoreCase = true)
-                        ) {
-                            writeJson(out, 403, "{\"ok\":false,\"error\":\"cross_site\"}")
-                            return
-                        }
-                        val origin = headers["origin"]
-                        if (origin != null &&
-                            !origin.equals("http://$expectedHost", ignoreCase = true) &&
-                            !origin.equals("http://127.0.0.1:$port", ignoreCase = true) &&
-                            !origin.equals("http://localhost:$port", ignoreCase = true)
-                        ) {
-                            writeJson(out, 403, "{\"ok\":false,\"error\":\"origin_mismatch\"}")
-                            return
-                        }
-                        val len =
-                            try {
-                                headers["content-length"]?.trim()?.toInt() ?: 0
-                            } catch (_: NumberFormatException) {
-                                writeJson(out, 400, "{\"ok\":false,\"error\":\"bad_length\"}")
-                                return
-                            }
-                        if (len < 0 || len > MAX_BODY) {
-                            writeJson(out, 413, "{\"ok\":false,\"error\":\"payload_too_large\"}")
-                            return
-                        }
-                        val body = readExact(input, len)
-                        if (path == "$base/reset") {
-                            val resetItems: JSONArray
-                            synchronized(this) {
-                                currentKeys.clear()
-                                currentKeys.addAll(defaultKeys)
-                                currentNames.clear()
-                                currentNames.addAll(defaultNames)
-                                resetItems = buildItemsArray(currentKeys, currentNames)
-                                listener?.onOrderReset()
-                            }
-                            val resp = JSONObject()
-                            try {
-                                resp.put("ok", true)
-                                resp.put("items", resetItems)
-                            } catch (_: Exception) {
-                            }
-                            writeJson(out, 200, resp.toString())
-                            return
-                        }
-                        try {
-                            val obj = JSONObject(body)
-                            val arr = obj.optJSONArray("keys")
-                            val keys = ArrayList<String>()
-                            if (arr != null) {
-                                for (i in 0 until arr.length()) {
-                                    val k = arr.optString(i, "").trim()
-                                    if (k.isNotEmpty()) keys.add(k)
-                                }
-                            }
-                            if (keys.isEmpty()) {
-                                writeJson(out, 400, "{\"ok\":false,\"error\":\"empty keys\"}")
-                                return
-                            }
-                            var saved = false
-                            synchronized(this) {
-                                val remaining = LinkedHashMap<String, String>()
-                                for (i in currentKeys.indices) {
-                                    remaining[currentKeys[i]] =
-                                        if (i < currentNames.size) currentNames[i] else ""
-                                }
-                                val nextKeys = ArrayList<String>()
-                                val nextNames = ArrayList<String>()
-                                var matchedAny = false
-                                for (k in keys) {
-                                    val nm = remaining.remove(k)
-                                    if (nm != null) {
-                                        matchedAny = true
-                                        nextKeys.add(k)
-                                        nextNames.add(nm)
-                                    }
-                                }
-                                if (matchedAny) {
-                                    for ((rk, rv) in remaining) {
-                                        nextKeys.add(rk)
-                                        nextNames.add(rv)
-                                    }
-                                    if (nextKeys.isNotEmpty()) {
-                                        currentKeys.clear()
-                                        currentKeys.addAll(nextKeys)
-                                        currentNames.clear()
-                                        currentNames.addAll(nextNames)
-                                        listener?.onOrderSaved(ArrayList(nextKeys))
-                                        saved = true
-                                    }
-                                }
-                            }
-                            if (!saved) {
-                                writeJson(out, 400, "{\"ok\":false,\"error\":\"invalid_keys\"}")
-                                return
-                            }
-                            writeJson(out, 200, "{\"ok\":true}")
-                        } catch (_: Exception) {
-                            writeJson(out, 400, "{\"ok\":false,\"error\":\"bad_json\"}")
-                        }
+                    if (method == "POST" && (path == "$basePath/save" || path == "$basePath/reset")) {
+                        handlePostMutation(path, basePath, headers, input, out)
                         return
                     }
-                    writeJson(out, 404, "{\"ok\":false,\"error\":\"not_found\"}")
+                    sendJson(out, 404, """{"ok":false,"error":"not_found"}""")
                 }
             } catch (_: IOException) {
             }
         }
 
-        private fun buildEditorHtml(basePath: String): String {
-            val items: JSONArray =
-                synchronized(this) { buildItemsArray(currentKeys, currentNames) }
-            val safeJson = items.toString().replace("</", "<\\/")
-            val safeGroup =
-                groupName.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        private fun isAllowedHostHeader(reqHost: String?): Boolean {
+            if (reqHost == null) return true
+            return reqHost.equals("$host:$listenPort", ignoreCase = true) ||
+                reqHost.equals("127.0.0.1:$listenPort", ignoreCase = true) ||
+                reqHost.equals("localhost:$listenPort", ignoreCase = true)
+        }
+
+        @Throws(IOException::class)
+        private fun handlePostMutation(
+            path: String,
+            basePath: String,
+            headers: Map<String, String>,
+            input: InputStream,
+            out: OutputStream,
+        ) {
+            val secFetch = headers["sec-fetch-site"]
+            if (secFetch != null &&
+                !secFetch.equals("same-origin", ignoreCase = true) &&
+                !secFetch.equals("none", ignoreCase = true)
+            ) {
+                sendJson(out, 403, """{"ok":false,"error":"cross_site"}""")
+                return
+            }
+            val origin = headers["origin"]
+            if (origin != null &&
+                !origin.equals("http://$host:$listenPort", ignoreCase = true) &&
+                !origin.equals("http://127.0.0.1:$listenPort", ignoreCase = true) &&
+                !origin.equals("http://localhost:$listenPort", ignoreCase = true)
+            ) {
+                sendJson(out, 403, """{"ok":false,"error":"origin_mismatch"}""")
+                return
+            }
+
+            val contentLength =
+                headers["content-length"]?.trim()?.toIntOrNull() ?: if (headers.containsKey("content-length")) {
+                    sendJson(out, 400, """{"ok":false,"error":"bad_length"}""")
+                    return
+                } else {
+                    0
+                }
+            if (contentLength < 0 || contentLength > MAX_BODY_BYTES) {
+                sendJson(out, 413, """{"ok":false,"error":"payload_too_large"}""")
+                return
+            }
+
+            val body = readExactUtf8(input, contentLength)
+            if (path == "$basePath/reset") {
+                val resetItems =
+                    synchronized(this) {
+                        currentKeys.clear()
+                        currentKeys.addAll(defaultKeys)
+                        currentNames.clear()
+                        currentNames.addAll(defaultNames)
+                        listener?.onOrderReset()
+                        toItemsJson(currentKeys, currentNames)
+                    }
+                val resp = JSONObject().apply {
+                    put("ok", true)
+                    put("items", resetItems)
+                }
+                sendJson(out, 200, resp.toString())
+                return
+            }
+
+            try {
+                val arr = JSONObject(body).optJSONArray("keys")
+                val incomingKeys = ArrayList<String>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val key = arr.optString(i, "").trim()
+                        if (key.isNotEmpty()) incomingKeys.add(key)
+                    }
+                }
+                if (incomingKeys.isEmpty()) {
+                    sendJson(out, 400, """{"ok":false,"error":"empty keys"}""")
+                    return
+                }
+                val applied = applyCustomOrder(incomingKeys)
+                if (!applied) {
+                    sendJson(out, 400, """{"ok":false,"error":"invalid_keys"}""")
+                    return
+                }
+                sendJson(out, 200, """{"ok":true}""")
+            } catch (_: Exception) {
+                sendJson(out, 400, """{"ok":false,"error":"bad_json"}""")
+            }
+        }
+
+        private fun applyCustomOrder(incomingKeys: List<String>): Boolean {
+            synchronized(this) {
+                val remaining = LinkedHashMap<String, String>()
+                for (i in currentKeys.indices) {
+                    remaining[currentKeys[i]] = currentNames.getOrElse(i) { "" }
+                }
+                val reorderedKeys = ArrayList<String>()
+                val reorderedNames = ArrayList<String>()
+                var matchedAny = false
+                for (key in incomingKeys) {
+                    val name = remaining.remove(key)
+                    if (name != null) {
+                        matchedAny = true
+                        reorderedKeys.add(key)
+                        reorderedNames.add(name)
+                    }
+                }
+                if (!matchedAny) return false
+                for ((remKey, remName) in remaining) {
+                    reorderedKeys.add(remKey)
+                    reorderedNames.add(remName)
+                }
+                if (reorderedKeys.isEmpty()) return false
+                currentKeys.clear()
+                currentKeys.addAll(reorderedKeys)
+                currentNames.clear()
+                currentNames.addAll(reorderedNames)
+                listener?.onOrderSaved(ArrayList(reorderedKeys))
+                return true
+            }
+        }
+
+        private fun renderEditorHtml(basePath: String): String {
+            val itemsJson =
+                synchronized(this) { toItemsJson(currentKeys, currentNames) }
+                    .toString()
+                    .replace("</", "<\\/")
+            val escapedGroup =
+                groupTitle.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             return "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'/>" +
                 "<meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>" +
-                "<title>频道排台 · " + safeGroup + "</title><style>" +
-                "*{box-sizing:border-box}body{margin:0;padding:16px 14px 88px;font-family:-apple-system,sans-serif;background:#0d0f14;color:#f5f5f7}" +
-                ".hdr{font-size:18px;font-weight:700;margin:0 0 6px}.sub{font-size:12px;color:#98a6bd;margin:0 0 14px}" +
-                ".row{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:#161c26}" +
-                ".idx{width:24px;font-size:12px;color:#98a6bd;font-weight:700}.nm{flex:1;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-                ".btn{padding:6px 10px;border-radius:8px;border:0;background:rgba(255,255,255,.12);color:#f5f5f7;font-size:13px;font-weight:700}" +
-                ".bar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px;background:rgba(13,15,20,.95);display:flex;gap:10px}" +
-                ".pri{flex:1;height:42px;border-radius:10px;border:0;background:#f5f5f7;color:#0d0f14;font-size:15px;font-weight:700}" +
-                ".sec{flex:0 0 104px;height:42px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#f5f5f7;font-size:14px;font-weight:700}" +
-                "</style></head><body><div class='hdr'>频道排台 · " + safeGroup +
-                "</div><p class='sub'>点击 ↑ / ↓ / 置顶调整顺序，保存后实时同步到电视。</p>" +
+                "<title>频道排台 · $escapedGroup</title><style>" +
+                "*{box-sizing:border-box}" +
+                "body{margin:0;padding:16px 14px 88px;font-family:-apple-system,sans-serif;background:#0E0E11;color:#F5F5F7}" +
+                ".hdr{font-size:18px;font-weight:700;margin:0 0 6px}" +
+                ".sub{font-size:12px;color:#9A9AA4;margin:0 0 14px}" +
+                ".row{display:flex;align-items:center;gap:8px;padding:10px 12px;margin-bottom:8px;border-radius:12px;background:#16161A}" +
+                ".idx{width:24px;font-size:12px;color:#9A9AA4;font-weight:700}" +
+                ".nm{flex:1;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+                ".btn{padding:6px 10px;border-radius:8px;border:0;background:rgba(255,255,255,.12);color:#F5F5F7;font-size:13px;font-weight:700}" +
+                ".bar{position:fixed;left:0;right:0;bottom:0;padding:12px 14px;background:rgba(14,14,17,.95);display:flex;gap:10px}" +
+                ".pri{flex:1;height:42px;border-radius:10px;border:0;background:#F5F5F7;color:#0E0E11;font-size:15px;font-weight:700}" +
+                ".sec{flex:0 0 104px;height:42px;border-radius:10px;border:0;background:rgba(255,255,255,.14);color:#F5F5F7;font-size:14px;font-weight:700}" +
+                "</style></head><body><div class='hdr'>频道排台 · $escapedGroup</div>" +
+                "<p class='sub'>点击 ↑ / ↓ / 置顶调整顺序，保存后实时同步到电视。</p>" +
                 "<div id='list'></div>" +
                 "<div class='bar'><button class='sec' id='resetBtn'>恢复默认</button>" +
                 "<button class='pri' id='saveBtn'>保存到电视</button></div>" +
-                "<script>const BASE='" + basePath + "';let items=" + safeJson +
-                ";const el=document.getElementById('list');" +
+                "<script>const BASE='$basePath';let items=$itemsJson;" +
+                "const el=document.getElementById('list');" +
                 "function mv(i,j){if(j<0||j>=items.length||i===j)return;const [x]=items.splice(i,1);items.splice(j,0,x);render();sync();}" +
                 "function render(){el.innerHTML='';items.forEach((it,i)=>{const r=document.createElement('div');r.className='row';" +
                 "const n=document.createElement('div');n.className='idx';n.textContent=i+1;" +
@@ -344,85 +337,90 @@ class TvLiveChannelDrawer private constructor() {
                 "render();</script></body></html>"
         }
 
-        override fun close() {
-            closed = true
-            try {
-                socket.close()
-            } catch (_: IOException) {
-            }
-            workers.close()
-        }
-
         companion object {
             const val TTL_MS: Long = 10 * 60 * 1000L
-            private const val MAX_BODY: Int = 64 * 1024
-            private const val CSP: String =
+            private const val MAX_BODY_BYTES = 64 * 1024
+            private const val CSP_HEADER =
                 "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
                     "connect-src 'self'; frame-ancestors 'none'"
-            private val HEX_CHARS = "0123456789abcdef".toCharArray()
+            private val HEX = "0123456789abcdef".toCharArray()
 
-            private fun buildItemsArray(keys: List<String>, names: List<String>): JSONArray {
-                val items = JSONArray()
+            private fun generateHexToken(): String {
+                val bytes = ByteArray(16)
+                SecureRandom().nextBytes(bytes)
+                val out = CharArray(32)
+                for (i in bytes.indices) {
+                    val v = bytes[i].toInt() and 0xFF
+                    out[i * 2] = HEX[v ushr 4]
+                    out[i * 2 + 1] = HEX[v and 0x0F]
+                }
+                return String(out)
+            }
+
+            private fun toItemsJson(keys: List<String>, names: List<String>): JSONArray {
+                val arr = JSONArray()
                 for (i in keys.indices) {
                     try {
-                        val o = JSONObject()
-                        o.put("key", keys[i])
-                        o.put("name", if (i < names.size) names[i] else "")
-                        items.put(o)
+                        arr.put(
+                            JSONObject().apply {
+                                put("key", keys[i])
+                                put("name", names.getOrElse(i) { "" })
+                            },
+                        )
                     } catch (_: Exception) {
                     }
                 }
-                return items
+                return arr
             }
 
             @Throws(IOException::class)
-            private fun readExact(input: InputStream, length: Int): String {
+            private fun readExactUtf8(input: InputStream, length: Int): String {
                 if (length <= 0) return ""
-                val out = ByteArrayOutputStream(length)
+                val sink = ByteArrayOutputStream(length)
                 val buf = ByteArray(minOf(4096, length))
-                var remaining = length
-                while (remaining > 0) {
-                    val n = input.read(buf, 0, minOf(buf.size, remaining))
+                var left = length
+                while (left > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size, left))
                     if (n < 0) break
-                    out.write(buf, 0, n)
-                    remaining -= n
+                    sink.write(buf, 0, n)
+                    left -= n
                 }
-                return String(out.toByteArray(), StandardCharsets.UTF_8)
+                return String(sink.toByteArray(), StandardCharsets.UTF_8)
             }
 
             @Throws(IOException::class)
-            private fun writeHtml(out: OutputStream, code: Int, html: String) {
-                val data = html.toByteArray(StandardCharsets.UTF_8)
-                val head =
+            private fun sendHtml(out: OutputStream, code: Int, html: String) {
+                val body = html.toByteArray(StandardCharsets.UTF_8)
+                val headers =
                     "HTTP/1.1 $code OK\r\n" +
                         "Content-Type: text/html; charset=utf-8\r\n" +
-                        "Content-Length: ${data.size}\r\n" +
+                        "Content-Length: ${body.size}\r\n" +
                         "Cache-Control: no-store\r\n" +
-                        "Content-Security-Policy: $CSP\r\n" +
+                        "Content-Security-Policy: $CSP_HEADER\r\n" +
                         "Connection: close\r\n\r\n"
-                out.write(head.toByteArray(StandardCharsets.US_ASCII))
-                out.write(data)
+                out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+                out.write(body)
                 out.flush()
             }
 
             @Throws(IOException::class)
-            private fun writeJson(out: OutputStream, code: Int, json: String) {
-                val data = json.toByteArray(StandardCharsets.UTF_8)
-                val status =
+            private fun sendJson(out: OutputStream, code: Int, json: String) {
+                val body = json.toByteArray(StandardCharsets.UTF_8)
+                val phrase =
                     when (code) {
                         200 -> "OK"
                         403 -> "Forbidden"
                         else -> "Error"
                     }
-                val head =
-                    "HTTP/1.1 $code $status\r\n" +
+                val headers =
+                    "HTTP/1.1 $code $phrase\r\n" +
                         "Content-Type: application/json; charset=utf-8\r\n" +
-                        "Content-Length: ${data.size}\r\n" +
+                        "Content-Length: ${body.size}\r\n" +
                         "Cache-Control: no-store\r\n" +
-                        "Content-Security-Policy: $CSP\r\n" +
+                        "Content-Security-Policy: $CSP_HEADER\r\n" +
                         "Connection: close\r\n\r\n"
-                out.write(head.toByteArray(StandardCharsets.US_ASCII))
-                out.write(data)
+                out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+                out.write(body)
                 out.flush()
             }
         }
@@ -430,19 +428,18 @@ class TvLiveChannelDrawer private constructor() {
 
     companion object {
         @JvmStatic
-        fun isShowing(): Boolean =
-            com.poixtig.kino.compose.KinoComposeLiveChannelDrawer.isShowing()
+        fun isShowing(): Boolean = KinoComposeLiveChannelDrawer.isShowing()
 
         @JvmStatic
         fun dismissIfShowing() {
-            com.poixtig.kino.compose.KinoComposeLiveChannelDrawer.dismissIfShowing()
+            KinoComposeLiveChannelDrawer.dismissIfShowing()
         }
 
         @JvmStatic
         fun show(a: MainActivity?) {
             if (a == null || a.isFinishing || a.liveSession == null) return
             dismissIfShowing()
-            com.poixtig.kino.compose.KinoComposeLiveChannelDrawer.show(a)
+            KinoComposeLiveChannelDrawer.show(a)
         }
 
         @JvmStatic
@@ -498,7 +495,6 @@ class TvLiveChannelDrawer private constructor() {
                 ) ?: emptyList()
             }
 
-        /** Shared LAN QR channel ordering dialog used by both [TvLiveScreen] and drawer. */
         @JvmStatic
         fun showOrderQrDialog(
             a: MainActivity?,
@@ -524,59 +520,59 @@ class TvLiveChannelDrawer private constructor() {
             onChanged: Runnable?,
         ) {
             if (a == null || a.isFinishing || channels.isNullOrEmpty()) return
-            val safeGroupName = groupName ?: ""
-            val root = a.vertical()
-            root.gravity = Gravity.CENTER_HORIZONTAL
-            root.setPadding(a.dp(8f), a.dp(6f), a.dp(8f), a.dp(6f))
+            val label = groupName ?: ""
+            val container = a.vertical().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(a.dp(8f), a.dp(6f), a.dp(8f), a.dp(6f))
+            }
 
-            val sub =
+            val hintView =
                 a.text(
-                    "手机与电视连接同一 Wi-Fi 后扫码，即可在手机网页拖动排序「$safeGroupName」并实时同步到电视。",
+                    "手机与电视连接同一 Wi-Fi 后扫码，即可在手机网页拖动排序「$label」并实时同步到电视。",
                     12.5f,
                     TvTheme.MUTED,
-                )
-            sub.gravity = Gravity.CENTER
-            root.addView(sub, LinearLayout.LayoutParams(-1, -2))
-            a.gap(root, 12)
+                ).apply { gravity = Gravity.CENTER }
+            container.addView(hintView, LinearLayout.LayoutParams(-1, -2))
+            a.gap(container, 12)
 
-            val qrImg = ImageView(a)
-            val qrPx = a.dp(172f)
-            val qrFrame = GradientDrawable()
-            qrFrame.setColor(Color.WHITE)
-            qrFrame.cornerRadius = a.dp(12f).toFloat()
-            qrImg.background = qrFrame
-            qrImg.setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
-            root.addView(qrImg, LinearLayout.LayoutParams(qrPx, qrPx))
+            val qrSize = a.dp(172f)
+            val qrView = ImageView(a).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.WHITE)
+                    cornerRadius = a.dp(12f).toFloat()
+                }
+                setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
+            }
+            container.addView(qrView, LinearLayout.LayoutParams(qrSize, qrSize))
 
-            val urlTv = a.text("", 11f, 0xfff5f5f7.toInt())
-            urlTv.gravity = Gravity.CENTER
-            urlTv.setPadding(0, a.dp(8f), 0, a.dp(4f))
-            root.addView(urlTv, LinearLayout.LayoutParams(-1, -2))
+            val urlView = a.text("", 11f, 0xFFF5F5F7.toInt()).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, a.dp(8f), 0, a.dp(4f))
+            }
+            container.addView(urlView, LinearLayout.LayoutParams(-1, -2))
 
-            val statusTv = a.text("等待手机连接…", 12f, 0xfff4f4f7.toInt())
-            statusTv.gravity = Gravity.CENTER
-            root.addView(statusTv, LinearLayout.LayoutParams(-1, -2))
+            val statusView = a.text("等待手机连接…", 12f, 0xFFF5F5F7.toInt()).apply {
+                gravity = Gravity.CENTER
+            }
+            container.addView(statusView, LinearLayout.LayoutParams(-1, -2))
 
-            val serverRef = arrayOfNulls<LiveOrderServer>(1)
+            var activeServer: LiveOrderServer? = null
             try {
-                val ip = PhoneConfigDialog.lanAddress()
-                if (!ip.isNullOrEmpty()) {
-                    val srv =
+                val lanIp = PhoneConfigDialog.lanAddress()
+                if (!lanIp.isNullOrEmpty()) {
+                    val baseline = if (!defaultChannels.isNullOrEmpty()) defaultChannels else channels
+                    val server =
                         LiveOrderServer(
-                            ip,
-                            safeGroupName,
+                            lanIp,
+                            label,
                             channels,
-                            if (!defaultChannels.isNullOrEmpty()) defaultChannels else channels,
+                            baseline,
                             object : LiveOrderServer.Listener {
                                 override fun onOrderSaved(orderedKeys: List<String>) {
                                     a.ui.post {
                                         if (a.isFinishing || a.isDestroyed) return@post
-                                        LivePreferences.setGroupCustomOrderKeys(
-                                            a,
-                                            safeGroupName,
-                                            orderedKeys,
-                                        )
-                                        statusTv.text = "已同步手机排台 ✓"
+                                        LivePreferences.setGroupCustomOrderKeys(a, label, orderedKeys)
+                                        statusView.text = "已同步手机排台 ✓"
                                         onChanged?.run()
                                     }
                                 }
@@ -586,61 +582,58 @@ class TvLiveChannelDrawer private constructor() {
                                         if (a.isFinishing || a.isDestroyed) return@post
                                         LivePreferences.reorderChannel(
                                             a,
-                                            safeGroupName,
+                                            label,
                                             channels,
                                             0,
                                             LivePreferences.ORDER_RESET,
                                         )
-                                        statusTv.text = "已恢复本组默认排序 ✓"
+                                        statusView.text = "已恢复本组默认排序 ✓"
                                         onChanged?.run()
                                     }
                                 }
                             },
                         )
-                    serverRef[0] = srv
+                    activeServer = server
                     val companionToken =
-                        KinoCompanionServer.registerActiveRoute("live", "直播频道管理", srv.port())
+                        KinoCompanionServer.registerActiveRoute("live", "直播频道管理", server.port())
                     val companionUrl =
                         if (KinoCompanionServer.isRunning()) {
                             KinoCompanionServer.currentRouteUrl("live")
                         } else {
                             ""
                         }
-                    val url = companionUrl.ifEmpty { srv.url() }
-                    qrImg.tag = companionToken
-                    val qr = TvQrInputHelper.renderQrBitmap(url, qrPx)
-                    if (qr != null) qrImg.setImageBitmap(qr)
-                    urlTv.text = url
+                    val targetUrl = companionUrl.ifEmpty { server.url() }
+                    qrView.tag = companionToken
+                    TvQrInputHelper.renderQrBitmap(targetUrl, qrSize)?.let { qrView.setImageBitmap(it) }
+                    urlView.text = targetUrl
                 } else {
-                    qrImg.visibility = View.GONE
-                    urlTv.text = "未检测到局域网连接"
-                    statusTv.text = "请先连接 Wi-Fi 或网线"
-                    statusTv.setTextColor(TvTheme.MUTED)
+                    qrView.visibility = View.GONE
+                    urlView.text = "未检测到局域网连接"
+                    statusView.text = "请先连接 Wi-Fi 或网线"
+                    statusView.setTextColor(TvTheme.MUTED)
                 }
             } catch (_: Exception) {
-                qrImg.visibility = View.GONE
-                urlTv.text = "扫码服务启动失败"
-                statusTv.text = "请使用遥控器上下键排台"
-                statusTv.setTextColor(TvTheme.MUTED)
+                qrView.visibility = View.GONE
+                urlView.text = "扫码服务启动失败"
+                statusView.text = "请使用遥控器上下键排台"
+                statusView.setTextColor(TvTheme.MUTED)
             }
 
-            val qrDlg =
+            val dialog =
                 AppDialog.Builder(a)
-                    .setTitle("手机扫码排台 · $safeGroupName")
-                    .setView(root)
+                    .setTitle("手机扫码排台 · $label")
+                    .setView(container)
                     .setPositiveButton("完成", null)
                     .create()
-            qrDlg.setOnDismissListener {
-                val tagToken = qrImg.tag
-                if (tagToken is String) {
-                    KinoCompanionServer.clearActiveRoute(tagToken)
+            dialog.setOnDismissListener {
+                val token = qrView.tag
+                if (token is String) {
+                    KinoCompanionServer.clearActiveRoute(token)
                 }
-                serverRef[0]?.close()
-                serverRef[0] = null
+                activeServer?.close()
+                activeServer = null
             }
-            qrDlg.show()
+            dialog.show()
         }
     }
-
 }
-

@@ -81,6 +81,7 @@ import com.poixtig.kino.PrivacyPin
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvNavConfig
 import com.poixtig.kino.TvRemoteDialog
+import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvTmdbArtworkClient
 import com.poixtig.kino.core.KinoCoroutines
 import kotlinx.coroutines.delay

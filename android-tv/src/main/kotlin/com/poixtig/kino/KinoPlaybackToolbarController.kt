@@ -80,11 +80,7 @@ object KinoPlaybackToolbarController {
         rebuildToolDock(host, host.currentMobileLandscape)
         updateLabels(host)
         val moreBtn = host.buttons[TvPlayerToolbarOrder.KEY_MORE]
-        if (moreBtn != null && moreBtn.visibility == View.VISIBLE) {
-            moreBtn.requestFocus()
-        } else {
-            focusPrimaryAction(host)
-        }
+        host.focusPrimaryAction()
     }
 
     private fun addTvToolbarAction(

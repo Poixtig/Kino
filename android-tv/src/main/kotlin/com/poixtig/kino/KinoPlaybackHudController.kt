@@ -124,10 +124,11 @@ internal object KinoPlaybackHudController {
         }
         if (visible) {
             val chrome = a.playerChrome
+            chrome?.composeHudBridge?.clearExitBackPrompt()
             if (chrome != null && chrome.terminalError) {
                 chrome.focusPrimaryErrorAction()
             } else if (changed && !progressOnly) {
-                chrome?.composeHudBridge?.requestFocusTarget("timeline")
+                chrome?.composeHudBridge?.requestFocusTarget("primary_action")
             }
             chrome?.syncComposeChromeState()
             scheduleHide(a)

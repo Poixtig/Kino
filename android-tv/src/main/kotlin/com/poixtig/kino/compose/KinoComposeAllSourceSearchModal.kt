@@ -513,6 +513,7 @@ private fun AllSourceResultCard(
             )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
+            .tvConfirmKey(onClick = onClick)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

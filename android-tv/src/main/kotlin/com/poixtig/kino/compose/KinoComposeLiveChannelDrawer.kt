@@ -401,6 +401,10 @@ private fun LiveGroupPill(
                 focused = it.isFocused
                 if (it.isFocused && !selected) onSelect()
             }
+            .tvConfirmKey {
+                TvFocusSound.onConfirmKey(activity)
+                onSelect()
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -472,6 +476,10 @@ private fun LiveChannelRow(
             .onFocusChanged {
                 focused = it.isFocused
                 if (it.isFocused) onFocused()
+            }
+            .tvConfirmKey {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

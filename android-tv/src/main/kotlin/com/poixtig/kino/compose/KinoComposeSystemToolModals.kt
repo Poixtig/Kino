@@ -224,7 +224,7 @@ internal object KinoComposeSystemToolModals {
                     }
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
                     if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                         if (!inButtonZone.value && itemsList.isNotEmpty()) {
                             val idx = activeItemIdx.intValue.coerceIn(0, itemsList.lastIndex)
@@ -855,7 +855,7 @@ internal object KinoComposeSystemToolModals {
                             }
                             true
                         }
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
                             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                                 when (activeBtnIdx.intValue) {
                                     0 -> {

@@ -228,6 +228,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val chromeVideo: Cms.Video? = video
     @JvmField val loadingSpeedMonitor: NetworkSpeedMonitor
     @JvmField var hudLogoSerial: Int = 0
+    @JvmField var resolvedClearLogoUrl: String = ""
     @JvmField internal val composeHudBridge: com.poixtig.kino.compose.KinoComposePlayerHudBridge =
         com.poixtig.kino.compose.KinoComposePlayerHudBridge(host)
 
@@ -1922,7 +1923,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         val lineName = a.activeLine?.name?.trim().orEmpty()
         val siteName = activeSiteName()
         val siteLineCaption = listOf(siteName, lineName).filter { it.isNotBlank() }.joinToString(" · ")
-        val badges = if (player != null && a.prepared) {
+        val rawBadges = if (player != null && a.prepared) {
             try {
                 buildHudBadgeLabels(
                     player.mediaBadges(),
@@ -1938,6 +1939,19 @@ internal class PlayerChrome @JvmOverloads constructor(
         } else {
             emptyList()
         }
+        val badges = LinkedHashSet<String>(8).apply {
+            for (raw in rawBadges) {
+                if (raw.isBlank()) continue
+                val expanded = KinoObsidianBadges.expandBadgeTokens(raw)
+                if (expanded.isNotEmpty()) {
+                    for (tok in expanded) {
+                        if (tok.isNotBlank() && size < 7) add(tok)
+                    }
+                } else if (size < 7) {
+                    add(raw.trim())
+                }
+            }
+        }.toList()
         val errTitle = errorTitleView.text?.toString().orEmpty()
         val recError = when {
             errTitle.contains("限速") || errTitle.contains("超时") || errTitle.contains("失效") -> "switch_line"
@@ -1957,6 +1971,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 isPrepared = a.prepared,
                 isLive = isLiveStream,
                 title = displayTitle,
+                clearLogoUrl = resolvedClearLogoUrl,
                 episodeTag = epTag,
                 siteLineCaption = siteLineCaption,
                 resolutionLabel = resolution.text?.toString().orEmpty(),

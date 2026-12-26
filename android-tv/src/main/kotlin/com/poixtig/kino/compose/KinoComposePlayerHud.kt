@@ -3,6 +3,7 @@
 package com.poixtig.kino.compose
 
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -24,6 +25,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -77,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.core.KinoAppHost
 
 internal data class KinoComposePlayerToolbarItem(
@@ -84,6 +89,10 @@ internal data class KinoComposePlayerToolbarItem(
     val label: String,
     val active: Boolean = false,
 )
+
+internal const val HUD_ZONE_TIMELINE = 0
+internal const val HUD_ZONE_TOOLBAR = 1
+internal const val HUD_ZONE_ERROR = 2
 
 internal data class KinoComposePlayerChromeState(
     val controlsVisible: Boolean = false,
@@ -93,6 +102,7 @@ internal data class KinoComposePlayerChromeState(
     val isPrepared: Boolean = false,
     val isLive: Boolean = false,
     val title: String = "",
+    val clearLogoUrl: String = "",
     val episodeTag: String = "",
     val siteLineCaption: String = "",
     val resolutionLabel: String = "",
@@ -122,6 +132,10 @@ internal data class KinoComposePlayerChromeState(
     val toolbarItems: List<KinoComposePlayerToolbarItem> = emptyList(),
     val focusRequestToken: Int = 0,
     val focusTarget: String = "",
+    val activeZone: Int = HUD_ZONE_TOOLBAR,
+    val activeToolbarIndex: Int = 0,
+    val activeErrorIndex: Int = 0,
+    val exitBackPromptVisible: Boolean = false,
 )
 
 internal class KinoComposePlayerChromeCallbacks(
@@ -159,8 +173,10 @@ internal class KinoComposePlayerHudActions(
  * Pure single-track Jetpack Compose PlayerChrome & Telemetry HUD overlay sitting cleanly above
  * the native hardware SurfaceView/TextureView so 4K HDR / ISO playback remains zero-drop.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KinoComposePlayerHudOverlay(
+    activity: KinoAppHost,
     state: KinoComposePlayerTelemetryState,
     chrome: KinoComposePlayerChromeState,
     actions: KinoComposePlayerHudActions,
@@ -171,6 +187,26 @@ internal fun KinoComposePlayerHudOverlay(
     val errorRetryFocusRequester = remember { FocusRequester() }
     val errorSwitchLineFocusRequester = remember { FocusRequester() }
     val errorDecoderFocusRequester = remember { FocusRequester() }
+    val toolbarListState = rememberLazyListState()
+
+    LaunchedEffect(chrome.activeZone, chrome.activeToolbarIndex, chrome.toolbarItems.size, chrome.controlsVisible) {
+        if (chrome.controlsVisible &&
+            !chrome.progressOnlyMode &&
+            chrome.activeZone == HUD_ZONE_TOOLBAR &&
+            chrome.activeToolbarIndex in chrome.toolbarItems.indices
+        ) {
+            val idx = chrome.activeToolbarIndex
+            val visible = toolbarListState.layoutInfo.visibleItemsInfo
+            val comfortablyVisible = visible.any {
+                it.index == idx &&
+                    it.offset >= 0 &&
+                    it.offset + it.size <= toolbarListState.layoutInfo.viewportEndOffset
+            }
+            if (!comfortablyVisible) {
+                runCatching { toolbarListState.animateScrollToItem((idx - 1).coerceAtLeast(0)) }
+            }
+        }
+    }
 
     LaunchedEffect(chrome.focusRequestToken, chrome.controlsVisible, chrome.showError, chrome.progressOnlyMode) {
         if (chrome.miniMode) return@LaunchedEffect
@@ -214,22 +250,22 @@ internal fun KinoComposePlayerHudOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(148.dp)
+                        .height(186.dp)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xB8000000), Color(0x40000000), Color.Transparent),
+                                listOf(Color(0xCC000000), Color(0x5E000000), Color.Transparent),
                             ),
                         ),
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(242.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0x52000000), Color(0xCC000000)),
+                                listOf(Color.Transparent, Color(0x66000000), Color(0xDC000000)),
                             ),
                         ),
                 )
@@ -291,7 +327,7 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 3. Top Header Bar (visible when full controls are shown)
+        // 3. Top Header Bar (Artistic ClearLogo + Episode Tag + Official Cinema Spec Badges + Wall Clock)
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.controlsVisible && !chrome.progressOnlyMode,
             enter = fadeIn(tween(150)),
@@ -299,7 +335,7 @@ internal fun KinoComposePlayerHudOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .padding(horizontal = 36.dp, vertical = 24.dp),
+                .padding(horizontal = 44.dp, vertical = 28.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -308,67 +344,54 @@ internal fun KinoComposePlayerHudOverlay(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        BasicText(
-                            text = chrome.title.ifBlank { "正在播放" },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = KinoComposeTokens.TextPrimary,
-                            ),
-                            modifier = Modifier.widthIn(max = 560.dp),
+                        KinoClearLogoTitle(
+                            activity = activity,
+                            logoUrl = chrome.clearLogoUrl,
+                            fallbackTitle = chrome.title.ifBlank { "正在播放" },
+                            compact = false,
+                            maxLogoHeight = 52.dp,
+                            maxLogoWidth = 340.dp,
+                            modifier = Modifier.widthIn(max = 460.dp),
                         )
                         if (chrome.episodeTag.isNotBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(999.dp))
                                     .background(Color(0x2EFFFFFF))
-                                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 11.dp, vertical = 4.dp),
                             ) {
                                 BasicText(
                                     text = chrome.episodeTag,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = TextStyle(
-                                        fontSize = 12.sp,
+                                        fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = KinoComposeTokens.TextPrimary,
+                                        color = Color.White,
+                                        fontFeatureSettings = "tnum",
                                     ),
                                 )
                             }
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        chrome.badges.take(5).forEach { badge ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x26FFFFFF))
-                                    .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                            ) {
-                                BasicText(
-                                    text = badge,
-                                    style = TextStyle(
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xEBFFFFFF),
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
-                            }
+                        chrome.badges.take(7).forEach { badgeToken ->
+                            KinoComposeOfficialSpecBadge(
+                                activity = activity,
+                                token = badgeToken,
+                                heightDp = 21.dp,
+                            )
                         }
                         if (chrome.resolutionLabel.isNotBlank() && chrome.badges.isEmpty()) {
                             BasicText(
@@ -377,35 +400,58 @@ internal fun KinoComposePlayerHudOverlay(
                             )
                         }
                         if (chrome.siteLineCaption.isNotBlank()) {
-                            BasicText(
-                                text = chrome.siteLineCaption,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = KinoComposeTokens.TextSecondary,
-                                ),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(21.dp)
+                                    .padding(start = if (chrome.badges.isNotEmpty()) 4.dp else 0.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    text = chrome.siteLineCaption,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xC8DCE3F0),
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
 
-                if (chrome.wallClock.isNotBlank()) {
-                    BasicText(
-                        text = chrome.wallClock,
-                        style = TextStyle(
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xF5FFFFFF),
-                            fontFeatureSettings = "tnum",
-                        ),
-                    )
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (chrome.wallClock.isNotBlank()) {
+                        BasicText(
+                            text = chrome.wallClock,
+                            style = TextStyle(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFAFFFFFF),
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
+                    if (chrome.sleepHudLabel.isNotBlank()) {
+                        BasicText(
+                            text = chrome.sleepHudLabel,
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xCCFFFFFF),
+                                fontFeatureSettings = "tnum",
+                            ),
+                        )
+                    }
                 }
             }
         }
 
-        // 4. Bottom Control Dock (Timeline + Toolbar Action Pills)
+        // 4. Bottom Control Dock (Cinema Progress Bar + Deterministic Obsidian Pill Toolbar)
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.controlsVisible && !chrome.showError,
             enter = fadeIn(tween(140)),
@@ -413,16 +459,17 @@ internal fun KinoComposePlayerHudOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 36.dp, vertical = 22.dp),
+                .padding(horizontal = 44.dp, vertical = 26.dp),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Timeline + Tabular Time Row
                 ComposePlayerTimelineRow(
                     chrome = chrome,
                     timelineFocusRequester = timelineFocusRequester,
+                    forceFocused = !chrome.progressOnlyMode && chrome.activeZone == HUD_ZONE_TIMELINE,
                     onTogglePlayPause = chromeCallbacks.onTogglePlayPause,
                     onSeekStep = chromeCallbacks.onSeekStep,
                     onUserInteraction = chromeCallbacks.onUserInteraction,
@@ -431,41 +478,92 @@ internal fun KinoComposePlayerHudOverlay(
                 // Action Toolbar Pills (hidden in progress-only quick-seek mode)
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
                     LazyRow(
+                        state = toolbarListState,
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     ) {
                         itemsIndexed(
                             items = chrome.toolbarItems,
                             key = { _, item -> item.key },
                         ) { idx, item ->
+                            val isActivePill = chrome.activeZone == HUD_ZONE_TOOLBAR && idx == chrome.activeToolbarIndex
                             TvObsidianFocusSurface(
                                 onClick = {
                                     chromeCallbacks.onUserInteraction()
                                     chromeCallbacks.onToolbarAction(item.key)
                                 },
                                 focusRequester = if (idx == 0) primaryToolbarFocusRequester else null,
-                                cornerRadius = 12.dp,
-                                restColor = if (item.active) Color(0x36FFFFFF) else Color(0x20FFFFFF),
-                                restStroke = if (item.active) Color(0x66FFFFFF) else KinoComposeTokens.StrokeHairline,
-                                focusScale = 1.045f,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                forceFocusedVisual = isActivePill,
+                                cornerRadius = 999.dp,
+                                restColor = if (item.active) Color(0x34FFFFFF) else Color(0x1EFFFFFF),
+                                restStroke = if (item.active) Color(0x66FFFFFF) else Color(0x2EFFFFFF),
+                                focusScale = 1.055f,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 onFocused = chromeCallbacks.onUserInteraction,
                             ) { focused ->
-                                BasicText(
-                                    text = item.label,
-                                    maxLines = 1,
-                                    style = TextStyle(
-                                        fontSize = 13.sp,
-                                        fontWeight = if (focused || item.active) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (item.active && !focused) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White),
+                                        )
+                                    }
+                                    BasicText(
+                                        text = item.label,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (focused || item.active) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (focused) Color(0xFF0A0D14) else Color(0xEEF2F5FA),
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
+
+        // 4b. High-Contrast Double-Back Exit Playback Confirmation Capsule
+        AnimatedVisibility(
+            visible = !chrome.miniMode && chrome.exitBackPromptVisible && !chrome.controlsVisible,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 68.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xF0121620))
+                    .border(1.8.dp, Color(0xCCFFFFFF), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+                BasicText(
+                    text = "再按一次「返回」退出播放",
+                    style = TextStyle(
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                    ),
+                )
             }
         }
 
@@ -592,69 +690,42 @@ internal fun KinoComposePlayerHudOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TvObsidianFocusSurface(
-                        onClick = chromeCallbacks.onErrorRetry,
-                        focusRequester = errorRetryFocusRequester,
-                        cornerRadius = 12.dp,
-                        restColor = Color(0x2EFFFFFF),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                    ) { focused ->
-                        BasicText(
-                            text = "重试",
-                            style = TextStyle(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                            ),
-                        )
+                    val errorActions = buildList {
+                        add("retry" to "重试")
+                        if (chrome.hasAltLines) add("switch_line" to "切换线路")
+                        add("decoder" to "切换内核")
+                        if (chrome.showLogQr) add("log_qr" to "扫码日志")
                     }
-                    if (chrome.hasAltLines) {
-                        TvObsidianFocusSurface(
-                            onClick = chromeCallbacks.onErrorSwitchLine,
-                            focusRequester = errorSwitchLineFocusRequester,
-                            cornerRadius = 12.dp,
-                            restColor = Color(0x24FFFFFF),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                        ) { focused ->
-                            BasicText(
-                                text = "切换线路",
-                                style = TextStyle(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                ),
-                            )
+                    errorActions.forEachIndexed { idx, (key, label) ->
+                        val isErrFocused = chrome.activeZone == HUD_ZONE_ERROR && idx == chrome.activeErrorIndex
+                        val req = when (key) {
+                            "retry" -> errorRetryFocusRequester
+                            "switch_line" -> errorSwitchLineFocusRequester
+                            "decoder" -> errorDecoderFocusRequester
+                            else -> null
                         }
-                    }
-                    TvObsidianFocusSurface(
-                        onClick = chromeCallbacks.onErrorDecoder,
-                        focusRequester = errorDecoderFocusRequester,
-                        cornerRadius = 12.dp,
-                        restColor = Color(0x24FFFFFF),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                    ) { focused ->
-                        BasicText(
-                            text = "切换内核",
-                            style = TextStyle(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                            ),
-                        )
-                    }
-                    if (chrome.showLogQr) {
                         TvObsidianFocusSurface(
-                            onClick = chromeCallbacks.onErrorLogQr,
-                            cornerRadius = 12.dp,
-                            restColor = Color(0x1EFFFFFF),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                            onClick = {
+                                when (key) {
+                                    "retry" -> chromeCallbacks.onErrorRetry()
+                                    "switch_line" -> chromeCallbacks.onErrorSwitchLine()
+                                    "decoder" -> chromeCallbacks.onErrorDecoder()
+                                    "log_qr" -> chromeCallbacks.onErrorLogQr()
+                                }
+                            },
+                            focusRequester = req,
+                            forceFocusedVisual = isErrFocused,
+                            cornerRadius = 999.dp,
+                            restColor = Color(0x22FFFFFF),
+                            focusScale = 1.055f,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         ) { focused ->
                             BasicText(
-                                text = "扫码日志",
+                                text = label,
                                 style = TextStyle(
                                     fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (focused) Color(0xFF0A0D14) else KinoComposeTokens.TextPrimary,
                                 ),
                             )
                         }
@@ -906,11 +977,13 @@ internal fun KinoComposePlayerHudOverlay(
 private fun ComposePlayerTimelineRow(
     chrome: KinoComposePlayerChromeState,
     timelineFocusRequester: FocusRequester,
+    forceFocused: Boolean = false,
     onTogglePlayPause: () -> Unit,
     onSeekStep: (Int) -> Unit,
     onUserInteraction: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
+    var nativeFocused by remember { mutableStateOf(false) }
+    val focused = nativeFocused || forceFocused
     val interactionSource = remember { MutableInteractionSource() }
     val progressFrac = if (!chrome.isLive && chrome.durationMs > 0) {
         (chrome.positionMs.toFloat() / chrome.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -930,7 +1003,7 @@ private fun ComposePlayerTimelineRow(
             .fillMaxWidth()
             .focusRequester(timelineFocusRequester)
             .onFocusChanged { state ->
-                focused = state.hasFocus
+                nativeFocused = state.hasFocus
                 if (state.hasFocus) onUserInteraction()
             }
             .onPreviewKeyEvent { ev ->
@@ -1014,9 +1087,9 @@ private fun ComposePlayerTimelineRow(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (focused) 14.dp else 10.dp),
+                .height(if (focused) 16.dp else 10.dp),
         ) {
-            val barH = if (focused) 5.dp.toPx() else 3.dp.toPx()
+            val barH = if (focused) 6.dp.toPx() else 3.5.dp.toPx()
             val cy = size.height * 0.5f
             val top = cy - barH * 0.5f
             val radius = CornerRadius(barH * 0.5f, barH * 0.5f)
@@ -1250,6 +1323,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     private val history = ArrayDeque<Float>(24)
     private var composeView: ComposeView? = null
     private var focusTokenCounter = 0
+    private var hideExitPromptTask: Runnable? = null
 
     fun setChromeCallbacks(cb: KinoComposePlayerChromeCallbacks) {
         callbacks = cb
@@ -1283,6 +1357,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             val hudState by telemetryState.collectAsState()
             val chrome by chromeState.collectAsState()
             KinoComposePlayerHudOverlay(
+                activity = activity,
                 state = hudState,
                 chrome = chrome,
                 actions = actions,
@@ -1308,13 +1383,188 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
 
     fun requestFocusTarget(target: String) {
         focusTokenCounter++
-        _chromeState.update {
-            it.copy(
+        _chromeState.update { prev ->
+            val nextZone = when (target) {
+                "error" -> HUD_ZONE_ERROR
+                "timeline" -> HUD_ZONE_TIMELINE
+                else -> if (prev.toolbarItems.isNotEmpty()) HUD_ZONE_TOOLBAR else HUD_ZONE_TIMELINE
+            }
+            val nextErrIdx = if (nextZone == HUD_ZONE_ERROR) {
+                val keys = buildErrorActionKeys(prev)
+                val recIdx = keys.indexOf(prev.recommendedErrorAction)
+                if (recIdx >= 0) recIdx else 0
+            } else {
+                prev.activeErrorIndex
+            }
+            val nextToolbarIdx = if (prev.toolbarItems.isEmpty()) {
+                0
+            } else if (target == "primary_action") {
+                prev.activeToolbarIndex.coerceIn(0, prev.toolbarItems.lastIndex)
+            } else {
+                prev.activeToolbarIndex.coerceIn(0, prev.toolbarItems.lastIndex)
+            }
+            prev.copy(
                 focusRequestToken = focusTokenCounter,
                 focusTarget = target,
+                activeZone = nextZone,
+                activeToolbarIndex = nextToolbarIdx,
+                activeErrorIndex = nextErrIdx,
             )
         }
         syncFocusability()
+    }
+
+    private fun buildErrorActionKeys(c: KinoComposePlayerChromeState): List<String> = buildList {
+        add("retry")
+        if (c.hasAltLines) add("switch_line")
+        add("decoder")
+        if (c.showLogQr) add("log_qr")
+    }
+
+    fun isInteractiveHudActive(): Boolean {
+        val c = _chromeState.value
+        if (c.miniMode) return false
+        return c.showError || (c.controlsVisible && !c.progressOnlyMode)
+    }
+
+    fun dispatchTvKey(event: KeyEvent): Boolean {
+        val c = _chromeState.value
+        if (c.miniMode) return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val key = event.keyCode
+        val isConfirm = key == KeyEvent.KEYCODE_DPAD_CENTER ||
+            key == KeyEvent.KEYCODE_ENTER ||
+            key == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            key == KeyEvent.KEYCODE_BUTTON_A
+
+        // 1. Error recovery card deterministic navigation
+        if (c.showError) {
+            val keys = buildErrorActionKeys(c)
+            if (keys.isEmpty()) return false
+            val cur = c.activeErrorIndex.coerceIn(0, keys.lastIndex)
+            when {
+                key == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (down && cur > 0) {
+                        _chromeState.update { it.copy(activeZone = HUD_ZONE_ERROR, activeErrorIndex = cur - 1) }
+                    }
+                    return true
+                }
+                key == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (down && cur < keys.lastIndex) {
+                        _chromeState.update { it.copy(activeZone = HUD_ZONE_ERROR, activeErrorIndex = cur + 1) }
+                    }
+                    return true
+                }
+                isConfirm -> {
+                    if (down && event.repeatCount == 0) {
+                        TvFocusSound.onConfirmKey(activity)
+                        when (keys[cur]) {
+                            "retry" -> callbacks.onErrorRetry()
+                            "switch_line" -> callbacks.onErrorSwitchLine()
+                            "decoder" -> callbacks.onErrorDecoder()
+                            "log_qr" -> callbacks.onErrorLogQr()
+                        }
+                    }
+                    return true
+                }
+                else -> return false
+            }
+        }
+
+        // 2. Full Controls HUD deterministic navigation (Timeline <-> Toolbar)
+        if (!c.controlsVisible || c.progressOnlyMode) return false
+        val items = c.toolbarItems
+        val zone = if (c.activeZone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+            HUD_ZONE_TOOLBAR
+        } else {
+            HUD_ZONE_TIMELINE
+        }
+
+        return when {
+            key == KeyEvent.KEYCODE_DPAD_UP -> {
+                if (down) {
+                    callbacks.onUserInteraction()
+                    if (zone == HUD_ZONE_TOOLBAR) {
+                        _chromeState.update { it.copy(activeZone = HUD_ZONE_TIMELINE) }
+                    }
+                }
+                true
+            }
+            key == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down) {
+                    callbacks.onUserInteraction()
+                    if (zone == HUD_ZONE_TIMELINE && items.isNotEmpty()) {
+                        _chromeState.update {
+                            it.copy(
+                                activeZone = HUD_ZONE_TOOLBAR,
+                                activeToolbarIndex = it.activeToolbarIndex.coerceIn(0, items.lastIndex),
+                            )
+                        }
+                    }
+                }
+                true
+            }
+            key == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (down) {
+                    callbacks.onUserInteraction()
+                    if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                        val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
+                        if (cur > 0) {
+                            _chromeState.update { it.copy(activeToolbarIndex = cur - 1) }
+                        }
+                    } else if (!c.isLive) {
+                        callbacks.onSeekStep(-1)
+                    }
+                }
+                true
+            }
+            key == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (down) {
+                    callbacks.onUserInteraction()
+                    if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                        val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
+                        if (cur < items.lastIndex) {
+                            _chromeState.update { it.copy(activeToolbarIndex = cur + 1) }
+                        }
+                    } else if (!c.isLive) {
+                        callbacks.onSeekStep(1)
+                    }
+                }
+                true
+            }
+            isConfirm -> {
+                if (down && event.repeatCount == 0) {
+                    TvFocusSound.onConfirmKey(activity)
+                    callbacks.onUserInteraction()
+                    if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                        val idx = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
+                        callbacks.onToolbarAction(items[idx].key)
+                    } else {
+                        callbacks.onTogglePlayPause()
+                    }
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun showExitBackPrompt(durationMs: Long = 2800L) {
+        hideExitPromptTask?.let { activity.uiHandler.removeCallbacks(it) }
+        _chromeState.update { it.copy(exitBackPromptVisible = true) }
+        val task = Runnable {
+            _chromeState.update { it.copy(exitBackPromptVisible = false) }
+        }
+        hideExitPromptTask = task
+        activity.uiHandler.postDelayed(task, durationMs)
+    }
+
+    fun clearExitBackPrompt() {
+        hideExitPromptTask?.let { activity.uiHandler.removeCallbacks(it) }
+        hideExitPromptTask = null
+        if (_chromeState.value.exitBackPromptVisible) {
+            _chromeState.update { it.copy(exitBackPromptVisible = false) }
+        }
     }
 
     fun isErrorCardActive(): Boolean = chromeState.value.showError && !chromeState.value.miniMode

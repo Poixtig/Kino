@@ -573,6 +573,7 @@ internal object KinoComposeHistoryScreen {
                         false
                     }
                 }
+                .tvConfirmKey(onClick = onClick)
                 .clickable(onClick = onClick)
                 .padding(6.dp),
         ) {
@@ -665,6 +666,7 @@ internal object KinoComposeHistoryScreen {
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }
+                .tvConfirmKey(onClick = onClick)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,

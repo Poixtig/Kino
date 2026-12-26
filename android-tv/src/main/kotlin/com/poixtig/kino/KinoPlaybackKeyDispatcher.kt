@@ -78,6 +78,11 @@ internal object KinoPlaybackKeyDispatcher {
                 }
             }
         }
+        if (chrome != null && chrome.composeHudBridge.isInteractiveHudActive()) {
+            if (chrome.composeHudBridge.dispatchTvKey(event)) {
+                return true
+            }
+        }
         val focus = a.currentFocus
         if (chrome != null && chrome.isErrorCardFocused(focus)) {
             return false

@@ -26,7 +26,7 @@ import java.io.FileOutputStream
  * Extracted from MainActivity.java in Phase K2.
  */
 object KinoMainNavigationController {
-    private const val PLAYER_BACK_EXIT_WINDOW_MS = 2000L
+    private const val PLAYER_BACK_EXIT_WINDOW_MS = 2800L
     @Volatile private var lastPlayerBackExitMs = 0L
     @Volatile private var activeSettingsRef: java.lang.ref.WeakReference<SettingsScreen>? = null
 
@@ -437,10 +437,17 @@ object KinoMainNavigationController {
                     val now = android.os.SystemClock.uptimeMillis()
                     if (lastPlayerBackExitMs > 0L && now - lastPlayerBackExitMs <= PLAYER_BACK_EXIT_WINDOW_MS) {
                         lastPlayerBackExitMs = 0L
+                        host.playerChrome?.composeHudBridge?.clearExitBackPrompt()
                         host.leavePlayback()
                     } else {
                         lastPlayerBackExitMs = now
-                        host.toast("再按一次返回退出播放")
+                        TvFocusSound.onBackKey(host)
+                        val hudBridge = host.playerChrome?.composeHudBridge
+                        if (hudBridge != null) {
+                            hudBridge.showExitBackPrompt(PLAYER_BACK_EXIT_WINDOW_MS)
+                        } else {
+                            host.toast("再按一次返回退出播放")
+                        }
                     }
                 } else {
                     host.minimizePlayback()

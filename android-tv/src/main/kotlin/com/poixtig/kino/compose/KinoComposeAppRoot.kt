@@ -223,8 +223,8 @@ internal object KinoComposeAppRoot {
                     }
                     true
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                    if (ev.action == KeyEvent.ACTION_UP) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                    if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                         triggerActive()
                     }
                     true
@@ -357,14 +357,15 @@ private fun DeterministicModalPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (focused) Color(0xFFF5F7FB) else Color(0x22FFFFFF)
-    val border = if (focused) Color(0xFFFFFFFF) else Color(0x38FFFFFF)
-    val textColor = if (focused) Color(0xFF0E1015) else Color(0xFFE6ECF5)
+    val bg = if (focused) Color(0xFFFFFFFF) else Color(0x18FFFFFF)
+    val border = if (focused) Color(0xFFFFFFFF) else Color(0x2BFFFFFF)
+    val textColor = if (focused) Color(0xFF090C12) else Color(0xB8DCE3F0)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(999.dp))
+            .border(if (focused) 2.2.dp else 1.dp, border, RoundedCornerShape(999.dp))
+            .tvConfirmKey(onClick = onClick)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,

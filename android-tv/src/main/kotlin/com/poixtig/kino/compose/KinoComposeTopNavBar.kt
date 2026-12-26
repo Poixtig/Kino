@@ -475,6 +475,10 @@ private fun ComposeTopNavPill(
             .focusRequester(focusRequester)
             .focusProperties { this.canFocus = canFocus }
             .onFocusChanged { onFocusChanged(it.isFocused) }
+            .tvConfirmKey(enabled = canFocus) {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

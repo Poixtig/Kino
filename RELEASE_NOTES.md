@@ -1,3 +1,13 @@
+## v0.2.28 (Build 239)
+- **Playback HUD Cinema Restoration & Deterministic TV Remote Control**:
+  - Restored the artistic ClearLogo title (`KinoClearLogoTitle`) synced from `TvClearLogoResolver` and official cinema media-spec badges (`KinoObsidianBadges` / `KinoComposeOfficialSpecBadge`: 4K, Dolby Vision, HDR10+, Atmos, DTS-HD MA, Blu-ray, HEVC, etc.) on the top playback HUD with cleaner Apple TV+ / Infuse layout proportions.
+  - Added a deterministic native `KeyEvent` state machine (`KinoComposePlayerHudBridge.dispatchTvKey`) covering Timeline scrubbing, Toolbar pill navigation (with auto-scroll), and Error recovery actions, routed directly from `KinoPlaybackKeyDispatcher` so every playback HUD button highlights on Frame 0 and responds immediately on the first DPAD / OK press.
+- **Unmistakable Exit Playback & Exit App Focus Feedback**:
+  - Upgraded double-back exit playback to a 2.8s window with a high-contrast obsidian-pearl HUD confirmation capsule (`再按一次「返回」退出播放`) and tactile back sound feedback.
+  - Sharpened focused vs. unfocused contrast on `ModalPillButton` and `DeterministicModalPill` (pure white active pill + dark ink + crisp border + 1.06x scale vs. muted dark rest pill) and unified `ACTION_DOWN` confirm handling in `KinoComposeAppRoot.showConfirm` so exit/confirmation buttons are unmistakable and never miss an OK press.
+- **Global TV Remote Button Responsiveness Across Modals & Screens**:
+  - Extended `Modifier.tvConfirmKey` to cover `DPAD_CENTER`, `ENTER`, `NUMPAD_ENTER`, and `BUTTON_A`, and added deterministic `tvConfirmKey` + Dialog window focus handoff across manual scrape (`KinoComposeScrapeModal`), all-source search, history/favorites, live channel drawer, and top navigation bar.
+
 ## v0.2.27 (Build 238)
 - **Full Single-Track Jetpack Compose UI & Pure Compose PlayerChrome HUD**: Retired legacy Android View trees across all screens (~9,500+ LOC removed) and upgraded the full playback HUD (`PlayerChrome`) to pure Jetpack Compose layered cleanly above native hardware video surfaces and danmaku canvas.
 - **Modular SQLite WAL Data Layer v2 (`kino_app.db`, 9 Indexed Tables)**: Replaced monolithic `SharedPreferences` JSON blobs with indexed SQLite WAL tables (`KinoDatabase`) covering watch history, favorites, intro/outro skip markers, search history, series scrape overrides, subtitle/audio track memory, and TTL KV cache—with automatic lossless one-time migration and full WebDAV/backup sync.

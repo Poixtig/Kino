@@ -229,10 +229,19 @@ internal object KinoComposeScrapeModal {
                 onDismiss = { dlg.dismiss() },
             )
         }
+        cv.isFocusable = false
+        cv.isFocusableInTouchMode = false
+        cv.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         dlg.setContentView(
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        dlg.onWindowFocusGained = {
+            cv.post { cv.getChildAt(0)?.requestFocus() }
+        }
+        dlg.setOnShowListener {
+            cv.post { cv.getChildAt(0)?.requestFocus() }
+        }
         dlg.setOnDismissListener {
             activeSearchJob?.cancel()
             focusToken?.restore()
@@ -524,6 +533,7 @@ private fun ScrapeCandidateRow(
             )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused }
+            .tvConfirmKey(onClick = onClick)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

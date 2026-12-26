@@ -122,9 +122,14 @@ internal fun Modifier.tvConfirmKey(
     onClick: () -> Unit,
 ): Modifier = onPreviewKeyEvent { ev ->
     if (!enabled) return@onPreviewKeyEvent false
+    val nativeCode = ev.nativeKeyEvent.keyCode
     val isConfirmKey = ev.key == Key.DirectionCenter ||
         ev.key == Key.Enter ||
-        ev.key == Key.NumPadEnter
+        ev.key == Key.NumPadEnter ||
+        nativeCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+        nativeCode == android.view.KeyEvent.KEYCODE_ENTER ||
+        nativeCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        nativeCode == android.view.KeyEvent.KEYCODE_BUTTON_A
     if (!isConfirmKey) return@onPreviewKeyEvent false
     when (ev.type) {
         KeyEventType.KeyDown -> {

@@ -82,7 +82,6 @@ internal object PlayerChromeHudAndLogoSupport {
             labelView.text = if (showEp) epTag else ""
             labelView.visibility = if (showEp) View.VISIBLE else View.GONE
         }
-        if (target == null) return
         val yearStr = video?.year ?: ""
         val cleanYear = TvArtisticTitleView.extractFourDigitYear(yearStr)
         val cleanTitle = ImmersivePoster.normalizeTitleForBackdrop(displayTitle)
@@ -92,7 +91,9 @@ internal object PlayerChromeHudAndLogoSupport {
             } else {
                 ""
             }
-        target.setTitleContent(displayTitle, "", cleanYear, cachedLogo)
+        c.resolvedClearLogoUrl = cachedLogo
+        target?.setTitleContent(displayTitle, "", cleanYear, cachedLogo)
+        c.syncComposeChromeState()
         if (!c.isLiveStream && cachedLogo.isEmpty() && cleanTitle.isNotEmpty()) {
             val ticket = a.generation
             val itemSnap = video
@@ -122,7 +123,9 @@ internal object PlayerChromeHudAndLogoSupport {
                         ) {
                             return@post
                         }
-                        target.updateLogoUrl(resolved)
+                        c.resolvedClearLogoUrl = resolved
+                        target?.updateLogoUrl(resolved)
+                        c.syncComposeChromeState()
                     }
                 }
             } catch (_: RejectedExecutionException) {

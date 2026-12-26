@@ -177,7 +177,11 @@ internal fun TvObsidianFocusSurface(
         activeFocus -> KinoComposeTokens.GlassHigh
         else -> restColor
     }
-    val targetBorder = if (activeFocus) KinoComposeTokens.FocusRimWhite else restStroke
+    val targetBorder = when {
+        activeFocus && invertOnFocus -> Color.Transparent
+        activeFocus -> KinoComposeTokens.FocusRimWhite
+        else -> restStroke
+    }
     val scale by animateFloatAsState(
         targetValue = if (activeFocus) focusScale else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
@@ -193,7 +197,7 @@ internal fun TvObsidianFocusSurface(
         animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
         label = "surfaceBorder",
     )
-    val borderWidth = if (activeFocus) 2.dp else 1.dp
+    val borderWidth = if (activeFocus && !invertOnFocus) 2.dp else 1.dp
     val shape = RoundedCornerShape(cornerRadius)
     val interactionSource = remember { MutableInteractionSource() }
 

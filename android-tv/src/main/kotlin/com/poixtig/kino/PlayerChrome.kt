@@ -1968,12 +1968,10 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (rawTitle.isNotEmpty()) TvTitleNormalizer.cleanDisplayTitle(rawTitle)?.trim().orEmpty().ifEmpty { rawTitle }
             else epName
         )
-        val epTag = modernEpisodeLabel?.text?.toString()?.trim().orEmpty().ifEmpty {
-            PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
-        }
+        val epTag = PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
+            .ifEmpty { modernEpisodeLabel?.text?.toString()?.trim().orEmpty() }
         val lineName = a.activeLine?.name?.trim().orEmpty()
-        val siteName = activeSiteName()
-        val siteLineCaption = listOf(siteName, lineName).filter { it.isNotBlank() }.joinToString(" · ")
+        val siteLineCaption = 
         val rawBadges = if (player != null && a.prepared) {
             try {
                 buildHudBadgeLabels(

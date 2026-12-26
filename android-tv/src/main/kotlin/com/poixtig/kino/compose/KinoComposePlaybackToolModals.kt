@@ -597,27 +597,27 @@ internal object KinoComposePlaybackToolModals {
             showFocused -> Color.White
             selected -> Color(0x24FFFFFF)
             danger -> Color(0x22D84A4A)
-            primary -> Color(0x1CFFFFFF)
-            else -> Color(0x14FFFFFF)
+            primary -> Color(0x16FFFFFF)
+            else -> Color(0x16FFFFFF)
         }
         val fg = when {
             showFocused && danger -> Color.White
             showFocused -> Color(0xFF0A0B0F)
             danger -> Color(0xFFFFB4B4)
-            primary -> Color(0xE8FFFFFF)
-            else -> Color(0xCCDCE3F0)
+            primary -> Color(0xECF2F5FA)
+            else -> Color(0xE0DCE3F0)
         }
         val borderColor = when {
-            showFocused && danger -> Color(0xFFFF8085)
-            showFocused -> Color.White
-            else -> Color(0x16FFFFFF)
+            showFocused && danger -> Color.Transparent
+            showFocused -> Color.Transparent
+            else -> Color(0x24FFFFFF)
         }
         Box(
             modifier = modifier
                 .clip(shape)
                 .background(bg)
                 .border(
-                    width = if (showFocused) 2.dp else 1.dp,
+                    width = 1.dp,
                     color = borderColor,
                     shape = shape,
                 )

@@ -40,14 +40,80 @@ internal object PlayerChromeHudAndLogoSupport {
         return base.ifEmpty { ep }
     }
 
+    private val SIZE_PREFIX_RE = Regex("^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*", RegexOption.IGNORE_CASE)
+    private val FILE_EXT_RE = Regex("\.(?:mkv|mp4|ts|m2ts|avi|mov|flv|iso|rmvb|webm)$", RegexOption.IGNORE_CASE)
+    private val TECH_NOISE_RE = Regex(
+        "(?:\[[^\]]*(?:1080p|2160p|4k|720p|remux|bluray|bdrip|web-dl|x265|x264|hevc|10bit|hdr|dts|aac|flac|jp|chs|cht|gb|mb)[^\]]*]|" +
+            "\b(?:2160p|1080p|720p|4k|uhd|hdr10\+?|hdr|dv|dolby|vision|remux|bluray|blu-ray|bdrip|web-dl|webrip|x265|x264|h265|h264|hevc|avc|10bit|8bit|dts-hd|dts|atmos|truehd|ac3|eac3|aac|flac|ma\.?5\.1|5\.1|7\.1|jp\.bd|gbr|theatrical|proper|repack)\b)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val EP_NUM_RE = Regex("(?:S\d{1,2}E(\d{1,4})|第\s*(\d{1,4})\s*[集话話回期]|\bEP?(\d{1,4})\b)", RegexOption.IGNORE_CASE)
+
+    private val DOT_UNDERSCORE_RE = Regex("[._]+")
+    private val TRAILING_DASH_RE = Regex("\\s*-\\s*$")
+    private val MULTI_SPACE_RE = Regex("\\s{2,}")
+    private val PURE_EP_ZH_RE = Regex("^第?\\s*\\d+\\s*[集话話]?$")
+    private val PURE_EP_SE_RE = Regex("^S\\d{1,2}E\\d{1,4}$", RegexOption.IGNORE_CASE)
+
     @JvmStatic
     fun formatEpisodeTagOnly(c: PlayerChrome, video: Cms.Video?, episode: Cms.Episode?): String {
         val base = video?.title?.trim() ?: ""
-        val ep = episode?.name?.trim() ?: ""
-        if (ep.isEmpty() || ep.equals(base, ignoreCase = true)) return ""
-        val multi = c.a.activeLine?.episodes?.size?.let { it > 1 } == true
-        if (!multi && KinoPlayerChromeSupport.isGenericEpisodeLabel(ep)) return ""
-        return ep
+        val cleanBase = TvTitleNormalizer.cleanDisplayTitle(base)?.trim().orEmpty().ifEmpty { base }
+        val rawEp = episode?.name?.trim() ?: ""
+        val totalEps = c.a.activeLine?.episodes?.size ?: 0
+        val multi = totalEps > 1
+        val curIdx1Based = (c.a.playbackControls?.episodeIndex() ?: -1).let { if (it >= 0) it + 1 else 0 }
+
+        // Check scraped / embedded episode metadata title first
+        val metaTitle = TvEpisodeMetadata.fromSource(episode)?.title?.trim().orEmpty()
+        var cleaned = SIZE_PREFIX_RE.replace(rawEp, "").trim()
+        cleaned = FILE_EXT_RE.replace(cleaned, "").trim()
+        val epNumMatch = EP_NUM_RE.find(cleaned)
+        val epNum = epNumMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.toIntOrNull()
+
+        cleaned = TECH_NOISE_RE.replace(cleaned, " ")
+            .replace(DOT_UNDERSCORE_RE, " ")
+            .replace(TRAILING_DASH_RE, "")
+            .replace(MULTI_SPACE_RE, " ")
+            .trim()
+        if (cleanBase.isNotEmpty()) {
+            cleaned = cleaned.replace(cleanBase, "", ignoreCase = true)
+                .replace("【】", "")
+                .replace("[]", "")
+                .trim(' ', '-', '·', '|', '_', '【', '】', '[', ']')
+        }
+
+        val countSuffix = if (multi) "共 ${totalEps} 集" else ""
+        if (multi) {
+            val numPrefix = when {
+                epNum != null && epNum > 0 -> "第 ${epNum} 集"
+                curIdx1Based > 0 -> "第 ${curIdx1Based} 集"
+                else -> ""
+            }
+            val subTitle = when {
+                metaTitle.isNotEmpty() && !metaTitle.equals(numPrefix, ignoreCase = true) && !metaTitle.equals(cleanBase, ignoreCase = true) -> metaTitle
+                cleaned.isNotEmpty() &&
+                    !cleaned.equals(cleanBase, ignoreCase = true) &&
+                    !cleaned.equals(numPrefix, ignoreCase = true) &&
+                    !PURE_EP_ZH_RE.matches(cleaned) &&
+                    !PURE_EP_SE_RE.matches(cleaned) -> cleaned
+                else -> ""
+            }
+            val head = when {
+                numPrefix.isNotEmpty() && subTitle.isNotEmpty() -> "$numPrefix · $subTitle"
+                numPrefix.isNotEmpty() -> numPrefix
+                subTitle.isNotEmpty() -> subTitle
+                else -> rawEp
+            }
+            return if (head.isNotEmpty()) "$head  ·  $countSuffix" else countSuffix
+        }
+
+        if (rawEp.isEmpty() || rawEp.equals(base, ignoreCase = true) || KinoPlayerChromeSupport.isGenericEpisodeLabel(rawEp)) {
+            return ""
+        }
+        val singleLabel = metaTitle.ifEmpty { cleaned }
+        if (singleLabel.isEmpty() || singleLabel.equals(cleanBase, ignoreCase = true)) return ""
+        return singleLabel
     }
 
     @JvmStatic

@@ -542,11 +542,13 @@ internal fun TvComposePosterCard(
                     shape = posterShape,
                 ),
         ) {
+            val decodeW = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) 220 else 300
+            val decodeH = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) 320 else 438
             KinoPosterImage(
                 activity = activity,
                 url = posterUrl,
-                targetWidthPx = 300,
-                targetHeightPx = 438,
+                targetWidthPx = decodeW,
+                targetHeightPx = decodeH,
                 modifier = Modifier.fillMaxSize(),
             )
 

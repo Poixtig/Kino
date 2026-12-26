@@ -3,8 +3,17 @@
 package com.poixtig.kino.compose
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -189,11 +198,12 @@ internal fun KinoComposeHomeScreen(
         activeHeroVideo?.let { buildHeroModel(it, "精选推荐") }
     }
 
-    // Prewarm top 3 Hero 16:9 backdrops + ClearLogos on mount for instant Figure-1 vivid poster
+    // Defer Hero 16:9 backdrop + ClearLogo prewarming so first-frame layout & DPAD_DOWN stay 60fps
     LaunchedEffect(state.heroItems) {
         if (!state.privateMode && state.heroItems.isNotEmpty()) {
-            state.heroItems.take(3).forEach { heroVid ->
-                ImmersivePoster.prewarmArtworkAndLogo(activity, heroVid, 1920, 1080)
+            delay(900L)
+            state.heroItems.take(2).forEach { heroVid ->
+                ImmersivePoster.prewarmArtworkAndLogo(activity, heroVid, 1280, 720)
             }
         }
     }
@@ -365,6 +375,16 @@ internal fun KinoComposeHomeScreen(
         // Keep the Hero text/CTA stage sized so Row 1 ("继续观看 / 热门剧集") sits right below
         // without scrolling the Hero ClearLogo/title off the top edge when pressing Down.
         val heroStageHeight = (maxHeight * 0.56f).coerceIn(300.dp, 356.dp)
+        val isColdStartLoading = !state.privateMode &&
+            state.heroItems.isEmpty() &&
+            state.hotDramas.isEmpty() &&
+            state.mergedShelves.isEmpty() &&
+            state.libraryVideos.isEmpty() &&
+            state.errorDetail.isBlank()
+        if (isColdStartLoading) {
+            CinemaColdStartCurtain()
+            return@BoxWithConstraints
+        }
         // Full-bleed root-level Official 16:9 Cinema Hero Backdrop filling the entire TV viewport
         if (!state.privateMode && activeHeroVideo != null) {
             Box(
@@ -822,7 +842,7 @@ internal fun KinoComposeHomeScreen(
                                         val updateBadge = formatOngoingEpisodeBadge(video, isMovie = false)
                                         TvComposePosterCard(
                                             activity = activity,
-                                            title = video.title,
+                                            title = sanitizeHomeTitle(video.title),
                                             posterUrl = video.poster,
                                             topBadge = ratingBadge,
                                             topLeftBadge = updateBadge,
@@ -869,7 +889,7 @@ internal fun KinoComposeHomeScreen(
                                     val updateBadge = formatOngoingEpisodeBadge(video, isMovie = isMovieShelf)
                                     TvComposePosterCard(
                                         activity = activity,
-                                        title = video.title,
+                                        title = sanitizeHomeTitle(video.title),
                                         posterUrl = video.poster,
                                         topBadge = ratingBadge,
                                         topLeftBadge = updateBadge,
@@ -1191,7 +1211,7 @@ internal fun KinoComposeHomeScreen(
                             val fKey = "lib-${video.id}-$rowIdx-$colIdx"
                             TvComposePosterCard(
                                 activity = activity,
-                                title = video.title,
+                                title = sanitizeHomeTitle(video.title),
                                 posterUrl = video.poster,
                                 topBadge = video.remarks,
                                 bottomBadge = video.year,
@@ -1311,11 +1331,81 @@ private fun buildHeroModel(video: Cms.Video, eyebrow: String): ComposeHeroItem {
         .orEmpty()
     return ComposeHeroItem(
         id = video.id.ifBlank { video.title },
-        title = video.title,
+        title = sanitizeHomeTitle(video.title),
         eyebrow = eyebrow,
         artworkUrl = art,
         metaLine = parts.joinToString(" · "),
         scoreValue = scoreVal,
         description = video.description.trim(),
     )
+}
+
+private fun sanitizeHomeTitle(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    val cleaned = com.poixtig.kino.TvTitleNormalizer.cleanDisplayTitle(trimmed)?.trim().orEmpty()
+    return cleaned.ifEmpty { trimmed }
+}
+
+@Composable
+private fun CinemaColdStartCurtain() {
+    val transition = rememberInfiniteTransition(label = "cinemaStartupPulse")
+    val sweep by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "startupSweep",
+    )
+    val glowAlpha by transition.animateFloat(
+        initialValue = 0.22f,
+        targetValue = 0.56f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "startupGlow",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KinoComposeTokens.BgCanvas),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Canvas(modifier = Modifier.size(46.dp)) {
+                drawCircle(
+                    color = Color.White.copy(alpha = glowAlpha * 0.14f),
+                    radius = size.minDimension * 0.56f,
+                )
+                drawArc(
+                    color = Color(0x28FFFFFF),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = 2.6.dp.toPx()),
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = 0.92f),
+                    startAngle = sweep,
+                    sweepAngle = 108f,
+                    useCenter = false,
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+            BasicText(
+                text = "正在准备影院片库…",
+                style = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xB8DCE3F0),
+                ),
+            )
+        }
+    }
 }

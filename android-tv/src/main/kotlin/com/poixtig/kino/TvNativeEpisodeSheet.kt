@@ -21,15 +21,16 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * 100% Native Android View Bottom Full-Width 4-Card 16:9 Episode Picker Sheet.
+ * 100% Native Android View Bottom Full-Width 5x2 (10 Episodes/Page) Episode Picker Sheet.
  *
- * Displays exactly 4 complete, unclipped 16:9 [TvEpisodeFocusCard] thumbnails in a single
- * horizontal row across the bottom of the TV screen, with seamless Left/Right edge paging,
- * top range pills, and multi-line switching. Zero AppDialog narrow-box clipping and zero
- * redundant bottom Close button.
+ * Displays up to 10 compact 16:9 [TvEpisodeFocusCard] thumbnails in a clean 5-column x 2-row
+ * grid across the bottom of the TV screen, grouped in 10-episode range pills (1-10, 11-20, ...),
+ * with full 2D DPAD navigation and seamless Left/Right edge paging.
  */
 internal object TvNativeEpisodeSheet {
-    private const val CARDS_PER_ROW = 4
+    private const val CARDS_PER_ROW = 5
+    private const val ROWS_PER_PAGE = 2
+    private const val EPISODES_PER_PAGE = CARDS_PER_ROW * ROWS_PER_PAGE
 
     @JvmStatic
     fun show(
@@ -82,13 +83,13 @@ internal object TvNativeEpisodeSheet {
             clipChildren = false
             clipToPadding = false
             background = TvNativeDialogKit.createPanelDrawable(a, 22f)
-            setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(20f))
+            setPadding(a.dp(22f), a.dp(16f), a.dp(22f), a.dp(16f))
         }
 
-        // Top header bar: title + line info + "返回关闭"
+        // Top header bar: title + total episodes + hint
         val titleTv = TextView(a).apply {
             text = "选集"
-            textSize = 19f
+            textSize = 18.5f
             setTextColor(0xFFFFFFFF.toInt())
             setTypeface(null, Typeface.BOLD)
             isSingleLine = true
@@ -99,7 +100,7 @@ internal object TvNativeEpisodeSheet {
             isSingleLine = true
         }
         val hintTv = TextView(a).apply {
-            text = "左右键翻页 · 返回关闭"
+            text = "每页 10 集 · 左右翻页 · 返回关闭"
             textSize = 12f
             setTextColor(TvNativeDialogKit.MUTED_TEXT)
             isSingleLine = true
@@ -127,7 +128,7 @@ internal object TvNativeEpisodeSheet {
         sheet.addView(
             headerRow,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(10f)
+                bottomMargin = a.dp(8f)
             },
         )
 
@@ -148,11 +149,11 @@ internal object TvNativeEpisodeSheet {
         sheet.addView(
             lineScroll,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = if (video.lines.size > 1) a.dp(8f) else 0
+                bottomMargin = if (video.lines.size > 1) a.dp(6f) else 0
             },
         )
 
-        // Range tabs row (1-4, 5-8, 9-12, ...)
+        // Range tabs row (1-10, 11-20, 21-30, ...)
         val rangeScroll = HorizontalScrollView(a).apply {
             isHorizontalScrollBarEnabled = false
             isFocusable = false
@@ -168,19 +169,18 @@ internal object TvNativeEpisodeSheet {
         sheet.addView(
             rangeScroll,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(12f)
+                bottomMargin = a.dp(10f)
             },
         )
 
-        // Single full-width horizontal row of EXACTLY 4 complete 16:9 TvEpisodeFocusCards
-        val cardsRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.TOP
+        // 5-column x 2-row compact 16:9 grid container
+        val cardsGrid = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
         }
         sheet.addView(
-            cardsRow,
+            cardsGrid,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
 
@@ -223,9 +223,9 @@ internal object TvNativeEpisodeSheet {
             activeScraped = scrapedLine
             activeOrdered = scrapedLine.orderedIndices(sortByScraped, hideSpecials, descending)
             val total = activeOrdered.size
-            totalPages = max(1, (total + CARDS_PER_ROW - 1) / CARDS_PER_ROW)
+            totalPages = max(1, (total + EPISODES_PER_PAGE - 1) / EPISODES_PER_PAGE)
 
-            subtitleTv.text = if (safeLineName.isNotEmpty()) "$safeLineName · 共 $total 集" else "共 $total 集"
+            subtitleTv.text = "共 $total 集"
 
             // Rebuild line pills when multi-line
             if (video.lines.size > 1) {
@@ -253,8 +253,8 @@ internal object TvNativeEpisodeSheet {
             val playingRawIdx = resolvePlayingIndex(line)
             val playingPos = if (playingRawIdx >= 0) activeOrdered.indexOf(playingRawIdx) else 0
             val safePos = if (playingPos >= 0) playingPos else 0
-            val initPage = safePos / CARDS_PER_ROW
-            val initSlot = safePos % CARDS_PER_ROW
+            val initPage = safePos / EPISODES_PER_PAGE
+            val initSlot = safePos % EPISODES_PER_PAGE
             renderPage(initPage, initSlot, requestFocusNow)
         }
 
@@ -263,14 +263,14 @@ internal object TvNativeEpisodeSheet {
             val total = activeOrdered.size
             currentPage = pageIdx.coerceIn(0, totalPages - 1)
 
-            // Rebuild range pills (hide if only 1 page of <= 4 episodes)
+            // Rebuild 10-episode range pills (1-10, 11-20, 21-30, ...)
             rangeStrip.removeAllViews()
+            var selectedRangeBtn: Button? = null
             if (totalPages > 1) {
                 rangeScroll.visibility = View.VISIBLE
-                var selectedRangeBtn: Button? = null
                 for (p in 0 until totalPages) {
-                    val startNum = p * CARDS_PER_ROW + 1
-                    val endNum = min(total, (p + 1) * CARDS_PER_ROW)
+                    val startNum = p * EPISODES_PER_PAGE + 1
+                    val endNum = min(total, (p + 1) * EPISODES_PER_PAGE)
                     val label = if (startNum == endNum) "第${startNum}集" else "${startNum}-${endNum}"
                     val isCurPage = p == currentPage
                     val rBtn = TvNativeDialogKit.createPillButton(
@@ -299,86 +299,147 @@ internal object TvNativeEpisodeSheet {
                 rangeScroll.visibility = View.GONE
             }
 
-            // Rebuild 4 complete 16:9 cards
-            cardsRow.removeAllViews()
-            val startIdx = currentPage * CARDS_PER_ROW
-            val endIdx = min(total, startIdx + CARDS_PER_ROW)
+            // Rebuild 5x2 compact 16:9 grid (up to 10 episodes per page)
+            cardsGrid.removeAllViews()
+            val startIdx = currentPage * EPISODES_PER_PAGE
+            val endIdx = min(total, startIdx + EPISODES_PER_PAGE)
+            val pageCount = max(0, endIdx - startIdx)
             val playingRawIdx = resolvePlayingIndex(line)
-            val cardViews = ArrayList<TvEpisodeFocusCard>(CARDS_PER_ROW)
+            val cardViews = ArrayList<TvEpisodeFocusCard>(EPISODES_PER_PAGE)
+            val rowsNeeded = if (pageCount > CARDS_PER_ROW) ROWS_PER_PAGE else 1
 
-            for (slot in 0 until CARDS_PER_ROW) {
-                val pos = startIdx + slot
-                if (pos < endIdx) {
-                    val rawIdx = activeOrdered[pos]
-                    val ep = line.episodes[rawIdx]
-                    val sc = activeScraped?.episodes?.getOrNull(rawIdx)
-                    val epNumLabel =
-                        sc?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
-                            ?: ep.name?.trim()?.takeIf { it.isNotBlank() }
-                            ?: "第${pos + 1}集"
-                    val isPlaying = rawIdx == playingRawIdx
-                    val watchStatus = when {
-                        isPlaying && a.player != null -> "正在播放"
-                        isPlaying -> "上次观看"
-                        else -> ""
-                    }
-                    val card = TvEpisodeFocusCard(a, site, video, line).apply {
-                        id = View.generateViewId()
-                        bindEpisode(ep, sc, epNumLabel, watchStatus)
-                        warmFirstRowArtwork()
-                        setOnClickListener {
-                            TvFocusSound.onConfirmKey(a)
-                            if (dlg.isShowing) dlg.dismiss()
-                            if (a.player != null) {
-                                try {
-                                    ep.media?.remove("_isoPlaylistId")
-                                    ep.media?.remove("_isoPlaylistLabel")
-                                } catch (_: Exception) {
-                                }
-                                PlaybackControls.markSleepTimerInPlaceSwitch()
-                                a.changeEpisode(site, video, line, ep, 0)
-                            } else {
-                                if (site != null) a.startPlaybackEpisode(site, video, line, ep) else a.openPlayer(site, video, ep)
-                            }
-                        }
-                        // Seamless edge paging on DPAD Left / Right
-                        setOnKeyListener { _, keyCode, event ->
-                            if (event.action == KeyEvent.ACTION_DOWN) {
-                                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && slot == endIdx - startIdx - 1 && currentPage < totalPages - 1) {
-                                    renderPage(currentPage + 1, 0, true)
-                                    return@setOnKeyListener true
-                                }
-                                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && slot == 0 && currentPage > 0) {
-                                    val prevEndCount = min(CARDS_PER_ROW, total - (currentPage - 1) * CARDS_PER_ROW)
-                                    renderPage(currentPage - 1, max(0, prevEndCount - 1), true)
-                                    return@setOnKeyListener true
-                                }
-                            }
-                            false
-                        }
-                    }
-                    cardsRow.addView(
-                        card,
-                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (slot > 0) leftMargin = a.dp(14f)
-                        },
-                    )
-                    cardViews.add(card)
-                } else {
-                    // Empty spacer to keep the remaining cards at exact 1/4 width (zero stretch!)
-                    cardsRow.addView(
-                        View(a),
-                        LinearLayout.LayoutParams(0, 1, 1f).apply {
-                            if (slot > 0) leftMargin = a.dp(14f)
-                        },
-                    )
+            for (rowIdx in 0 until rowsNeeded) {
+                val rowLayout = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    clipChildren = false
+                    clipToPadding = false
                 }
+                for (colIdx in 0 until CARDS_PER_ROW) {
+                    val slot = rowIdx * CARDS_PER_ROW + colIdx
+                    val pos = startIdx + slot
+                    if (pos < endIdx) {
+                        val rawIdx = activeOrdered[pos]
+                        val ep = line.episodes[rawIdx]
+                        val sc = activeScraped?.episodes?.getOrNull(rawIdx)
+                        val epNumLabel =
+                            sc?.cleanDisplayLabel?.takeIf { it.isNotBlank() }
+                                ?: ep.name?.trim()?.takeIf { it.isNotBlank() }
+                                ?: "第${pos + 1}集"
+                        val isPlaying = rawIdx == playingRawIdx
+                        val watchStatus = when {
+                            isPlaying && a.player != null -> "正在播放"
+                            isPlaying -> "上次观看"
+                            else -> ""
+                        }
+                        val card = TvEpisodeFocusCard(a, site, video, line, compactGrid = true).apply {
+                            id = View.generateViewId()
+                            bindEpisode(ep, sc, epNumLabel, watchStatus)
+                            warmFirstRowArtwork()
+                            setOnClickListener {
+                                TvFocusSound.onConfirmKey(a)
+                                if (dlg.isShowing) dlg.dismiss()
+                                if (a.player != null) {
+                                    try {
+                                        ep.media?.remove("_isoPlaylistId")
+                                        ep.media?.remove("_isoPlaylistLabel")
+                                    } catch (_: Exception) {
+                                    }
+                                    PlaybackControls.markSleepTimerInPlaceSwitch()
+                                    a.changeEpisode(site, video, line, ep, 0)
+                                } else {
+                                    if (site != null) a.startPlaybackEpisode(site, video, line, ep) else a.openPlayer(site, video, ep)
+                                }
+                            }
+                            // Seamless edge paging on DPAD Left / Right at page boundaries
+                            setOnKeyListener { _, keyCode, event ->
+                                if (event.action == KeyEvent.ACTION_DOWN) {
+                                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                                        colIdx == CARDS_PER_ROW - 1 &&
+                                        slot == pageCount - 1 &&
+                                        currentPage < totalPages - 1
+                                    ) {
+                                        renderPage(currentPage + 1, 0, true)
+                                        return@setOnKeyListener true
+                                    }
+                                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                                        slot == pageCount - 1 &&
+                                        currentPage < totalPages - 1
+                                    ) {
+                                        renderPage(currentPage + 1, 0, true)
+                                        return@setOnKeyListener true
+                                    }
+                                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                                        colIdx == 0 &&
+                                        currentPage > 0
+                                    ) {
+                                        val prevCount = min(EPISODES_PER_PAGE, total - (currentPage - 1) * EPISODES_PER_PAGE)
+                                        val targetInPrev = if (rowIdx == 1 && prevCount > CARDS_PER_ROW) {
+                                            prevCount - 1
+                                        } else {
+                                            min(CARDS_PER_ROW - 1, max(0, prevCount - 1))
+                                        }
+                                        renderPage(currentPage - 1, targetInPrev, true)
+                                        return@setOnKeyListener true
+                                    }
+                                }
+                                false
+                            }
+                        }
+                        rowLayout.addView(
+                            card,
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (colIdx > 0) leftMargin = a.dp(10f)
+                            },
+                        )
+                        cardViews.add(card)
+                    } else {
+                        // Empty spacer to keep exact 1/5 column width (zero card stretch)
+                        rowLayout.addView(
+                            View(a),
+                            LinearLayout.LayoutParams(0, 1, 1f).apply {
+                                if (colIdx > 0) leftMargin = a.dp(10f)
+                            },
+                        )
+                    }
+                }
+                cardsGrid.addView(
+                    rowLayout,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (rowIdx > 0) topMargin = a.dp(10f)
+                    },
+                )
             }
 
-            // Explicit horizontal focus chain between cards
+            // Explicit 2D focus wiring between cards and top range/line strips
+            val topNavAnchorId = selectedRangeBtn?.id
+                ?: (rangeStrip.getChildAt(0)?.id)
+                ?: (if (lineScroll.visibility == View.VISIBLE) lineStrip.getChildAt(0)?.id else null)
             for (ci in cardViews.indices) {
-                if (ci > 0) cardViews[ci].nextFocusLeftId = cardViews[ci - 1].id
-                if (ci < cardViews.lastIndex) cardViews[ci].nextFocusRightId = cardViews[ci + 1].id
+                val r = ci / CARDS_PER_ROW
+                val c = ci % CARDS_PER_ROW
+                if (c > 0) cardViews[ci].nextFocusLeftId = cardViews[ci - 1].id
+                if (c < CARDS_PER_ROW - 1 && ci + 1 < cardViews.size) {
+                    cardViews[ci].nextFocusRightId = cardViews[ci + 1].id
+                }
+                if (r == 0) {
+                    if (topNavAnchorId != null) cardViews[ci].nextFocusUpId = topNavAnchorId
+                    val belowIdx = ci + CARDS_PER_ROW
+                    if (belowIdx < cardViews.size) {
+                        cardViews[ci].nextFocusDownId = cardViews[belowIdx].id
+                    } else if (cardViews.size > CARDS_PER_ROW) {
+                        cardViews[ci].nextFocusDownId = cardViews.last().id
+                    }
+                } else {
+                    val aboveIdx = ci - CARDS_PER_ROW
+                    if (aboveIdx >= 0) cardViews[ci].nextFocusUpId = cardViews[aboveIdx].id
+                }
+            }
+            if (cardViews.isNotEmpty()) {
+                val firstCardId = cardViews[0].id
+                for (i in 0 until rangeStrip.childCount) {
+                    rangeStrip.getChildAt(i)?.nextFocusDownId = firstCardId
+                }
             }
 
             val focusIdx = focusSlot.coerceIn(0, max(0, cardViews.lastIndex))
@@ -397,9 +458,9 @@ internal object TvNativeEpisodeSheet {
             sheet,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.BOTTOM
-                leftMargin = a.dp(28f)
-                rightMargin = a.dp(28f)
-                bottomMargin = a.dp(22f)
+                leftMargin = a.dp(24f)
+                rightMargin = a.dp(24f)
+                bottomMargin = a.dp(18f)
             },
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

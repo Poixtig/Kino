@@ -61,21 +61,19 @@ internal object TvNativeDialogKit {
         val focused = GradientDrawable().apply {
             cornerRadius = r
             setColor(FOCUS_BG)
-            setStroke(max(2, a.dpPx(2f)), FOCUS_BG)
         }
         val rest = GradientDrawable().apply {
             cornerRadius = r
             setColor(
                 when {
                     selected -> ROW_BG_SELECTED
-                    primary -> 0x2CFFFFFF
+                    radiusDp >= 50f -> 0x18FFFFFF
                     else -> ROW_BG_REST
                 },
             )
             val strokeColor = when {
-                primary -> 0x40FFFFFF
-                radiusDp >= 50f -> 0x22FFFFFF
-                selected -> 0x22FFFFFF
+                radiusDp >= 50f -> 0x24FFFFFF
+                selected -> 0x24FFFFFF
                 else -> ROW_STROKE_REST
             }
             if (strokeColor != 0) setStroke(max(1, a.dpPx(1f)), strokeColor)
@@ -112,6 +110,12 @@ internal object TvNativeDialogKit {
             }
         }
         fun walk(vg: ViewGroup) {
+            if (vg is LinearLayout && vg.orientation == LinearLayout.HORIZONTAL) {
+                val rowBtns = ArrayList<Button>()
+                collectRowButtons(vg, rowBtns)
+                if (rowBtns.isNotEmpty()) grid.add(rowBtns)
+                return
+            }
             for (i in 0 until vg.childCount) {
                 val child = vg.getChildAt(i) ?: continue
                 if (child.visibility != View.VISIBLE) continue
@@ -496,7 +500,7 @@ internal object TvNativeDialogKit {
             onNegative?.invoke()
         }.apply { id = View.generateViewId() }
 
-        val posBtn = createPillButton(a, positiveLabel, selected = false, primary = true, textSizeSp = 15f) {
+        val posBtn = createPillButton(a, positiveLabel, selected = false, primary = false, textSizeSp = 15f) {
             if (dlg.isShowing) dlg.dismiss()
             onPositive()
         }.apply { id = View.generateViewId() }

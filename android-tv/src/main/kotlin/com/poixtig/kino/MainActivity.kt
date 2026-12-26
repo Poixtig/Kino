@@ -2038,7 +2038,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     internal fun scheduleDeferredTvBackgroundServices() {
         tvBackgroundServiceDeferCount = 0
         ui.removeCallbacks(deferredTvBackgroundServices)
-        ui.postDelayed(deferredTvBackgroundServices, 1500L)
+        ui.postDelayed(deferredTvBackgroundServices, 2800L)
     }
 
     override fun onStart() {

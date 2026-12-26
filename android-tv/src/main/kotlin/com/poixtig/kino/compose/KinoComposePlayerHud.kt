@@ -417,7 +417,7 @@ internal fun KinoComposePlayerHudOverlay(
                 ) {
                     if (!chrome.progressOnlyMode) {
                         val epMeta = chrome.episodeTag.ifBlank { "" }
-                        val hasLeftMeta = epMeta.isNotBlank() || chrome.siteLineCaption.isNotBlank()
+                        val hasLeftMeta = epMeta.isNotBlank()
                         val hasRightBadges = chrome.badges.isNotEmpty() || chrome.resolutionLabel.isNotBlank()
                         if (hasLeftMeta || hasRightBadges) {
                             Row(
@@ -425,36 +425,22 @@ internal fun KinoComposePlayerHudOverlay(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(end = 18.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
                                     if (epMeta.isNotBlank()) {
                                         BasicText(
                                             text = epMeta,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
                                             style = TextStyle(
                                                 fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = Color(0xF5FFFFFF),
                                                 fontFeatureSettings = "tnum",
-                                            ),
-                                        )
-                                    }
-                                    if (chrome.siteLineCaption.isNotBlank()) {
-                                        BasicText(
-                                            text = if (epMeta.isNotBlank()) "·  ${chrome.siteLineCaption}" else chrome.siteLineCaption,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = TextStyle(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = Color(0xB8DCE3F0),
                                             ),
                                         )
                                     }

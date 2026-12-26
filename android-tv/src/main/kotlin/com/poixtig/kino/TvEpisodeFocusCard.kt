@@ -38,6 +38,7 @@ internal class TvEpisodeFocusCard(
     private val site: Cms.Site?,
     private val video: Cms.Video?,
     private val line: Cms.Line?,
+    private val compactGrid: Boolean = false,
 ) : LinearLayout(host) {
 
     private class Viewport(val root: View) :
@@ -163,8 +164,8 @@ internal class TvEpisodeFocusCard(
                     node.className = Button::class.java.name
                 }
             }
-        val pad = host.dp(6f)
-        setPadding(pad, pad, pad, host.dp(8f))
+        val pad = host.dp(if (compactGrid) 4f else 6f)
+        setPadding(pad, pad, pad, host.dp(if (compactGrid) 5f else 8f))
 
         media =
             object : FrameLayout(host) {
@@ -198,24 +199,25 @@ internal class TvEpisodeFocusCard(
         media.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
 
         val body = host.vertical()
-        body.setPadding(host.dp(4f), host.dp(7f), host.dp(4f), 0)
+        body.setPadding(host.dp(if (compactGrid) 3f else 4f), host.dp(if (compactGrid) 5f else 7f), host.dp(if (compactGrid) 3f else 4f), 0)
         addView(body, LayoutParams(-1, -2))
         val labels = LinearLayout(host)
         labels.gravity = Gravity.CENTER_VERTICAL
         body.addView(labels, LayoutParams(-1, -2))
-        number = field("episode-card-number", 12.5f, TvDesignTokens.TEXT_PRIMARY, 1)
+        number = field("episode-card-number", if (compactGrid) 11.5f else 12.5f, TvDesignTokens.TEXT_PRIMARY, 1)
         number.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(number)
         labels.addView(number, LayoutParams(0, -2, 1f))
-        status = field("episode-card-status", TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_PRIMARY, 1)
+        status = field("episode-card-status", if (compactGrid) 10.5f else TvDesignTokens.CAPTION_META_SP, TvDesignTokens.TEXT_PRIMARY, 1)
         status.setTypeface(null, Typeface.BOLD)
         TvDesignTokens.applyTabularNums(status)
         labels.addView(status)
-        title = field("episode-preview-title", 13.5f, TvDesignTokens.TEXT_PRIMARY, 1)
+        title = field("episode-preview-title", if (compactGrid) 12f else 13.5f, TvDesignTokens.TEXT_PRIMARY, 1)
         title.setTypeface(null, Typeface.BOLD)
         body.addView(title, LayoutParams(-1, -2))
         summary = field("episode-preview-summary", SUMMARY_SP, TvDesignTokens.TEXT_SECONDARY, 2)
-        summary.minLines = 2
+        summary.minLines = if (compactGrid) 0 else 2
+        if (compactGrid) summary.visibility = GONE
         body.addView(summary, LayoutParams(-1, -2))
 
         panelDrawable.cornerRadius = host.dp(TvDesignTokens.RADIUS_CARD_DP.toFloat()).toFloat()
@@ -292,7 +294,7 @@ internal class TvEpisodeFocusCard(
             },
         )
         panelDrawable.setStroke(
-            max(1, host.dp(if (focus) 2f else 1f)),
+            max(1, host.dp(if (focus) 2.5f else 1f)),
             when {
                 focus -> TvDesignTokens.FOCUS_RIM_WHITE
                 statusLabel.isNotEmpty() -> TvDesignTokens.SELECTED_UNFOCUSED_STROKE
@@ -508,7 +510,7 @@ internal class TvEpisodeFocusCard(
         val noText =
             compact &&
                 (curInfo == null || (curInfo.overview.isEmpty() && curInfo.broadcastFacts.isEmpty()))
-        summary.visibility = if (noText) GONE else VISIBLE
+        summary.visibility = if (compactGrid) GONE else if (noText) GONE else VISIBLE
         val padH = if (compact) host.dp(10f) else host.dp(4f)
         val padV = if (compact) host.dp(10f) else host.dp(4f)
         val padBottom = if (compact) host.dp(10f) else host.dp(6f)

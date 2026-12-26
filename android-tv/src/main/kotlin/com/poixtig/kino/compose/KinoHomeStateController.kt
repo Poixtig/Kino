@@ -182,9 +182,11 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
                 } else {
                     -1f
                 }
+                val rawHistTitle = entry.title ?: ""
+                val cleanHistTitle = com.poixtig.kino.TvTitleNormalizer.cleanDisplayTitle(rawHistTitle)?.trim().orEmpty().ifEmpty { rawHistTitle }
                 ComposeHomeHistoryCard(
                     entry = entry,
-                    title = entry.title ?: "",
+                    title = cleanHistTitle,
                     posterUrl = entry.poster ?: "",
                     badge = formatHistoryBadge(entry),
                     progressFraction = progress,

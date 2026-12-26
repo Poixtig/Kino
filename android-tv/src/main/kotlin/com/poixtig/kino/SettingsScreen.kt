@@ -978,7 +978,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 layoutParams = android.widget.LinearLayout.LayoutParams(0, a.dp(44f), 1f)
             }
 
-        val exportBtn = makeActionBtn("扫码导出", true) {
+        val exportBtn = makeActionBtn("扫码导出", false) {
             dlg.dismiss()
             CrashReportDialog.showRuntimeLogQrDialog(a)
         }
@@ -1028,7 +1028,19 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
         }
+        val actionBtns = listOf(exportBtn, clearBtn, closeBtn)
+        for (btn in actionBtns) {
+            btn.setOnFocusChangeListener { v, hasFocus ->
+                v.isSelected = hasFocus
+                if (hasFocus) {
+                    for (other in actionBtns) {
+                        if (other !== v) other.isSelected = false
+                    }
+                }
+            }
+        }
         dlg.setOnShowListener {
+            exportBtn.isSelected = true
             exportBtn.requestFocus()
         }
         dlg.show()

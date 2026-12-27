@@ -1011,7 +1011,7 @@ public open class MoviePlayer private constructor(
 
     open fun recoverAudioPassthroughAfterDisplaySwitch() {
         val player = exo ?: return
-        if (released || !prepared) return
+        if (released || !readySent) return
         try {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
             AppLog.i("Afr", "Re-applied track parameters to verify audio passthrough after display switch")

@@ -207,6 +207,24 @@ impl StreamSession {
             .unwrap_or(false)
     }
 
+    /// Returns true when the cached 302 CDN URL is still valid but within the proactive
+    /// renewal window (<= 25s remaining), allowing background single-flight refresh before 403.
+    pub fn resolved_url_needs_proactive_refresh(&self) -> bool {
+        let now = Instant::now();
+        self.resolved_url
+            .lock()
+            .ok()
+            .and_then(|g| {
+                g.as_ref().map(|e| {
+                    e.expires_at
+                        .checked_duration_since(now)
+                        .map(|rem| rem <= Duration::from_secs(25))
+                        .unwrap_or(true)
+                })
+            })
+            .unwrap_or(false)
+    }
+
     pub fn invalidate_resolved_url(&self) {
         if let Ok(mut ru) = self.resolved_url.lock() {
             *ru = None;
@@ -236,11 +254,10 @@ impl StreamSession {
         }
     }
 
+    /// Marks the direct CDN target verified while RETAINING any proxy/re-signer fallback so
+    /// mid-playback signed URL expiry (HTTP 401/403/410) can seamlessly cut over without stalling.
     pub fn mark_direct_verified(&self, final_url: Option<&str>) {
         self.direct_verified.store(true, Ordering::SeqCst);
-        if let Ok(mut fb) = self.fallback.lock() {
-            *fb = None;
-        }
         if let Some(u) = final_url {
             self.update_resolved_url(u);
         }
@@ -250,6 +267,19 @@ impl StreamSession {
         if self.direct_verified.load(Ordering::SeqCst) {
             return false;
         }
+        self.switch_to_fallback_inner()
+    }
+
+    /// Switches to the preserved fallback/re-signer URL even after `direct_verified` when the
+    /// direct signed CDN URL expires mid-playback (HTTP 401/403/410).
+    pub fn try_switch_to_fallback_on_expiry(&self) -> bool {
+        if self.fallback_active.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.switch_to_fallback_inner()
+    }
+
+    fn switch_to_fallback_inner(&self) -> bool {
         let fb = match self.fallback.lock() {
             Ok(mut guard) => guard.take(),
             Err(_) => None,
@@ -441,9 +471,19 @@ pub fn compute_resolved_url_ttl(url: &str, now_unix_secs: u64) -> Duration {
         let key = k.to_ascii_lowercase();
         let raw_num = if key == "auth_key" {
             v.split('-').next()
+        } else if key == "q-key-time" {
+            v.split(';').nth(1)
         } else if matches!(
             key.as_str(),
-            "x-oss-expires" | "expires" | "exp" | "e" | "sign_expire" | "x-amz-expires"
+            "x-oss-expires"
+                | "expires"
+                | "expire"
+                | "exp"
+                | "deadline"
+                | "e"
+                | "time"
+                | "sign_expire"
+                | "x-amz-expires"
         ) {
             Some(v.as_ref())
         } else {

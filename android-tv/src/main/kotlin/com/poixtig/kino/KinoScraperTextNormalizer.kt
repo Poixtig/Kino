@@ -47,7 +47,7 @@ internal object KinoScraperTextNormalizer {
         Pattern.compile("\\s*\\[[^\\]]*(?:网盘|分享|盘|目录|合集)[^\\]]*]\\s*$")
     private val NON_WORD_PUNCT_PAT: Pattern = Pattern.compile("[0-9\\s\\p{Punct}_\\-]+")
     private val CLOUD_DRIVE_WORDS_PAT: Pattern = Pattern.compile(
-        "(?i)(?:阿里云?盘|夸克网盘|夸克资源|夸克|百度云?网?盘|迅雷云?盘|115网盘|UC网盘|原盘|高码率?|杜比视界|臻彩|蓝光|全集|合集|内封字幕|外挂字幕|中英字幕|特效字幕|国粤双语)"
+        "(?i)(?:阿里云?盘|夸克网盘|夸克资源|夸克|百度云?网?盘|迅雷云?盘|115网盘|UC网盘|天翼云?盘|移动云?盘|123云?盘|原盘|高码率?|双层杜比|杜比视界|杜比全景声|臻彩|帧享|蓝光|全集|合集|无删减|未删减|导演剪辑版|加长版|高帧率|60帧|内封字幕|外挂字幕|中英字幕|特效字幕|国粤双语)"
     )
     private val HTML_TAG_PAT: Pattern = Pattern.compile("<[^>]*>")
     private val FOUR_DIGIT_YEAR_PAT: Pattern = Pattern.compile("((?:19|20)\\d{2})")

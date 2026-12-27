@@ -17,7 +17,7 @@ import kotlin.math.roundToLong
 
 /** Device-local bookmarks. Resolve fresh media URLs; never persist signed playback URLs. */
 object WatchHistory {
-    const val LIMIT: Int = 60
+    const val LIMIT: Int = 200
     const val CORRUPTED_PREF: String = "watch_history_corrupted"
 
     @JvmField
@@ -604,6 +604,7 @@ object WatchHistory {
             AppLog.w("WatchHistory", "Skipping upsert because watch history is corrupted", null)
             return text
         }
+        if (!isValidEntry(entry)) return text
         val entries = read(text)
         val targetKey = entry.key()
         val it = entries.iterator()

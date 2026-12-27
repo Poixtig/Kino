@@ -94,6 +94,8 @@ object KinoIsoEngine {
         return sb.toString()
     }
 
+    @JvmField @Volatile var dvP7ToP81Enabled: Boolean = true
+
     private val sessions = ConcurrentHashMap<String, IsoSession>()
     private val keyToSessionId = ConcurrentHashMap<String, String>()
 
@@ -509,6 +511,7 @@ object KinoIsoEngine {
                     mimeType = plan.mimeType,
                     virtualName = plan.virtualName,
                     bitrateBps = planAvgBps,
+                    dvP7ToP81 = dvP7ToP81Enabled && plan.bdav192 && plan.kind.startsWith("BDMV"),
                 )
             } else {
                 null

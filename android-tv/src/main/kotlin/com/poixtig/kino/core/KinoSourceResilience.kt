@@ -55,10 +55,19 @@ object KinoSourceResilience {
         val canonical = extractGithubCanonical(url) ?: return listOf(url)
         val out = LinkedHashSet<String>()
         out.add(url)
+        val healthyMirrors = ArrayList<String>(PROXY_PREFIXES.size)
+        val degradedMirrors = ArrayList<String>()
         for (prefix in PROXY_PREFIXES) {
-            out.add(prefix + canonical)
+            val host = runCatching { java.net.URI(prefix).host }.getOrNull()
+            if (KinoSiteHealthTracker.isDegraded(host)) {
+                degradedMirrors.add(prefix + canonical)
+            } else {
+                healthyMirrors.add(prefix + canonical)
+            }
         }
+        out.addAll(healthyMirrors)
         out.add(canonical)
+        out.addAll(degradedMirrors)
         return ArrayList(out)
     }
 
@@ -106,7 +115,12 @@ object KinoSourceResilience {
                 val dir = File(ctx.cacheDir, CACHE_DIR_NAME)
                 if (!dir.exists()) dir.mkdirs()
                 val file = File(dir, sha256(keyUrl) + ".cache")
-                file.writeText(payload, StandardCharsets.UTF_8)
+                val tmp = File(dir, sha256(keyUrl) + ".cache.tmp")
+                tmp.writeText(payload, StandardCharsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(payload, StandardCharsets.UTF_8)
+                    tmp.delete()
+                }
                 pruneCacheDir(dir)
             } catch (_: Throwable) {
             }

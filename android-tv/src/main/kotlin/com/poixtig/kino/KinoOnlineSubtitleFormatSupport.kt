@@ -7,8 +7,9 @@ import java.util.regex.Pattern
 import kotlin.math.abs
 
 /**
- * Online subtitle language classification, ranking, format inference, MIME mapping, and
- * SRT/WebVTT/ASS timestamp shifting extracted from [KinoOnlineSubtitleClient].
+ * Online subtitle language classification, Bazarr/Subliminal-inspired multi-attribute ranking,
+ * format inference, MIME mapping, and SRT/WebVTT/ASS timestamp shifting extracted from
+ * [KinoOnlineSubtitleClient].
  */
 internal object KinoOnlineSubtitleFormatSupport {
 
@@ -20,6 +21,30 @@ internal object KinoOnlineSubtitleFormatSupport {
         Pattern.compile(
             "(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})(\\s*-->\\s*)(\\d{2}):(\\d{2}):(\\d{2})([,.])(\\d{3})"
         )
+    private val SE_PAIR_PATTERN: Pattern =
+        Pattern.compile("(?i)(?:s(\\d{1,2})[._\\s-]*e(\\d{1,3})|\\b(\\d{1,2})x(\\d{1,3})\\b)")
+    private val EP_ONLY_PATTERN: Pattern =
+        Pattern.compile("(?i)(?:\\bep?(\\d{1,3})\\b|第\\s*(\\d{1,3})\\s*[集话話])")
+    private val TOKEN_SPLIT_PATTERN: Pattern = Pattern.compile("[\\s._\\-/\\[\\]()]+")
+
+    private val SOURCE_BLURAY = setOf("bluray", "bdrip", "bdremux", "remux", "uhd", "brrip", "bdmv")
+    private val SOURCE_WEB = setOf("web-dl", "webdl", "webrip", "web", "nf", "netflix", "amzn", "dsnp", "atvp", "hmax")
+    private val SOURCE_HDTV = setOf("hdtv", "pdtv", "dsr")
+    private val SPECIAL_CUTS = setOf("imax", "extended", "director", "directors", "unrated", "remastered", "criterion", "openmatte", "theatrical")
+    private val QUALITY_GROUPS = setOf(
+        "官译", "官方", "特效", "精校", "校对", "蓝光", "人人", "字幕组",
+        "yyets", "zimuzu", "subhd", "assrt", "frds", "cmct", "wiki", "hdchina", "chd", "mteam",
+        "framestor", "flux", "ntb", "sparks", "geckos", "rovers", "cinefile"
+    )
+    private val LOW_QUALITY_TAGS = setOf(
+        "机翻", "机器翻译", "ai翻译", "google翻译", "谷歌翻译", "deepl", "自动翻译", "生肉",
+        "cam", "hdcam", "telesync", "hdts", "tc", "telecine"
+    )
+    private val STOP_TOKENS = setOf(
+        "the", "and", "for", "with", "from", "1080p", "2160p", "720p", "4k", "hdr", "hdr10",
+        "x264", "x265", "h264", "h265", "hevc", "avc", "aac", "ac3", "dts", "ddp", "atmos",
+        "srt", "ass", "ssa", "vtt", "zip", "chs", "cht", "eng", "zh", "cn", "tw", "en", "sub", "subs"
+    )
 
     @JvmStatic
     fun classifyLangBucket(title: String?, langHint: String?): String {
@@ -118,6 +143,19 @@ internal object KinoOnlineSubtitleFormatSupport {
         subDurMs: Long,
         videoDurMs: Long,
         providerBonus: Int,
+    ): Int = computeRankScore(bucket, ext, subDurMs, videoDurMs, providerBonus, null, null, 0, 0)
+
+    @JvmStatic
+    fun computeRankScore(
+        bucket: String?,
+        ext: String?,
+        subDurMs: Long,
+        videoDurMs: Long,
+        providerBonus: Int,
+        candidateTitle: String?,
+        queryHint: String?,
+        season: Int,
+        episode: Int,
     ): Int {
         var score = providerBonus
         score +=
@@ -131,7 +169,7 @@ internal object KinoOnlineSubtitleFormatSupport {
 
         score +=
             when (ext) {
-                "ass", "ssa" -> 12
+                "ass", "ssa" -> 14
                 "srt" -> 10
                 "vtt" -> 6
                 else -> 0
@@ -143,7 +181,120 @@ internal object KinoOnlineSubtitleFormatSupport {
             else if (diffSec <= 90L) score += 20
             else if (diffSec > 300L) score -= 20
         }
+
+        if (!candidateTitle.isNullOrBlank()) {
+            score += computeTitleRelevanceDelta(candidateTitle, queryHint, season, episode)
+        }
         return score
+    }
+
+    /**
+     * Bazarr/Subliminal-inspired metadata matching delta: verifies season/episode agreement,
+     * source tier (BluRay/REMUX vs WEB-DL vs HDTV), special cut alignment, release-group overlap,
+     * and fansub/official vs machine-translation quality signals.
+     */
+    private fun computeTitleRelevanceDelta(
+        candidateTitle: String,
+        queryHint: String?,
+        season: Int,
+        episode: Int,
+    ): Int {
+        val candLow = candidateTitle.lowercase(Locale.ROOT)
+        val queryLow = queryHint?.lowercase(Locale.ROOT) ?: ""
+        var delta = 0
+
+        // 1. Season / Episode exact verification for TV series
+        if (season > 0 && episode > 0) {
+            val seMatcher = SE_PAIR_PATTERN.matcher(candLow)
+            if (seMatcher.find()) {
+                val cs = (seMatcher.group(1) ?: seMatcher.group(3))?.toIntOrNull() ?: -1
+                val ce = (seMatcher.group(2) ?: seMatcher.group(4))?.toIntOrNull() ?: -1
+                if (cs == season && ce == episode) {
+                    delta += 35
+                } else if (cs > 0 && ce > 0) {
+                    delta -= 60
+                }
+            } else {
+                val epMatcher = EP_ONLY_PATTERN.matcher(candLow)
+                if (epMatcher.find()) {
+                    val ce = (epMatcher.group(1) ?: epMatcher.group(2))?.toIntOrNull() ?: -1
+                    if (ce == episode) {
+                        delta += 20
+                    } else if (ce > 0) {
+                        delta -= 45
+                    }
+                }
+            }
+        }
+
+        val candTokens = tokenizeLower(candLow)
+        val queryTokens = if (queryLow.isNotEmpty()) tokenizeLower(queryLow) else emptySet()
+
+        // 2. Source tier alignment (BluRay/REMUX vs WEB-DL vs HDTV)
+        val candTier = detectSourceTier(candTokens, candLow)
+        val queryTier = if (queryTokens.isNotEmpty()) detectSourceTier(queryTokens, queryLow) else 0
+        if (candTier != 0 && queryTier != 0) {
+            delta += if (candTier == queryTier) 18 else -6
+        }
+
+        // 3. Special cut alignment (IMAX / Extended / Director's Cut / Unrated / Criterion)
+        if (queryTokens.isNotEmpty()) {
+            for (cut in SPECIAL_CUTS) {
+                val qHas = cut in queryTokens
+                val cHas = cut in candTokens
+                if (qHas && cHas) {
+                    delta += 16
+                    break
+                } else if (qHas != cHas && (cut == "extended" || cut == "director" || cut == "unrated")) {
+                    delta -= 10
+                    break
+                }
+            }
+        }
+
+        // 4. High-signal release-group / token overlap
+        if (queryTokens.isNotEmpty()) {
+            var overlapBonus = 0
+            for (tok in queryTokens) {
+                if (tok.length < 3 || tok in STOP_TOKENS) continue
+                if (tok in candTokens) {
+                    overlapBonus += 8
+                    if (overlapBonus >= 24) break
+                }
+            }
+            delta += overlapBonus
+        }
+
+        // 5. Fansub / official quality boost vs machine-translation / CAM penalty
+        if (QUALITY_GROUPS.any { it in candTokens || (it.length >= 2 && it[0].code > 127 && candLow.contains(it)) }) {
+            delta += 10
+        }
+        val candLowQuality =
+            LOW_QUALITY_TAGS.any { it in candTokens || (it.length >= 2 && it[0].code > 127 && candLow.contains(it)) }
+        val queryLowQuality =
+            queryLow.isNotEmpty() &&
+                LOW_QUALITY_TAGS.any { it in queryTokens || (it.length >= 2 && it[0].code > 127 && queryLow.contains(it)) }
+        if (candLowQuality && !queryLowQuality) {
+            delta -= 22
+        }
+
+        return delta
+    }
+
+    private fun tokenizeLower(s: String): Set<String> {
+        val parts = TOKEN_SPLIT_PATTERN.split(s)
+        val out = HashSet<String>(parts.size * 2)
+        for (p in parts) {
+            if (p.isNotEmpty()) out.add(p)
+        }
+        return out
+    }
+
+    private fun detectSourceTier(tokens: Set<String>, rawLow: String): Int {
+        if (tokens.any { it in SOURCE_BLURAY } || rawLow.contains("blu-ray")) return 1
+        if (tokens.any { it in SOURCE_WEB } || rawLow.contains("web-dl")) return 2
+        if (tokens.any { it in SOURCE_HDTV }) return 3
+        return 0
     }
 
     @JvmStatic

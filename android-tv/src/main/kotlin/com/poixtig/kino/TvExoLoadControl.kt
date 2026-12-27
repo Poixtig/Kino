@@ -50,6 +50,10 @@ internal class TvExoLoadControl private constructor(
 
     @JvmField
     @Volatile
+    var liveStream: Boolean = false
+
+    @JvmField
+    @Volatile
     var adaptiveRebufferMs: Int = 0
 
     @JvmField
@@ -235,6 +239,16 @@ internal class TvExoLoadControl private constructor(
             if (limit <= 0 || allocated < (limit * 85L / 100L)) {
                 return false
             }
+        }
+        if (liveStream && !isoSource) {
+            val livePlayoutUs =
+                Util.getPlayoutDurationForMediaDuration(p.bufferedDurationUs, p.playbackSpeed)
+            val liveThresholdUs = if (p.rebuffering) 1_500_000L else 600_000L
+            if (livePlayoutUs >= liveThresholdUs) {
+                startupRate?.abandon()
+                return true
+            }
+            return false
         }
         if (!super.shouldStartPlayback(p)) return false
         val rate = startupRate

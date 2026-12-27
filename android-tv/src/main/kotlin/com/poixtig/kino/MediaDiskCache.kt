@@ -1517,8 +1517,12 @@ class MediaDiskCache(
                 try {
                     val data = readCloudSlice(session, total, start, count)
                     if (data != null && data.size == count) return data
+                } catch (_: java.io.InterruptedIOException) {
+                    return null
                 } catch (_: IOException) {
+                    if (session.cancelled || Thread.currentThread().isInterrupted) return null
                 }
+                if (session.cancelled || Thread.currentThread().isInterrupted) return null
                 if (attempt == 0) {
                     session.retryCount.incrementAndGet()
                     try {

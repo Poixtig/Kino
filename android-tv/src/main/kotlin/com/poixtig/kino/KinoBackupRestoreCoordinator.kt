@@ -61,7 +61,10 @@ internal object KinoBackupRestoreCoordinator {
                         if (finalErr != null) {
                             if (onMainThread && a.ui != null && !a.isFinishing && !a.isDestroyed) {
                                 try {
-                                    a.notice(failureNotice)
+                                    val safeFailureNotice =
+                                        if (!failureNotice.isNullOrBlank()) failureNotice
+                                        else "备份还原失败，已保留原数据。"
+                                    a.notice(safeFailureNotice)
                                 } catch (noticeErr: Throwable) {
                                     uiErr = noticeErr
                                 }

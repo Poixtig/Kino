@@ -274,7 +274,8 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         val density = resources.displayMetrics.density
         paint.typeface = tf
         paint.style = Paint.Style.FILL
-        paint.setShadowLayer(2.4f * density, 0f, 1.0f * density, 0x88000000.toInt())
+        // Avoid per-frame HWUI software Gaussian blur from setShadowLayer; strokePaint provides
+        // crisp hardware-accelerated outline contrast without TV GPU/CPU stalls.
 
         strokePaint.typeface = tf
         strokePaint.style = Paint.Style.STROKE
@@ -459,7 +460,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
 
     fun hasSegmentCache(): Boolean = segmentCache != null
 
-    fun getEffectiveMaxRows(): Int = configuredMaxRows
+    fun getEffectiveMaxRows(): Int = if (tvMode) tvPacingMonitor.getEffectiveMaxRows() else configuredMaxRows
 
     fun load(url: String?, headers: Map<String, String>?, listener: Listener) {
         if (closed || loader.isShutdown) return
@@ -588,11 +589,12 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
         val textPx = textSize * fontScale
         paint.textSize = textPx
         strokePaint.textSize = textPx
-        strokePaint.strokeWidth = max(1.1f, 1.05f * density)
+        strokePaint.strokeWidth = max(1.4f, 1.35f * density)
 
         val alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
-        strokePaint.alpha = min(255, (alpha * 0.72f).roundToInt())
+        strokePaint.alpha = min(255, (alpha * 0.80f).roundToInt())
 
+        val effectiveRowCap = if (tvMode) tvPacingMonitor.getEffectiveMaxRows() else configuredMaxRows
         val maxItems = if (tvMode) tvPacingMonitor.getEffectiveMaxItems() else 120
         val scrollMs = LayoutEngine.computeScrollDurationMs(tvMode, speedMultiplier)
         val bottomInsetPx = max(MIN_BOTTOM_SAFE_INSET_DP, subtitleBottomClearanceDp) * density
@@ -606,7 +608,7 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             paddingTop.toFloat(),
             bottomInsetPx,
             area,
-            configuredMaxRows,
+            effectiveRowCap,
             maxItems,
             scrollMs,
             showScroll,

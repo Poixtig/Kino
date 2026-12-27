@@ -248,6 +248,15 @@ pub fn repair_psi_crc32_if_needed(pkt: &mut [u8]) -> bool {
 /// to MPEG-TS Null Packets (PID 0x1FFF) and optionally rebasing 90 kHz PCR/PTS/DTS timestamps.
 /// Returns the number of full 192-byte packets processed.
 pub fn strip_bdav_192_to_188_into(raw: &[u8], out: &mut [u8], shift_90k: i64) -> usize {
+    strip_bdav_192_to_188_into_ex(raw, out, shift_90k, false)
+}
+
+pub fn strip_bdav_192_to_188_into_ex(
+    raw: &[u8],
+    out: &mut [u8],
+    shift_90k: i64,
+    keep_dv_el: bool,
+) -> usize {
     let full_pkts = (raw.len() / M2TS_PACKET_SIZE).min(out.len() / TS_PACKET_SIZE);
     if full_pkts == 0 {
         return 0;
@@ -259,7 +268,7 @@ pub fn strip_bdav_192_to_188_into(raw: &[u8], out: &mut [u8], shift_90k: i64) ->
         dst_pkt.copy_from_slice(&raw[src_off..src_off + TS_PACKET_SIZE]);
         if dst_pkt[0] == TS_SYNC_BYTE {
             let pid = (((dst_pkt[1] & 0x1F) as u16) << 8) | (dst_pkt[2] as u16);
-            if pid == TS_DV_EL_PID {
+            if pid == TS_DV_EL_PID && !keep_dv_el {
                 // Strip UHD Blu-ray Dolby Vision Enhancement Layer (PID 0x1015)
                 // to MPEG-TS Null Packet (PID 0x1FFF) to prevent black-screen
                 // track confusion and reduce ExoPlayer buffer pressure.

@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
@@ -9,6 +10,7 @@ import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -16,13 +18,13 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Pure-JVM in-app PCM audio processor providing EQ presets and soft-limited loudness boost inside
- * Media3's `DefaultAudioSink`.
+ * Pure-JVM in-app PCM audio processor providing EQ presets, 5.1/7.1 center-channel dialogue
+ * enhancement, RMS-envelope Night-Mode DRC (dynamic range compression), and soft-limited loudness
+ * boost inside Media3's `DefaultAudioSink`.
  *
- * Running EQ/Bass/Loudness in-app avoids attaching vendor Android `android.media.audiofx` session
- * chains (such as NXP `Equalizer`/`BassBoost` or `LoudnessEnhancer`), which on Xiaomi/Amlogic
- * Android TVs trigger `EffectHAL SET_CONFIG Invalid argument` and tear down the TV's hardware
- * post-processing pipeline (`Hpeq`/`Avl`/`MS12 DAP`).
+ * Running EQ/DRC/Loudness in-app avoids attaching vendor `android.media.audiofx` session chains
+ * that can disrupt TV hardware post-processing pipelines, while automatically bypassing non-PCM
+ * hardware bitstream passthrough (AC-3 / E-AC-3 / TrueHD / DTS).
  */
 internal class TvAudioEffectProcessor @JvmOverloads constructor(
     initialPreset: Int = PRESET_ORIGINAL,
@@ -35,6 +37,15 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
     private var configuredSampleRate: Int = 0
     private var configuredChannels: Int = 0
     private var stageCount: Int = 0
+
+    // Per-channel linear gain multipliers (used for 5.1/7.1 center-channel dialogue boost & LFE trim).
+    private val channelGain = DoubleArray(MAX_CHANNELS) { 1.0 }
+
+    // RMS-envelope feed-forward Night-Mode DRC state (zero-allocation per-frame).
+    private var drcEnabled: Boolean = false
+    private var drcAttackCoeff: Double = 0.0
+    private var drcReleaseCoeff: Double = 0.0
+    private var drcEnvSq: Double = 0.0
 
     // Up to 3 cascaded biquad stages per audio channel (Direct Form II Transposed).
     private val b0 = DoubleArray(3)
@@ -93,6 +104,7 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
             if (activePreset != PRESET_ORIGINAL) {
                 activePreset = PRESET_ORIGINAL
                 stageCount = 0
+                drcEnabled = false
                 resetFilterStates()
             }
             out.put(inputBuffer)
@@ -101,22 +113,31 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
         }
 
         ensureFilterDesign(preset, sampleRate, channels)
-        val gain = boostDbToLinearGain(boostDb)
+        val masterGain = boostDbToLinearGain(boostDb).toDouble()
         val stages = stageCount
+        val useDrc = drcEnabled
+        val frameSamples = DoubleArray(channels)
 
         if (encoding == C.ENCODING_PCM_16BIT) {
             val frameBytes = channels * 2
             val frames = remaining / frameBytes
             for (f in 0 until frames) {
+                var frameSqSum = 0.0
                 for (c in 0 until channels) {
-                    var sample = inputBuffer.short / 32768.0
+                    var sample = (inputBuffer.short / 32768.0) * channelGain[c]
                     for (s in 0 until stages) {
                         val y = b0[s] * sample + z1[s][c]
                         z1[s][c] = b1[s] * sample - a1[s] * y + z2[s][c]
                         z2[s][c] = b2[s] * sample - a2[s] * y
                         sample = y
                     }
-                    val scaled = softLimit((sample * gain).toFloat())
+                    frameSamples[c] = sample
+                    if (useDrc) frameSqSum += sample * sample
+                }
+                val dynGain = if (useDrc) computeNightDrcGain(frameSqSum / channels) else 1.0
+                val totalGain = masterGain * dynGain
+                for (c in 0 until channels) {
+                    val scaled = softLimit((frameSamples[c] * totalGain).toFloat())
                     val pcm = (scaled * 32767.0f).roundToInt().coerceIn(-32768, 32767)
                     out.putShort(pcm.toShort())
                 }
@@ -128,16 +149,24 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
             val frameBytes = channels * 4
             val frames = remaining / frameBytes
             for (f in 0 until frames) {
+                var frameSqSum = 0.0
                 for (c in 0 until channels) {
                     val raw = inputBuffer.float
-                    var sample = if (!raw.isNaN() && !raw.isInfinite()) raw.toDouble() else 0.0
+                    var sample =
+                        (if (!raw.isNaN() && !raw.isInfinite()) raw.toDouble() else 0.0) * channelGain[c]
                     for (s in 0 until stages) {
                         val y = b0[s] * sample + z1[s][c]
                         z1[s][c] = b1[s] * sample - a1[s] * y + z2[s][c]
                         z2[s][c] = b2[s] * sample - a2[s] * y
                         sample = y
                     }
-                    out.putFloat(softLimit((sample * gain).toFloat()))
+                    frameSamples[c] = sample
+                    if (useDrc) frameSqSum += sample * sample
+                }
+                val dynGain = if (useDrc) computeNightDrcGain(frameSqSum / channels) else 1.0
+                val totalGain = masterGain * dynGain
+                for (c in 0 until channels) {
+                    out.putFloat(softLimit((frameSamples[c] * totalGain).toFloat()))
                 }
             }
             while (inputBuffer.hasRemaining()) {
@@ -145,6 +174,24 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
             }
         }
         out.flip()
+    }
+
+    /**
+     * Smooth RMS-envelope feed-forward Night-Mode DRC compressor:
+     * - Lifts quiet dialogue by +4.5 dB makeup gain.
+     * - Compresses loud transients above -18 dBFS at 3.5:1 (8ms attack / 180ms release).
+     */
+    private fun computeNightDrcGain(meanSquare: Double): Double {
+        val coeff = if (meanSquare > drcEnvSq) drcAttackCoeff else drcReleaseCoeff
+        drcEnvSq = coeff * drcEnvSq + (1.0 - coeff) * meanSquare
+        val rms = sqrt(drcEnvSq)
+        val compressionGain =
+            if (rms > NIGHT_DRC_THRESHOLD) {
+                (rms / NIGHT_DRC_THRESHOLD).pow(NIGHT_DRC_SLOPE)
+            } else {
+                1.0
+            }
+        return compressionGain * NIGHT_DRC_MAKEUP_GAIN
     }
 
     override fun onFlush() {
@@ -156,6 +203,7 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
         configuredSampleRate = 0
         configuredChannels = 0
         stageCount = 0
+        drcEnabled = false
         resetFilterStates()
     }
 
@@ -164,6 +212,7 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
             z1[s].fill(0.0)
             z2[s].fill(0.0)
         }
+        drcEnvSq = 0.0
     }
 
     private fun ensureFilterDesign(preset: Int, sampleRate: Int, channels: Int) {
@@ -177,6 +226,10 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
         configuredSampleRate = sampleRate
         configuredChannels = channels
         resetFilterStates()
+        channelGain.fill(1.0)
+        drcEnabled = false
+        drcAttackCoeff = exp(-1.0 / (sampleRate * 0.008))
+        drcReleaseCoeff = exp(-1.0 / (sampleRate * 0.180))
 
         when (preset) {
             PRESET_CINEMA -> {
@@ -187,16 +240,35 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
             }
             PRESET_VOCAL -> {
                 // Clear vocals: lift dialogue presence band, trim low rumble & harsh sibilance.
+                // On 5.1/7.1 cinema mixes (FL, FR, FC, LFE, BL, BR, ...), boost Center (c=2) +3.5 dB
+                // and gently attenuate LFE (c=3) & surrounds (c>=4) so dialogue cuts through cleanly.
                 setLowShelf(0, sampleRate, 150.0, 0.75, -1.5)
                 setPeaking(1, sampleRate, 1600.0, 0.85, 3.5)
                 setHighShelf(2, sampleRate, 6000.0, 0.75, -1.0)
                 stageCount = 3
+                if (channels >= 6) {
+                    channelGain[2] = 1.50 // FC +3.5 dB
+                    channelGain[3] = 0.71 // LFE -3.0 dB
+                    for (c in 4 until channels) {
+                        channelGain[c] = 0.84 // Surrounds -1.5 dB
+                    }
+                }
             }
             PRESET_SOFT_BASS -> {
-                // Soft bass (night-friendly): attenuate sub/low bass, gently lift mid clarity.
+                // Night Mode (DRC + soft bass): attenuate sub/low rumble, lift vocal clarity,
+                // enable RMS-envelope DRC compressor, and on 5.1/7.1 lift Center +3.0 dB while
+                // trimming LFE -8.0 dB so sudden explosions stay gentle at night.
                 setLowShelf(0, sampleRate, 180.0, 0.75, -5.0)
                 setPeaking(1, sampleRate, 1200.0, 0.85, 2.0)
                 stageCount = 2
+                drcEnabled = true
+                if (channels >= 6) {
+                    channelGain[2] = 1.41 // FC +3.0 dB
+                    channelGain[3] = 0.40 // LFE -8.0 dB
+                    for (c in 4 until channels) {
+                        channelGain[c] = 0.79 // Surrounds -2.0 dB
+                    }
+                }
             }
             else -> stageCount = 0
         }
@@ -257,6 +329,11 @@ internal class TvAudioEffectProcessor @JvmOverloads constructor(
         private const val MAX_CHANNELS: Int = 8
         private const val LIMITER_KNEE: Float = 0.85f
         private const val LIMITER_HEADROOM: Float = 1.0f - LIMITER_KNEE
+
+        // Night-Mode DRC constants: -18 dBFS threshold, 3.5:1 ratio, +4.5 dB makeup gain
+        private const val NIGHT_DRC_THRESHOLD: Double = 0.12589254 // 10^(-18/20)
+        private const val NIGHT_DRC_SLOPE: Double = (1.0 / 3.5) - 1.0 // -0.7143
+        private const val NIGHT_DRC_MAKEUP_GAIN: Double = 1.678804 // 10^(4.5/20)
 
         @JvmStatic
         fun clampPreset(preset: Int): Int = preset.coerceIn(PRESET_ORIGINAL, PRESET_SOFT_BASS)

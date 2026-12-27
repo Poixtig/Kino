@@ -705,9 +705,14 @@ class DanmuSegmentCache @JvmOverloads constructor(
         private val topPinnedUntilMs = LongArray(MAX_SUPPORTED_LANES)
         private val bottomPinnedUntilMs = LongArray(MAX_SUPPORTED_LANES)
         private val slots = Array(MAX_ACTIVE_SLOTS) { ActiveSlot() }
+        private val activeIdSet = HashSet<String>(MAX_ACTIVE_SLOTS * 2)
         private val droppedIds = arrayOfNulls<String>(DROPPED_RING_SIZE)
+        private val droppedIdSet = HashSet<String>(DROPPED_RING_SIZE * 2)
+        private val recentTextHashes = IntArray(RECENT_DEDUP_RING_SIZE)
+        private val recentTextTimesMs = LongArray(RECENT_DEDUP_RING_SIZE)
 
         private var droppedCursor = 0
+        private var recentDedupCursor = 0
         private var activeCount = 0
         private var lastEffectiveMs = Long.MIN_VALUE
         private var lastViewW = -1
@@ -733,10 +738,17 @@ class DanmuSegmentCache @JvmOverloads constructor(
                 slots[i].id = null
                 slots[i].text = null
             }
+            activeIdSet.clear()
             for (i in 0 until DROPPED_RING_SIZE) {
                 droppedIds[i] = null
             }
+            droppedIdSet.clear()
+            for (i in 0 until RECENT_DEDUP_RING_SIZE) {
+                recentTextHashes[i] = 0
+                recentTextTimesMs[i] = Long.MIN_VALUE
+            }
             droppedCursor = 0
+            recentDedupCursor = 0
             activeCount = 0
             lastEffectiveMs = Long.MIN_VALUE
         }
@@ -852,6 +864,7 @@ class DanmuSegmentCache @JvmOverloads constructor(
                     (slot.mode == 5 && !showTop) ||
                     (slot.mode == 4 && !showBottom)
                 if (modeDisabled || age < 0L || age > slot.durationMs) {
+                    slot.id?.let { activeIdSet.remove(it) }
                     slot.active = false
                     slot.id = null
                     slot.text = null
@@ -886,10 +899,17 @@ class DanmuSegmentCache @JvmOverloads constructor(
                         recordDropped(item.id)
                         continue
                     }
+                    if (activeCount >= DUPLICATE_SUPPRESS_MIN_ACTIVE &&
+                        isDuplicateFlood(item.text, item.timeMs)
+                    ) {
+                        recordDropped(item.id)
+                        continue
+                    }
                     val widthPx = measurer.measureWidth(item.text)
+                    val bottomRows = max(MIN_ROWS, min(maxRows, (maxRows + 1) / 2))
                     val lane = when (mode) {
                         5 -> allocateTopLane(item.timeMs, maxRows)
-                        4 -> allocateBottomLane(item.timeMs, maxRows)
+                        4 -> allocateBottomLane(item.timeMs, bottomRows)
                         else -> allocateScrollLane(item.timeMs, viewW.toFloat(), widthPx, duration, maxRows)
                     }
                     if (lane < 0) {
@@ -903,6 +923,8 @@ class DanmuSegmentCache @JvmOverloads constructor(
                     }
                     free.active = true
                     free.id = item.id
+                    item.id?.let { activeIdSet.add(it) }
+                    recordAdmittedText(item.text, item.timeMs)
                     free.text = item.text
                     free.mode = mode
                     free.rgbColor = item.rgbColor
@@ -952,6 +974,7 @@ class DanmuSegmentCache @JvmOverloads constructor(
                 val s = slots[i]
                 if (!s.active) continue
                 if (filter.isBlocked(s.text)) {
+                    s.id?.let { activeIdSet.remove(it) }
                     s.active = false
                     s.id = null
                     s.text = null
@@ -967,24 +990,55 @@ class DanmuSegmentCache @JvmOverloads constructor(
             for (i in 0 until DROPPED_RING_SIZE) {
                 droppedIds[i] = null
             }
+            droppedIdSet.clear()
             droppedCursor = 0
         }
 
         private fun isTrackedOrDropped(id: String?): Boolean {
             if (id == null) return false
-            for (i in 0 until MAX_ACTIVE_SLOTS) {
-                val s = slots[i]
-                if (s.active && id == s.id) return true
+            return activeIdSet.contains(id) || droppedIdSet.contains(id)
+        }
+
+        private fun recordDropped(id: String?) {
+            if (id == null) return
+            val evicted = droppedIds[droppedCursor]
+            if (evicted != null && evicted != id) {
+                droppedIdSet.remove(evicted)
             }
-            for (i in 0 until DROPPED_RING_SIZE) {
-                if (id == droppedIds[i]) return true
+            droppedIds[droppedCursor] = id
+            droppedIdSet.add(id)
+            droppedCursor = (droppedCursor + 1) % DROPPED_RING_SIZE
+        }
+
+        private fun isDuplicateFlood(text: String?, timeMs: Long): Boolean {
+            if (text.isNullOrBlank()) return false
+            val h = normalizedTextHash(text)
+            for (i in 0 until RECENT_DEDUP_RING_SIZE) {
+                if (recentTextHashes[i] == h) {
+                    val dt = timeMs - recentTextTimesMs[i]
+                    if (dt in 0L..DUPLICATE_FLOOD_WINDOW_MS) {
+                        return true
+                    }
+                }
             }
             return false
         }
 
-        private fun recordDropped(id: String?) {
-            droppedIds[droppedCursor] = id
-            droppedCursor = (droppedCursor + 1) % DROPPED_RING_SIZE
+        private fun recordAdmittedText(text: String?, timeMs: Long) {
+            if (text.isNullOrBlank()) return
+            recentTextHashes[recentDedupCursor] = normalizedTextHash(text)
+            recentTextTimesMs[recentDedupCursor] = timeMs
+            recentDedupCursor = (recentDedupCursor + 1) % RECENT_DEDUP_RING_SIZE
+        }
+
+        private fun normalizedTextHash(text: String): Int {
+            var h = 1
+            for (i in 0 until text.length) {
+                val c = text[i]
+                if (c <= ' ') continue
+                h = 31 * h + c.lowercaseChar().code
+            }
+            return h
         }
 
         private fun findFreeSlot(): ActiveSlot? {
@@ -1003,7 +1057,10 @@ class DanmuSegmentCache @JvmOverloads constructor(
             const val PINNED_DURATION_MS = 4000L
             const val MOBILE_BASE_SCROLL_MS = 7600L
             const val TV_BASE_SCROLL_MS = 8200L
-            private const val DROPPED_RING_SIZE = 256
+            private const val DROPPED_RING_SIZE = 1024
+            private const val RECENT_DEDUP_RING_SIZE = 32
+            private const val DUPLICATE_FLOOD_WINDOW_MS = 1800L
+            private const val DUPLICATE_SUPPRESS_MIN_ACTIVE = 4
 
             @JvmStatic
             fun computeMaxRows(
@@ -1017,7 +1074,7 @@ class DanmuSegmentCache @JvmOverloads constructor(
                 val cap = max(MIN_ROWS, min(MAX_SUPPORTED_LANES, platformRowCap))
                 if (viewHeightPx <= 0 || fontSizePx <= 0f) return MIN_ROWS
                 val clampedArea = max(0.25f, min(1.0f, area))
-                val bottomReserve = if (clampedArea >= 0.75f) max(0f, bottomSafeInsetPx) else 0f
+                val bottomReserve = max(0f, bottomSafeInsetPx)
                 val usableH = max(0f, viewHeightPx - max(0f, topInsetPx) - bottomReserve)
                 val computed = floor(((usableH * clampedArea) / (fontSizePx * LINE_HEIGHT_FACTOR)).toDouble()).toInt()
                 return max(MIN_ROWS, min(cap, computed))

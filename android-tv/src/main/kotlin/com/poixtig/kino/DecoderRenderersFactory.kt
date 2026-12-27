@@ -529,14 +529,9 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
         extensionRendererMode: Int,
         out: ArrayList<Renderer>
     ) {
-        val startIndex = out.size
-        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
-        for (i in startIndex until out.size) {
-            val r = out[i]
-            if (r is TextRenderer) {
-                r.experimentalSetLegacyDecodingEnabled(true)
-            }
-        }
+        val r = TextRenderer(output, outputLooper, KinoMultiObjectPgsParser.createDecoderFactory())
+        r.experimentalSetLegacyDecodingEnabled(true)
+        out.add(r)
     }
 
     companion object {

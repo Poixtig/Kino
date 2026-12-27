@@ -31,7 +31,9 @@ internal object KinoMoviePlayerExtractorSupport {
         return object : ExtractorsFactory {
             private var textTrackTranscodingEnabled = true
             private var subtitleParserFactory: SubtitleParser.Factory =
-                DefaultSubtitleParserFactory()
+                KinoMultiObjectPgsParser.wrapParserFactory(DefaultSubtitleParserFactory()).also {
+                    base.setSubtitleParserFactory(it)
+                }
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun experimentalSetTextTrackTranscodingEnabled(
@@ -45,40 +47,45 @@ internal object KinoMoviePlayerExtractorSupport {
             override fun setSubtitleParserFactory(
                 factory: SubtitleParser.Factory,
             ): ExtractorsFactory {
-                subtitleParserFactory = factory
-                base.setSubtitleParserFactory(factory)
+                val wrapped = KinoMultiObjectPgsParser.wrapParserFactory(factory)
+                subtitleParserFactory = wrapped
+                base.setSubtitleParserFactory(wrapped)
                 return this
             }
 
             override fun createExtractors(): Array<Extractor> {
-                return KinoBluRaySeekSupport.injectBluRayTsExtractor(
-                    KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(base.createExtractors()),
-                    tsFlags,
-                    preferBluRayTs,
-                    bluRayAudioFallbackLevel,
-                    multiPmtBluRay,
-                    textTrackTranscodingEnabled,
-                    subtitleParserFactory,
-                    isoSeekIndex,
-                ) ?: emptyArray()
+                val baseList =
+                    KinoBluRaySeekSupport.injectBluRayTsExtractor(
+                        KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(base.createExtractors()),
+                        tsFlags,
+                        preferBluRayTs,
+                        bluRayAudioFallbackLevel,
+                        multiPmtBluRay,
+                        textTrackTranscodingEnabled,
+                        subtitleParserFactory,
+                        isoSeekIndex,
+                    ) ?: emptyArray()
+                return KinoTrueHdSeamRepairFilter.wrapExtractors(KinoDolbyVisionBitstreamFilter.wrapExtractors(baseList))
             }
 
             override fun createExtractors(
                 uri: Uri,
                 responseHeaders: Map<String, List<String>>,
             ): Array<Extractor> {
-                return KinoBluRaySeekSupport.injectBluRayTsExtractor(
-                    KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(
-                        base.createExtractors(uri, responseHeaders)
-                    ),
-                    tsFlags,
-                    preferBluRayTs,
-                    bluRayAudioFallbackLevel,
-                    multiPmtBluRay,
-                    textTrackTranscodingEnabled,
-                    subtitleParserFactory,
-                    isoSeekIndex,
-                ) ?: emptyArray()
+                val baseList =
+                    KinoBluRaySeekSupport.injectBluRayTsExtractor(
+                        KinoBluRaySeekSupport.reorderDisguisedMp3Extractors(
+                            base.createExtractors(uri, responseHeaders)
+                        ),
+                        tsFlags,
+                        preferBluRayTs,
+                        bluRayAudioFallbackLevel,
+                        multiPmtBluRay,
+                        textTrackTranscodingEnabled,
+                        subtitleParserFactory,
+                        isoSeekIndex,
+                    ) ?: emptyArray()
+                return KinoTrueHdSeamRepairFilter.wrapExtractors(KinoDolbyVisionBitstreamFilter.wrapExtractors(baseList))
             }
         }
     }

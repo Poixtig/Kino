@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Poixtig / Kino
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+import com.poixtig.kino.media.KinoHlsPrefetcher
 import com.poixtig.kino.playback.KinoPlaybackEngineRouter
 import com.poixtig.kino.danmu.DanmuOwnership
 
@@ -176,13 +177,37 @@ internal object KinoPlaybackSessionLifecycle {
         }
         val media = ep.media ?: return false
         val qualities = media.optJSONArray("qualities")
-        val qIdx = media.optInt("_qualityIdx", 0)
-        if (qualities == null || qIdx + 1 >= qualities.length()) return false
-        val nextQ = qualities.optJSONObject(qIdx + 1)
+        val totalQualities = qualities?.length() ?: 0
+        if (qualities == null || totalQualities <= 1) return false
+        val qIdx = media.optInt("_qualityIdx", 0).coerceIn(0, totalQualities - 1)
+        val triedSet = HashSet<Int>()
+        val rawTried = media.optString("_triedQualityIndices", "")
+        if (rawTried.isNotEmpty()) {
+            for (tok in rawTried.split(',')) {
+                tok.trim().toIntOrNull()?.let { triedSet.add(it) }
+            }
+        }
+        triedSet.add(qIdx)
+        var nextIdx = -1
+        for (offset in 1 until totalQualities) {
+            val candIdx = (qIdx + offset) % totalQualities
+            if (!triedSet.contains(candIdx)) {
+                val candUrl = qualities.optJSONObject(candIdx)?.optString("url", "").orEmpty()
+                if (candUrl.isNotEmpty()) {
+                    nextIdx = candIdx
+                    break
+                }
+                triedSet.add(candIdx)
+            }
+        }
+        if (nextIdx < 0) return false
+        val nextQ = qualities.optJSONObject(nextIdx)
         val nextUrl = nextQ?.optString("url", "") ?: ""
         if (nextUrl.isEmpty()) return false
+        KinoHlsPrefetcher.clear()
         try {
-            media.put("_qualityIdx", qIdx + 1)
+            media.put("_qualityIdx", nextIdx)
+            media.put("_triedQualityIndices", triedSet.joinToString(","))
             media.remove("_softwareFallback")
             KinoPlaybackEngineRouter.clearFallbackFlags(media)
         } catch (_: Exception) {

@@ -10,6 +10,7 @@ import android.widget.TextView
 import com.poixtig.kino.emby.EmbyAccounts
 import com.poixtig.kino.emby.EmbyLibrary
 import com.poixtig.kino.media.KinoEpgRuntime
+import com.poixtig.kino.media.KinoHlsPrefetcher
 import com.poixtig.kino.media.KinoLiveChannelRace
 import org.json.JSONArray
 import org.json.JSONObject
@@ -479,6 +480,7 @@ internal object LiveController {
         stream: LiveCatalog.Stream?
     ) {
         cancelLiveStep(a)
+        KinoHlsPrefetcher.clear()
         val udpxy = a.prefs?.getString(Prefs.LIVE_UDPXY_URL, "").orEmpty()
         val preferHq = a.prefs?.getBoolean(Prefs.LIVE_HIGH_QUALITY, true) ?: true
         if (a.liveSession?.source === source) {
@@ -703,7 +705,7 @@ internal object LiveController {
             }
         }
         a.pendingLiveStep = step
-        a.ui.postDelayed(step, 240L)
+        a.ui.postDelayed(step, 160L)
         return true
     }
 

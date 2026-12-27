@@ -89,19 +89,32 @@ object KinoSearchAggregator {
     @JvmStatic
     fun <T> prioritizeHealthyFirst(items: List<T>?, extractor: KeyExtractor<T>): List<T> {
         if (items == null || items.size <= 1) return items ?: emptyList()
-        val healthy = ArrayList<T>(items.size)
+        val fastHealthy = ArrayList<Pair<Long, T>>()
+        val unknownHealthy = ArrayList<T>()
+        val slowHealthy = ArrayList<Pair<Long, T>>()
         val degraded = ArrayList<T>()
         for (item in items) {
             val key = extractor.keyOf(item)
             if (KinoSiteHealthTracker.isDegraded(key)) {
                 degraded.add(item)
             } else {
-                healthy.add(item)
+                val lat = KinoSiteHealthTracker.averageLatencyMs(key)
+                when {
+                    lat in 1L..2_499L -> fastHealthy.add(lat to item)
+                    lat >= 2_500L -> slowHealthy.add(lat to item)
+                    else -> unknownHealthy.add(item)
+                }
             }
         }
-        if (degraded.isEmpty()) return items
-        healthy.addAll(degraded)
-        return healthy
+        if (fastHealthy.isEmpty() && slowHealthy.isEmpty() && degraded.isEmpty()) return items
+        fastHealthy.sortBy { it.first }
+        slowHealthy.sortBy { it.first }
+        val ordered = ArrayList<T>(items.size)
+        for ((_, item) in fastHealthy) ordered.add(item)
+        ordered.addAll(unknownHealthy)
+        for ((_, item) in slowHealthy) ordered.add(item)
+        ordered.addAll(degraded)
+        return ordered
     }
 
     @JvmStatic

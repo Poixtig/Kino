@@ -197,10 +197,10 @@ public open class MoviePlayer private constructor(
         private fun isStarted(): Boolean = startupState == null || startupState.isPlaybackStarted()
 
         override fun getMinimumLoadableRetryCount(dataType: Int): Int =
-            KinoMovieTrackAndReleaseController.computeMinimumLoadableRetryCount(isStarted())
+            KinoMovieTrackAndReleaseController.computeMinimumLoadableRetryCount(isStarted(), live)
 
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-            KinoMovieTrackAndReleaseController.computeRetryDelayMs(isStarted(), loadErrorInfo)
+            KinoMovieTrackAndReleaseController.computeRetryDelayMs(isStarted(), loadErrorInfo, live)
     }
 
     /**
@@ -441,7 +441,11 @@ public open class MoviePlayer private constructor(
                         KinoMedia3Tuning.applyTvPlaybackTuning(
                             ExoPlayer.Builder(this.context, renderers)
                                 .setVideoChangeFrameRateStrategy(
-                                    C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                                    if (KinoAutoFrameRateController.mode == KinoAutoFrameRateController.MODE_OFF) {
+                                        C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+                                    } else {
+                                        C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                                    }
                                 )
                                 .setDetachSurfaceTimeoutMs(4_000L)
                                 .setLoadControl(lc)
@@ -1003,6 +1007,16 @@ public open class MoviePlayer private constructor(
                     MimeTypes.VIDEO_DOLBY_VISION != f.sampleMimeType
             }
         )
+    }
+
+    open fun recoverAudioPassthroughAfterDisplaySwitch() {
+        val player = exo ?: return
+        if (released || !prepared) return
+        try {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().build()
+            AppLog.i("Afr", "Re-applied track parameters to verify audio passthrough after display switch")
+        } catch (_: Throwable) {
+        }
     }
 
     open fun getVideoFrameRate(): Float {

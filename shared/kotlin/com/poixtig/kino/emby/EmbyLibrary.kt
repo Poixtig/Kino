@@ -33,7 +33,8 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
         const val LIVE_PLAY_PREFIX: String = "mmemby://live?"
 
         private const val PAGE_SIZE = 40
-        private const val MAX_BITRATE = 80_000_000
+        private const val MAX_BITRATE = 140_000_000
+        private const val VIEWS_CACHE_TTL_MS = 60_000L
         private const val MAX_REDIRECT_HOPS = 6
         private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
         private const val MAX_LIVE_CHANNELS = 2_000
@@ -465,6 +466,12 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
     private val user: String
     private val token: String
     private val device: String
+
+    @Volatile
+    private var cachedHomeJson: String? = null
+
+    @Volatile
+    private var cachedHomeAtMs: Long = 0L
 
     init {
         val rawBase = session.getString("base")
@@ -921,6 +928,11 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
 
     @Throws(Exception::class)
     fun home(): JSONObject {
+        val now = System.currentTimeMillis()
+        val cached = cachedHomeJson
+        if (cached != null && now - cachedHomeAtMs in 0L..VIEWS_CACHE_TTL_MS) {
+            return JSONObject(cached)
+        }
         val views = getJson("/Users/$user/Views").getJSONArray("Items")
         val categories = JSONArray()
         for (idx in 0 until views.length()) {
@@ -931,7 +943,10 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
                     .put("type_name", view.optString("Name")),
             )
         }
-        return JSONObject().put("class", categories).put("list", JSONArray())
+        val result = JSONObject().put("class", categories).put("list", JSONArray())
+        cachedHomeJson = result.toString()
+        cachedHomeAtMs = now
+        return result
     }
 
     @Throws(Exception::class)
@@ -945,6 +960,8 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
         }
         if (!query.isNullOrEmpty()) {
             pathBuilder.append("&SearchTerm=").append(urlEncode(query))
+        } else {
+            pathBuilder.append("&SortBy=DateCreated,SortName&SortOrder=Descending")
         }
 
         val response = getJson(pathBuilder.toString())
@@ -1000,12 +1017,17 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
     private fun toVodCard(item: JSONObject): JSONObject {
         val itemId = requireSafeSegment(item.getString("Id"))
         val primaryTag = item.optJSONObject("ImageTags")?.optString("Primary").orEmpty()
+        val picUrl = if (primaryTag.isNotEmpty()) {
+            "$base/Items/$itemId/Images/Primary?maxWidth=500&tag=${urlEncode(primaryTag)}#mm-emby=$account"
+        } else {
+            ""
+        }
         val card = JSONObject()
             .put("vod_id", itemId)
             .put("vod_name", item.optString("Name"))
             .put("vod_year", item.optString("ProductionYear"))
             .put("vod_content", item.optString("Overview"))
-            .put("vod_pic", "$base/Items/$itemId/Images/Primary?maxWidth=500&tag=${urlEncode(primaryTag)}#mm-emby=$account")
+            .put("vod_pic", picUrl)
 
         val rating = item.optDouble("CommunityRating", 0.0)
         if (rating in 2.0..9.9) {
@@ -1014,20 +1036,45 @@ class EmbyLibrary @Throws(Exception::class) constructor(session: JSONObject) {
         return card
     }
 
+    private fun formatMediaSourceBadge(source: JSONObject): String {
+        val parts = ArrayList<String>(2)
+        val rawName = source.optString("Name", "").trim().replace('#', '＃').replace('$', '＄')
+        val sizeBytes = source.optLong("Size", 0L)
+        if (rawName.isNotEmpty()) {
+            parts.add(if (rawName.length > 28) rawName.substring(0, 28) else rawName)
+        }
+        if (sizeBytes >= 100L * 1024L * 1024L) {
+            val gb = sizeBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            parts.add(String.format(Locale.US, "%.1fGB", gb))
+        }
+        return parts.joinToString(" · ")
+    }
+
     @Throws(Exception::class)
     private fun appendEpisodeEntry(target: MutableList<String>, item: JSONObject) {
         val itemId = requireSafeSegment(item.getString("Id"))
         val mediaSources = item.optJSONArray("MediaSources")
+        var baseLabel = item.optString("Name", "正片").replace('#', '＃').replace('$', '＄')
+        if (item.has("ParentIndexNumber") && item.has("IndexNumber")) {
+            baseLabel = "S${item.getInt("ParentIndexNumber")}E${item.getInt("IndexNumber")} $baseLabel"
+        }
+        if (mediaSources != null && mediaSources.length() > 1) {
+            val cap = minOf(mediaSources.length(), 6)
+            for (idx in 0 until cap) {
+                val srcObj = mediaSources.optJSONObject(idx) ?: continue
+                val sourceId = srcObj.optString("Id", "").trim().ifEmpty { continue }
+                val badge = formatMediaSourceBadge(srcObj)
+                val label = if (badge.isNotEmpty()) "$baseLabel [$badge]" else "$baseLabel [版本${idx + 1}]"
+                target.add("$label\$$base/Videos/$itemId/stream?Static=true&MediaSourceId=${urlEncode(sourceId)}")
+            }
+            if (target.isNotEmpty()) return
+        }
         val sourceId = if (mediaSources != null && mediaSources.length() > 0) {
             mediaSources.getJSONObject(0).optString("Id", itemId)
         } else {
             itemId
         }
-        var label = item.optString("Name", "正片").replace('#', '＃').replace('$', '＄')
-        if (item.has("ParentIndexNumber") && item.has("IndexNumber")) {
-            label = "S${item.getInt("ParentIndexNumber")}E${item.getInt("IndexNumber")} $label"
-        }
-        target.add("$label\$$base/Videos/$itemId/stream?Static=true&MediaSourceId=${urlEncode(sourceId)}")
+        target.add("$baseLabel\$$base/Videos/$itemId/stream?Static=true&MediaSourceId=${urlEncode(sourceId)}")
     }
 
     private fun buildVodDeviceProfile(legacyPlayer: Boolean): JSONObject =

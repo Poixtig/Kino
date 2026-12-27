@@ -15,6 +15,7 @@ import com.poixtig.kino.GlobalSearchScreen
 import com.poixtig.kino.KinoSearchGroupAndHistory
 import com.poixtig.kino.KinoSearchResultsController
 import com.poixtig.kino.KinoSearchSuggestClient
+import com.poixtig.kino.PinyinKeyboardModel
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.SourceDisplayName
@@ -94,6 +95,34 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
                     }
                 }
             },
+            onSpace = {
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                runBatchedSync {
+                    kb.space()
+                    host.changed(true)
+                    sync()
+                }
+            },
+            onToggleInputMode = {
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                runBatchedSync {
+                    val next = if (kb.mode() == PinyinKeyboardModel.Mode.PINYIN) {
+                        PinyinKeyboardModel.Mode.LETTERS
+                    } else {
+                        PinyinKeyboardModel.Mode.PINYIN
+                    }
+                    kb.mode(next)
+                    host.changed(true)
+                    sync()
+                }
+            },
+            onSelectT9Syllable = { syllable ->
+                val kb = host.keyboard ?: return@KinoComposeSearchActions
+                runBatchedSync {
+                    kb.selectT9Syllable(syllable)
+                    sync()
+                }
+            },
             onBackspace = {
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
                 runBatchedSync {
@@ -112,6 +141,10 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             },
             onSubmit = {
                 runBatchedSync {
+                    val kb = host.keyboard
+                    if (kb != null && kb.commitTopCandidateIfComposing()) {
+                        host.changed(false)
+                    }
                     historyDirty = true
                     host.submit(true)
                     sync()
@@ -347,8 +380,12 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
 
         _uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),
+            suggestQuery = kb?.effectiveSuggestQuery().orEmpty(),
             committed = kb?.committed().orEmpty(),
             composition = kb?.composition().orEmpty(),
+            inputMode = kb?.mode() ?: PinyinKeyboardModel.Mode.PINYIN,
+            t9Syllables = kb?.t9Syllables() ?: emptyList(),
+            selectedT9Syllable = kb?.selectedT9Syllable().orEmpty(),
             submitted = host.submitted,
             exactMatch = host.exactMatchMode,
             groupLabel = groupLabel,

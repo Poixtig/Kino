@@ -16,6 +16,7 @@ object KinoSiteHealthTracker {
 
     private const val DEGRADE_FAILURE_THRESHOLD = 2
     private const val DEGRADE_COOLDOWN_MS = 90_000L
+    private const val MAX_DEGRADE_COOLDOWN_MS = 600_000L
     private const val MAX_TRACKED_SITES = 128
 
     private data class SiteMetrics(
@@ -62,7 +63,9 @@ object KinoSiteHealthTracker {
         val failures = (prev?.consecutiveFailures ?: 0) + 1
         val degradedUntil =
             if (failures >= DEGRADE_FAILURE_THRESHOLD) {
-                now + DEGRADE_COOLDOWN_MS
+                val shift = min(3, failures - DEGRADE_FAILURE_THRESHOLD)
+                val cooldown = min(MAX_DEGRADE_COOLDOWN_MS, DEGRADE_COOLDOWN_MS shl shift)
+                now + cooldown
             } else {
                 prev?.degradedUntilMs ?: 0L
             }
@@ -119,7 +122,12 @@ object KinoSiteHealthTracker {
             }
         }
         if (metrics.size > MAX_TRACKED_SITES) {
-            metrics.clear()
+            val oldest = metrics.entries
+                .sortedBy { it.value.lastUpdatedMs }
+                .take(max(16, metrics.size - MAX_TRACKED_SITES + 16))
+            for (e in oldest) {
+                metrics.remove(e.key, e.value)
+            }
         }
     }
 }

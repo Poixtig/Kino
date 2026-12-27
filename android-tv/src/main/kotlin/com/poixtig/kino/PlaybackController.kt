@@ -621,6 +621,7 @@ object PlaybackController {
                 ep.media.optBoolean("_videoOutputFallback")
         val surface = VideoOutput(a, useCompatibleOutput)
         VideoOutput.setWindowHdrMode(a, false)
+        KinoAutoFrameRateController.restoreDisplayMode(a)
         val layer = FrameLayout(a)
         a.playbackLayer = layer
         layer.keepScreenOn = true
@@ -1105,6 +1106,9 @@ object PlaybackController {
                                 val trackFps = ready.getVideoFrameRate()
                                 if (trackFps > 0f) {
                                     surface.setFrameRate(trackFps)
+                                    KinoAutoFrameRateController.applyDisplayFrameRate(a, trackFps) {
+                                        ready.recoverAudioPassthroughAfterDisplaySwitch()
+                                    }
                                 }
                                 VideoOutput.setWindowHdrMode(a, hdrSurface)
                                 a.playerChrome?.setHdrSurfaceActive(hdrSurface)
@@ -1154,7 +1158,11 @@ object PlaybackController {
                                 val hdr = mp.isHdrVideo()
                                 val hdrSurface = hdr && surface.usesSurfaceView()
                                 surface.setHdrContent(hdr)
-                                surface.setFrameRate(mp.getVideoFrameRate())
+                                val prepFps = mp.getVideoFrameRate()
+                                surface.setFrameRate(prepFps)
+                                KinoAutoFrameRateController.applyDisplayFrameRate(a, prepFps) {
+                                    mp.recoverAudioPassthroughAfterDisplaySwitch()
+                                }
                                 VideoOutput.setWindowHdrMode(a, hdrSurface)
                                 val nowMs = SystemClock.elapsedRealtime()
                                 outputState.onForegroundChanged(a.foreground, nowMs)

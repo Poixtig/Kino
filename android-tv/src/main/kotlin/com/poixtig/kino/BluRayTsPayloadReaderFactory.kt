@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.util.SparseArray
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -17,6 +19,7 @@ import androidx.media3.extractor.ts.PesReader
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.extractor.ts.TsPayloadReader
 import com.poixtig.kino.media.KinoIsoEngine
+import com.poixtig.kino.media.KinoRustStreamEngine
 import java.util.Arrays
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -37,6 +40,8 @@ internal class BluRayTsPayloadReaderFactory(
     private val delegate = DefaultTsPayloadReaderFactory(flags)
     private val audioFallbackLevel: Int = max(0, audioFallbackLevel)
     private var primaryHevcCreated: Boolean = false
+    private var dvElDetected: Boolean = false
+    private val dvRpuStore = DvElRpuStore()
     private var primaryAvcCreated: Boolean = false
     private var createdAudioTracks: Int = 0
     private var createdPgsTracks: Int = 0
@@ -74,6 +79,292 @@ internal class BluRayTsPayloadReaderFactory(
         }
     }
 
+    private fun wrapDolbyVisionP81(inner: TsPayloadReader): TsPayloadReader =
+        object : TsPayloadReader {
+            override fun init(
+                timestampAdjuster: TimestampAdjuster,
+                extractorOutput: ExtractorOutput,
+                idGenerator: TsPayloadReader.TrackIdGenerator,
+            ) {
+                val wrappedOutput =
+                    object : ExtractorOutput by extractorOutput {
+                        override fun track(id: Int, type: Int): TrackOutput {
+                            val downstream = extractorOutput.track(id, type)
+                            if (type != C.TRACK_TYPE_VIDEO) return downstream
+                            val rpuScratch = ParsableByteArray()
+                            var dvTagged = false
+                            return object : TrackOutput by downstream {
+                                override fun format(format: Format) {
+                                    if (
+                                        dvElDetected &&
+                                        KinoIsoEngine.dvP7ToP81Enabled &&
+                                        hasHardwareDolbyVisionDecoder() &&
+                                        KinoRustStreamEngine.isAvailable() &&
+                                        format.sampleMimeType == MimeTypes.VIDEO_H265
+                                    ) {
+                                        dvTagged = true
+                                        val dvFormat =
+                                            format
+                                                .buildUpon()
+                                                .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
+                                                .setCodecs("dvhe.08.06")
+                                                .build()
+                                        AppLog.i("IsoDv", "Tagged primary HEVC as Dolby Vision Profile 8.1 (dvhe.08.06, libdovi)")
+                                        downstream.format(dvFormat)
+                                    } else {
+                                        dvTagged = false
+                                        downstream.format(format)
+                                    }
+                                }
+
+                                override fun sampleMetadata(
+                                    timeUs: Long,
+                                    flags: Int,
+                                    size: Int,
+                                    offset: Int,
+                                    cryptoData: TrackOutput.CryptoData?,
+                                ) {
+                                    if (dvTagged && size > 0) {
+                                        val rpu = dvRpuStore.takeForPts(timeUs)
+                                        if (rpu != null && rpu.isNotEmpty()) {
+                                            val totalRpu = 4 + rpu.size
+                                            val buf = ByteArray(totalRpu)
+                                            buf[0] = 0x00
+                                            buf[1] = 0x00
+                                            buf[2] = 0x00
+                                            buf[3] = 0x01
+                                            System.arraycopy(rpu, 0, buf, 4, rpu.size)
+                                            rpuScratch.reset(buf, totalRpu)
+                                            downstream.sampleData(rpuScratch, totalRpu)
+                                            downstream.sampleMetadata(timeUs, flags, size + totalRpu, offset, cryptoData)
+                                            return
+                                        }
+                                    }
+                                    downstream.sampleMetadata(timeUs, flags, size, offset, cryptoData)
+                                }
+                            }
+                        }
+                    }
+                inner.init(timestampAdjuster, wrappedOutput, idGenerator)
+            }
+
+            override fun seek() {
+                dvRpuStore.clear()
+                inner.seek()
+            }
+
+            @Throws(ParserException::class)
+            override fun consume(data: ParsableByteArray, flags: Int) {
+                inner.consume(data, flags)
+            }
+        }
+
+    /**
+     * Bounded PTS-indexed ring store holding converted Profile 8.1 RPU NALUs extracted from
+     * Blu-ray PID 0x1015 so the primary HEVC TrackOutput can append each frame's RPU at the
+     * exact Access Unit boundary without ever splitting an HEVC slice NALU.
+     */
+    private class DvElRpuStore {
+        private val cap = 32
+        private val ptsRing = LongArray(cap) { C.TIME_UNSET }
+        private val rpuRing = arrayOfNulls<ByteArray>(cap)
+        private var writeIdx = 0
+        private var lastRpu: ByteArray? = null
+
+        @Synchronized
+        fun put(ptsUs: Long, p81Nalu: ByteArray) {
+            if (p81Nalu.isEmpty()) return
+            lastRpu = p81Nalu
+            if (ptsUs != C.TIME_UNSET) {
+                ptsRing[writeIdx] = ptsUs
+                rpuRing[writeIdx] = p81Nalu
+                writeIdx = (writeIdx + 1) % cap
+            }
+        }
+
+        @Synchronized
+        fun takeForPts(targetPtsUs: Long): ByteArray? {
+            if (targetPtsUs != C.TIME_UNSET) {
+                var bestIdx = -1
+                var bestDiff = Long.MAX_VALUE
+                for (i in 0 until cap) {
+                    val p = ptsRing[i]
+                    val r = rpuRing[i] ?: continue
+                    if (p == targetPtsUs) {
+                        ptsRing[i] = C.TIME_UNSET
+                        rpuRing[i] = null
+                        return r
+                    }
+                    if (p != C.TIME_UNSET) {
+                        val diff = kotlin.math.abs(p - targetPtsUs)
+                        if (diff <= 45_000L && diff < bestDiff) {
+                            bestDiff = diff
+                            bestIdx = i
+                        }
+                    }
+                }
+                if (bestIdx >= 0) {
+                    val r = rpuRing[bestIdx]
+                    ptsRing[bestIdx] = C.TIME_UNSET
+                    rpuRing[bestIdx] = null
+                    return r
+                }
+            }
+            return lastRpu
+        }
+
+        @Synchronized
+        fun clear() {
+            Arrays.fill(ptsRing, C.TIME_UNSET)
+            Arrays.fill(rpuRing, null)
+            writeIdx = 0
+            lastRpu = null
+        }
+    }
+
+    /**
+     * Lightweight no-track ElementaryStreamReader for Blu-ray PID 0x1015 (Dolby Vision EL).
+     * Discards 1080p EL video slices with zero allocation, extracts only UNSPEC62 RPU NALUs
+     * (0x7C 0x01 0x19 ...), converts them to Profile 8.1 via Rust `dolby_vision`, and stores
+     * them in [DvElRpuStore] keyed by PES PTS.
+     */
+    private class DvElRpuCollectorReader(
+        private val store: DvElRpuStore,
+    ) : ElementaryStreamReader {
+        private var currentPtsUs: Long = C.TIME_UNSET
+        private var zeroRun: Int = 0
+        private var hdrStage: Int = 0 // 0=idle, 1=saw 00 00 01, 2=saw 7C, 3=saw 01, 4=collecting RPU
+        private var rpuBuf = ByteArray(512)
+        private var rpuLen: Int = 0
+
+        override fun seek() {
+            currentPtsUs = C.TIME_UNSET
+            zeroRun = 0
+            hdrStage = 0
+            rpuLen = 0
+            store.clear()
+        }
+
+        override fun createTracks(
+            extractorOutput: ExtractorOutput,
+            idGenerator: TsPayloadReader.TrackIdGenerator,
+        ) {
+            // Intentionally no-op: PID 0x1015 is never exposed as a second video track.
+        }
+
+        override fun packetStarted(pesTimeUs: Long, flags: Int) {
+            flushRpu()
+            if (pesTimeUs != C.TIME_UNSET) {
+                currentPtsUs = pesTimeUs
+            }
+            zeroRun = 0
+            hdrStage = 0
+        }
+
+        override fun packetFinished() {
+            flushRpu()
+        }
+
+        private fun appendRpuByte(b: Byte) {
+            if (rpuLen >= 4096) {
+                rpuLen = 0
+                hdrStage = 0
+                return
+            }
+            if (rpuLen >= rpuBuf.size) {
+                rpuBuf = Arrays.copyOf(rpuBuf, min(4096, rpuBuf.size * 2))
+            }
+            rpuBuf[rpuLen++] = b
+        }
+
+        private fun flushRpu() {
+            if (hdrStage == 4 && rpuLen >= 16) {
+                var validLen = rpuLen
+                while (validLen > 3 && rpuBuf[validLen - 1].toInt() == 0) {
+                    validLen--
+                }
+                if (validLen >= 16) {
+                    val raw = Arrays.copyOf(rpuBuf, validLen)
+                    val p81 = KinoRustStreamEngine.convertDvRpuP7ToP81(raw)
+                    if (p81 != null && p81.isNotEmpty()) {
+                        store.put(currentPtsUs, p81)
+                    }
+                }
+            }
+            rpuLen = 0
+            hdrStage = 0
+        }
+
+        override fun consume(data: ParsableByteArray) {
+            val arr = data.data
+            var pos = data.position
+            val limit = data.limit()
+            while (pos < limit) {
+                val b = arr[pos++]
+                val bi = b.toInt() and 0xFF
+                if (hdrStage == 4) {
+                    if (zeroRun >= 2 && bi == 0x01) {
+                        val trim = min(zeroRun, rpuLen)
+                        rpuLen -= trim
+                        flushRpu()
+                        zeroRun = 0
+                        hdrStage = 1
+                        continue
+                    }
+                    appendRpuByte(b)
+                    zeroRun = if (bi == 0x00) min(3, zeroRun + 1) else 0
+                    continue
+                }
+                when (hdrStage) {
+                    0 -> {
+                        if (bi == 0x00) {
+                            zeroRun = min(3, zeroRun + 1)
+                        } else if (bi == 0x01 && zeroRun >= 2) {
+                            hdrStage = 1
+                            zeroRun = 0
+                        } else {
+                            zeroRun = 0
+                        }
+                    }
+                    1 -> {
+                        if (bi == 0x7C) {
+                            hdrStage = 2
+                        } else {
+                            hdrStage = 0
+                            zeroRun = if (bi == 0x00) 1 else 0
+                        }
+                    }
+                    2 -> {
+                        if (bi == 0x01) {
+                            hdrStage = 3
+                        } else {
+                            hdrStage = 0
+                            zeroRun = if (bi == 0x00) 1 else 0
+                        }
+                    }
+                    3 -> {
+                        if (bi == 0x19) {
+                            rpuLen = 0
+                            appendRpuByte(0x7C.toByte())
+                            appendRpuByte(0x01.toByte())
+                            appendRpuByte(0x19.toByte())
+                            hdrStage = 4
+                            zeroRun = 0
+                        } else {
+                            hdrStage = 0
+                            zeroRun = if (bi == 0x00) 1 else 0
+                        }
+                    }
+                    else -> {
+                        hdrStage = 0
+                        zeroRun = 0
+                    }
+                }
+            }
+            data.position = limit
+        }
+    }
+
     override fun createInitialPayloadReaders(): SparseArray<TsPayloadReader> =
         delegate.createInitialPayloadReaders()
 
@@ -83,7 +374,15 @@ internal class BluRayTsPayloadReaderFactory(
     ): TsPayloadReader? {
         if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H265) {
             if (primaryHevcCreated) {
+                dvElDetected = true
                 recordPmtMapping(streamType, "SKIP(el_hevc)")
+                if (
+                    KinoIsoEngine.dvP7ToP81Enabled &&
+                    hasHardwareDolbyVisionDecoder() &&
+                    KinoRustStreamEngine.isAvailable()
+                ) {
+                    return wrapSafe(PesReader(DvElRpuCollectorReader(dvRpuStore)))
+                }
                 return null
             }
             primaryHevcCreated = true
@@ -130,6 +429,9 @@ internal class BluRayTsPayloadReaderFactory(
                     else -> readerLabel(base)
                 }
             recordPmtMapping(streamType, lbl)
+            if (bluRayIsoMode && streamType == TsExtractor.TS_STREAM_TYPE_H265) {
+                return wrapDolbyVisionP81(base)
+            }
             return base
         }
         return createHdmvPayloadReader(streamType, esInfo)
@@ -715,6 +1017,45 @@ internal class BluRayTsPayloadReaderFactory(
             val extFieldLen = b[p++].toInt() and 0x7F
             if (extFieldLen < 1 || p >= headerEnd) return -1
             return b[p].toInt() and 0x7F
+        }
+
+        @Volatile
+        private var cachedHwDvDecoder: Boolean? = null
+
+        @JvmStatic
+        fun hasHardwareDolbyVisionDecoder(): Boolean {
+            cachedHwDvDecoder?.let { return it }
+            val supported =
+                try {
+                    val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+                    list.codecInfos.any { info ->
+                        if (info.isEncoder) return@any false
+                        val dvType =
+                            info.supportedTypes.firstOrNull { t ->
+                                t.equals(MimeTypes.VIDEO_DOLBY_VISION, ignoreCase = true)
+                            } ?: return@any false
+                        val caps =
+                            try {
+                                info.getCapabilitiesForType(dvType)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                        val profiles = caps?.profileLevels
+                        if (profiles == null || profiles.isEmpty()) {
+                            true
+                        } else {
+                            profiles.any { pl ->
+                                pl.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheSt ||
+                                    pl.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheStn ||
+                                    pl.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheDtb
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    false
+                }
+            cachedHwDvDecoder = supported
+            return supported
         }
 
         private fun wrapSafe(delegate: TsPayloadReader?): TsPayloadReader? {

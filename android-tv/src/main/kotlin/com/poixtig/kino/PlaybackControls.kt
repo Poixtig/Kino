@@ -1354,7 +1354,7 @@ public class PlaybackControls internal constructor(
     fun soundEffect(onCancelBack: Runnable? = null) {
         choose(
             "音效（以后播放沿用）",
-            arrayOf("原声", "影院", "人声清晰", "柔和低音"),
+            arrayOf("原声", "影院", "人声清晰", "夜间模式"),
             com.poixtig.kino.core.KinoSettingsRepository.current(a).audioEffect,
             PlayerBubble.IntAction { i ->
                 try {

@@ -64,13 +64,23 @@ object KinoMainStartupAndCrashGuard {
                         }
                     }
                 }
+                var consecutiveErrors = 1
+                var windowStartMs = System.currentTimeMillis()
                 while (true) {
                     try {
                         Looper.loop()
                         return@setDefaultUncaughtExceptionHandler
                     } catch (nextError: Throwable) {
-                        if (!ListingRoute.hasPluginFrame(nextError) &&
-                            !hasDexClassLoaderFrame(nextError)
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - windowStartMs > 5_000L) {
+                            windowStartMs = nowMs
+                            consecutiveErrors = 1
+                        } else {
+                            consecutiveErrors++
+                        }
+                        val pluginLoopExceeded = consecutiveErrors > 8
+                        if (pluginLoopExceeded || (!ListingRoute.hasPluginFrame(nextError) &&
+                            !hasDexClassLoaderFrame(nextError))
                         ) {
                             CrashReportStore.recordUncaughtCrash(
                                 MainActivity.activeActivity,
@@ -82,7 +92,7 @@ object KinoMainStartupAndCrashGuard {
                         }
                         AppLog.w(
                             "PluginGuard",
-                            "extension main-thread follow-up error",
+                            "extension main-thread follow-up error ($consecutiveErrors/8)",
                             nextError
                         )
                     }
@@ -377,7 +387,7 @@ object KinoMainStartupAndCrashGuard {
             }
             // Media3 serializes codec queries. Do not put a second query in front of playback
             // if a user navigates, presses a key or backgrounds the app during the first query.
-            for (mime in arrayOf("video/avc", "audio/mp4a-latm")) {
+            for (mime in arrayOf("video/avc", "video/hevc", "audio/mp4a-latm")) {
                 if (!a.codecWarmupAllowed || a.isRecentlyInteracting(1000L)) return
                 MediaCodecUtil.getDecoderInfos(mime, false, false)
                 TvPlatformCodecList.onPlatformListUsed()

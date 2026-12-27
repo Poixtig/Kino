@@ -62,14 +62,16 @@ internal object KinoMovieMediaSourceBuilder {
         val isLocalFile =
             "file".equals(address.scheme, ignoreCase = true) ||
                 (address.scheme == null && address.toString().startsWith("/"))
+        val isLiveStream = opts != null && opts.optBoolean("live", false)
         val isProgressiveVod =
             !p.ijkMode &&
-                (opts == null || !opts.optBoolean("live", false)) &&
+                !isLiveStream &&
                 Util.inferContentTypeForUriAndMimeType(address, localCfg?.mimeType) ==
                 C.CONTENT_TYPE_OTHER
         if (loadControl != null) {
             loadControl.localFile = isLocalFile
             loadControl.progressiveVod = isProgressiveVod
+            loadControl.liveStream = isLiveStream
         }
         // Reduce loader handoffs while the playback thread configures a codec for a direct movie.
         val directFactory = p.directMovieFactory
@@ -107,9 +109,9 @@ internal object KinoMovieMediaSourceBuilder {
         if (opts != null && opts.optBoolean("live", false)) {
             item.setLiveConfiguration(
                 MediaItem.LiveConfiguration.Builder()
-                    .setTargetOffsetMs(8000L)
+                    .setTargetOffsetMs(5500L)
                     .setMinPlaybackSpeed(0.97f)
-                    .setMaxPlaybackSpeed(1.0f)
+                    .setMaxPlaybackSpeed(1.03f)
                     .build(),
             )
         }

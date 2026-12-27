@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use crate::fetcher::spawn_sliding_stream;
 use crate::iso_ts::{
     coalesce_iso_read_ops, crc32_mpeg2, map_virtual_range_to_iso_slices,
-    strip_bdav_192_to_188_into, IsoExtent, MAX_ISO_COALESCED_SPAN_BYTES,
+    strip_bdav_192_to_188_into_ex, IsoExtent, MAX_ISO_COALESCED_SPAN_BYTES,
     MAX_ISO_COALESCE_GAP_BYTES, M2TS_PACKET_SIZE, TS_PACKET_SIZE,
 };
 use crate::ring_cache::RingBlockCache;
@@ -44,6 +44,7 @@ pub struct IsoSessionMeta {
     pub bdav192: bool,
     pub inject_pat: bool,
     pub is_bdmv: bool,
+    pub dv_p7_to_p81: bool,
     pub total_length: u64,
     pub mime_type: String,
 }
@@ -104,7 +105,7 @@ pub fn spawn_iso_virtual_stream(
     start: u64,
     end: u64,
 ) -> mpsc::Receiver<Result<Bytes, String>> {
-    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(4);
+    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(12);
     let content_len = end.saturating_sub(start).saturating_add(1);
     let ops = map_virtual_range_to_iso_slices(&meta.extents, start, content_len, meta.bdav192);
     let spans = coalesce_iso_read_ops(
@@ -200,6 +201,7 @@ pub fn spawn_iso_virtual_stream(
         let mut carry: Vec<u8> = Vec::with_capacity(M2TS_PACKET_SIZE);
         let mut work_raw: Vec<u8> = Vec::new();
         let mut work_ts: Vec<u8> = Vec::new();
+        let keep_dv_el = meta.dv_p7_to_p81;
 
         for span in spans {
             if left == 0 || meta.stream.is_cancelled() || tx.is_closed() {
@@ -267,10 +269,11 @@ pub fn spawn_iso_virtual_stream(
                                 if work_ts.len() < ts_bytes {
                                     work_ts.resize(ts_bytes, 0);
                                 }
-                                let done_pkts = strip_bdav_192_to_188_into(
+                                let done_pkts = strip_bdav_192_to_188_into_ex(
                                     &work_raw[..consumed],
                                     &mut work_ts[..ts_bytes],
                                     op.shift_90k,
+                                    keep_dv_el,
                                 );
                                 if done_pkts > 0 {
                                     let out_total = done_pkts * TS_PACKET_SIZE;

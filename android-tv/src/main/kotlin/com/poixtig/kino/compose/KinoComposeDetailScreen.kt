@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -188,6 +189,20 @@ internal fun clearComposeEpisodeMetaCache() {
 }
 
 private const val EPISODE_GROUP_SIZE = 20
+private val DETAIL_CARD_SHAPE = RoundedCornerShape(12.dp)
+private val DETAIL_LEFT_SCRIM_BRUSH = Brush.horizontalGradient(
+    0.0f to Color(0xCC08090D),
+    0.34f to Color(0x8808090D),
+    0.60f to Color(0x2408090D),
+    1.0f to Color.Transparent,
+)
+private val DETAIL_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
+    0.0f to Color(0x3608090D),
+    0.22f to Color.Transparent,
+    0.64f to Color(0x7008090D),
+    0.92f to Color(0xDD08090D),
+    1.0f to KinoComposeTokens.BgCanvas,
+)
 
 /**
  * 1:1 Apple TV+ x Infuse Jetpack Compose Detail Screen.
@@ -260,7 +275,7 @@ internal fun KinoComposeDetailScreen(
             }
         }
     }
-    val backdropVeilAlpha by animateFloatAsState(
+    val backdropVeilAlphaState = animateFloatAsState(
         targetValue = rawVeilAlpha,
         animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS),
         label = "detailBackdropVeil",
@@ -388,39 +403,27 @@ internal fun KinoComposeDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0.0f to Color(0xCC08090D),
-                        0.34f to Color(0x8808090D),
-                        0.60f to Color(0x2408090D),
-                        1.0f to Color.Transparent,
-                    ),
-                ),
+                .background(DETAIL_LEFT_SCRIM_BRUSH),
         )
 
         // Smooth bottom obsidian melt
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color(0x3608090D),
-                        0.22f to Color.Transparent,
-                        0.64f to Color(0x7008090D),
-                        0.92f to Color(0xDD08090D),
-                        1.0f to KinoComposeTokens.BgCanvas,
-                    ),
-                ),
+                .background(DETAIL_BOTTOM_SCRIM_BRUSH),
         )
 
-        // Gentle scroll-linked obsidian veil (keeps HD backdrop subtly visible even when browsing episodes)
-        if (backdropVeilAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(KinoComposeTokens.BgCanvas.copy(alpha = backdropVeilAlpha)),
-            )
-        }
+        // Gentle scroll-linked obsidian veil (read in Draw phase only — zero root recomposition while scrolling)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val alpha = backdropVeilAlphaState.value
+                    if (alpha > 0.01f) {
+                        drawRect(color = KinoComposeTokens.BgCanvas, alpha = alpha)
+                    }
+                },
+        )
 
         // 2. Scrollable Detail Workbench (wrapped in stableTvBringIntoView so in-viewport focus moves NEVER jump/flicker)
         CompositionLocalProvider(LocalBringIntoViewSpec provides stableTvBringIntoView) {
@@ -945,7 +948,7 @@ private fun CinemaEpisodeStillCard(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val cardScale by animateFloatAsState(
+    val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.035f else 1f,
         animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "epCardScale",
@@ -964,7 +967,7 @@ private fun CinemaEpisodeStillCard(
         animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "epCardBg",
     )
-    val cardShape = RoundedCornerShape(12.dp)
+    val cardShape = DETAIL_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
 
     val metaKey = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|${item.line.name}|${item.episode.name}|${item.episodeNumber}|r$scrapeRevision|t$resolvedTmdbId|s$resolvedTmdbSeason"
@@ -1025,8 +1028,9 @@ private fun CinemaEpisodeStillCard(
     Column(
         modifier = modifier
             .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
+                val s = cardScaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(cardShape)
             .background(cardBg, cardShape)

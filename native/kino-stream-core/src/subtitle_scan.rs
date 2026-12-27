@@ -252,9 +252,118 @@ fn shift_ass_pass(raw: &[u8], delay_ms: i64, out: &mut Vec<u8>) {
     }
 }
 
+/// Inspects the contents inside an ASS override block `{...}` (exclusive of braces)
+/// for `\p<N>` vector drawing mode switches (ignoring `\pos`, `\pbo`, etc.).
+/// Returns `Some(true)` if drawing mode is turned on (`\p1..`), `Some(false)` if turned off (`\p0`),
+/// or `None` if no `\p` switch is present.
+fn detect_ass_drawing_switch(block: &[u8]) -> Option<bool> {
+    let mut state: Option<bool> = None;
+    let n = block.len();
+    let mut i = 0usize;
+    while i + 2 < n {
+        if block[i] == b'\\' && block[i + 1] == b'p' && is_ascii_digit(block[i + 2]) {
+            let mut j = i + 2;
+            let mut non_zero = false;
+            while j < n && is_ascii_digit(block[j]) {
+                if block[j] != b'0' {
+                    non_zero = true;
+                }
+                j += 1;
+            }
+            // Ensure next char is not ASCII letter (guards against malformed tags)
+            if j >= n || !block[j].is_ascii_alphabetic() {
+                state = Some(non_zero);
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    state
+}
+
+/// Returns true if `tag` (bytes inside `<...>`) is a residual inline subtitle HTML tag
+/// (`i`, `b`, `u`, `s`, `font`, `c`, `v`, `ruby`, `rt`, `span`, with optional leading `/`).
+fn is_residual_html_tag(tag: &[u8]) -> bool {
+    let s = if tag.first() == Some(&b'/') { &tag[1..] } else { tag };
+    if s.is_empty() {
+        return false;
+    }
+    let mut name_end = 0usize;
+    while name_end < s.len() && s[name_end].is_ascii_alphabetic() {
+        name_end += 1;
+    }
+    if name_end == 0 {
+        return false;
+    }
+    if name_end < s.len() && !matches!(s[name_end], b' ' | b'\t' | b'.' | b'>') {
+        return false;
+    }
+    let name = &s[..name_end];
+    name.eq_ignore_ascii_case(b"i")
+        || name.eq_ignore_ascii_case(b"b")
+        || name.eq_ignore_ascii_case(b"u")
+        || name.eq_ignore_ascii_case(b"s")
+        || name.eq_ignore_ascii_case(b"font")
+        || name.eq_ignore_ascii_case(b"c")
+        || name.eq_ignore_ascii_case(b"v")
+        || name.eq_ignore_ascii_case(b"ruby")
+        || name.eq_ignore_ascii_case(b"rt")
+        || name.eq_ignore_ascii_case(b"span")
+}
+
+/// Detects bare ASS vector drawing path lines (e.g. `m 0 0 l 100 0 100 100 0 100`)
+/// when an upstream parser already stripped `{\p1}`/`{\p0}`.
+fn is_bare_ass_vector_drawing_line(line: &[u8]) -> bool {
+    if line.len() < 7 || (line[0] != b'm' && line[0] != b'n') || line[1] != b' ' {
+        return false;
+    }
+    let mut num_count = 0usize;
+    let mut op_count = 0usize;
+    let mut i = 0usize;
+    let n = line.len();
+    while i < n {
+        while i < n && line[i] == b' ' {
+            i += 1;
+        }
+        if i >= n {
+            break;
+        }
+        let start = i;
+        while i < n && line[i] != b' ' {
+            i += 1;
+        }
+        let tok = &line[start..i];
+        if tok.len() == 1 && matches!(tok[0], b'm' | b'n' | b'l' | b'b' | b's' | b'p' | b'c') {
+            op_count += 1;
+            continue;
+        }
+        let mut j = 0usize;
+        if j < tok.len() && (tok[j] == b'-' || tok[j] == b'+') {
+            j += 1;
+        }
+        let mut has_digit = false;
+        while j < tok.len() {
+            if is_ascii_digit(tok[j]) {
+                has_digit = true;
+            } else if tok[j] != b'.' {
+                return false;
+            }
+            j += 1;
+        }
+        if !has_digit {
+            return false;
+        }
+        num_count += 1;
+    }
+    op_count >= 1 && num_count >= 4
+}
+
 /// Sanitizes a subtitle cue string in UTF-8:
-/// - Converts `\r\n`, `\r`, `\N`, `\n` to `\n`
-/// - Strips ASS override blocks `{\...}`
+/// - Converts `\r\n`, `\r`, `\N`, `\n` to `\n`, and `\h` to ASCII space
+/// - Strips ASS override blocks `{\...}` AND drops vector drawing payloads `{\p1}...{\p0}`
+/// - Strips residual inline HTML tags (`<i>`, `<font ...>`, etc.)
+/// - Drops bare ASS vector drawing path lines (`m 0 0 l ...`)
 /// - Trims ASCII whitespace per line and drops empty lines.
 pub fn sanitize_cue_utf8(raw: &[u8]) -> Vec<u8> {
     if raw.is_empty() {
@@ -264,8 +373,27 @@ pub fn sanitize_cue_utf8(raw: &[u8]) -> Vec<u8> {
     let n = raw.len();
     let mut i = 0usize;
     let mut no_more_close_brace = false;
+    let mut drawing_mode = false;
     while i < n {
         let b = raw[i];
+        if !no_more_close_brace && b == b'{' && i + 1 < n && raw[i + 1] == b'\' {
+            let mut j = i + 2;
+            while j < n && raw[j] != b'}' {
+                j += 1;
+            }
+            if j < n && raw[j] == b'}' {
+                if let Some(next_drawing) = detect_ass_drawing_switch(&raw[i + 1..j]) {
+                    drawing_mode = next_drawing;
+                }
+                i = j + 1;
+                continue;
+            }
+            no_more_close_brace = true;
+        }
+        if drawing_mode {
+            i += 1;
+            continue;
+        }
         if b == b'\r' {
             if i + 1 < n && raw[i + 1] == b'\n' {
                 i += 2;
@@ -275,28 +403,34 @@ pub fn sanitize_cue_utf8(raw: &[u8]) -> Vec<u8> {
             cleaned.push(b'\n');
             continue;
         }
-        if b == b'\\' && i + 1 < n && (raw[i + 1] == b'N' || raw[i + 1] == b'n') {
-            cleaned.push(b'\n');
-            i += 2;
-            continue;
+        if b == b'\\' && i + 1 < n {
+            if raw[i + 1] == b'N' || raw[i + 1] == b'n' {
+                cleaned.push(b'\n');
+                i += 2;
+                continue;
+            }
+            if raw[i + 1] == b'h' {
+                cleaned.push(b' ');
+                i += 2;
+                continue;
+            }
         }
-        if !no_more_close_brace && b == b'{' && i + 1 < n && raw[i + 1] == b'\\' {
-            // Find closing '}'
-            let mut j = i + 2;
-            while j < n && raw[j] != b'}' {
+        if b == b'<' {
+            let mut j = i + 1;
+            let limit = (i + 96).min(n);
+            while j < limit && raw[j] != b'>' && raw[j] != b'<' {
                 j += 1;
             }
-            if j < n && raw[j] == b'}' {
+            if j < limit && raw[j] == b'>' && is_residual_html_tag(&raw[i + 1..j]) {
                 i = j + 1;
                 continue;
             }
-            no_more_close_brace = true;
         }
         cleaned.push(b);
         i += 1;
     }
 
-    // Trim each line and join non-empty lines with '\n'
+    // Trim each line, drop empty or bare ASS vector drawing lines, and join with '\n'
     let mut out = Vec::with_capacity(cleaned.len());
     for line in cleaned.split(|&b| b == b'\n') {
         let mut s = 0usize;
@@ -307,7 +441,7 @@ pub fn sanitize_cue_utf8(raw: &[u8]) -> Vec<u8> {
         while e > s && line[e - 1] <= b' ' {
             e -= 1;
         }
-        if s < e {
+        if s < e && !is_bare_ass_vector_drawing_line(&line[s..e]) {
             if !out.is_empty() {
                 out.push(b'\n');
             }
@@ -355,8 +489,17 @@ mod tests {
 
     #[test]
     fn sanitizes_ass_tags_and_newlines() {
-        let raw = b"  {\\an8\\pos(960,80)}Hello\\N  {\\fs20}\xe4\xb8\x96\xe7\x95\x8c  \r\n\r\n  ";
+        let raw = b"  {\\an8\\pos(960,80)}Hello\\hWorld\\N  {\\fs20}<i>\xe4\xb8\x96\xe7\x95\x8c</i>  \r\n\r\n  ";
         let out = sanitize_cue_utf8(raw);
-        assert_eq!(String::from_utf8_lossy(&out), "Hello\n世界");
+        assert_eq!(String::from_utf8_lossy(&out), "Hello World\n世界");
+    }
+
+    #[test]
+    fn strips_ass_vector_drawing_blocks_and_bare_paths() {
+        let drawing = b"{\\an7\\p1}m 0 0 l 100 0 100 100 0 100{\\p0}Caption";
+        assert_eq!(String::from_utf8_lossy(&sanitize_cue_utf8(drawing)), "Caption");
+
+        let bare = b"m 0 0 l 120 0 120 40 0 40\nReal Line";
+        assert_eq!(String::from_utf8_lossy(&sanitize_cue_utf8(bare)), "Real Line");
     }
 }

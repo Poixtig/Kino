@@ -53,6 +53,8 @@ class PinyinKeyboardModel {
     @JvmField
     internal var mode: Mode = Mode.PINYIN
 
+    private var selectedT9Syllable: String = ""
+
     @Throws(IOException::class)
     constructor(input: InputStream) {
         this.dictionary = loadDictionary(input)
@@ -77,6 +79,7 @@ class PinyinKeyboardModel {
             committed += composition
             composition = ""
         }
+        selectedT9Syllable = ""
         mode = next
     }
 
@@ -93,16 +96,19 @@ class PinyinKeyboardModel {
         committed = value.committed
         composition = value.composition
         mode = value.mode
+        selectedT9Syllable = ""
     }
 
     fun set(value: String?) {
         committed = value ?: ""
         composition = ""
+        selectedT9Syllable = ""
     }
 
     fun clear() {
         committed = ""
         composition = ""
+        selectedT9Syllable = ""
     }
 
     fun input(value: String?) {
@@ -114,8 +120,10 @@ class PinyinKeyboardModel {
                 composition = ""
             }
             composition += value[3]
+            selectedT9Syllable = ""
             return
         }
+        selectedT9Syllable = ""
         if (mode == Mode.PINYIN && RX_LOWER_ALPHA.matcher(value).matches()) {
             if (composition.isNotEmpty() && RX_T9_DIGITS.matcher(composition).matches()) {
                 committed += composition
@@ -132,6 +140,7 @@ class PinyinKeyboardModel {
     }
 
     fun backspace() {
+        selectedT9Syllable = ""
         if (composition.isNotEmpty()) {
             composition = composition.substring(0, composition.length - 1)
         } else if (committed.isNotEmpty()) {
@@ -219,6 +228,29 @@ class PinyinKeyboardModel {
         val out = ArrayList<Candidate>(24)
         val seen = HashSet<String>(32)
 
+        // 0. If user picked a specific T9 syllable filter (e.g. "san" for "726"), prioritize it
+        val activeSyl = selectedT9Syllable
+        if (activeSyl.isNotEmpty()) {
+            val sylCode = wordToT9(activeSyl)
+            if (sylCode.isNotEmpty() && digits.startsWith(sylCode)) {
+                val chars = dictionary[activeSyl]
+                if (chars != null) {
+                    var at = 0
+                    var taken = 0
+                    while (at < chars.length && taken < 20 && out.size < 28) {
+                        val cp = chars.codePointAt(at)
+                        val ch = String(Character.toChars(cp))
+                        if (seen.add(ch)) {
+                            out.add(Candidate(ch, sylCode))
+                            taken++
+                        }
+                        at += Character.charCount(cp)
+                    }
+                }
+                return out
+            }
+        }
+
         // 1. Exact full-pinyin T9 phrase matches (e.g. 72684 -> 三体)
         idx.fullPhrases[digits]?.forEach { phrase ->
             if (seen.add(phrase)) {
@@ -289,6 +321,7 @@ class PinyinKeyboardModel {
         if (candidate != null && composition.startsWith(candidate.syllable)) {
             committed += candidate.text
             composition = composition.substring(candidate.syllable.length)
+            selectedT9Syllable = ""
         }
     }
 
@@ -296,6 +329,65 @@ class PinyinKeyboardModel {
         val list = candidates()
         if (list.isNotEmpty()) select(list[0])
         else input(" ")
+    }
+
+    fun isT9Composing(): Boolean =
+        mode == Mode.PINYIN && composition.isNotEmpty() && RX_T9_DIGITS.matcher(composition).matches()
+
+    fun selectedT9Syllable(): String = selectedT9Syllable
+
+    fun selectT9Syllable(syllable: String?) {
+        val next = syllable?.trim().orEmpty()
+        selectedT9Syllable = if (next == selectedT9Syllable) "" else next
+    }
+
+    fun t9Syllables(): List<String> {
+        if (!isT9Composing()) return emptyList()
+        val idx = getOrBuildT9Index(dictionary, fullPhrases, abbrPhrases)
+        var key = composition
+        while (key.isNotEmpty() && !idx.syllables.containsKey(key)) {
+            key = key.substring(0, key.length - 1)
+        }
+        if (key.isEmpty()) return emptyList()
+        val list = idx.syllables[key] ?: return emptyList()
+        if (list.size <= 1) return list
+        return list
+            .sortedByDescending { dictionary[it]?.length ?: 0 }
+            .take(8)
+    }
+
+    /**
+     * Best query string for live online title autocomplete (Douban / iQIYI / TMDB).
+     * Never sends raw T9 digit sequences (e.g. "796") directly to remote suggestion APIs;
+     * instead resolves the top T9/Pinyin candidate (e.g. "庆余年") when composing.
+     */
+    fun effectiveSuggestQuery(): String {
+        if (composition.isEmpty()) return committed.trim()
+        if (mode != Mode.PINYIN) return (committed + composition).trim()
+        val top = candidates().firstOrNull()?.text
+        if (!top.isNullOrEmpty()) return (committed + top).trim()
+        if (isT9Composing()) return committed.trim()
+        return (committed + composition).trim()
+    }
+
+    /**
+     * Auto-commits the top candidate when submitting a search while Pinyin/T9 composition is active,
+     * so the input field reflects the resolved Chinese title instead of raw T9 digits.
+     */
+    fun commitTopCandidateIfComposing(): Boolean {
+        if (composition.isEmpty() || mode != Mode.PINYIN) return false
+        val top = candidates().firstOrNull() ?: return false
+        select(top)
+        if (composition.isNotEmpty() && isT9Composing()) {
+            // Drain any remaining T9 composition cleanly if user pressed Submit directly.
+            val next = candidates().firstOrNull()
+            if (next != null) select(next)
+            if (isT9Composing()) {
+                composition = ""
+                selectedT9Syllable = ""
+            }
+        }
+        return true
     }
 
     private class T9Index(

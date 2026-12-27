@@ -401,7 +401,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             Runnable(::showUnifiedSkipSettingsMenu),
         )
         ints("循环播放", Prefs.REPEAT_MODE, arrayOf("关闭", "单集循环", "列表循环"), intArrayOf(0, 1, 2), 0)
-        ints("音效", Prefs.AUDIO_EFFECT, arrayOf("原声", "影院", "人声清晰", "柔和低音"), intArrayOf(0, 1, 2, 3), 0)
+        ints("音效", Prefs.AUDIO_EFFECT, arrayOf("原声", "影院", "人声清晰", "夜间模式"), intArrayOf(0, 1, 2, 3), 0)
         ints("人声与响度增益", Prefs.LOUDNESS_BOOST, arrayOf("关闭", "+4 dB", "+8 dB", "+12 dB"), intArrayOf(0, 4, 8, 12), 0)
         ints("画面色彩", Prefs.PICTURE_EFFECT, arrayOf("原始", "明亮", "影院", "柔和"), intArrayOf(0, 1, 2, 3), 0)
 
@@ -446,6 +446,14 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             0,
         )
         toggle("Rust 高速流媒体引擎（实验 · 异常自动回退）", Prefs.RUST_STREAM_ENGINE, false, null)
+        toggle("杜比视界 P7→P8.1 实时转换（ISO / MKV / MP4）", Prefs.ISO_DV_P7_TO_P81, true, null)
+        ints(
+            "自动帧率匹配（AFR）",
+            Prefs.AUTO_FRAME_RATE_MODE,
+            arrayOf("仅无缝（默认 · 不黑屏）", "完整匹配（23.976/24/25/50Hz · 含音频防掉线）", "关闭"),
+            intArrayOf(0, 1, 2),
+            0,
+        )
         ints(
             "网络缓冲",
             Prefs.BUFFER_SECONDS,

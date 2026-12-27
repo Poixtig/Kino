@@ -125,6 +125,9 @@ internal object KinoVideoOutputPolicySupport {
 
     @JvmStatic
     fun applySurfaceFrameRate(surface: Surface?, fps: Float, appliedFrameRate: Float): Float {
+        if (KinoAutoFrameRateController.mode == KinoAutoFrameRateController.MODE_OFF && fps > 0f) {
+            return appliedFrameRate
+        }
         if (Build.VERSION.SDK_INT < 30 || surface == null || !surface.isValid) return appliedFrameRate
         if (appliedFrameRate >= 0f && abs(appliedFrameRate - fps) < 0.01f) return appliedFrameRate
         resolveFrameRateMethods()
@@ -133,7 +136,8 @@ internal object KinoVideoOutputPolicySupport {
             val m30 = surfaceSetFrameRate30
             if (Build.VERSION.SDK_INT >= 31 && m31 != null) {
                 val compatibility = if (fps > 0f) 1 else 0
-                val strategy = 0
+                val strategy =
+                    if (fps > 0f && KinoAutoFrameRateController.mode == KinoAutoFrameRateController.MODE_FULL) 1 else 0
                 m31.invoke(surface, fps, compatibility, strategy)
                 fps
             } else if (m30 != null) {

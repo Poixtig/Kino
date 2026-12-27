@@ -50,6 +50,8 @@ data class KinoAppSettings(
     val episodesDescending: Boolean = false,
     val playerPrewarm: Boolean = true,
     val rustStreamEngine: Boolean = false,
+    val isoDvP7ToP81: Boolean = true,
+    val autoFrameRateMode: Int = 0,
     val nativePythonEnabled: Boolean = true,
     val mediaCacheMb: Int = 512,
 )
@@ -116,7 +118,12 @@ object KinoSettingsRepository {
     }
 
     @JvmStatic
-    fun readSnapshot(sp: SharedPreferences): KinoAppSettings = KinoAppSettings(
+    fun readSnapshot(sp: SharedPreferences): KinoAppSettings {
+        val dvP7ToP81 = sp.getBoolean(Prefs.ISO_DV_P7_TO_P81, true)
+        com.poixtig.kino.media.KinoIsoEngine.dvP7ToP81Enabled = dvP7ToP81
+        val afrMode = sp.getInt(Prefs.AUTO_FRAME_RATE_MODE, 0).coerceIn(0, 2)
+        com.poixtig.kino.KinoAutoFrameRateController.mode = afrMode
+        return KinoAppSettings(
         playerEngine = sp.getInt(Prefs.PLAYER_ENGINE, 0),
         decoderMode = sp.getInt(Prefs.DECODER_MODE, 0),
         aspectMode = sp.getInt(Prefs.ASPECT, 0),
@@ -152,9 +159,12 @@ object KinoSettingsRepository {
         episodesDescending = sp.getBoolean(Prefs.EPISODES_DESCENDING, false),
         playerPrewarm = sp.getBoolean(Prefs.PLAYER_PREWARM, true),
         rustStreamEngine = sp.getBoolean(Prefs.RUST_STREAM_ENGINE, false),
+        isoDvP7ToP81 = dvP7ToP81,
+        autoFrameRateMode = afrMode,
         nativePythonEnabled = sp.getBoolean(Prefs.NATIVE_PYTHON_ENABLED, true),
         mediaCacheMb = sp.getInt(Prefs.MEDIA_CACHE_MB, 512).coerceIn(0, 4096),
-    )
+        )
+    }
 
     @JvmStatic
     fun setPlaySpeed(context: Context, speed: Float): Float {

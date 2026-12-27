@@ -116,7 +116,7 @@ object NetdiskResolveCache {
             val key = pair.substring(0, eq).trim().lowercase(Locale.ROOT)
             val value = pair.substring(eq + 1).trim()
             val candidateRemainMs: Long? = when (key) {
-                "expires", "exp", "deadline", "e", "x-oss-expires", "time" -> {
+                "expires", "expire", "exp", "deadline", "e", "x-oss-expires", "x-amz-expires", "sign_expire", "time" -> {
                     val num = value.toLongOrNull()
                     if (num != null && num > 0L) {
                         val secDelta = if (num > 1_000_000_000L) num - nowSec else num
@@ -125,6 +125,12 @@ object NetdiskResolveCache {
                 }
                 "auth_key" -> {
                     val ts = value.substringBefore('-').toLongOrNull()
+                    if (ts != null && ts > 1_000_000_000L) {
+                        (ts - nowSec) * 1000L
+                    } else null
+                }
+                "q-key-time" -> {
+                    val ts = value.substringAfter(';', "").toLongOrNull()
                     if (ts != null && ts > 1_000_000_000L) {
                         (ts - nowSec) * 1000L
                     } else null

@@ -277,7 +277,7 @@ internal object KinoRemoteConfigConsoleHtmlSupport {
         sb.append("  {k:'community_skip_enabled',l:'云端自动跳过片头片尾（默认静默跳过，5 秒内按 OK 从头看）',type:'bool'},\n")
         sb.append("  {k:'player_skip_countdown',l:'跳过片头片尾改用 3 秒倒计时提示',type:'bool'},\n")
         sb.append("  {k:'repeat_mode',l:'循环播放',type:'sel',o:[[0,'关闭'],[1,'单集循环'],[2,'列表循环']]},\n")
-        sb.append("  {k:'audio_effect',l:'音效模式',type:'sel',o:[[0,'原声'],[1,'影院'],[2,'人声清晰'],[3,'柔和低音']]},\n")
+        sb.append("  {k:'audio_effect',l:'音效模式',type:'sel',o:[[0,'原声'],[1,'影院'],[2,'人声清晰'],[3,'夜间模式']]},\n")
         sb.append("  {k:'loudness_boost',l:'人声与响度增益',type:'sel',o:[[0,'关闭'],[4,'+4 dB'],[8,'+8 dB'],[12,'+12 dB']]},\n")
         sb.append("  {k:'picture_effect',l:'画面色彩',type:'sel',o:[[0,'原始'],[1,'明亮'],[2,'影院'],[3,'柔和']]},\n")
         sb.append("  {k:'player_engine',l:'播放器内核',type:'sel',o:[[0,'Exo (Media3 · 默认)'],[3,'MPV 高画质 (libmpv)'],[2,'IJK 兼容模式'],[1,'系统播放器']]},\n")

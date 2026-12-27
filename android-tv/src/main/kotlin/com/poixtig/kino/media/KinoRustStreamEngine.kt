@@ -84,7 +84,11 @@ object KinoRustStreamEngine {
         mimeType: String,
         bitrateBps: Long,
         is32Bit: Boolean,
+        dvP7ToP81: Boolean,
     ): Boolean
+
+    @JvmStatic
+    private external fun nativeConvertDvRpuP7ToP81(nalu: ByteArray): ByteArray?
 
     private fun is32BitProcess(): Boolean {
         return try {
@@ -233,6 +237,7 @@ object KinoRustStreamEngine {
         mimeType: String,
         virtualName: String,
         bitrateBps: Long = 0L,
+        dvP7ToP81: Boolean = true,
     ): String? {
         if (sid.isEmpty() || totalLength <= 0L || extentsJson.isEmpty()) return null
         if (!ensureStarted()) return null
@@ -250,6 +255,7 @@ object KinoRustStreamEngine {
                 mimeType.ifEmpty { "video/mp2t" },
                 bitrateBps.coerceAtLeast(0L),
                 is32BitProcess(),
+                dvP7ToP81,
             )
             if (ok && serverPort > 0) {
                 "http://127.0.0.1:$serverPort/iso/$sid/$virtualName?$TOKEN_PARAM=$bootToken"
@@ -278,6 +284,17 @@ object KinoRustStreamEngine {
         val sid = extractSid(url) ?: return
         if (!nativeLoaded || serverPort <= 0 || bitrateBps <= 0L) return
         runCatching { nativeUpdateBitrate(sid, bitrateBps) }
+    }
+
+    @JvmStatic
+    fun convertDvRpuP7ToP81(nalu: ByteArray): ByteArray? {
+        if (nalu.size < 16) return null
+        if (!ensureStarted()) return null
+        return try {
+            nativeConvertDvRpuP7ToP81(nalu)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     @JvmStatic

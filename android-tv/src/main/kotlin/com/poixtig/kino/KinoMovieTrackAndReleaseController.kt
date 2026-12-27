@@ -12,6 +12,9 @@ import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.media.KinoIsoEngine
 import com.poixtig.kino.media.KinoRustStreamEngine
 import java.io.FileNotFoundException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.util.concurrent.Callable
 
 /**
@@ -174,12 +177,37 @@ internal object KinoMovieTrackAndReleaseController {
     }
 
     @JvmStatic
-    fun computeMinimumLoadableRetryCount(started: Boolean): Int = if (!started) 2 else 3
+    @JvmOverloads
+    fun computeMinimumLoadableRetryCount(started: Boolean, live: Boolean = false): Int =
+        when {
+            live && !started -> 1
+            live -> 2
+            !started -> 2
+            else -> 3
+        }
+
+    private fun isUnreachableHostError(error: Throwable?): Boolean {
+        var cur = error
+        var depth = 0
+        while (cur != null && depth < 5) {
+            if (cur is UnknownHostException ||
+                cur is ConnectException ||
+                cur is NoRouteToHostException
+            ) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
 
     @JvmStatic
+    @JvmOverloads
     fun computeRetryDelayMs(
         started: Boolean,
         loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo?,
+        live: Boolean = false,
     ): Long {
         val ex = loadErrorInfo?.exception ?: return C.TIME_UNSET
         if (ex is ParserException || ex is FileNotFoundException) {
@@ -195,10 +223,24 @@ internal object KinoMovieTrackAndReleaseController {
             }
         }
         val errorCount = loadErrorInfo.errorCount
+        if (live && !started) {
+            // Fast-fail dead IPTV sources on channel zapping so multi-source failover switches immediately.
+            if (isUnreachableHostError(ex)) {
+                return C.TIME_UNSET
+            }
+            return if (errorCount == 1) 180L else C.TIME_UNSET
+        }
         if (!started) {
             return when (errorCount) {
                 1 -> 300L
                 2 -> 800L
+                else -> C.TIME_UNSET
+            }
+        }
+        if (live) {
+            return when (errorCount) {
+                1 -> 400L
+                2 -> 1000L
                 else -> C.TIME_UNSET
             }
         }

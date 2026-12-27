@@ -89,8 +89,12 @@ internal data class ComposeSearchResultCard(
 
 internal data class KinoComposeSearchUiState(
     val query: String = "",
+    val suggestQuery: String = "",
     val committed: String = "",
     val composition: String = "",
+    val inputMode: PinyinKeyboardModel.Mode = PinyinKeyboardModel.Mode.PINYIN,
+    val t9Syllables: List<String> = emptyList(),
+    val selectedT9Syllable: String = "",
     val submitted: String = "",
     val exactMatch: Boolean = false,
     val groupLabel: String = "全部分组",
@@ -113,6 +117,9 @@ internal data class KinoComposeSearchUiState(
 internal class KinoComposeSearchActions(
     val onInputKey: (String) -> Unit,
     val onSetQueryText: (String) -> Unit,
+    val onSpace: () -> Unit,
+    val onToggleInputMode: () -> Unit,
+    val onSelectT9Syllable: (String) -> Unit,
     val onBackspace: () -> Unit,
     val onClear: () -> Unit,
     val onSubmit: () -> Unit,
@@ -127,6 +134,24 @@ internal class KinoComposeSearchActions(
     val onLoadMore: () -> Unit,
     val onRetryFailed: () -> Unit,
 )
+
+private val SearchPanelShape = RoundedCornerShape(20.dp)
+private val ProgressTrackShape = RoundedCornerShape(2.dp)
+private val EmptyResultCardShape = RoundedCornerShape(20.dp)
+
+private fun mapHardwareDigitKey(key: Key): Char? = when (key) {
+    Key.Zero, Key.NumPad0 -> '0'
+    Key.One, Key.NumPad1 -> '1'
+    Key.Two, Key.NumPad2 -> '2'
+    Key.Three, Key.NumPad3 -> '3'
+    Key.Four, Key.NumPad4 -> '4'
+    Key.Five, Key.NumPad5 -> '5'
+    Key.Six, Key.NumPad6 -> '6'
+    Key.Seven, Key.NumPad7 -> '7'
+    Key.Eight, Key.NumPad8 -> '8'
+    Key.Nine, Key.NumPad9 -> '9'
+    else -> null
+}
 
 private data class T9KeySpec(
     val digit: String,
@@ -178,24 +203,22 @@ internal fun KinoComposeSearchScreen(
     var liveSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var useT9Keypad by remember { mutableStateOf(true) }
 
-    LaunchedEffect(Unit) {
-        if (!initialFocused) {
-            delay(30L)
-            runCatching {
-                firstKeyRequester.requestFocus()
-                initialFocused = true
-            }
+    LaunchedEffect(useT9Keypad) {
+        delay(if (!initialFocused) 30L else 20L)
+        runCatching {
+            firstKeyRequester.requestFocus()
+            initialFocused = true
         }
     }
 
-    // Debounced live online title autocomplete (Douban + iQIYI) as user types Pinyin or Chinese
-    LaunchedEffect(state.query) {
-        val q = state.query.trim()
+    // Debounced live online title autocomplete (Douban + TMDB + iQIYI) using resolved Pinyin/T9 query
+    LaunchedEffect(state.suggestQuery) {
+        val q = state.suggestQuery.trim()
         if (q.isEmpty()) {
             liveSuggestions = emptyList()
             return@LaunchedEffect
         }
-        delay(170L)
+        delay(160L)
         val fetched = withContext(Dispatchers.IO) {
             runCatching { KinoSearchSuggestClient.fetch(activity.asActivity(), q, 10) }.getOrDefault(emptyList())
         }
@@ -233,7 +256,33 @@ internal fun KinoComposeSearchScreen(
                         false
                     }
                 } else {
-                    false
+                    val digit = mapHardwareDigitKey(ev.key)
+                    if (digit != null) {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            if (useT9Keypad && state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
+                                when (digit) {
+                                    '0' -> actions.onSpace()
+                                    '1' -> actions.onInputKey("1")
+                                    else -> actions.onInputKey("t9:$digit")
+                                }
+                            } else {
+                                actions.onInputKey(digit.toString())
+                            }
+                        }
+                        true
+                    } else if (ev.key == Key.Backspace || ev.key == Key.Delete) {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            actions.onBackspace()
+                        }
+                        true
+                    } else if (ev.key == Key.Spacebar) {
+                        if (ev.type == KeyEventType.KeyDown) {
+                            actions.onSpace()
+                        }
+                        true
+                    } else {
+                        false
+                    }
                 }
             },
         horizontalArrangement = Arrangement.spacedBy(22.dp),
@@ -243,11 +292,11 @@ internal fun KinoComposeSearchScreen(
             modifier = Modifier
                 .width(332.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(SearchPanelShape)
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, SearchPanelShape)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             // 1. Double-Click IME Input Box + Inline Phone QR Button (paired together on Row 1)
             KinoComposeQrInputField(
@@ -306,33 +355,113 @@ internal fun KinoComposeSearchScreen(
                 )
             }
 
-            // 3. Pinyin Candidate Strip (shown when composing Pinyin)
-            if (state.candidates.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    itemsIndexed(
-                        items = state.candidates.take(12),
-                        key = { idx, c -> "cand:${c.text}:$idx" },
-                    ) { _, candidate ->
-                        TvObsidianFocusSurface(
-                            onClick = { actions.onPickCandidate(candidate) },
-                            cornerRadius = 9.dp,
-                            restColor = KinoComposeTokens.GlassMid,
-                            restStroke = KinoComposeTokens.StrokeHairline,
-                            focusScale = 1.04f,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
-                        ) { focused ->
-                            BasicText(
-                                text = candidate.text,
-                                style = TextStyle(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
-                                ),
-                            )
+            // 3. Fixed-Height Pinyin Candidate Strip (zero vertical layout jump while typing)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (state.candidates.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        itemsIndexed(
+                            items = state.candidates.take(16),
+                            key = { idx, c -> "cand:${c.text}:$idx" },
+                        ) { _, candidate ->
+                            TvObsidianFocusSurface(
+                                onClick = { actions.onPickCandidate(candidate) },
+                                cornerRadius = 9.dp,
+                                restColor = KinoComposeTokens.GlassMid,
+                                restStroke = KinoComposeTokens.StrokeHairline,
+                                focusScale = 1.04f,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            ) { focused ->
+                                BasicText(
+                                    text = candidate.text,
+                                    style = TextStyle(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                                    ),
+                                )
+                            }
                         }
+                    }
+                } else {
+                    BasicText(
+                        text = if (useT9Keypad) {
+                            "九宫格支持简拼/全拼与遥控器数字键直输"
+                        } else if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
+                            "全键拼音模式 · 点击下方可切换英文"
+                        } else {
+                            "英文直输模式 · 适合搜索外文片名"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            color = KinoComposeTokens.TextMuted,
+                        ),
+                    )
+                }
+            }
+
+            // 3b. Fixed-Height T9 Syllable Filter Bar (disambiguates multi-syllable T9 codes like 726 -> san/pan/ran)
+            if (useT9Keypad) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (state.t9Syllables.size > 1) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            itemsIndexed(
+                                items = state.t9Syllables,
+                                key = { _, syl -> "syl:$syl" },
+                            ) { _, syl ->
+                                val selected = syl == state.selectedT9Syllable
+                                TvObsidianFocusSurface(
+                                    onClick = { actions.onSelectT9Syllable(syl) },
+                                    cornerRadius = 7.dp,
+                                    restColor = if (selected) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow,
+                                    restStroke = if (selected) KinoComposeTokens.StrokeSpecular else KinoComposeTokens.StrokeHairline,
+                                    focusScale = 1.03f,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 3.dp),
+                                ) { focused ->
+                                    BasicText(
+                                        text = syl,
+                                        style = TextStyle(
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = when {
+                                                focused -> KinoComposeTokens.TextOnFocus
+                                                selected -> KinoComposeTokens.CinemaGold
+                                                else -> KinoComposeTokens.TextSecondary
+                                            },
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    } else if (state.composition.isNotBlank()) {
+                        BasicText(
+                            text = "按「0 空格」上屏首选词，按「搜索」自动上屏检索",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                fontSize = 11.sp,
+                                color = KinoComposeTokens.TextMuted,
+                            ),
+                        )
                     }
                 }
             }
@@ -341,7 +470,7 @@ internal fun KinoComposeSearchScreen(
             if (useT9Keypad) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     val t9Rows = remember { TV_T9_KEYS.chunked(3) }
                     t9Rows.forEachIndexed { rowIdx, rowSpecs ->
@@ -358,7 +487,7 @@ internal fun KinoComposeSearchScreen(
                                     onClick = { actions.onInputKey(spec.payload) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(52.dp),
+                                        .height(48.dp),
                                 )
                             }
                         }
@@ -374,16 +503,16 @@ internal fun KinoComposeSearchScreen(
                             onClick = { useT9Keypad = false },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         )
                         SearchT9KeypadCell(
                             digit = "0",
-                            letters = "空格",
+                            letters = if (state.candidates.isNotEmpty()) "上屏" else "空格",
                             focusRequester = null,
-                            onClick = { actions.onInputKey("0") },
+                            onClick = actions.onSpace,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         )
                         SearchT9KeypadCell(
                             digit = "退格",
@@ -392,7 +521,7 @@ internal fun KinoComposeSearchScreen(
                             onClick = actions.onBackspace,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp),
+                                .height(44.dp),
                         )
                     }
                 }
@@ -425,31 +554,66 @@ internal fun KinoComposeSearchScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // 5. Compact Bottom Utility Row: Mode Switch + Backspace + Clear
+            // 5. Compact Bottom Utility Row: Mode Switch + Pinyin/EN + Space + Backspace + Clear
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (!useT9Keypad) {
+                if (useT9Keypad) {
+                    SearchActionKey(
+                        label = "英文全键",
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
+                                actions.onToggleInputMode()
+                            }
+                            useT9Keypad = false
+                        },
+                    )
+                    SearchActionKey(
+                        label = "清空",
+                        primary = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = actions.onClear,
+                    )
+                } else {
                     SearchActionKey(
                         label = "九键",
                         primary = false,
                         modifier = Modifier.weight(0.95f),
-                        onClick = { useT9Keypad = true },
+                        onClick = {
+                            if (state.inputMode != PinyinKeyboardModel.Mode.PINYIN) {
+                                actions.onToggleInputMode()
+                            }
+                            useT9Keypad = true
+                        },
+                    )
+                    SearchActionKey(
+                        label = if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) "拼音" else "英文",
+                        primary = state.inputMode != PinyinKeyboardModel.Mode.PINYIN,
+                        modifier = Modifier.weight(0.95f),
+                        onClick = actions.onToggleInputMode,
+                    )
+                    SearchActionKey(
+                        label = "空格",
+                        primary = false,
+                        modifier = Modifier.weight(0.95f),
+                        onClick = actions.onSpace,
                     )
                     SearchActionKey(
                         label = "退格",
                         primary = false,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.95f),
                         onClick = actions.onBackspace,
                     )
+                    SearchActionKey(
+                        label = "清空",
+                        primary = false,
+                        modifier = Modifier.weight(0.95f),
+                        onClick = actions.onClear,
+                    )
                 }
-                SearchActionKey(
-                    label = "清空",
-                    primary = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = actions.onClear,
-                )
             }
         }
 
@@ -491,14 +655,14 @@ internal fun KinoComposeSearchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(ProgressTrackShape)
                             .background(Color(0x28FFFFFF)),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(animatedProgress)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(ProgressTrackShape)
                                 .background(KinoComposeTokens.FocusFillPearl),
                         )
                     }
@@ -643,9 +807,9 @@ internal fun KinoComposeSearchScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(EmptyResultCardShape)
                         .background(KinoComposeTokens.GlassLow)
-                        .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
+                        .border(1.dp, KinoComposeTokens.StrokeHairline, EmptyResultCardShape)
                         .padding(28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -854,7 +1018,7 @@ private fun SearchT9KeypadCell(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "t9KeyScale",
@@ -863,8 +1027,9 @@ private fun SearchT9KeypadCell(
     Column(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(T9CellShape)
             .background(

@@ -7,6 +7,7 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import com.poixtig.kino.core.KinoHttpClient
 import okhttp3.Call
@@ -22,6 +23,10 @@ import okhttp3.Request
 internal object TvArtworkHttp {
     const val HOST_COOLDOWN_THRESHOLD: Int = 3
     const val HOST_COOLDOWN_MS: Long = 120_000L
+    const val HOST_COOLDOWN_MAX_MS: Long = 600_000L
+    private const val PLAYBACK_SMALL_ARTWORK_MAX_BYTES: Int = 262_144
+    private const val MAX_TRACKED_HOSTS: Int = 64
+    private val playbackArtworkSlots = Semaphore(2)
 
     @Volatile
     private var sharedClient: OkHttpClient? = null
@@ -74,7 +79,8 @@ internal object TvArtworkHttp {
             .callTimeout(kMs.toLong(), TimeUnit.MILLISECONDS)
             .build()
         if (timeoutClients.size >= MAX_TIMEOUT_CLIENTS) {
-            timeoutClients.clear()
+            val firstKey = timeoutClients.keys.firstOrNull()
+            if (firstKey != null) timeoutClients.remove(firstKey)
         }
         return timeoutClients.putIfAbsent(key, built) ?: built
     }
@@ -133,15 +139,38 @@ internal object TvArtworkHttp {
         HOST_COOLDOWN_UNTIL.remove(host)
     }
 
+    private fun pruneHostTrackers(nowMs: Long) {
+        if (HOST_COOLDOWN_UNTIL.size > MAX_TRACKED_HOSTS) {
+            val expired = HOST_COOLDOWN_UNTIL.entries.filter { it.value <= nowMs }.map { it.key }
+            for (k in expired) {
+                HOST_COOLDOWN_UNTIL.remove(k)
+                HOST_FAIL_STREAK.remove(k)
+            }
+            if (HOST_COOLDOWN_UNTIL.size > MAX_TRACKED_HOSTS) {
+                val oldest = HOST_COOLDOWN_UNTIL.entries.sortedBy { it.value }.take(HOST_COOLDOWN_UNTIL.size / 2)
+                for (e in oldest) {
+                    HOST_COOLDOWN_UNTIL.remove(e.key)
+                    HOST_FAIL_STREAK.remove(e.key)
+                }
+            }
+        }
+        if (HOST_FAIL_STREAK.size > MAX_TRACKED_HOSTS) {
+            val stale = HOST_FAIL_STREAK.keys.filter { !HOST_COOLDOWN_UNTIL.containsKey(it) }.take(HOST_FAIL_STREAK.size / 2)
+            for (k in stale) HOST_FAIL_STREAK.remove(k)
+        }
+    }
+
     private fun recordHostFailure(host: String?) {
         if (host.isNullOrEmpty()) return
-        if (HOST_FAIL_STREAK.size > 64) HOST_FAIL_STREAK.clear()
-        if (HOST_COOLDOWN_UNTIL.size > 64) HOST_COOLDOWN_UNTIL.clear()
+        val nowMs = System.currentTimeMillis()
+        pruneHostTrackers(nowMs)
         val prev = HOST_FAIL_STREAK[host] ?: 0
         val next = prev + 1
         HOST_FAIL_STREAK[host] = next
         if (shouldTripHostCooldown(next)) {
-            HOST_COOLDOWN_UNTIL[host] = System.currentTimeMillis() + HOST_COOLDOWN_MS
+            val shift = minOf(3, maxOf(0, next - HOST_COOLDOWN_THRESHOLD))
+            val backoffMs = minOf(HOST_COOLDOWN_MAX_MS, HOST_COOLDOWN_MS shl shift)
+            HOST_COOLDOWN_UNTIL[host] = nowMs + backoffMs
         }
     }
 
@@ -162,11 +191,22 @@ internal object TvArtworkHttp {
     ): HttpResult {
         if (url == null || url.trim().isEmpty()) return HttpResult(0, null)
         if (Thread.currentThread().isInterrupted) return HttpResult(0, null)
-        if (com.poixtig.kino.core.KinoNetworkDns.isPlaybackActive()) {
-            return HttpResult(0, null)
+        val playbackActive = com.poixtig.kino.core.KinoNetworkDns.isPlaybackActive()
+        var acquiredPlaybackSlot = false
+        if (playbackActive) {
+            // During active playback, block heavy backdrops/heroes but allow small channel logos
+            // and HUD thumbnails (<= 256 KB) under a strict 2-slot concurrency & short-timeout cap.
+            if (maxBytes <= 0 || maxBytes > PLAYBACK_SMALL_ARTWORK_MAX_BYTES) {
+                return HttpResult(0, null)
+            }
+            if (!playbackArtworkSlots.tryAcquire()) {
+                return HttpResult(0, null)
+            }
+            acquiredPlaybackSlot = true
         }
         val host = extractHostLower(url)
         if (isHostCoolingDown(host)) {
+            if (acquiredPlaybackSlot) playbackArtworkSlots.release()
             return HttpResult(0, null)
         }
         var call: Call? = null
@@ -180,8 +220,10 @@ internal object TvArtworkHttp {
                     }
                 }
             }
-            val callMs = maxOf(connectMs + readMs + 400, maxOf(connectMs, readMs) + 600)
-            val activeCall = withTimeouts(connectMs, readMs, callMs).newCall(rb.build())
+            val effConnectMs = if (playbackActive) minOf(connectMs, 1200) else connectMs
+            val effReadMs = if (playbackActive) minOf(readMs, 2000) else readMs
+            val callMs = maxOf(effConnectMs + effReadMs + 400, maxOf(effConnectMs, effReadMs) + 600)
+            val activeCall = withTimeouts(effConnectMs, effReadMs, callMs).newCall(rb.build())
             call = activeCall
             activeCall.execute().use { resp ->
                 val code = resp.code
@@ -225,6 +267,8 @@ internal object TvArtworkHttp {
                 logArtworkFailure(url, err)
             }
             HttpResult(-1, null)
+        } finally {
+            if (acquiredPlaybackSlot) playbackArtworkSlots.release()
         }
     }
 

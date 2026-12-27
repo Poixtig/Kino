@@ -957,11 +957,37 @@ internal object CloudSync {
             val delAt = tombs.get("hist:$key")
             if (delAt > 0L && delAt >= r.updated) continue
             val cur = histMap[key]
-            if (cur == null ||
-                r.updated > cur.updated ||
-                (r.updated == cur.updated && r.position > cur.position)
-            ) {
+            if (cur == null) {
                 histMap[key] = r
+            } else {
+                val sameEpisode =
+                    r.index == cur.index &&
+                        (r.episode.orEmpty() == cur.episode.orEmpty())
+                val nearTimeMs = kotlin.math.abs(r.updated - cur.updated)
+                val remoteWins =
+                    when {
+                        // Guard against cross-device clock skew letting a <30s accidental open
+                        // overwrite deep playback progress on the same episode.
+                        sameEpisode &&
+                            nearTimeMs <= 60_000L &&
+                            cur.position >= 60_000 &&
+                            r.position in 0 until 30_000 -> false
+                        sameEpisode &&
+                            nearTimeMs <= 60_000L &&
+                            r.position >= 60_000 &&
+                            cur.position in 0 until 30_000 -> true
+                        r.updated > cur.updated -> true
+                        r.updated == cur.updated && r.position > cur.position -> true
+                        else -> false
+                    }
+                if (remoteWins) {
+                    if (r.poster.isNullOrEmpty() && !cur.poster.isNullOrEmpty()) r.poster = cur.poster
+                    if (r.title.isNullOrEmpty() && !cur.title.isNullOrEmpty()) r.title = cur.title
+                    histMap[key] = r
+                } else {
+                    if (cur.poster.isNullOrEmpty() && !r.poster.isNullOrEmpty()) cur.poster = r.poster
+                    if (cur.title.isNullOrEmpty() && !r.title.isNullOrEmpty()) cur.title = r.title
+                }
             }
         }
         var mergedHist: MutableList<WatchHistory.Entry> = ArrayList(histMap.values)
@@ -1336,14 +1362,16 @@ internal object CloudSync {
         val hostKey = extractHostKey(fileUrl)
         val auth = basicAuthHeader(username, password)
 
-        val maxRetries = 2
+        val maxRetries = 3
         var attempt = 0
         var retryPlainCreate = false
+        var retryPlainUnmodified = false
         val rand = Random()
 
         while (true) {
             var remoteJson: String? = null
             var etag: String? = null
+            var lastModified: String? = null
             var fileAbsent = false
 
             var ensuredParentsBeforeGet = false
@@ -1370,6 +1398,10 @@ internal object CloudSync {
                             etag = trimmedEtag
                         }
                     }
+                    val lm = resp.header("Last-Modified")
+                    if (!lm.isNullOrBlank()) {
+                        lastModified = lm.trim()
+                    }
                     break
                 } else if (code == 401 || code == 403) {
                     throw IOException("WebDAV 认证失败 (HTTP $code)，请检查账号或应用专用密码")
@@ -1390,8 +1422,11 @@ internal object CloudSync {
             }
 
             val merged = merger.merge(remoteJson)
-            val payloadBytes =
-                webdavWritePayload(remoteJson, merged.payloadJson).toByteArray(StandardCharsets.UTF_8)
+            val writePayloadJson = webdavWritePayload(remoteJson, merged.payloadJson)
+            if (!fileAbsent && isSemanticallyUnchangedWebdavPayload(remoteJson, writePayloadJson)) {
+                return merged
+            }
+            val payloadBytes = writePayloadJson.toByteArray(StandardCharsets.UTF_8)
             if (payloadBytes.size > MAX_SYNC_BYTES) {
                 throw IOException("同步数据超出 8 MB 大小限制")
             }
@@ -1400,16 +1435,24 @@ internal object CloudSync {
                 retryPlainCreate || NO_CONDITIONAL_CREATE_HOSTS.contains(hostKey)
             val condIfNoneMatch = fileAbsent && !skipCreateCondition
             val condIfMatch = if (fileAbsent) null else etag
-            var putCode = putBytes(fileUrl, auth, payloadBytes, condIfMatch, condIfNoneMatch)
+            val condIfUnmodified =
+                if (!fileAbsent && condIfMatch == null && !retryPlainUnmodified) lastModified else null
+            var putCode =
+                putBytes(fileUrl, auth, payloadBytes, condIfMatch, condIfNoneMatch, condIfUnmodified)
             if (putCode == 404 || putCode == 409) {
                 ensureParentCollections(rawUrl, fileUrl, auth)
-                putCode = putBytes(fileUrl, auth, payloadBytes, condIfMatch, condIfNoneMatch)
+                putCode =
+                    putBytes(fileUrl, auth, payloadBytes, condIfMatch, condIfNoneMatch, condIfUnmodified)
             }
 
             if (condIfNoneMatch && isIfNoneMatchRejectedStatus(putCode)) {
                 // Re-read before trying the server's plain-create fallback: a peer may already
                 // have created the file. Existing files must still honor their strong ETag.
                 retryPlainCreate = true
+                continue
+            }
+            if (condIfUnmodified != null && isIfNoneMatchRejectedStatus(putCode)) {
+                retryPlainUnmodified = true
                 continue
             }
 
@@ -1422,9 +1465,10 @@ internal object CloudSync {
                         "WebDAV 412 Precondition Failed, retrying merge ($attempt/$maxRetries)",
                         null,
                     )
-                    val jitterMs = 50 + rand.nextInt(100)
+                    val baseDelayMs = 120L shl min(2, attempt - 1)
+                    val jitterMs = baseDelayMs + rand.nextInt(100)
                     try {
-                        Thread.sleep(jitterMs.toLong())
+                        Thread.sleep(jitterMs)
                     } catch (ie: InterruptedException) {
                         Thread.currentThread().interrupt()
                         throw IOException("WebDAV 412 重试等待中断", ie)
@@ -1492,6 +1536,56 @@ internal object CloudSync {
         return callback.applyMergedPayload(resp.bodyString())
     }
 
+    private fun isSemanticallyUnchangedWebdavPayload(
+        remoteJson: String?,
+        nextJson: String,
+    ): Boolean {
+        if (remoteJson.isNullOrBlank()) return false
+        return try {
+            val remoteObj = JSONObject(remoteJson)
+            val nextObj = JSONObject(nextJson)
+            if (remoteObj.optString("schema") != SCHEMA || remoteObj.optInt("version", 0) != VERSION) {
+                return false
+            }
+            val keys = HashSet<String>()
+            val rk = remoteObj.keys()
+            while (rk.hasNext()) keys.add(rk.next())
+            val nk = nextObj.keys()
+            while (nk.hasNext()) keys.add(nk.next())
+            keys.remove("updated")
+            keys.remove("updatedAt")
+            for (k in keys) {
+                if (remoteObj.has(k) != nextObj.has(k)) return false
+                if (!jsonValuesEqual(remoteObj.opt(k), nextObj.opt(k))) return false
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun jsonValuesEqual(a: Any?, b: Any?): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        if (a is JSONObject && b is JSONObject) {
+            if (a.length() != b.length()) return false
+            val it = a.keys()
+            while (it.hasNext()) {
+                val k = it.next()
+                if (!b.has(k) || !jsonValuesEqual(a.opt(k), b.opt(k))) return false
+            }
+            return true
+        }
+        if (a is JSONArray && b is JSONArray) {
+            if (a.length() != b.length()) return false
+            for (i in 0 until a.length()) {
+                if (!jsonValuesEqual(a.opt(i), b.opt(i))) return false
+            }
+            return true
+        }
+        return a.toString() == b.toString()
+    }
+
     @Throws(IOException::class)
     private fun putBytes(
         fileUrl: String,
@@ -1499,12 +1593,15 @@ internal object CloudSync {
         payloadBytes: ByteArray,
         ifMatch: String?,
         ifNoneMatchStar: Boolean,
+        ifUnmodifiedSince: String? = null,
     ): Int {
         val extra = LinkedHashMap<String, String>()
         if (ifNoneMatchStar) {
             extra["If-None-Match"] = "*"
         } else if (!ifMatch.isNullOrEmpty()) {
             extra["If-Match"] = ifMatch
+        } else if (!ifUnmodifiedSince.isNullOrEmpty()) {
+            extra["If-Unmodified-Since"] = ifUnmodifiedSince
         }
         val resp = KinoHttpClient.request(
             method = "PUT",

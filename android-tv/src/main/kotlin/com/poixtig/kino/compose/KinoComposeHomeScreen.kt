@@ -76,6 +76,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
+private val HERO_BOTTOM_FEATHER_BRUSH = Brush.verticalGradient(
+    0.0f to Color.Transparent,
+    0.70f to Color(0x3808090D),
+    1.0f to Color(0x9E08090D),
+)
+
 internal data class ComposeHomeHistoryCard(
     val entry: WatchHistory.Entry,
     val title: String,
@@ -175,6 +181,16 @@ internal fun KinoComposeHomeScreen(
     val focusRegistry = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String): FocusRequester =
         focusRegistry.getOrPut(key) { FocusRequester() }
+
+    LaunchedEffect(state.activeCategoryId, state.siteName) {
+        val it = focusRegistry.entries.iterator()
+        while (it.hasNext()) {
+            val k = it.next().key
+            if (k.startsWith("lib-") && k != "lib-source-btn" && k != "lib-filter-btn") {
+                it.remove()
+            }
+        }
+    }
 
     val heroCtaRequester = requesterFor("hero-cta")
     val sourceBtnRequester = requesterFor("lib-source-btn")
@@ -409,13 +425,7 @@ internal fun KinoComposeHomeScreen(
                         .fillMaxWidth()
                         .height(110.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.70f to Color(0x3808090D),
-                                1.0f to Color(0x9E08090D),
-                            ),
-                        ),
+                        .background(HERO_BOTTOM_FEATHER_BRUSH),
                 )
 
                 // Draw-phase scroll-linked veil (reads listState only in drawBehind -> 0 recompositions)
@@ -829,7 +839,9 @@ internal fun KinoComposeHomeScreen(
                                     title = "热门剧集",
                                     countText = "${state.hotDramas.size}",
                                 )
+                                val dramaRowState = rememberLazyListState()
                                 LazyRow(
+                                    state = dramaRowState,
                                     modifier = Modifier.fillMaxWidth(),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -875,7 +887,9 @@ internal fun KinoComposeHomeScreen(
                                     countText = "${shelf.items.size}",
                                 )
                             }
+                            val shelfRowState = rememberLazyListState()
                             LazyRow(
+                                state = shelfRowState,
                                 modifier = Modifier.fillMaxWidth(),
                                 contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),

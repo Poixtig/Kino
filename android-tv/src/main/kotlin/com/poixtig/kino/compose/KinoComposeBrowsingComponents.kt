@@ -65,10 +65,14 @@ import com.poixtig.kino.ImmersivePoster
 import com.poixtig.kino.KinoDetailRatingBrandView
 import com.poixtig.kino.KinoObsidianBadges
 import com.poixtig.kino.core.KinoAppHost
+
 import com.poixtig.kino.TvClearLogoResolver
 import com.poixtig.kino.TvDetailScreen
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+
+private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
+private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, Color(0xD808090D)))
 
 /**
  * Loads artwork through Kino's multi-tier [ImageLoader] (memory + disk cache + negative-host guard)
@@ -491,7 +495,7 @@ internal fun TvComposePosterCard(
     onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val cardScale by animateFloatAsState(
+    val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
         animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "posterCardScale",
@@ -506,7 +510,7 @@ internal fun TvComposePosterCard(
         animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
         label = "posterTitleColor",
     )
-    val posterShape = RoundedCornerShape(12.dp)
+    val posterShape = POSTER_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
 
     Column(
@@ -532,8 +536,9 @@ internal fun TvComposePosterCard(
                 .fillMaxWidth()
                 .aspectRatio(1f / 1.46f)
                 .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
+                    val s = cardScaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .clip(posterShape)
                 .background(KinoComposeTokens.BgElevated, posterShape)
@@ -558,11 +563,7 @@ internal fun TvComposePosterCard(
                     .fillMaxWidth()
                     .height(52.dp)
                     .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color(0xD808090D)),
-                        ),
-                    ),
+                    .background(POSTER_BOTTOM_SCRIM_BRUSH),
             )
 
             if (topLeftBadge.isNotBlank()) {

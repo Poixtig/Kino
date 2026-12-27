@@ -102,7 +102,7 @@ internal object MediaUpstreamClient {
         var result =
             executeUpstreamRequest(client, url, effectiveUrl, headers, rangeHeader, stripCookie)
         var code = result.response.code
-        if (usedCachedRedirect && (code == 401 || code == 403 || code == 404 || code == 410)) {
+        if (usedCachedRedirect && (code == 400 || code == 401 || code == 403 || code == 404 || code == 410)) {
             REDIRECT_CACHE.remove(url)
             result.close()
             result = executeUpstreamRequest(client, url, url, headers, rangeHeader, false)
@@ -166,7 +166,16 @@ internal object MediaUpstreamClient {
                 ) {
                     continue
                 }
-                if (stripCrossOriginCookie && k.equals("Cookie", ignoreCase = true)) {
+                if (stripCrossOriginCookie && (
+                        k.equals("Cookie", ignoreCase = true) ||
+                            k.equals("Cookie2", ignoreCase = true) ||
+                            k.equals("Authorization", ignoreCase = true) ||
+                            k.equals("Proxy-Authorization", ignoreCase = true) ||
+                            k.equals("X-Emby-Token", ignoreCase = true) ||
+                            k.equals("X-Api-Key", ignoreCase = true) ||
+                            k.equals("X-Plex-Token", ignoreCase = true)
+                        )
+                ) {
                     continue
                 }
                 if (k.equals("User-Agent", ignoreCase = true)) hasUa = true

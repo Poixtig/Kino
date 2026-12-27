@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -33,6 +34,8 @@ class SearchInputServer : Closeable {
         fun recentKeywords(): List<String> = Collections.emptyList()
 
         fun currentKeyword(): String = ""
+
+        fun suggestKeywords(prefix: String): List<String> = Collections.emptyList()
     }
 
     @JvmField
@@ -41,8 +44,11 @@ class SearchInputServer : Closeable {
     @JvmField
     val path: String
 
+    private val ttlNanos: Long
+
     @JvmField
-    val expires: Long
+    @Volatile
+    var expires: Long
 
     @JvmField
     val listener: Listener
@@ -66,7 +72,8 @@ class SearchInputServer : Closeable {
     constructor(handler: Listener?, ttlMs: Long, bind: InetSocketAddress) {
         if (handler == null) throw IllegalArgumentException("listener required")
         listener = handler
-        expires = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ttlMs)
+        ttlNanos = maxOf(TimeUnit.SECONDS.toNanos(30), TimeUnit.MILLISECONDS.toNanos(ttlMs))
+        expires = System.nanoTime() + ttlNanos
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
         val token = StringBuilder(32)
@@ -103,6 +110,12 @@ class SearchInputServer : Closeable {
 
     fun expired(): Boolean = closed || System.nanoTime() >= expires
 
+    private fun touchSession() {
+        if (!closed) {
+            expires = System.nanoTime() + ttlNanos
+        }
+    }
+
     fun serve(client: Socket) {
         try {
             client.use { s ->
@@ -130,13 +143,15 @@ class SearchInputServer : Closeable {
                             row.substring(colon + 1).trim()
                     }
                 }
-                var reqPath = first[1]
-                val qIdx = reqPath.indexOf('?')
-                if (qIdx >= 0) reqPath = reqPath.substring(0, qIdx)
+                val rawTarget = first[1]
+                val qIdx = rawTarget.indexOf('?')
+                val reqPath = if (qIdx >= 0) rawTarget.substring(0, qIdx) else rawTarget
+                val rawQuery = if (qIdx >= 0) rawTarget.substring(qIdx + 1) else ""
                 val isMain = reqPath == path
                 val isPush = reqPath == "$path/push"
                 val isState = reqPath == "$path/state"
-                if (!isMain && !isPush && !isState) {
+                val isSuggest = reqPath == "$path/suggest"
+                if (!isMain && !isPush && !isState && !isSuggest) {
                     reply(out, 404, "text/plain", "页面不存在")
                     return
                 }
@@ -145,11 +160,11 @@ class SearchInputServer : Closeable {
                     return
                 }
                 val host = headers["host"] ?: ""
-                val expected = "${s.localAddress.hostAddress}:${socket.localPort}"
-                if (host != expected) {
+                if (!isAllowedHostHeader(host, s.localAddress, socket.localPort)) {
                     reply(out, 403, "text/plain", "请使用电视屏幕上显示的扫码地址")
                     return
                 }
+                touchSession()
                 val method = first[0]
                 if ("GET" == method) {
                     if (isState) {
@@ -165,6 +180,36 @@ class SearchInputServer : Closeable {
                         }
                         state.put("history", history)
                         reply(out, 200, "application/json", state.toString())
+                        return
+                    }
+                    if (isSuggest) {
+                        var q = ""
+                        for (pair in rawQuery.split('&')) {
+                            if (pair.startsWith("q=")) {
+                                q = sanitizeKeyword(URLDecoder.decode(pair.substring(2), "UTF-8"))
+                                break
+                            }
+                        }
+                        val suggestions = JSONArray()
+                        val seen = LinkedHashSet<String>()
+                        val qLower = q.lowercase(Locale.ROOT)
+                        for (item in listener.recentKeywords()) {
+                            val clean = sanitizeKeyword(item)
+                            if (clean.isNotEmpty() && (qLower.isEmpty() || clean.lowercase(Locale.ROOT).contains(qLower))) {
+                                if (seen.add(clean) && seen.size >= 8) break
+                            }
+                        }
+                        if (q.isNotEmpty() && seen.size < 8) {
+                            for (item in listener.suggestKeywords(q)) {
+                                val clean = sanitizeKeyword(item)
+                                if (clean.isNotEmpty() && seen.add(clean) && seen.size >= 8) break
+                            }
+                        }
+                        for (sItem in seen) suggestions.put(sItem)
+                        val res = JSONObject()
+                        res.put("ok", true)
+                        res.put("items", suggestions)
+                        reply(out, 200, "application/json", res.toString())
                         return
                     }
                     if (isMain) {
@@ -339,6 +384,7 @@ class SearchInputServer : Closeable {
             "<button type='submit' class='secondary' data-mode='sync'>仅同步文字</button>" +
             "<button type='submit' class='secondary' data-mode='clear'>清空输入框</button>" +
             "</div></form>" +
+            "<div id='sugSec' class='sec' style='display:none'><div class='lbl'>匹配建议</div><div id='sug' class='chips'></div></div>" +
             "<div id='msg' class='msg'>" +
             escMsg +
             "</div>" +
@@ -361,8 +407,10 @@ class SearchInputServer : Closeable {
             "var btns=f.querySelectorAll('button[data-mode]');" +
             "for(var i=0;i<btns.length;i++){(function(b){b.addEventListener('click',function(e){if(window.fetch){e.preventDefault();send(b.getAttribute('data-mode'));}});})(btns[i]);}" +
             "f.addEventListener('submit',function(e){if(window.fetch){e.preventDefault();send(md.value||'search');}});" +
-            "var chips=document.querySelectorAll('.chip');" +
-            "for(var j=0;j<chips.length;j++){(function(c){c.addEventListener('click',function(){kw.value=c.getAttribute('data-kw')||'';send('search');});})(chips[j]);}" +
+            "var sugSec=document.getElementById('sugSec'),sug=document.getElementById('sug'),tSug=null;" +
+            "function bindChips(root){var cs=root.querySelectorAll('.chip');for(var j=0;j<cs.length;j++){(function(c){c.addEventListener('click',function(){kw.value=c.getAttribute('data-kw')||'';send('search');});})(cs[j]);}}" +
+            "bindChips(document);" +
+            "kw.addEventListener('input',function(){if(!window.fetch)return;clearTimeout(tSug);var q=kw.value.trim();if(!q){sugSec.style.display='none';sug.innerHTML='';return;}tSug=setTimeout(function(){fetch('" + escPath + "/suggest?q='+encodeURIComponent(q)).then(function(r){return r.json();}).then(function(j){if(!j||!j.items||!j.items.length){sugSec.style.display='none';sug.innerHTML='';return;}sug.innerHTML='';for(var k=0;k<j.items.length;k++){var b=document.createElement('button');b.type='button';b.className='chip';b.setAttribute('data-kw',j.items[k]);b.textContent=j.items[k];sug.appendChild(b);}bindChips(sug);sugSec.style.display='block';}).catch(function(){});},180);});" +
             "})();" +
             "</script></body></html>"
     }
@@ -399,6 +447,36 @@ class SearchInputServer : Closeable {
         }
 
         private fun safeString(s: String?): String = s ?: ""
+
+        @JvmStatic
+        fun isAllowedHostHeader(hostHeader: String?, localAddress: InetAddress?, localPort: Int): Boolean {
+            val raw = hostHeader?.trim().orEmpty()
+            if (raw.isEmpty() || localPort <= 0) return false
+            val portSuffix = ":$localPort"
+            if (!raw.endsWith(portSuffix)) return false
+            val hostPart = raw.substring(0, raw.length - portSuffix.length).trim().lowercase(Locale.ROOT)
+            val expectedIp = localAddress?.hostAddress?.lowercase(Locale.ROOT).orEmpty()
+            if (expectedIp.isNotEmpty() && (hostPart == expectedIp || hostPart == "[$expectedIp]")) {
+                return true
+            }
+            if (hostPart == "localhost" || hostPart == "127.0.0.1" || hostPart == "[::1]") {
+                return true
+            }
+            if (hostPart.endsWith(".local") && !hostPart.contains('/') && !hostPart.contains(' ')) {
+                return true
+            }
+            val bare = if (hostPart.startsWith("[") && hostPart.endsWith("]")) {
+                hostPart.substring(1, hostPart.length - 1)
+            } else {
+                hostPart
+            }
+            return try {
+                val parsed = InetAddress.getByName(bare)
+                ConfigTransferServer.isAllowedLanPeer(parsed)
+            } catch (_: Throwable) {
+                false
+            }
+        }
 
         @JvmStatic
         fun escapeHtml(s: String?): String = KinoLanServerRuntime.escapeHtml(s)

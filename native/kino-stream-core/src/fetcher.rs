@@ -265,20 +265,72 @@ async fn ensure_resolved_target(
     if session.has_fresh_resolved_url() || session.fallback_active.load(Ordering::Relaxed) {
         return Some(session.current_target());
     }
-    let base_target = session.current_target();
-    let headers = build_headers(&base_target.headers, Some("bytes=0-0"));
-    let resp_res = tokio::select! {
-        biased;
-        _ = wait_cancelled(cancel_rx) => return None,
-        res = client.get(&base_target.url).headers(headers).send() => res,
-    };
-    if let Ok(resp) = resp_res {
-        let status = resp.status().as_u16();
-        if status == 206 || status == 200 {
-            session.update_resolved_url(resp.url().as_str());
+    for hop in 0..2 {
+        let base_target = session.current_target();
+        let headers = build_headers(&base_target.headers, Some("bytes=0-0"));
+        let resp_res = tokio::select! {
+            biased;
+            _ = wait_cancelled(cancel_rx) => return None,
+            res = client.get(&base_target.url).headers(headers).send() => res,
+        };
+        if let Ok(resp) = resp_res {
+            let status = resp.status().as_u16();
+            if status == 206 || status == 200 {
+                session.update_resolved_url(resp.url().as_str());
+                break;
+            }
+            if (status == 401 || status == 403 || status == 410)
+                && hop == 0
+                && session.try_switch_to_fallback_on_expiry()
+            {
+                continue;
+            }
         }
+        break;
     }
     Some(session.current_target())
+}
+
+/// Spawns a non-blocking single-flight background refresh when the cached 302 CDN URL enters its
+/// proactive renewal window (<= 25s remaining), preventing mid-stream 403 stalls.
+fn maybe_spawn_proactive_refresh(client: &Client, session: &Arc<StreamSession>) {
+    if session.is_cancelled()
+        || session.fallback_active.load(Ordering::Relaxed)
+        || !session.resolved_url_needs_proactive_refresh()
+    {
+        return;
+    }
+    let client_c = client.clone();
+    let session_c = session.clone();
+    tokio::spawn(async move {
+        let Ok(_guard) = session_c.resolve_lock.try_lock() else {
+            return;
+        };
+        if session_c.is_cancelled() || !session_c.resolved_url_needs_proactive_refresh() {
+            return;
+        }
+        let mut cancel_rx = session_c.cancel_rx.clone();
+        // Query the origin URL (not the expiring cached redirect) to mint a fresh 302 target.
+        let origin_target = session_c
+            .target
+            .lock()
+            .map(|t| t.clone())
+            .unwrap_or_else(|_| session_c.current_target());
+        let headers = build_headers(&origin_target.headers, Some("bytes=0-0"));
+        let resp_res = tokio::select! {
+            biased;
+            _ = wait_cancelled(&mut cancel_rx) => return,
+            res = client_c.get(&origin_target.url).headers(headers).send() => res,
+        };
+        if let Ok(resp) = resp_res {
+            let status = resp.status().as_u16();
+            if status == 206 || status == 200 {
+                session_c.update_resolved_url(resp.url().as_str());
+            } else if status == 401 || status == 403 || status == 410 {
+                let _ = session_c.try_switch_to_fallback_on_expiry();
+            }
+        }
+    });
 }
 
 async fn fetch_slice_once(
@@ -301,6 +353,7 @@ async fn fetch_slice_once(
         let Some(target) = ensure_resolved_target(&client, &session, &mut cancel_rx).await else {
             return None;
         };
+        let used_cached_redirect = session.has_fresh_resolved_url();
         let range_val = format!("bytes={cur_start}-{end}");
         let headers = build_headers(&target.headers, Some(&range_val));
         let t0 = Instant::now();
@@ -327,6 +380,9 @@ async fn fetch_slice_once(
         if code == 401 || code == 403 || code == 404 || code == 410 {
             session.retries.fetch_add(1, Ordering::Relaxed);
             session.invalidate_resolved_url();
+            if !used_cached_redirect && (code == 401 || code == 403 || code == 410) {
+                let _ = session.try_switch_to_fallback_on_expiry();
+            }
             return None;
         }
         if code != 206 && !(code == 200 && cur_start == 0) {
@@ -348,6 +404,8 @@ async fn fetch_slice_once(
             session.mark_direct_verified(Some(resp.url().as_str()));
         } else if !session.has_fresh_resolved_url() {
             session.update_resolved_url(resp.url().as_str());
+        } else {
+            maybe_spawn_proactive_refresh(&client, &session);
         }
         let before = buf.len();
         let mut stream = resp.bytes_stream();
@@ -464,7 +522,7 @@ pub fn spawn_sliding_stream(
     end_pos: u64,
     initial_probe: Option<Bytes>,
 ) -> mpsc::Receiver<Result<Bytes, String>> {
-    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(4);
+    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(12);
     tokio::spawn(async move {
         let mut pos = start_pos;
 
@@ -637,7 +695,17 @@ async fn await_with_hedge(
         return (&mut head.handle).await.ok().flatten();
     }
 
-    match tokio::time::timeout(Duration::from_millis(HEDGE_TIMEOUT_MS), &mut head.handle).await {
+    let hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
+        let ttfb = session.last_ttfb_ms.load(Ordering::Relaxed);
+        if ttfb > 0 {
+            ttfb.saturating_mul(3).clamp(750, HEDGE_TIMEOUT_MS)
+        } else {
+            HEDGE_TIMEOUT_MS
+        }
+    } else {
+        HEDGE_TIMEOUT_MS
+    };
+    match tokio::time::timeout(Duration::from_millis(hedge_ms), &mut head.handle).await {
         Ok(res) => res.ok().flatten(),
         Err(_) => {
             if session.is_cancelled() {

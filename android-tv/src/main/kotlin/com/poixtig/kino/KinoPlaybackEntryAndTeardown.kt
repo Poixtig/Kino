@@ -352,6 +352,7 @@ internal object KinoPlaybackEntryAndTeardown {
             }
         }
         VideoOutput.setWindowHdrMode(a, false)
+        KinoAutoFrameRateController.restoreDisplayMode(a)
         a.playbackLayer?.keepScreenOn = false
     }
 }

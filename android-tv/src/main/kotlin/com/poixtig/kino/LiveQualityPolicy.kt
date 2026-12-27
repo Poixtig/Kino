@@ -465,7 +465,7 @@ object LiveQualityPolicy {
         val m = metricsMap?.get(metricKey(effectiveUrl))
         if (m != null) {
             if (m.failCount > 0 && nowMs - m.failAt <= FAILURE_COOLDOWN_MS) {
-                score -= 1500 * min(3, m.failCount)
+                score -= 2000 * min(4, m.failCount)
             }
             val longEdge = m.maxEdge()
             val shortEdge = m.minEdge()
@@ -476,8 +476,12 @@ object LiveQualityPolicy {
                 longEdge >= 1200 || shortEdge >= 700 -> score += 900
                 longEdge > 0 -> score += 200
             }
-            if (m.firstFrameMs in 1..1500) score += 180
-            else if (m.firstFrameMs in 1501..3500) score += 80
+            when {
+                m.firstFrameMs in 1..900 -> score += 360
+                m.firstFrameMs in 901..2000 -> score += 200
+                m.firstFrameMs in 2001..3500 -> score += 80
+                m.firstFrameMs > 5000 -> score -= 350
+            }
         }
 
         if (preferHighQuality) {

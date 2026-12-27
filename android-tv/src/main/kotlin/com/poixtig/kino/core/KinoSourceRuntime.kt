@@ -13,6 +13,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
@@ -66,9 +67,15 @@ object KinoSourceRuntime {
             scope.launch {
                 val startedAt = SystemClock.elapsedRealtime()
                 try {
+                    val effectiveTimeoutMs =
+                        if (timeoutMs > 0L && !siteKey.isNullOrBlank()) {
+                            KinoSiteHealthTracker.recommendedTimeoutMs(siteKey, timeoutMs)
+                        } else {
+                            timeoutMs
+                        }
                     val value =
-                        if (timeoutMs > 0L) {
-                            withTimeout(timeoutMs) { work.call() }
+                        if (effectiveTimeoutMs > 0L) {
+                            withTimeout(effectiveTimeoutMs) { work.call() }
                         } else {
                             work.call()
                         }
@@ -81,6 +88,16 @@ object KinoSourceRuntime {
                     mainHandler.post {
                         try {
                             onSuccess.onResult(value)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                } catch (timeout: TimeoutCancellationException) {
+                    if (!siteKey.isNullOrBlank()) {
+                        KinoSiteHealthTracker.recordFailure(siteKey, "timeout")
+                    }
+                    mainHandler.post {
+                        try {
+                            onError.onError(timeout)
                         } catch (_: Throwable) {
                         }
                     }

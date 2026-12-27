@@ -223,7 +223,7 @@ internal object LocalDriveScanner {
         } else {
             val root = File(drive.path)
             if (root.exists() && root.isDirectory) {
-                scanFilesystemDir(drive, root, "", 0, count, results)
+                scanFilesystemDir(drive, root, "", 0, count, HashSet(), results)
             }
         }
         return results
@@ -391,11 +391,61 @@ internal object LocalDriveScanner {
         parentFolderName: String,
         depth: Int,
         counter: IntArray,
+        visitedDirs: MutableSet<String>,
         out: MutableList<ScannedFile>,
     ) {
         if (depth > MAX_SCAN_DEPTH || counter[0] >= MAX_SCAN_FILES) return
+        val canonicalDir = canonicalPathOrAbsolute(dir)
+        if (!visitedDirs.add(canonicalDir)) return
         val entries = dir.listFiles()
         if (entries.isNullOrEmpty()) return
+
+        // Detect Blu-ray BDMV folder layout (MovieDir/BDMV/STREAM/*.m2ts) and emit only the main feature
+        val bdmvStreamDir = File(File(dir, "BDMV"), "STREAM")
+        if (bdmvStreamDir.exists() && bdmvStreamDir.isDirectory) {
+            val mainM2ts = bdmvStreamDir.listFiles()
+                ?.filter { it != null && it.isFile && extensionOf(it.name) == "m2ts" && it.length() >= MIN_VIDEO_BYTES }
+                ?.maxByOrNull { it.length() }
+            if (mainM2ts != null && counter[0] < MAX_SCAN_FILES) {
+                counter[0]++
+                var dirPoster: File? = null
+                var dirFanart: File? = null
+                var dirNfo: File? = null
+                val subs = ArrayList<File>()
+                for (entry in entries) {
+                    if (entry == null || !entry.isFile || !entry.canRead()) continue
+                    val ext = extensionOf(entry.name)
+                    val stem = stripExtension(entry.name).lowercase(Locale.ROOT)
+                    when {
+                        SUBTITLE_EXTS.contains(ext) -> subs.add(entry)
+                        IMAGE_EXTS.contains(ext) && POSTER_BASENAMES.contains(stem) ->
+                            if (dirPoster == null || stem == "poster") dirPoster = entry
+                        IMAGE_EXTS.contains(ext) && FANART_BASENAMES.contains(stem) ->
+                            dirFanart = entry
+                        ext == "nfo" && (stem == "movie" || stem == "tvshow" || dirNfo == null) ->
+                            dirNfo = entry
+                    }
+                }
+                out.add(
+                    ScannedFile(
+                        driveId = drive.id,
+                        driveLabel = drive.label,
+                        fileName = "${dir.name}.m2ts",
+                        folderPath = dir.absolutePath,
+                        folderName = dir.name,
+                        parentFolderName = parentFolderName,
+                        mediaUri = Uri.fromFile(mainM2ts).toString(),
+                        sizeBytes = mainM2ts.length(),
+                        lastModified = mainM2ts.lastModified(),
+                        localPosterUri = dirPoster?.let { Uri.fromFile(it).toString() } ?: "",
+                        localFanartUri = dirFanart?.let { Uri.fromFile(it).toString() } ?: "",
+                        nfoPath = dirNfo?.absolutePath ?: "",
+                        subtitleUris = subs.map { Uri.fromFile(it).toString() },
+                    ),
+                )
+                return
+            }
+        }
 
         val videos = ArrayList<File>()
         val subtitles = ArrayList<File>()
@@ -482,23 +532,32 @@ internal object LocalDriveScanner {
         for (subDir in subDirs) {
             if (counter[0] >= MAX_SCAN_FILES) break
             val lower = subDir.name.lowercase(Locale.ROOT)
-            if (lower == "subs" || lower == "subtitles") continue
-            scanFilesystemDir(drive, subDir, folderName, depth + 1, counter, out)
+            if (SUBS_DIR_NAMES.contains(lower) || lower == "bdmv" || lower == "certificate") continue
+            scanFilesystemDir(drive, subDir, folderName, depth + 1, counter, visitedDirs, out)
         }
     }
 
     private fun matchSubtitles(videoName: String, subtitles: List<File>): List<String> {
         if (subtitles.isEmpty()) return Collections.emptyList()
+        val pairs = ArrayList<Pair<String, String>>(subtitles.size)
+        for (sub in subtitles) {
+            pairs.add(sub.name to Uri.fromFile(sub).toString())
+        }
+        return matchSubtitlePairs(videoName, pairs)
+    }
+
+    private fun matchSubtitlePairs(videoName: String, subtitles: List<Pair<String, String>>): List<String> {
+        if (subtitles.isEmpty()) return Collections.emptyList()
         val videoStem = stripExtension(videoName).lowercase(Locale.ROOT)
         val epNumber = TvSeriesScraper.extractEpisodeNumber(videoName)
         val exact = ArrayList<String>()
         val episodeMatched = ArrayList<String>()
-        for (sub in subtitles) {
-            val subStem = stripExtension(sub.name).lowercase(Locale.ROOT)
+        for ((subName, subUri) in subtitles) {
+            val subStem = stripExtension(subName).lowercase(Locale.ROOT)
             if (subStem == videoStem || subStem.startsWith("$videoStem.")) {
-                exact.add(Uri.fromFile(sub).toString())
-            } else if (epNumber > 0 && TvSeriesScraper.extractEpisodeNumber(sub.name) == epNumber) {
-                episodeMatched.add(Uri.fromFile(sub).toString())
+                exact.add(subUri)
+            } else if (epNumber > 0 && TvSeriesScraper.extractEpisodeNumber(subName) == epNumber) {
+                episodeMatched.add(subUri)
             }
         }
         return if (exact.isNotEmpty()) exact else episodeMatched
@@ -520,6 +579,7 @@ internal object LocalDriveScanner {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
         val subDirs = ArrayList<Pair<String, String>>()
         val videos = ArrayList<SafVideo>()
+        val subtitles = ArrayList<Pair<String, String>>()
         val imagesByStem = HashMap<String, String>()
         var dirPoster = ""
         var dirFanart = ""
@@ -542,12 +602,16 @@ internal object LocalDriveScanner {
                     val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId).toString()
                     if (VIDEO_EXTS.contains(ext)) {
                         if (ext != "strm" && size in 1L until MIN_VIDEO_BYTES) continue
+                        val lower = name.lowercase(Locale.ROOT)
+                        if (lower.contains("sample.") || lower.startsWith("sample-")) continue
                         videos.add(SafVideo(name, docUri, size, modified))
+                    } else if (SUBTITLE_EXTS.contains(ext)) {
+                        subtitles.add(name to docUri)
                     } else if (IMAGE_EXTS.contains(ext)) {
                         imagesByStem[stem] = docUri
-                        if (stem == "poster" || stem == "cover" || stem == "folder") {
+                        if (POSTER_BASENAMES.contains(stem)) {
                             if (dirPoster.isEmpty() || stem == "poster") dirPoster = docUri
-                        } else if (stem == "fanart" || stem == "backdrop") {
+                        } else if (FANART_BASENAMES.contains(stem)) {
                             dirFanart = docUri
                         }
                     }
@@ -556,11 +620,31 @@ internal object LocalDriveScanner {
         } catch (_: Throwable) {
         }
 
+        // Gather external subtitles from sibling Subs/Subtitles directories in SAF trees
+        for ((subDirId, subDirName) in subDirs) {
+            if (!SUBS_DIR_NAMES.contains(subDirName.lowercase(Locale.ROOT))) continue
+            try {
+                val subChildrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, subDirId)
+                context.contentResolver.query(subChildrenUri, SAF_COLUMNS, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val cid = c.getString(0) ?: continue
+                        val cname = c.getString(1) ?: continue
+                        if (isSubtitleFileName(cname)) {
+                            val subUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, cid).toString()
+                            subtitles.add(cname to subUri)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
         for (video in videos) {
             if (counter[0] >= MAX_SCAN_FILES) break
             counter[0]++
             val stem = stripExtension(video.name).lowercase(Locale.ROOT)
             val poster = imagesByStem["$stem-poster"] ?: imagesByStem[stem] ?: dirPoster
+            val fanart = imagesByStem["$stem-fanart"] ?: dirFanart
             out.add(
                 ScannedFile(
                     driveId = drive.id,
@@ -573,15 +657,17 @@ internal object LocalDriveScanner {
                     sizeBytes = video.size,
                     lastModified = video.lastModified,
                     localPosterUri = poster,
-                    localFanartUri = dirFanart,
+                    localFanartUri = fanart,
                     nfoPath = "",
-                    subtitleUris = Collections.emptyList(),
+                    subtitleUris = matchSubtitlePairs(video.name, subtitles),
                 ),
             )
         }
 
         for ((childId, childName) in subDirs) {
             if (counter[0] >= MAX_SCAN_FILES) break
+            val lower = childName.lowercase(Locale.ROOT)
+            if (SUBS_DIR_NAMES.contains(lower) || lower == "certificate") continue
             scanSafTree(
                 context = context,
                 drive = drive,

@@ -13,7 +13,9 @@ import org.json.JSONObject
 internal object KinoTmdbSearchScorer {
 
     private val ISO_LANG_REGEX = Regex("[a-z]{2,3}")
-    private val SEQUEL_NUM_REGEX = Regex("(?:第\\s*([2-9一二三四五六七八九])\\s*[部集]|part\\s*([2-9]|ii|iii|iv|v|vi|vii|viii|ix)|([2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨ])|(?:\\s|[:：·\\-])(ii|iii|iv|vi|vii|viii|ix))\\s*$", RegexOption.IGNORE_CASE)
+    private val SEQUEL_NUM_REGEX = Regex("(?:第\\s*(1[0-9]|[2-9]|十[一二三四五六七八九]?|[二三四五六七八九])\\s*[部集]|part\\s*(1[0-9]|[2-9]|ii|iii|iv|v|vi|vii|viii|ix|x)|(?<![0-9])(1[0-9]|[2-9])|([ⅡⅢⅣⅤⅥⅦⅧⅨⅩ])|(?:\\s|[:：·\\-])(ii|iii|iv|vi|vii|viii|ix|x))\\s*$", RegexOption.IGNORE_CASE)
+    private val RX_SEQ_CN_PART = Regex("第(1[0-9]|[2-9]|十[一二三四五六七八九]?|[二三四五六七八九])部$")
+    private val RX_SEQ_PART_NUM = Regex("part(1[0-9]|[2-9])$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_VIII = Regex("(?:part)?viii$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_VII = Regex("(?:part)?vii$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_III = Regex("(?:part)?iii$", RegexOption.IGNORE_CASE)
@@ -22,30 +24,38 @@ internal object KinoTmdbSearchScorer {
     private val RX_SEQ_VI = Regex("(?:part)?vi$", RegexOption.IGNORE_CASE)
     private val RX_SEQ_IX = Regex("(?:part)?ix$", RegexOption.IGNORE_CASE)
 
+    private fun parseSequelToken(tok: String): Int = when (tok.uppercase(Locale.ROOT)) {
+        "2", "二", "Ⅱ", "II" -> 2
+        "3", "三", "Ⅲ", "III" -> 3
+        "4", "四", "Ⅳ", "IV" -> 4
+        "5", "五", "Ⅴ", "V" -> 5
+        "6", "六", "Ⅵ", "VI" -> 6
+        "7", "七", "Ⅶ", "VII" -> 7
+        "8", "八", "Ⅷ", "VIII" -> 8
+        "9", "九", "Ⅸ", "IX" -> 9
+        "10", "十", "Ⅹ", "X" -> 10
+        "十一" -> 11
+        "十二" -> 12
+        "十三" -> 13
+        "十四" -> 14
+        "十五" -> 15
+        else -> tok.toIntOrNull() ?: 0
+    }
+
     private fun extractSequelNumber(raw: String?): Int {
         if (raw.isNullOrBlank()) return 0
         val clean = raw.trim()
         val m = SEQUEL_NUM_REGEX.find(clean) ?: return 0
         val tok = (1..m.groupValues.lastIndex).firstNotNullOfOrNull { g -> m.groupValues[g].takeIf { it.isNotBlank() } } ?: return 0
-        return when (tok.uppercase(Locale.ROOT)) {
-            "2", "二", "Ⅱ", "II" -> 2
-            "3", "三", "Ⅲ", "III" -> 3
-            "4", "四", "Ⅳ", "IV" -> 4
-            "5", "五", "Ⅴ", "V" -> 5
-            "6", "六", "Ⅵ", "VI" -> 6
-            "7", "七", "Ⅶ", "VII" -> 7
-            "8", "八", "Ⅷ", "VIII" -> 8
-            "9", "九", "Ⅸ", "IX" -> 9
-            else -> tok.toIntOrNull() ?: 0
-        }
+        return parseSequelToken(tok)
     }
 
     private fun normalizeSequelDigits(raw: String): String {
         if (raw.isEmpty()) return raw
-        return raw
+        var s = raw
             .replace("Ⅱ", "2").replace("Ⅲ", "3").replace("Ⅳ", "4")
             .replace("Ⅴ", "5").replace("Ⅵ", "6").replace("Ⅶ", "7")
-            .replace("Ⅷ", "8").replace("Ⅸ", "9")
+            .replace("Ⅷ", "8").replace("Ⅸ", "9").replace("Ⅹ", "10")
             .replace(RX_SEQ_VIII, "8")
             .replace(RX_SEQ_VII, "7")
             .replace(RX_SEQ_III, "3")
@@ -53,6 +63,12 @@ internal object KinoTmdbSearchScorer {
             .replace(RX_SEQ_IV, "4")
             .replace(RX_SEQ_VI, "6")
             .replace(RX_SEQ_IX, "9")
+        s = RX_SEQ_CN_PART.replace(s) { m ->
+            val n = parseSequelToken(m.groupValues[1])
+            if (n >= 2) n.toString() else m.value
+        }
+        s = RX_SEQ_PART_NUM.replace(s) { m -> m.groupValues[1] }
+        return s
     }
 
     /**

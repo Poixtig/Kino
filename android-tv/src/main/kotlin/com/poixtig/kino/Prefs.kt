@@ -138,6 +138,8 @@ object Prefs {
     const val MEDIA_CACHE_MB = "media_cache_mb"
     const val NETDISK_TRANSPORT_MODE = "netdisk_transport_mode"
     const val RUST_STREAM_ENGINE = "rust_stream_engine"
+    const val ISO_DV_P7_TO_P81 = "iso_dv_p7_to_p81"
+    const val AUTO_FRAME_RATE_MODE = "auto_frame_rate_mode"
     const val LOUDNESS_BOOST = "loudness_boost"
     const val WEBVIEW_JS_FALLBACK = "webview_js_fallback"
     const val QUICKJS_NG_BACKEND = "quickjs_ng_backend"
@@ -236,6 +238,7 @@ object Prefs {
         QUICKJS_NG_BACKEND,
         NATIVE_PYTHON_ENABLED,
         SUBSCRIPTION_AUTO_UPDATE,
+        ISO_DV_P7_TO_P81,
     )
 
     private val INT_RANGES: Map<String, IntArray> = mapOf(
@@ -258,6 +261,7 @@ object Prefs {
         REPEAT_MODE to intArrayOf(0, 2),
         ASPECT to intArrayOf(0, 4),
         BUFFER_SECONDS to intArrayOf(15, 150),
+        AUTO_FRAME_RATE_MODE to intArrayOf(0, 2),
         NETDISK_TRANSPORT_MODE to intArrayOf(0, 2),
         SKIP_INTRO to intArrayOf(0, 180),
         SKIP_OUTRO to intArrayOf(0, 180),

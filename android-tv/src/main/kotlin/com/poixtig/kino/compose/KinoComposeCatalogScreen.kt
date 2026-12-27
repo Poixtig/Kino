@@ -23,12 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,7 +161,9 @@ private fun CatalogCategoriesContent(
             meta = "${categories.size} 个分类",
             onBack = onBack,
         )
+        val catGridState = rememberLazyGridState()
         LazyVerticalGrid(
+            state = catGridState,
             columns = GridCells.Fixed(4),
             contentPadding = PaddingValues(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -186,13 +192,28 @@ private fun CatalogVideosContent(
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
 ) {
-    val firstCardRequester = remember { FocusRequester() }
+    val gridState = rememberLazyGridState()
+    val cardRequesters = remember { HashMap<Int, FocusRequester>() }
+    fun requesterAt(idx: Int): FocusRequester = cardRequesters.getOrPut(idx) { FocusRequester() }
+    var lastFocusedIdx by remember { mutableIntStateOf(0) }
+    var lastPage by remember { mutableIntStateOf(state.page) }
+
+    LaunchedEffect(state.page) {
+        if (lastPage != state.page) {
+            lastPage = state.page
+            lastFocusedIdx = 0
+            cardRequesters.clear()
+            runCatching { gridState.scrollToItem(0) }
+        }
+    }
+
     LaunchedEffect(state.videos.size, state.page) {
         if (state.videos.isNotEmpty()) {
-            delay(36L)
-            try {
-                firstCardRequester.requestFocus()
-            } catch (_: Throwable) {
+            delay(32L)
+            val targetIdx = lastFocusedIdx.coerceIn(0, state.videos.lastIndex)
+            val restored = runCatching { requesterAt(targetIdx).requestFocus(); true }.getOrDefault(false)
+            if (!restored) {
+                runCatching { requesterAt(0).requestFocus() }
             }
         }
     }
@@ -205,6 +226,16 @@ private fun CatalogVideosContent(
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onBack()
+                    true
+                } else if (ev.type == KeyEventType.KeyDown && (ev.key == Key.PageDown || ev.key == Key.ChannelDown)) {
+                    if (!state.loading && (state.pageCount <= 0 || state.page < state.pageCount)) {
+                        onNextPage()
+                    }
+                    true
+                } else if (ev.type == KeyEventType.KeyDown && (ev.key == Key.PageUp || ev.key == Key.ChannelUp)) {
+                    if (!state.loading && state.page > 1) {
+                        onPrevPage()
+                    }
                     true
                 } else {
                     false
@@ -254,6 +285,7 @@ private fun CatalogVideosContent(
                 }
                 else -> {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(minSize = 146.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -268,7 +300,8 @@ private fun CatalogVideosContent(
                                 topBadge = video.remarks.orEmpty(),
                                 bottomBadge = video.year.orEmpty(),
                                 cardWidth = 142.dp,
-                                focusRequester = if (idx == 0) firstCardRequester else null,
+                                focusRequester = requesterAt(idx),
+                                onFocused = { lastFocusedIdx = idx },
                                 onClick = { onOpenVideo(video) },
                             )
                         }

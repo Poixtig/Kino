@@ -2,7 +2,9 @@
 package com.poixtig.kino
 
 import android.content.Context
+import android.os.SystemClock
 import com.poixtig.kino.catpaw.CatPawHost
+import com.poixtig.kino.core.KinoSiteHealthTracker
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -34,20 +36,30 @@ internal class CatPawEngine(
                 .append(URLEncoder.encode(v, "UTF-8"))
             i += 2
         }
-        return host.read(
-            address.toString(),
-            object : CatPawHost.ConnectionObserver {
-                @Throws(IOException::class)
-                override fun opened(connection: HttpURLConnection) {
-                    RequestScope.attach(connection)
-                }
+        val siteKey = site?.key
+        val readTimeoutMs = if (KinoSiteHealthTracker.isDegraded(siteKey)) 4_500 else 0
+        val startedAt = SystemClock.elapsedRealtime()
+        try {
+            val out = host.read(
+                address.toString(),
+                object : CatPawHost.ConnectionObserver {
+                    @Throws(IOException::class)
+                    override fun opened(connection: HttpURLConnection) {
+                        RequestScope.attach(connection)
+                    }
 
-                override fun closed(connection: HttpURLConnection) {
-                    RequestScope.detach(connection)
-                }
-            },
-            0
-        )
+                    override fun closed(connection: HttpURLConnection) {
+                        RequestScope.detach(connection)
+                    }
+                },
+                readTimeoutMs
+            )
+            KinoSiteHealthTracker.recordSuccess(siteKey, SystemClock.elapsedRealtime() - startedAt)
+            return out
+        } catch (err: Exception) {
+            KinoSiteHealthTracker.recordFailure(siteKey, err.message)
+            throw err
+        }
     }
 
     @Throws(Exception::class)

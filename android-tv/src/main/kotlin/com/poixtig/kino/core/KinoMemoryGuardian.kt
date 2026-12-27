@@ -30,7 +30,8 @@ object KinoMemoryGuardian {
             NetdiskResolveCache.clear()
             KinoNetworkDns.clear()
             KinoCmsHttpClient.clearCaches()
-            KinoSiteHealthTracker.clear()
+            // Keep KinoSiteHealthTracker (bounded <= 128 entries, < 16 KB) so learned dead-site
+            // circuit breakers are not lost under memory pressure.
             KinoPosterPipeline.cancelAll()
         }
     }
@@ -45,7 +46,6 @@ object KinoMemoryGuardian {
         NetdiskResolveCache.clear()
         KinoNetworkDns.clear()
         KinoCmsHttpClient.clearCaches()
-        KinoSiteHealthTracker.clear()
         KinoStallRecoveryPolicy.clearAll()
         KinoEpgRuntime.clearCaches()
         KinoDanmuRuntime.trimAllCaches()
@@ -54,13 +54,17 @@ object KinoMemoryGuardian {
 
     @JvmStatic
     fun onPrepareHeavyPlayback() {
+        // Proactively reclaim idle playback/poster headroom before 4K UHD/ISO decode starts,
+        // escalating to aggressive trim if heap is already under pressure.
+        KinoIsoEngine.trimIdleCaches()
+        KinoHlsPrefetcher.clear()
+        KinoDanmuRuntime.trimAllCaches()
         if (KinoImageBudget.isUnderMemoryPressure()) {
             KinoImageBudget.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             KinoArtworkRuntime.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-            KinoHlsPrefetcher.clear()
-            KinoDanmuRuntime.trimAllCaches()
             KinoEpgRuntime.clearCaches()
-            KinoIsoEngine.trimIdleCaches()
+        } else {
+            KinoImageBudget.dispatchTrim(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
         }
     }
 }

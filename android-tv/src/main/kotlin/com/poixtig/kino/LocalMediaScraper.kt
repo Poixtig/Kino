@@ -65,6 +65,7 @@ internal object LocalMediaScraper {
                 }
                 if (completed >= total) {
                     LocalMediaLibrary.saveCache(context, items)
+                    pruneThumbCache(File(context.cacheDir, "local-thumbs"), 300)
                     if (callback != null && a != null) {
                         a.uiHandler.post {
                             if (!a.asActivity().isFinishing && a.hostGeneration == generationToken) {
@@ -72,6 +73,8 @@ internal object LocalMediaScraper {
                             }
                         }
                     }
+                } else if (updated && completed % 15 == 0) {
+                    LocalMediaLibrary.saveCache(context, items)
                 }
             }
         }
@@ -146,7 +149,9 @@ internal object LocalMediaScraper {
                         }
                     }
                 }
-                item.scrapedOnline = true
+                if (best != null || !candidates.isNullOrEmpty()) {
+                    item.scrapedOnline = true
+                }
             } catch (_: Exception) {
             }
         }
@@ -263,6 +268,20 @@ internal object LocalMediaScraper {
                 retriever.release()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun pruneThumbCache(dir: File, maxFiles: Int) {
+        try {
+            if (!dir.exists() || !dir.isDirectory) return
+            val files = dir.listFiles()?.filter { it != null && it.isFile } ?: return
+            if (files.size <= maxFiles) return
+            val sorted = files.sortedBy { it.lastModified() }
+            val toDelete = files.size - maxFiles
+            for (i in 0 until toDelete) {
+                sorted[i].delete()
+            }
+        } catch (_: Exception) {
         }
     }
 

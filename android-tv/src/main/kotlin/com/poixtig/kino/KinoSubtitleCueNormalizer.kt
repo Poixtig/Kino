@@ -14,9 +14,19 @@ import kotlin.math.abs
  */
 internal object KinoSubtitleCueNormalizer {
 
-    private val ASS_DRAWING_BLOCK: Pattern = Pattern.compile("\\{\\\\[^}]*\\bp[1-9][^}]*\\}.*?(?:\\{\\\\[^}]*\\bp0[^}]*\\}|$)")
+    private val ASS_DRAWING_BLOCK: Pattern =
+        Pattern.compile(
+            "\\{\\\\[^}]*\\\\p[1-9]\\d*(?:[^a-zA-Z][^}]*)?\\}.*?(?:\\{\\\\[^}]*\\\\p0(?:[^a-zA-Z0-9][^}]*)?\\}|$)",
+            Pattern.DOTALL,
+        )
+    private val ASS_DRAWING_OPEN_HEAD: Pattern =
+        Pattern.compile(
+            "\\{\\\\p[1-9]\\d*(?:[^a-zA-Z][^}]*)?\\}.*?(?:\\{\\\\[^}]*\\\\p0(?:[^a-zA-Z0-9][^}]*)?\\}|$)",
+            Pattern.DOTALL,
+        )
     private val RESIDUAL_ASS_TAG: Pattern = Pattern.compile("\\{\\\\[^}]*\\}")
-    private val RESIDUAL_HTML_TAG: Pattern = Pattern.compile("</?(?:i|b|u|s|font|c|v|ruby|rt|span)(?:[\\s.>][^>]*)?>", Pattern.CASE_INSENSITIVE)
+    private val RESIDUAL_HTML_TAG: Pattern =
+        Pattern.compile("</?(?:i|b|u|s|font|c|v|ruby|rt|span)(?:[\\s.>][^>]*)?>", Pattern.CASE_INSENSITIVE)
 
     private class TextCueSlot(
         val order: Int,
@@ -34,6 +44,50 @@ internal object KinoSubtitleCueNormalizer {
             }
         }
 
+    /**
+     * Detects bare ASS vector drawing path payloads (e.g. `m 0 0 l 100 0 100 100 0 100`) that leak
+     * when an upstream parser strips `{\p1}`/`{\p0}` override tags without dropping the drawing body.
+     */
+    @JvmStatic
+    fun isBareAssVectorDrawingLine(line: String): Boolean {
+        val len = line.length
+        if (len < 7) return false
+        val first = line[0]
+        if ((first != 'm' && first != 'n') || line[1] != ' ') return false
+        var numCount = 0
+        var opCount = 0
+        var i = 0
+        while (i < len) {
+            while (i < len && line[i] == ' ') i++
+            if (i >= len) break
+            val start = i
+            while (i < len && line[i] != ' ') i++
+            val tokLen = i - start
+            if (tokLen == 1) {
+                val c = line[start]
+                if (c == 'm' || c == 'n' || c == 'l' || c == 'b' || c == 's' || c == 'p' || c == 'c') {
+                    opCount++
+                    continue
+                }
+            }
+            var hasDigit = false
+            var j = start
+            if (j < i && (line[j] == '-' || line[j] == '+')) j++
+            while (j < i) {
+                val c = line[j]
+                if (c in '0'..'9') {
+                    hasDigit = true
+                } else if (c != '.') {
+                    return false
+                }
+                j++
+            }
+            if (!hasDigit) return false
+            numCount++
+        }
+        return opCount >= 1 && numCount >= 4
+    }
+
     @JvmStatic
     fun sanitizeCueText(raw: CharSequence?): String {
         if (raw == null || raw.isEmpty()) return ""
@@ -43,8 +97,9 @@ internal object KinoSubtitleCueNormalizer {
                 ?.let { return it }
         }
         var s = rawStr.replace("\r\n", "\n").replace('\r', '\n')
-        s = s.replace("\\N", "\n").replace("\\n", "\n")
+        s = s.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")
         if (s.contains("{\\")) {
+            s = ASS_DRAWING_OPEN_HEAD.matcher(s).replaceAll("")
             s = ASS_DRAWING_BLOCK.matcher(s).replaceAll("")
             s = RESIDUAL_ASS_TAG.matcher(s).replaceAll("")
         }
@@ -55,7 +110,7 @@ internal object KinoSubtitleCueNormalizer {
         val out = StringBuilder(s.length)
         for (line in lines) {
             val trimmed = line.trim()
-            if (trimmed.isEmpty()) continue
+            if (trimmed.isEmpty() || isBareAssVectorDrawingLine(trimmed)) continue
             if (out.isNotEmpty()) out.append('\n')
             out.append(trimmed)
         }

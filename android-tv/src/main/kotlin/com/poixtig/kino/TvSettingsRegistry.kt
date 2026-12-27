@@ -177,6 +177,8 @@ internal object TvSettingsRegistry {
                     "setting-" + Prefs.MEDIA_CACHE_MB,
                     "setting-" + Prefs.NETDISK_TRANSPORT_MODE,
                     "setting-" + Prefs.RUST_STREAM_ENGINE,
+                    "setting-" + Prefs.ISO_DV_P7_TO_P81,
+                    "setting-" + Prefs.AUTO_FRAME_RATE_MODE,
                     "setting-" + Prefs.BUFFER_SECONDS,
                     "setting-" + Prefs.SOFTWARE_AUDIO,
                     "setting-" + Prefs.PREFER_AAC,

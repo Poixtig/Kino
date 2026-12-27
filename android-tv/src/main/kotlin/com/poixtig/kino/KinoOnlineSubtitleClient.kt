@@ -187,13 +187,13 @@ object KinoOnlineSubtitleClient {
         SUB_SEARCH_POOL.execute {
             try {
                 if (cleanQuery.isNotEmpty()) {
-                    val xl = searchXunlei(cleanQuery, videoDurationMs)
+                    val xl = searchXunlei(cleanQuery, cleanQuery, season, episode, videoDurationMs)
                     merged.addAll(xl)
                     if (xl.size < 4 &&
                         finalEnTitle.isNotEmpty() &&
                         !finalEnTitle.equals(cleanQuery, ignoreCase = true)
                     ) {
-                        merged.addAll(searchXunlei(finalEnTitle, videoDurationMs))
+                        merged.addAll(searchXunlei(finalEnTitle, cleanQuery, season, episode, videoDurationMs))
                     }
                 }
             } catch (_: Throwable) {
@@ -205,7 +205,7 @@ object KinoOnlineSubtitleClient {
         SUB_SEARCH_POOL.execute {
             try {
                 if (finalImdb.isNotEmpty()) {
-                    merged.addAll(searchOpenSubV3(finalImdb, season, episode, videoDurationMs))
+                    merged.addAll(searchOpenSubV3(finalImdb, cleanQuery, season, episode, videoDurationMs))
                 }
             } catch (_: Throwable) {
             } finally {
@@ -217,7 +217,7 @@ object KinoOnlineSubtitleClient {
             try {
                 val q = finalEnTitle.ifEmpty { cleanQuery }
                 if (q.isNotEmpty()) {
-                    merged.addAll(searchSubtitleCat(q, videoDurationMs))
+                    merged.addAll(searchSubtitleCat(q, cleanQuery, season, episode, videoDurationMs))
                 }
             } catch (_: Throwable) {
             } finally {
@@ -228,7 +228,7 @@ object KinoOnlineSubtitleClient {
         SUB_SEARCH_POOL.execute {
             try {
                 if (finalImdb.isNotEmpty() && season <= 0 && episode <= 0) {
-                    merged.addAll(searchYify(finalImdb, videoDurationMs))
+                    merged.addAll(searchYify(finalImdb, cleanQuery, videoDurationMs))
                 }
             } catch (_: Throwable) {
             } finally {
@@ -257,7 +257,7 @@ object KinoOnlineSubtitleClient {
     }
 
     @Throws(Exception::class)
-    private fun searchXunlei(query: String, videoDurationMs: Long): List<Result> {
+    private fun searchXunlei(query: String, queryHint: String, season: Int, episode: Int, videoDurationMs: Long): List<Result> {
         val out = ArrayList<Result>()
         val api =
             "https://api-shoulei-ssl.xunlei.com/oracle/subtitle?name=" +
@@ -291,7 +291,7 @@ object KinoOnlineSubtitleClient {
             }
             val bucket = classifyLangBucket(name, langRaw.toString())
             val langLabel = displayLangLabel(bucket, langRaw.toString())
-            val score = computeRankScore(bucket, ext, durMs, videoDurationMs, 25)
+            val score = computeRankScore(bucket, ext, durMs, videoDurationMs, 25, name, queryHint, season, episode)
             val title = name.ifEmpty { "$query.$ext" }
             out.add(Result(title, langLabel, bucket, ext, url, PROVIDER_XUNLEI, durMs, score))
         }
@@ -301,6 +301,7 @@ object KinoOnlineSubtitleClient {
     @Throws(Exception::class)
     private fun searchOpenSubV3(
         imdbId: String,
+        queryHint: String,
         season: Int,
         episode: Int,
         videoDurationMs: Long
@@ -333,14 +334,14 @@ object KinoOnlineSubtitleClient {
             val bucket = classifyLangBucket(fileName, lang)
             if (LANG_OTHER == bucket && out.size >= 18) continue
             val langLabel = displayLangLabel(bucket, lang)
-            val score = computeRankScore(bucket, ext, 0L, videoDurationMs, 18)
+            val score = computeRankScore(bucket, ext, 0L, videoDurationMs, 18, fileName, queryHint, season, episode)
             out.add(Result(fileName, langLabel, bucket, ext, url, PROVIDER_OPENSUB, 0L, score))
         }
         return out
     }
 
     @Throws(Exception::class)
-    private fun searchSubtitleCat(query: String, videoDurationMs: Long): List<Result> {
+    private fun searchSubtitleCat(query: String, queryHint: String, season: Int, episode: Int, videoDurationMs: Long): List<Result> {
         val out = ArrayList<Result>()
         val searchUrl =
             "https://www.subtitlecat.com/index.php?search=" +
@@ -386,7 +387,7 @@ object KinoOnlineSubtitleClient {
                 }
                 val fullUrl = "https://www.subtitlecat.com$srtRel"
                 val displayTitle = p[1].ifEmpty { query }
-                val score = computeRankScore(bucket, "srt", 0L, videoDurationMs, 14)
+                val score = computeRankScore(bucket, "srt", 0L, videoDurationMs, 14, displayTitle, queryHint, season, episode)
                 out.add(
                     Result(
                         displayTitle,
@@ -406,7 +407,7 @@ object KinoOnlineSubtitleClient {
     }
 
     @Throws(Exception::class)
-    private fun searchYify(imdbId: String, videoDurationMs: Long): List<Result> {
+    private fun searchYify(imdbId: String, queryHint: String, videoDurationMs: Long): List<Result> {
         val out = ArrayList<Result>()
         if (!imdbId.startsWith("tt")) return out
         val html =
@@ -427,7 +428,7 @@ object KinoOnlineSubtitleClient {
             val slug = href.substring("/subtitles/".length)
             val zipUrl = "https://yifysubtitles.ch/subtitle/$slug.zip"
             val bucket = classifyLangBucket(rawName, lang)
-            val score = computeRankScore(bucket, "srt", 0L, videoDurationMs, 12)
+            val score = computeRankScore(bucket, "srt", 0L, videoDurationMs, 12, rawName, queryHint, 0, 0)
             val title = rawName.ifEmpty { slug }
             out.add(
                 Result(
@@ -457,13 +458,21 @@ object KinoOnlineSubtitleClient {
         ext: String,
         subDurMs: Long,
         videoDurMs: Long,
-        providerBonus: Int
+        providerBonus: Int,
+        candidateTitle: String? = null,
+        queryHint: String? = null,
+        season: Int = 0,
+        episode: Int = 0,
     ): Int = KinoOnlineSubtitleFormatSupport.computeRankScore(
         bucket,
         ext,
         subDurMs,
         videoDurMs,
-        providerBonus
+        providerBonus,
+        candidateTitle,
+        queryHint,
+        season,
+        episode,
     )
 
     private fun isSupportedTextFormat(ext: String): Boolean =
@@ -554,6 +563,7 @@ object KinoOnlineSubtitleClient {
     @Throws(Exception::class)
     private fun extractSubtitleFromZip(zipBytes: ByteArray): ExtractedSub? {
         var best: ExtractedSub? = null
+        var bestScore = Int.MIN_VALUE
         var seenEntries = 0
         val buf = ByteArray(8192)
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
@@ -565,7 +575,12 @@ object KinoOnlineSubtitleClient {
                 }
                 try {
                     if (entry.isDirectory) continue
-                    val name = entry.name?.lowercase(Locale.ROOT) ?: ""
+                    val rawName = entry.name ?: ""
+                    val name = rawName.lowercase(Locale.ROOT)
+                    val baseName = name.substringAfterLast('/')
+                    if (name.contains("__macosx/") || baseName.startsWith("._")) {
+                        continue
+                    }
                     val ext = inferFormatFromUrl(name)
                     if (ext != "srt" && ext != "ass" && ext != "ssa" && ext != "vtt") {
                         continue
@@ -585,8 +600,14 @@ object KinoOnlineSubtitleClient {
                     }
                     if (oversized || total == 0) continue
                     val data = bos.toByteArray()
-                    if (best == null || data.size > best.bytes.size) {
+                    val bucket = classifyLangBucket(rawName, "")
+                    val entryScore = computeRankScore(bucket, ext, 0L, 0L, 0, rawName, null, 0, 0)
+                    if (best == null ||
+                        entryScore > bestScore ||
+                        (entryScore == bestScore && data.size > best.bytes.size)
+                    ) {
                         best = ExtractedSub(data, ext)
+                        bestScore = entryScore
                     }
                 } finally {
                     zis.closeEntry()
@@ -666,7 +687,7 @@ object KinoOnlineSubtitleClient {
         ) {
             return String(raw, 2, raw.size - 2, StandardCharsets.UTF_16BE)
         }
-        val candidates = arrayOf("UTF-8", "GB18030", "Big5")
+        val candidates = arrayOf("UTF-8", "GB18030", "Big5", "Shift_JIS", "ISO-8859-1")
         for (csName in candidates) {
             try {
                 val dec = Charset.forName(csName)

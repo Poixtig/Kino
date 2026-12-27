@@ -322,14 +322,13 @@ object HlsStreamProxy {
             val rawBytes =
                 resp.body?.let { readBounded(it.byteStream(), MAX_PLAYLIST_BYTES) } ?: ByteArray(0)
             val rawText = String(rawBytes, StandardCharsets.UTF_8)
-            var warmFirst = -1
-            var warmSecond = -1
+            val isVodPlaylist = rawText.contains("#EXT-X-ENDLIST", ignoreCase = true)
+            val segmentIds = ArrayList<Int>(16)
             val rewritten =
                 rewritePlaylist(rawText, finalUrl, session.stripAds) { resolved, isPlaylist, isRaw ->
                     val assignedId = session.registerUrl(resolved)
                     if (!isPlaylist && !isRaw) {
-                        if (warmFirst < 0) warmFirst = assignedId
-                        else if (warmSecond < 0) warmSecond = assignedId
+                        segmentIds.add(assignedId)
                     }
                     buildLocalUrl(if (isPlaylist) "/hls" else "/seg", session.id, assignedId, isRaw)
                 }
@@ -345,9 +344,13 @@ object HlsStreamProxy {
                 out.write(bodyBytes)
             }
             out.flush()
-            if (method != "HEAD") {
-                if (warmFirst >= 0) enqueuePrefetch(session, warmFirst)
-                if (warmSecond >= 0) enqueuePrefetch(session, warmSecond)
+            if (method != "HEAD" && segmentIds.isNotEmpty()) {
+                // VOD playlists start at segment 0; live playlists start near the live edge (~3 segments from end).
+                val startIdx = if (isVodPlaylist) 0 else maxOf(0, segmentIds.size - 3)
+                enqueuePrefetch(session, segmentIds[startIdx])
+                if (startIdx + 1 < segmentIds.size) {
+                    enqueuePrefetch(session, segmentIds[startIdx + 1])
+                }
             }
             return false
         }

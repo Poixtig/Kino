@@ -6,6 +6,7 @@ mod session;
 mod server;
 mod iso_stream;
 mod iso_ts;
+mod dv_p7_to_p81;
 mod bluray_meta;
 mod iso_fs;
 mod xmltv_scan;
@@ -31,8 +32,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
-use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use tokio::runtime::Runtime;
 
@@ -94,9 +95,9 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeSt
             Err(_) => return -2,
         };
         let cache_bytes = if is_32bit == JNI_TRUE {
-            24 * 1024 * 1024
+            40 * 1024 * 1024
         } else {
-            48 * 1024 * 1024
+            64 * 1024 * 1024
         };
         let client = match build_http_client() {
             Ok(c) => c,
@@ -299,6 +300,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
     mime_type: JString,
     bitrate_bps: jlong,
     is_32bit: jboolean,
+    dv_p7_to_p81: jboolean,
 ) -> jboolean {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let Some(engine) = ENGINE.get() else {
@@ -346,6 +348,7 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
             bdav192: bdav192 == JNI_TRUE,
             inject_pat: inject_pat == JNI_TRUE,
             is_bdmv: is_bdmv == JNI_TRUE,
+            dv_p7_to_p81: dv_p7_to_p81 == JNI_TRUE,
             total_length: total_length as u64,
             mime_type: mime,
         });
@@ -372,6 +375,29 @@ pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeRe
 }
 
 // ---------------------------------------------------------------------------
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_poixtig_kino_media_KinoRustStreamEngine_nativeConvertDvRpuP7ToP81(
+    env: JNIEnv,
+    _class: JClass,
+    nalu: JByteArray,
+) -> jbyteArray {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if nalu.is_null() {
+            return std::ptr::null_mut();
+        }
+        let Ok(raw) = env.convert_byte_array(&nalu) else {
+            return std::ptr::null_mut();
+        };
+        let Some(converted) = dv_p7_to_p81::convert_rpu_p7_to_p81(&raw) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(&converted)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut())
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
 // Native ISO/M2TS hot-path JNI exports (com.poixtig.kino.media.KinoIsoNativeBridge)
 // ---------------------------------------------------------------------------
 

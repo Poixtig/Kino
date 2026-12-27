@@ -145,18 +145,25 @@ internal object TvCommunitySkipClient {
             if (ch == null || ch.title.isEmpty()) continue
             val norm = ch.title.lowercase(Locale.ROOT).trim()
             val len = ch.endSec - ch.startSec
-            val isIntro = norm == "op" || norm.startsWith("op ") || norm.startsWith("op:") ||
+            val isIntro = norm == "op" || norm == "op1" || norm == "op2" ||
+                norm.startsWith("op ") || norm.startsWith("op:") || norm.startsWith("op.") || norm.startsWith("op-") ||
                 norm.contains("opening") || norm.contains("intro") ||
+                norm.contains("title sequence") || norm.contains("main title") ||
                 norm.contains("片头") || norm.contains("片頭") ||
                 norm.contains("主题曲") || norm.contains("主題曲") ||
                 norm.contains("オープニング") || norm == "theme"
-            val isOutro = norm == "ed" || norm.startsWith("ed ") || norm.startsWith("ed:") ||
+            val isOutro = norm == "ed" || norm == "ed1" || norm == "ed2" ||
+                norm.startsWith("ed ") || norm.startsWith("ed:") || norm.startsWith("ed.") || norm.startsWith("ed-") ||
+                norm == "pv" || norm.startsWith("pv ") || norm.startsWith("pv:") ||
                 norm.contains("ending") || norm.contains("outro") || norm.contains("credits") ||
+                norm.contains("closing") || norm.contains("end title") || norm.contains("staff roll") ||
+                norm.contains("preview") || norm.contains("next episode") ||
                 norm.contains("片尾") || norm.contains("演职员") || norm.contains("演職員") ||
                 norm.contains("下集预告") || norm.contains("下集預告") ||
+                norm.contains("次回予告") || norm.contains("予告") ||
                 norm.contains("エンディング")
-            if (isIntro && introEndSec == 0 && ch.startSec <= 480 && len in 20..240 &&
-                (durationSec <= 0 || ch.endSec < durationSec - 60)
+            if (isIntro && introEndSec == 0 && ch.startSec <= 720 && len in 10..240 &&
+                (durationSec <= 0 || (ch.startSec < durationSec / 2 && ch.endSec < durationSec - 60))
             ) {
                 introStartSec = ch.startSec
                 introEndSec = ch.endSec

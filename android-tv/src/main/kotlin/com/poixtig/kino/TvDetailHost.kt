@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.content.ComponentCallbacks2
+
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout

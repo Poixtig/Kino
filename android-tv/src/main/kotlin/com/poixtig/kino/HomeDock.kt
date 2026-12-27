@@ -1024,6 +1024,8 @@ internal class HomeDock(host: MainActivity) {
         rail.addView(status, LinearLayout.LayoutParams(-1, -2))
     }
 
+    fun hasFocus(): Boolean = contains(a.currentFocus)
+
     fun contains(view: View?): Boolean {
         if (composeTopNavHost?.contains(view) == true) return true
         for (item in items) if (item === view) return true

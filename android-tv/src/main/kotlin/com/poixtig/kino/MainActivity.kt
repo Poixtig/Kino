@@ -788,7 +788,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         // Keep the watch guard tiny and ordered with onPause/onDestroy cleanup. The actual
         // restore, recursive cache cleanup, reads and subscription parsing run on a worker.
         val httpCacheDir = java.io.File(cacheDir, "okhttp_http_cache")
-        com.poixtig.kino.core.KinoExecutors.io.execute {
+        com.poixtig.kino.core.KinoExecutors.executeIo {
             com.poixtig.kino.core.KinoHttpClient.configureDiskCache(httpCacheDir, 32L * 1024 * 1024)
         }
         val priorBootCrashes = recordStartupBootGuard(cacheDir)

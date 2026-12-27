@@ -175,13 +175,13 @@ internal object KinoMovieErrorRecovery {
                             curExo.stop()
                         } catch (_: Throwable) {
                         }
-                        KinoExecutors.ioPool.execute {
+                        KinoExecutors.executeIo {
                             try {
                                 Thread.sleep(settleDelayMs)
                             } catch (_: InterruptedException) {
                                 Thread.currentThread().interrupt()
                             }
-                            if (p.released || p.preparation != dvTicket) return@execute
+                            if (p.released || p.preparation != dvTicket) return@executeIo
                             p.onMain(
                                 Callable<Any?> {
                                     val retryExo = p.exo

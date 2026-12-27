@@ -17,6 +17,7 @@ import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import com.poixtig.kino.core.KinoExecutors
+import com.poixtig.kino.core.KinoNetworkDns
 import com.poixtig.kino.media.KinoPlaybackSession
 import com.poixtig.kino.media.NetdiskRangeReadAhead
 import dev.jdtech.mpv.MPVLib

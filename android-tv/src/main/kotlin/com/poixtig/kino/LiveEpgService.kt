@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
+
+import android.content.ComponentCallbacks2
 import com.poixtig.kino.live.KinoLiveEpgKeyAndCatchupSupport
 
 import com.poixtig.kino.media.KinoEpgRuntime

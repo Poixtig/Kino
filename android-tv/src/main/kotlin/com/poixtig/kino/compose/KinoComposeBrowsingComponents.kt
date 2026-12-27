@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import com.poixtig.kino.MotionTokens
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.ImageView
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -70,8 +72,12 @@ import com.poixtig.kino.TvClearLogoResolver
 import com.poixtig.kino.TvDetailScreen
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
+private val POSTER_BADGE_SHAPE = POSTER_BADGE_SHAPE
+private val POSTER_PROGRESS_SHAPE = POSTER_PROGRESS_SHAPE
+private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(5.dp)
 private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, Color(0xD808090D)))
 
 /**
@@ -137,9 +143,12 @@ internal fun KinoPosterImage(
         contentAlignment = contentAlignment,
     ) {
         val current = bitmap
-        if (current != null && !current.isRecycled) {
+        val currentImageBitmap = remember(current) {
+            if (current != null && !current.isRecycled) current.asImageBitmap() else null
+        }
+        if (currentImageBitmap != null) {
             Image(
-                bitmap = current.asImageBitmap(),
+                bitmap = currentImageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = contentAlignment,
@@ -165,20 +174,46 @@ internal fun KinoHeroBackdropImage(
     contentAlignment: Alignment = Alignment.Center,
 ) {
     val key = "${video.id}|${video.title}|${video.year}"
-    var wideBitmap by remember(key) { mutableStateOf<Bitmap?>(null) }
-    val fallbackUrl = remember(key) {
-        video.backdrop.ifBlank { video.poster }
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val targetW = if (weakGpu) 1280 else 1920
+    val targetH = if (weakGpu) 720 else 1080
+
+    var settledKey by remember { mutableStateOf(key) }
+    var settledVideo by remember { mutableStateOf(video) }
+    var settledNextVideo by remember { mutableStateOf(nextVideo) }
+    LaunchedEffect(key, video, nextVideo) {
+        if (key != settledKey) {
+            delay(180L)
+            settledKey = key
+            settledVideo = video
+            settledNextVideo = nextVideo
+        } else {
+            settledVideo = video
+            settledNextVideo = nextVideo
+        }
     }
 
-    DisposableEffect(activity, key) {
+    var wideBitmap by remember(settledKey) { mutableStateOf<Bitmap?>(null) }
+    val fallbackUrl = remember(settledKey) {
+        settledVideo.backdrop.ifBlank { settledVideo.poster }
+    }
+
+    val bitmapSink = remember { arrayOf<((Bitmap?) -> Unit)?>(null) }
+    val reusableReceiver = remember(activity) {
+        object : ImageView(activity.asActivity()) {
+            override fun setImageBitmap(bm: Bitmap?) {
+                bitmapSink[0]?.invoke(bm)
+            }
+        }
+    }
+
+    DisposableEffect(activity, settledKey) {
         wideBitmap = null
         onLogoUrlResolved("")
         val seq = intArrayOf(0)
-        val receiver = object : ImageView(activity.asActivity()) {
-            override fun setImageBitmap(bm: Bitmap?) {
-                if (bm != null && !bm.isRecycled) {
-                    wideBitmap = bm
-                }
+        bitmapSink[0] = { bm ->
+            if (bm != null && !bm.isRecycled) {
+                wideBitmap = bm
             }
         }
         val artworkCallback = object : ImmersivePoster.HeroArtworkCallback {
@@ -194,51 +229,87 @@ internal fun KinoHeroBackdropImage(
         }
         ImmersivePoster.loadOfficialLandscapeInto(
             activity,
-            video,
-            receiver,
+            settledVideo,
+            reusableReceiver,
             seq,
-            1920,
-            1080,
+            targetW,
+            targetH,
             artworkCallback,
         )
-        if (nextVideo != null && nextVideo.title != video.title) {
-            ImmersivePoster.prewarmArtworkAndLogo(activity, nextVideo, 1920, 1080)
+        val next = settledNextVideo
+        if (next != null && next.title != settledVideo.title) {
+            ImmersivePoster.prewarmArtworkAndLogo(activity, next, targetW, targetH)
         }
         onDispose {
             seq[0]++
+            bitmapSink[0] = null
         }
     }
 
-    val fadeTarget = remember(key, wideBitmap, fallbackUrl) {
-        Triple(key, wideBitmap, fallbackUrl)
-    }
-    Crossfade(
-        targetState = fadeTarget,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_TRANSITION_ENTER_MS),
-        label = "heroBackdropCrossfade",
-        modifier = modifier,
-    ) { (_, bmp, fbUrl) ->
-        if (bmp != null && !bmp.isRecycled) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = contentAlignment,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (fbUrl.isNotBlank()) {
-            KinoPosterImage(
-                activity = activity,
-                url = fbUrl,
-                targetWidthPx = 1920,
-                targetHeightPx = 1080,
-                placeholderColor = KinoComposeTokens.BgCanvas,
-                contentAlignment = contentAlignment,
-                highRes = true,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(modifier = Modifier.fillMaxSize().background(KinoComposeTokens.BgCanvas))
+    if (weakGpu) {
+        Box(modifier = modifier) {
+            val heroImageBitmap = remember(wideBitmap) {
+                val bmp = wideBitmap
+                if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+            }
+            if (heroImageBitmap != null) {
+                Image(
+                    bitmap = heroImageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = contentAlignment,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (fallbackUrl.isNotBlank()) {
+                KinoPosterImage(
+                    activity = activity,
+                    url = fallbackUrl,
+                    targetWidthPx = targetW,
+                    targetHeightPx = targetH,
+                    placeholderColor = KinoComposeTokens.BgCanvas,
+                    contentAlignment = contentAlignment,
+                    highRes = false,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(KinoComposeTokens.BgCanvas))
+            }
+        }
+    } else {
+        val fadeTarget = remember(settledKey, wideBitmap, fallbackUrl) {
+            Triple(settledKey, wideBitmap, fallbackUrl)
+        }
+        Crossfade(
+            targetState = fadeTarget,
+            animationSpec = tween(durationMillis = MotionTokens.DURATION_TRANSITION_ENTER_MS),
+            label = "heroBackdropCrossfade",
+            modifier = modifier,
+        ) { (_, bmp, fbUrl) ->
+            val heroImageBitmap = remember(bmp) {
+                if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+            }
+            if (heroImageBitmap != null) {
+                Image(
+                    bitmap = heroImageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = contentAlignment,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (fbUrl.isNotBlank()) {
+                KinoPosterImage(
+                    activity = activity,
+                    url = fbUrl,
+                    targetWidthPx = targetW,
+                    targetHeightPx = targetH,
+                    placeholderColor = KinoComposeTokens.BgCanvas,
+                    contentAlignment = contentAlignment,
+                    highRes = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(KinoComposeTokens.BgCanvas))
+            }
         }
     }
 }
@@ -288,9 +359,12 @@ internal fun KinoClearLogoTitle(
     }
 
     val bmp = logoBitmap
-    if (bmp != null && !bmp.isRecycled) {
+    val logoImageBitmap = remember(bmp) {
+        if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+    }
+    if (logoImageBitmap != null) {
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = logoImageBitmap,
             contentDescription = fallbackTitle,
             contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
@@ -326,13 +400,22 @@ internal enum class ComposeRatingBrand {
     METACRITIC,
 }
 
+@Immutable
 internal data class ComposeRatingItem(
     val brand: ComposeRatingBrand,
     val scoreText: String,
 )
 
+internal fun clearNativeRatingBrandBitmapCache() {
+    NativeRatingBrandBitmapCache.clear()
+}
+
 private object NativeRatingBrandBitmapCache {
     private val cache = ConcurrentHashMap<String, Bitmap>()
+
+    fun clear() {
+        cache.clear()
+    }
 
     fun get(activity: KinoAppHost, brand: ComposeRatingBrand): Pair<Bitmap?, Dp> {
         val (nativeBrand, widthDp, heightDp) = when (brand) {
@@ -388,9 +471,12 @@ internal fun KinoComposeRatingBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (bmp != null && !bmp.isRecycled) {
+        val brandImageBitmap = remember(bmp) {
+            if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+        }
+        if (brandImageBitmap != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = brandImageBitmap,
                 contentDescription = item.brand.name,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -442,9 +528,12 @@ internal fun KinoComposeOfficialSpecBadge(
         KinoObsidianBadges.loadBitmap(activity.asActivity(), token, 44)
             ?: KinoObsidianBadges.loadBitmap(activity.asActivity(), displayToken, 44)
     }
-    if (bmp != null && !bmp.isRecycled) {
+    val specImageBitmap = remember(bmp) {
+        if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+    }
+    if (specImageBitmap != null) {
         Image(
-            bitmap = bmp.asImageBitmap(),
+            bitmap = specImageBitmap,
             contentDescription = displayToken,
             contentScale = ContentScale.FillHeight,
             modifier = modifier.height(heightDp),
@@ -453,9 +542,9 @@ internal fun KinoComposeOfficialSpecBadge(
         Box(
             modifier = modifier
                 .height(heightDp)
-                .clip(RoundedCornerShape(5.dp))
+                .clip(SPEC_BADGE_FALLBACK_SHAPE)
                 .background(KinoComposeTokens.GlassMid)
-                .border(0.75.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(5.dp))
+                .border(0.75.dp, KinoComposeTokens.StrokeSpecular, SPEC_BADGE_FALLBACK_SHAPE)
                 .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -495,21 +584,18 @@ internal fun TvComposePosterCard(
     onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
     val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) {
+            snap()
+        } else {
+            tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing)
+        },
         label = "posterCardScale",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
-        label = "posterBorderColor",
-    )
-    val titleColor by animateColorAsState(
-        targetValue = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
-        label = "posterTitleColor",
-    )
+    val borderColor = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline
+    val titleColor = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary
     val posterShape = POSTER_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -571,9 +657,9 @@ internal fun TvComposePosterCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(7.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(POSTER_BADGE_SHAPE)
                         .background(Color(0xC808090D))
-                        .border(0.75.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(6.dp))
+                        .border(0.75.dp, KinoComposeTokens.StrokeHairline, POSTER_BADGE_SHAPE)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
                     BasicText(
@@ -595,9 +681,9 @@ internal fun TvComposePosterCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(POSTER_BADGE_SHAPE)
                         .background(Color(0xC808090D))
-                        .border(0.75.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(6.dp))
+                        .border(0.75.dp, KinoComposeTokens.StrokeHairline, POSTER_BADGE_SHAPE)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
                     BasicText(
@@ -623,7 +709,7 @@ internal fun TvComposePosterCard(
                             end = 7.dp,
                             bottom = if (progressFraction >= 0f) 11.dp else 7.dp,
                         )
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(POSTER_BADGE_SHAPE)
                         .background(Color(0xC40E1016))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
@@ -648,14 +734,14 @@ internal fun TvComposePosterCard(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(POSTER_PROGRESS_SHAPE)
                         .background(Color(0x44FFFFFF)),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progressFraction.coerceIn(0.03f, 1f))
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp))
+                            .clip(POSTER_PROGRESS_SHAPE)
                             .background(KinoComposeTokens.FocusFillPearl),
                     )
                 }
@@ -763,6 +849,7 @@ internal fun TvComposeFilterChip(
     }
 }
 
+@Immutable
 internal data class ComposeHeroItem(
     val id: String,
     val title: String,

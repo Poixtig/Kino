@@ -25,9 +25,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -86,6 +87,7 @@ import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.AppLog
 import com.poixtig.kino.core.KinoAppHost
 
+@Immutable
 internal data class KinoComposePlayerToolbarItem(
     val key: String,
     val label: String,
@@ -96,6 +98,7 @@ internal const val HUD_ZONE_TIMELINE = 0
 internal const val HUD_ZONE_TOOLBAR = 1
 internal const val HUD_ZONE_ERROR = 2
 
+@Immutable
 internal data class KinoComposePlayerChromeState(
     val controlsVisible: Boolean = false,
     val progressOnlyMode: Boolean = false,
@@ -154,6 +157,7 @@ internal class KinoComposePlayerChromeCallbacks(
     val onUserInteraction: () -> Unit = {},
 )
 
+@Immutable
 internal data class KinoComposePlayerTelemetryState(
     val visible: Boolean = false,
     val bitrateMbps: Float = 0f,
@@ -178,11 +182,19 @@ internal class KinoComposePlayerHudActions(
  * Pure single-track Jetpack Compose PlayerChrome & Telemetry HUD overlay sitting cleanly above
  * the native hardware SurfaceView/TextureView so 4K HDR / ISO playback remains zero-drop.
  */
+private val HUD_TOP_SCRIM_BRUSH = Brush.verticalGradient(
+    listOf(Color(0xC2000000), Color(0x4A000000), Color.Transparent),
+)
+
+private val HUD_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
+    listOf(Color.Transparent, Color(0x36000000), Color(0xA805070B), Color(0xEB05070B)),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KinoComposePlayerHudOverlay(
     activity: KinoAppHost,
-    state: KinoComposePlayerTelemetryState,
+    telemetryStateFlow: StateFlow<KinoComposePlayerTelemetryState>,
     chrome: KinoComposePlayerChromeState,
     actions: KinoComposePlayerHudActions,
     chromeCallbacks: KinoComposePlayerChromeCallbacks,
@@ -257,22 +269,14 @@ internal fun KinoComposePlayerHudOverlay(
                         .fillMaxWidth()
                         .height(196.dp)
                         .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xC2000000), Color(0x4A000000), Color.Transparent),
-                            ),
-                        ),
+                        .background(HUD_TOP_SCRIM_BRUSH),
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(288.dp)
                         .align(Alignment.BottomCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0x36000000), Color(0xA805070B), Color(0xEB05070B)),
-                            ),
-                        ),
+                        .background(HUD_BOTTOM_SCRIM_BRUSH),
                 )
             }
         }
@@ -757,15 +761,31 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 9. Real-time Bitrate Sparkline Telemetry Capsule (top-left, clear of top-right clock)
-        AnimatedVisibility(
-            visible = state.visible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 28.dp, top = if (chrome.controlsVisible) 86.dp else 20.dp),
-        ) {
+        KinoComposePlayerTelemetryAndDrawerLayer(
+            telemetryStateFlow = telemetryStateFlow,
+            controlsVisible = chrome.controlsVisible,
+            actions = actions,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
+    telemetryStateFlow: StateFlow<KinoComposePlayerTelemetryState>,
+    controlsVisible: Boolean,
+    actions: KinoComposePlayerHudActions,
+) {
+    val state by telemetryStateFlow.collectAsState()
+
+    // 9. Real-time Bitrate Sparkline Telemetry Capsule (top-left, clear of top-right clock)
+    AnimatedVisibility(
+        visible = state.visible,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(start = 28.dp, top = if (controlsVisible) 86.dp else 20.dp),
+    ) {
             Column(
                 modifier = Modifier
                     .width(214.dp)
@@ -993,7 +1013,6 @@ internal fun KinoComposePlayerHudOverlay(
                 )
             }
         }
-    }
 }
 
 @Composable
@@ -1601,11 +1620,10 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
-            val hudState by telemetryState.collectAsState()
             val chrome by chromeState.collectAsState()
             KinoComposePlayerHudOverlay(
                 activity = activity,
-                state = hudState,
+                telemetryStateFlow = telemetryState,
                 chrome = chrome,
                 actions = actions,
                 chromeCallbacks = callbacks,

@@ -7,12 +7,9 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.SystemClock
-import android.text.Editable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.text.style.ReplacementSpan
 import android.util.TypedValue

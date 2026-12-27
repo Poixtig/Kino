@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +44,7 @@ import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 
+@Immutable
 internal data class ComposeQrModalState(
     val title: String,
     val subtitle: String = "",
@@ -172,9 +175,12 @@ private fun QrModalContent(
                 contentAlignment = Alignment.Center,
             ) {
                 val bmp = state.qrBitmap
-                if (bmp != null && !bmp.isRecycled) {
+                val qrImageBitmap = remember(bmp) {
+                    if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+                }
+                if (qrImageBitmap != null) {
                     Image(
-                        bitmap = bmp.asImageBitmap(),
+                        bitmap = qrImageBitmap,
                         contentDescription = state.title,
                         modifier = Modifier.fillMaxSize(),
                     )

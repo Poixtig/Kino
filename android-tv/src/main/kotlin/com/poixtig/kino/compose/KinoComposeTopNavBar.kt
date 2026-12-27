@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -70,6 +71,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
 
+@Immutable
 internal data class ComposeTopNavItem(
     val key: String,
     val label: String,
@@ -77,6 +79,7 @@ internal data class ComposeTopNavItem(
     val onClick: () -> Unit,
 )
 
+@Immutable
 internal data class ComposeTopNavUiState(
     val items: List<ComposeTopNavItem>,
     val activeIndex: Int,
@@ -421,38 +424,27 @@ private fun ComposeTopNavPill(
     onFocusChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
 ) {
-    val scale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.05f else 1f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 400f),
+        animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.76f, stiffness = 400f),
         label = "topNavPillScale",
     )
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            focused -> Color(0xF0F4F6FA)
-            selected -> Color(0x2AFFFFFF)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_TV_PAGE_FADE_MS, easing = FastOutSlowInEasing),
-        label = "topNavPillBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            focused -> Color.White
-            selected -> Color(0x48FFFFFF)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_TV_PAGE_FADE_MS, easing = FastOutSlowInEasing),
-        label = "topNavPillBorder",
-    )
-    val fgColor by animateColorAsState(
-        targetValue = when {
-            focused -> Color(0xFF0C1018)
-            selected -> Color.White
-            else -> Color(0xD6EFF2F8)
-        },
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
-        label = "topNavPillFg",
-    )
+    val bgColor = when {
+        focused -> Color(0xF0F4F6FA)
+        selected -> Color(0x2AFFFFFF)
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        focused -> Color.White
+        selected -> Color(0x48FFFFFF)
+        else -> Color.Transparent
+    }
+    val fgColor = when {
+        focused -> Color(0xFF0C1018)
+        selected -> Color.White
+        else -> Color(0xD6EFF2F8)
+    }
     val iconSizeDp = (15f * fitScale).coerceIn(13f, 18f).dp
     val fontSizeSp = (12.8f * fitScale).coerceIn(11.5f, 15f).sp
     val padH = (11f * fitScale).coerceIn(9f, 14f).dp
@@ -461,8 +453,9 @@ private fun ComposeTopNavPill(
     Row(
         modifier = Modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(CircleShape)
             .background(bgColor)

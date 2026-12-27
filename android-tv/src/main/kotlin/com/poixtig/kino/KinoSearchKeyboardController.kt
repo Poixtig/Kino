@@ -13,11 +13,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.poixtig.kino.core.KinoSearchAggregator
 import java.util.Locale
-import java.util.concurrent.Callable
-import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 

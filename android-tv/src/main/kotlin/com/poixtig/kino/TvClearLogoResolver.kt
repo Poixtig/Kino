@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.poixtig.kino.core.KinoArtworkRuntime
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import com.poixtig.kino.core.KinoHttpClient

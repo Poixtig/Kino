@@ -407,6 +407,7 @@ internal object KinoComposeUtilityModals {
                     delay(1200L)
                     if (KinoCompanionServer.lastClientConnectedAt() >= openedAtMs) {
                         connected = true
+                        break
                     }
                 }
             }
@@ -569,7 +570,11 @@ internal object KinoComposeUtilityModals {
                             .weight(1f, fill = false),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        itemsIndexed(reports) { idx, r ->
+                        itemsIndexed(
+                            items = reports,
+                            key = { idx, r -> "${r.id}_$idx" },
+                            contentType = { _, _ -> "crash_report" },
+                        ) { idx, r ->
                             val isChecked = checked.getOrNull(idx) == true
                             val statusTag = if (r.submitted) {
                                 if (r.submittedIssueNumber > 0) " [已提交 #${r.submittedIssueNumber}]" else " [已提交]"

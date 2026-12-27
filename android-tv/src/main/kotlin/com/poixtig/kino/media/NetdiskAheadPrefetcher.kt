@@ -4,7 +4,6 @@ package com.poixtig.kino.media
 
 import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.MediaDiskCache
-import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import kotlin.math.max

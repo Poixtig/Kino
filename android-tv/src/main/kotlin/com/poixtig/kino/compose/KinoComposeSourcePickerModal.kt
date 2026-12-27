@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
 import com.poixtig.kino.MotionTokens
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
@@ -63,16 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.KinoSourcePickerDepotDialogs
 import com.poixtig.kino.KinoSourcePickerSnapshotCache
-import com.poixtig.kino.KinoSourcePickerSubscriptionActions
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.core.KinoSourceHost
 import com.poixtig.kino.SourcePicker
-import com.poixtig.kino.SourceSiteManager
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
-import com.poixtig.kino.TvSourceHealthTools
 import kotlinx.coroutines.delay
 
 /**
@@ -895,17 +892,19 @@ private fun SourceWorkbenchCard(
         else -> Color(0xFF34D399)
     }
 
-    val cardScale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.032f else 1f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
         label = "sourceCardScale",
     )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
+                val sc = cardScaleState.value
+                scaleX = sc
+                scaleY = sc
             }
             .clip(SourceCardShape)
             .background(bgColor, SourceCardShape)

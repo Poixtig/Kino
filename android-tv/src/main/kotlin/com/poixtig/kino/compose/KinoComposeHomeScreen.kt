@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
+import com.poixtig.kino.core.KinoNetworkDns
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -82,6 +84,7 @@ private val HERO_BOTTOM_FEATHER_BRUSH = Brush.verticalGradient(
     1.0f to Color(0x9E08090D),
 )
 
+@Immutable
 internal data class ComposeHomeHistoryCard(
     val entry: WatchHistory.Entry,
     val title: String,
@@ -90,22 +93,26 @@ internal data class ComposeHomeHistoryCard(
     val progressFraction: Float,
 )
 
+@Immutable
 internal data class ComposeHomeMergedShelf(
     val key: String,
     val title: String,
     val items: List<Cms.Video>,
 )
 
+@Immutable
 internal data class ComposeHomeCategoryTab(
     val id: String,
     val name: String,
 )
 
+@Immutable
 internal data class ComposeHomeFilterChoice(
     val label: String,
     val value: String,
 )
 
+@Immutable
 internal data class ComposeHomeFilterGroup(
     val key: String,
     val label: String,
@@ -113,6 +120,7 @@ internal data class ComposeHomeFilterGroup(
     val choices: List<ComposeHomeFilterChoice>,
 )
 
+@Immutable
 internal data class KinoComposeHomeUiState(
     val privateMode: Boolean = false,
     val heroItems: List<Cms.Video> = emptyList(),
@@ -231,7 +239,10 @@ internal fun KinoComposeHomeScreen(
         if (state.heroItems.size > 1 && !state.privateMode) {
             while (true) {
                 delay(9500L)
-                if (listState.firstVisibleItemIndex == 0) {
+                if (listState.firstVisibleItemIndex == 0 &&
+                    activity.asActivity().hasWindowFocus() &&
+                    !KinoNetworkDns.isPlaybackActive()
+                ) {
                     heroIndex = (safeHeroIndex + 1) % state.heroItems.size
                     break
                 }
@@ -849,21 +860,25 @@ internal fun KinoComposeHomeScreen(
                                     itemsIndexed(
                                         items = state.hotDramas,
                                         key = { idx, v -> "drama-${v.id}-$idx" },
+                                        contentType = { _, _ -> "home_drama_card" },
                                     ) { idx, video ->
-                                        val fKey = "drama-${video.id}-$idx"
-                                        val ratingBadge = formatMergedSourceBadge(video)
-                                        val updateBadge = formatOngoingEpisodeBadge(video, isMovie = false)
+                                        val fKey = remember(video.id, idx) { "drama-${video.id}-$idx" }
+                                        val displayTitle = remember(video.title) { sanitizeHomeTitle(video.title) }
+                                        val ratingBadge = remember(video) { formatMergedSourceBadge(video) }
+                                        val updateBadge = remember(video) { formatOngoingEpisodeBadge(video, isMovie = false) }
+                                        val onCardFocused = remember(fKey) { { notifyFocus(fKey) } }
+                                        val onCardClick = remember(video, fKey, actions) { { actions.onOpenCurated(video, fKey) } }
                                         TvComposePosterCard(
                                             activity = activity,
-                                            title = sanitizeHomeTitle(video.title),
+                                            title = displayTitle,
                                             posterUrl = video.poster,
                                             topBadge = ratingBadge,
                                             topLeftBadge = updateBadge,
                                             bottomBadge = video.year,
                                             cardWidth = 138.dp,
                                             focusRequester = requesterFor(fKey),
-                                            onFocused = { notifyFocus(fKey) },
-                                            onClick = { actions.onOpenCurated(video, fKey) },
+                                            onFocused = onCardFocused,
+                                            onClick = onCardClick,
                                         )
                                     }
                                 }
@@ -897,22 +912,26 @@ internal fun KinoComposeHomeScreen(
                                 itemsIndexed(
                                     items = shelf.items,
                                     key = { idx, v -> "${shelf.key}-${v.id}-$idx" },
+                                    contentType = { _, _ -> "home_shelf_card" },
                                 ) { idx, video ->
-                                    val fKey = "${shelf.key}-${video.id}-$idx"
-                                    val ratingBadge = formatMergedSourceBadge(video)
+                                    val fKey = remember(shelf.key, video.id, idx) { "${shelf.key}-${video.id}-$idx" }
+                                    val displayTitle = remember(video.title) { sanitizeHomeTitle(video.title) }
+                                    val ratingBadge = remember(video) { formatMergedSourceBadge(video) }
                                     val isMovieShelf = shelf.key == "movies" || video.tag == "电影"
-                                    val updateBadge = formatOngoingEpisodeBadge(video, isMovie = isMovieShelf)
+                                    val updateBadge = remember(video, isMovieShelf) { formatOngoingEpisodeBadge(video, isMovie = isMovieShelf) }
+                                    val onCardFocused = remember(fKey) { { notifyFocus(fKey) } }
+                                    val onCardClick = remember(video, fKey, actions) { { actions.onOpenCurated(video, fKey) } }
                                     TvComposePosterCard(
                                         activity = activity,
-                                        title = sanitizeHomeTitle(video.title),
+                                        title = displayTitle,
                                         posterUrl = video.poster,
                                         topBadge = ratingBadge,
                                         topLeftBadge = updateBadge,
                                         bottomBadge = video.year,
                                         cardWidth = 140.dp,
                                         focusRequester = requesterFor(fKey),
-                                        onFocused = { notifyFocus(fKey) },
-                                        onClick = { actions.onOpenCurated(video, fKey) },
+                                        onFocused = onCardFocused,
+                                        onClick = onCardClick,
                                     )
                                 }
                             }
@@ -1028,6 +1047,7 @@ internal fun KinoComposeHomeScreen(
                         itemsIndexed(
                             items = state.categories,
                             key = { idx, c -> "cat-${c.id}-$idx" },
+                            contentType = { _, _ -> "home_category_chip" },
                         ) { _, cat ->
                             val fKey = "cat-${cat.id}"
                             val isSelected = cat.id == state.activeCategoryId
@@ -1082,6 +1102,7 @@ internal fun KinoComposeHomeScreen(
                                         itemsIndexed(
                                             items = group.choices,
                                             key = { idx, ch -> "flt-${group.key}-${ch.value}-$idx" },
+                                            contentType = { _, _ -> "home_filter_chip" },
                                         ) { _, ch ->
                                             val fKey = "flt-${group.key}-${ch.value}"
                                             TvComposeFilterChip(
@@ -1208,6 +1229,7 @@ internal fun KinoComposeHomeScreen(
             itemsIndexed(
                 items = libraryRows,
                 key = { rowIdx, row -> "lib-row-$rowIdx-${row.firstOrNull()?.id.orEmpty()}" },
+                contentType = { _, _ -> "home_library_row" },
             ) { rowIdx, rowVideos ->
                 if (rowIdx >= libraryRows.size - 3 && state.hasMore && !state.loading) {
                     LaunchedEffect(state.page, state.libraryVideos.size) {
@@ -1223,16 +1245,19 @@ internal fun KinoComposeHomeScreen(
                     for (colIdx in 0 until cols) {
                         val video = rowVideos.getOrNull(colIdx)
                         if (video != null) {
-                            val fKey = "lib-${video.id}-$rowIdx-$colIdx"
+                            val fKey = remember(video.id, rowIdx, colIdx) { "lib-${video.id}-$rowIdx-$colIdx" }
+                            val displayTitle = remember(video.title) { sanitizeHomeTitle(video.title) }
+                            val onCardFocused = remember(fKey) { { notifyFocus(fKey) } }
+                            val onCardClick = remember(video, fKey, actions) { { actions.onOpenLibraryVideo(video, fKey) } }
                             TvComposePosterCard(
                                 activity = activity,
-                                title = sanitizeHomeTitle(video.title),
+                                title = displayTitle,
                                 posterUrl = video.poster,
                                 topBadge = video.remarks,
                                 bottomBadge = video.year,
                                 focusRequester = requesterFor(fKey),
-                                onFocused = { notifyFocus(fKey) },
-                                onClick = { actions.onOpenLibraryVideo(video, fKey) },
+                                onFocused = onCardFocused,
+                                onClick = onCardClick,
                                 modifier = Modifier.weight(1f),
                             )
                         } else {

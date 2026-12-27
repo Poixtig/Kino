@@ -4,12 +4,7 @@
 package com.poixtig.kino
 
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
-import android.text.InputFilter
-import android.text.InputType
 import android.util.Base64
-import android.widget.EditText
-import android.widget.LinearLayout
 import java.security.SecureRandom
 import java.util.concurrent.RejectedExecutionException
 import java.util.regex.Pattern

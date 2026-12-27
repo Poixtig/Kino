@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
 import com.poixtig.kino.MotionTokens
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
@@ -50,15 +51,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.AccountPanel
-import com.poixtig.kino.AccountPanelDriveRoutingSupport
-import com.poixtig.kino.CspEngine
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.core.KinoLibraryHost
-import com.poixtig.kino.ProxyAddress
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
-import com.poixtig.kino.TvLanConfigBridge
-import com.poixtig.kino.TvRemoteConfigDialog
 import com.poixtig.kino.TvRemoteDialog
 
 /**
@@ -337,17 +333,19 @@ private fun AccountDriveCard(
     focused: Boolean,
     onClick: () -> Unit,
 ) {
-    val scale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
         label = "accountDriveScale",
     )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val sc = scaleState.value
+                scaleX = sc
+                scaleY = sc
             }
             .clip(RoundedCornerShape(16.dp))
             .background(

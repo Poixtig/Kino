@@ -1,30 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.app.Dialog
-import android.graphics.Rect
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Environment
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextUtils
-import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
-import android.view.Gravity
-import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
-import android.view.Window
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import java.io.File
 import java.io.FileInputStream
 import java.lang.ref.WeakReference

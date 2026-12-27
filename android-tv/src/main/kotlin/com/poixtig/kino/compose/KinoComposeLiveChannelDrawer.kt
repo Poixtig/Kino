@@ -10,6 +10,7 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,11 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.LiveCatalog
-import com.poixtig.kino.LiveController
 import com.poixtig.kino.LiveEpgService
 import com.poixtig.kino.LivePreferences
 import com.poixtig.kino.core.KinoPlaybackHost
-import com.poixtig.kino.PlaybackController
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvLiveChannelDrawer
@@ -303,7 +302,11 @@ private fun LiveChannelDrawerContent(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(groups) { gIdx, grp ->
+                    itemsIndexed(
+                        items = groups,
+                        key = { gIdx, grp -> "${grp.name.orEmpty()}_$gIdx" },
+                        contentType = { _, _ -> "live_group" },
+                    ) { gIdx, grp ->
                         LiveGroupPill(
                             activity = activity,
                             name = grp.name.orEmpty(),
@@ -338,12 +341,16 @@ private fun LiveChannelDrawerContent(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(channels) { cIdx, ch ->
+                    itemsIndexed(
+                        items = channels,
+                        key = { cIdx, ch -> "${ch.name.orEmpty()}_$cIdx" },
+                        contentType = { _, _ -> "live_channel" },
+                    ) { cIdx, ch ->
                         val isPlaying = ch === playingChannel
                         val isFav = LivePreferences.isFavorite(favorites, ch)
                         LiveChannelRow(
                             activity = activity,
-                            indexLabel = String.format("%02d", cIdx + 1),
+                            indexLabel = if (cIdx < 9) "0${cIdx + 1}" else "${cIdx + 1}",
                             channelName = ch.name.orEmpty(),
                             streamCount = ch.streams.size,
                             isPlaying = isPlaying,
@@ -452,9 +459,10 @@ private fun LiveChannelRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.02f else 1f,
-        animationSpec = tween(100, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(100, easing = FastOutSlowInEasing),
         label = "liveChannelScale",
     )
     val bg = when {
@@ -469,8 +477,9 @@ private fun LiveChannelRow(
             .fillMaxWidth()
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val sc = scaleState.value
+                scaleX = sc
+                scaleY = sc
             }
             .clip(RoundedCornerShape(12.dp))
             .background(bg)

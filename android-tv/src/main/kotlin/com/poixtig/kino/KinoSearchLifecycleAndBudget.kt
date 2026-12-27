@@ -2,7 +2,6 @@
 package com.poixtig.kino
 import com.poixtig.kino.search.TvSearchBudget
 
-import android.view.ViewGroup
 import java.util.Collections
 
 /**

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -197,6 +198,7 @@ internal fun KinoComposeFavoritesScreen(
     }
 }
 
+@Immutable
 internal data class KinoComposeLocalDriveUiState(
     val items: List<LocalMediaLibrary.LocalVideoItem> = emptyList(),
     val driveLabels: List<String> = emptyList(),

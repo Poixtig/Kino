@@ -3,7 +3,6 @@
 package com.poixtig.kino
 
 import com.poixtig.kino.search.KinoSearchPagesHelperSupport
-import java.io.IOException
 import java.util.Collections
 
 /**

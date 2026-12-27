@@ -377,6 +377,11 @@ def main():
             '-no-stdlib',
             '-no-reflect',
             *[f'-Xplugin={p}' for p in compiler_plugins],
+            *(
+                ['-P', f'plugin:androidx.compose.compiler.plugins.kotlin:stabilityConfigurationPath={MODULE / "compose-stability.conf"}']
+                if (MODULE / 'compose-stability.conf').is_file()
+                else []
+            ),
             '-classpath', base_cp,
             '-d', BUILD / 'classes',
             '@' + str(kt_argfile),

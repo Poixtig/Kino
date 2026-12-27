@@ -5,6 +5,7 @@ package com.poixtig.kino.compose
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.poixtig.kino.CloudSyncDialog
 import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.TvHistoryPage
 import com.poixtig.kino.Favorites
@@ -541,19 +541,20 @@ internal object KinoComposeHistoryScreen {
                 else -> TvHistoryPage.historyTimeSummary(entry)
             }
         }
-        val shape = RoundedCornerShape(14.dp)
-
-        val cardScale by animateFloatAsState(
+        val shape = remember { RoundedCornerShape(14.dp) }
+        val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+        val cardScaleState = animateFloatAsState(
             targetValue = if (focused) 1.045f else 1f,
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+            animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
             label = "historyCardScale",
         )
         Column(
             modifier = modifier
                 .zIndex(if (focused) 1f else 0f)
                 .graphicsLayer {
-                    scaleX = cardScale
-                    scaleY = cardScale
+                    val sc = cardScaleState.value
+                    scaleX = sc
+                    scaleY = sc
                 }
                 .clip(shape)
                 .background(if (focused) Color(0xFF232B3A) else Color(0xFF131823))

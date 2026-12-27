@@ -6,7 +6,6 @@ import com.poixtig.kino.core.KinoHttpClient
 import java.util.concurrent.TimeUnit
 import java.net.URL
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Future

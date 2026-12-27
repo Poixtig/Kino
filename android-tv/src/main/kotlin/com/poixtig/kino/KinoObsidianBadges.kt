@@ -228,6 +228,11 @@ internal object KinoObsidianBadges {
         reg("engine_mpv_a4k", "MPV", "Anime4K", GLYPH_PLAY_ENGINE, "mpv anime4k")
     }
 
+    @JvmStatic
+    fun trimMemory() {
+        runCatching { CACHE.evictAll() }
+    }
+
     private val CACHE = object : LruCache<String, Bitmap>(160) {
         override fun sizeOf(key: String, value: Bitmap): Int = 1
     }

@@ -18,10 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +34,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,7 +52,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -71,18 +66,12 @@ import com.poixtig.kino.DandanplayProvider
 import com.poixtig.kino.DanmuProvider
 import com.poixtig.kino.KinoOnlineSubtitleClient
 import com.poixtig.kino.core.KinoAppHost
-import com.poixtig.kino.PlayerBubble
-import com.poixtig.kino.Prefs
-import com.poixtig.kino.SubtitleOverlayView
 import com.poixtig.kino.SubtitlePreferenceStore
 import com.poixtig.kino.TvDanmuSearchDialog
 import com.poixtig.kino.TvDialogFocusCoordinator
-import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvOnlineSubtitleDialog
-import com.poixtig.kino.TvPlayerToolbarOrder
 import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.TvSeriesScraper
-import com.poixtig.kino.VideoFilters
 import com.poixtig.kino.core.KinoCoroutines
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -314,7 +303,11 @@ internal object KinoComposePlaybackToolModals {
 
                 if (quickQueries.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(quickQueries.take(6)) { qq ->
+                        items(
+                            items = quickQueries.distinct().take(6),
+                            key = { it },
+                            contentType = { "quick_query" },
+                        ) { qq ->
                             ModalPillButton(
                                 text = qq,
                                 onClick = {
@@ -334,7 +327,11 @@ internal object KinoComposePlaybackToolModals {
                         KinoOnlineSubtitleClient.LANG_CHT to "繁体中文",
                         KinoOnlineSubtitleClient.LANG_ENG to "英文",
                     )
-                    items(langs) { (code, label) ->
+                    items(
+                        items = langs,
+                        key = { it.first },
+                        contentType = { "sub_lang" },
+                    ) { (code, label) ->
                         ModalPillButton(
                             text = label,
                             selected = activeLang == code,
@@ -347,7 +344,11 @@ internal object KinoComposePlaybackToolModals {
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(filtered) { _, item ->
+                    itemsIndexed(
+                        items = filtered,
+                        key = { idx, item -> "${item.provider}_${item.title}_$idx" },
+                        contentType = { _, _ -> "subtitle_item" },
+                    ) { _, item ->
                         ModalListRow(
                             title = item.title.ifBlank { "未命名字幕" },
                             subtitle = listOfNotNull(
@@ -525,7 +526,11 @@ internal object KinoComposePlaybackToolModals {
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            itemsIndexed(animes) { idx, hit ->
+                            itemsIndexed(
+                                items = animes,
+                                key = { idx, hit -> "${hit.animeTitle}_$idx" },
+                                contentType = { _, _ -> "danmaku_anime" },
+                            ) { idx, hit ->
                                 ModalListRow(
                                     title = hit.animeTitle.ifBlank { "未知作品" },
                                     subtitle = hit.typeDescription.orEmpty(),
@@ -538,7 +543,11 @@ internal object KinoComposePlaybackToolModals {
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            itemsIndexed(episodes) { _, ep ->
+                            itemsIndexed(
+                                items = episodes,
+                                key = { idx, ep -> "${ep.episodeTitle}_${ep.sourceOrigin}_$idx" },
+                                contentType = { _, _ -> "danmaku_episode" },
+                            ) { _, ep ->
                                 ModalListRow(
                                     title = ep.episodeTitle.ifBlank { ep.animeTitle.ifBlank { "分集弹幕" } },
                                     subtitle = ep.sourceOrigin,

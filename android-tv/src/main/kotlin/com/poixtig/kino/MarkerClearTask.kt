@@ -4,7 +4,6 @@ package com.poixtig.kino
 
 import com.poixtig.kino.core.KinoExecutors
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /** One storage worker; completion is emitted only after both durable stages. */
 internal object MarkerClearTask {

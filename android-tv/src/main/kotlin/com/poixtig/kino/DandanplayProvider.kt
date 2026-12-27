@@ -19,7 +19,6 @@ import java.io.StringReader
 import com.poixtig.kino.core.KinoHttpClient
 import okhttp3.Call
 import java.net.URI
-import java.net.URL
 import java.nio.charset.Charset
 import java.util.Collections
 import java.util.Comparator
@@ -29,8 +28,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.regex.Pattern

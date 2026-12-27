@@ -5,7 +5,6 @@ package com.poixtig.kino
 import android.graphics.Bitmap
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
-import android.os.SystemClock
 import java.io.IOException
 import java.net.URI
 

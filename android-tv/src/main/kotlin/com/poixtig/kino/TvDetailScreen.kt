@@ -2,7 +2,6 @@
 package com.poixtig.kino
 
 import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -16,9 +15,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import com.poixtig.kino.ui.KinoDetailUiPolicy
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern

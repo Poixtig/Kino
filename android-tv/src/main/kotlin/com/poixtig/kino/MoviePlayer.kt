@@ -12,7 +12,6 @@ import android.os.SystemClock
 import android.view.Surface
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
-import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -55,7 +54,6 @@ import com.poixtig.kino.media.KinoStallRecoveryPolicy
 import com.poixtig.kino.media.NetdiskAheadPrefetcher
 import com.poixtig.kino.media.NetdiskRangeReadAhead
 import okhttp3.Dispatcher
-import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.json.JSONArray

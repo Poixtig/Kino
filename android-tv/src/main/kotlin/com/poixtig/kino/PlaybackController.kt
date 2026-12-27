@@ -506,6 +506,9 @@ object PlaybackController {
                 ((Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice) || am.memoryClass <= 128)
             ) {
                 a.images.evictAll()
+                KinoImmersiveBackdropRenderer.trimMemory()
+                TvWatchedEpisodeStill.trimMemory()
+                KinoObsidianBadges.trimMemory()
                 ImmersivePoster.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
             }
         } catch (_: Throwable) {

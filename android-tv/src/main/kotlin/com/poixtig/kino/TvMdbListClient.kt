@@ -8,11 +8,8 @@ import android.util.LruCache
 import android.widget.EditText
 import android.widget.LinearLayout
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import com.poixtig.kino.core.KinoHttpClient
-import java.net.URL
 import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.regex.Pattern
 import com.poixtig.kino.core.KinoAppHost

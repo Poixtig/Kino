@@ -16,8 +16,6 @@ import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.abs

@@ -11,7 +11,6 @@ import com.poixtig.kino.SubtitlePreferenceStore
 import com.poixtig.kino.core.KinoSettingsRepository
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * SQLite-backed repository for per-series subtitle track preferences, audio track preferences,

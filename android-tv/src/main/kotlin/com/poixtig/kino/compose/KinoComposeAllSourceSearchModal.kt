@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
@@ -67,20 +69,20 @@ import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.SearchCoordinator
 import com.poixtig.kino.TvDetailAllSourceSearchDialog
-import com.poixtig.kino.TvDetailHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
-import com.poixtig.kino.TvNativeCheckClient
 import com.poixtig.kino.TvSearchContext
 import com.poixtig.kino.TvSearchMatcher
 import kotlinx.coroutines.delay
 
+@Immutable
 internal data class ComposeAllSourceFilterTab(
     val key: String,
     val label: String,
     val count: Int,
 )
 
+@Immutable
 internal data class ComposeAllSourceCard(
     val stableKey: String,
     val site: Cms.Site,
@@ -89,6 +91,7 @@ internal data class ComposeAllSourceCard(
     val metaLine: String,
 )
 
+@Immutable
 internal data class ComposeAllSourceUiState(
     val query: String = "",
     val headerMeta: String = "搜索中…",
@@ -493,9 +496,10 @@ private fun AllSourceResultCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.03f else 1f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_REDUCED_HUD_FADE_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_REDUCED_HUD_FADE_MS, easing = FastOutSlowInEasing),
         label = "allSourceCardScale",
     )
     Row(
@@ -503,8 +507,9 @@ private fun AllSourceResultCard(
             .fillMaxWidth()
             .height(92.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val sc = scaleState.value
+                scaleX = sc
+                scaleY = sc
             }
             .clip(RoundedCornerShape(14.dp))
             .background(if (focused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)

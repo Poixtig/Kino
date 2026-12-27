@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -47,6 +48,7 @@ import com.poixtig.kino.Cms
 import com.poixtig.kino.core.KinoAppHost
 import kotlinx.coroutines.delay
 
+@Immutable
 internal data class ComposeCatalogVideosState(
     val title: String,
     val subtitle: String,

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
+import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -80,6 +81,7 @@ import com.poixtig.kino.TvSeriesScraper
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 
+@Immutable
 internal data class ComposeDetailSourceItem(
     val index: Int,
     val label: String,
@@ -87,6 +89,7 @@ internal data class ComposeDetailSourceItem(
     val selected: Boolean,
 )
 
+@Immutable
 internal data class ComposeDetailLineItem(
     val index: Int,
     val name: String,
@@ -94,6 +97,7 @@ internal data class ComposeDetailLineItem(
     val selected: Boolean,
 )
 
+@Immutable
 internal data class ComposeDetailEpisodeItem(
     val originalIndex: Int,
     val displayOrder: Int,
@@ -111,12 +115,14 @@ internal data class ComposeDetailEpisodeItem(
     val progressFraction: Float,
 )
 
+@Immutable
 internal data class ComposeDetailCastItem(
     val name: String,
     val role: String,
     val avatarUrl: String,
 )
 
+@Immutable
 internal data class KinoComposeDetailUiState(
     val site: Cms.Site? = null,
     val video: Cms.Video? = null,
@@ -948,25 +954,22 @@ private fun CinemaEpisodeStillCard(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
     val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.035f else 1f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) {
+            snap()
+        } else {
+            tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing)
+        },
         label = "epCardScale",
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            focused -> KinoComposeTokens.FocusRimWhite
-            item.isCurrent -> KinoComposeTokens.StrokeSpecular
-            else -> KinoComposeTokens.StrokeHairline
-        },
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
-        label = "epCardBorder",
-    )
-    val cardBg by animateColorAsState(
-        targetValue = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS),
-        label = "epCardBg",
-    )
+    val borderColor = when {
+        focused -> KinoComposeTokens.FocusRimWhite
+        item.isCurrent -> KinoComposeTokens.StrokeSpecular
+        else -> KinoComposeTokens.StrokeHairline
+    }
+    val cardBg = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow
     val cardShape = DETAIL_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
 

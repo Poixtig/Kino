@@ -15,13 +15,11 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.ConnectException
 import com.poixtig.kino.core.KinoHttpClient
-import java.util.concurrent.TimeUnit
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.IDN
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.Proxy
 import java.net.ProxySelector
@@ -35,8 +33,6 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
 import java.util.regex.Pattern
-import java.util.zip.GZIPInputStream
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
 
 /** A bounded, non-executing adapter for standard TVBox type-1 JSON CMS sites. */

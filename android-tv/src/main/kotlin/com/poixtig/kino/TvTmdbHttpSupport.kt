@@ -2,7 +2,6 @@
 package com.poixtig.kino
 
 import android.content.Context
-import android.os.Build
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Request
@@ -14,7 +13,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import com.poixtig.kino.core.KinoHttpClient
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL

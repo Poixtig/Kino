@@ -8,11 +8,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import com.poixtig.kino.core.KinoMemoryGuardian
 import java.io.File
@@ -923,6 +921,9 @@ object KinoMainNavigationController {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             if (host.retainedHistoryRoot !== host.root) host.detachRetainedHistoryRoot()
             ImageLoader.clearWallpaperCache()
+            KinoImmersiveBackdropRenderer.trimMemory()
+            TvWatchedEpisodeStill.trimMemory()
+            KinoObsidianBadges.trimMemory()
         }
         ImmersivePoster.trimMemory(level)
         GlobalSearchScreen.trimMemory(level)
@@ -934,6 +935,10 @@ object KinoMainNavigationController {
         host.images.evictAll()
         host.detachRetainedHistoryRoot()
         ImageLoader.clearWallpaperCache()
+        KinoImmersiveBackdropRenderer.trimMemory()
+        TvWatchedEpisodeStill.trimMemory()
+        KinoObsidianBadges.trimMemory()
+        com.poixtig.kino.compose.clearNativeRatingBrandBitmapCache()
         ImmersivePoster.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         GlobalSearchScreen.trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         KinoMemoryGuardian.onLowMemory()

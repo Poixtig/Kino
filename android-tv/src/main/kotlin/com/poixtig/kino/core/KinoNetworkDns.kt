@@ -41,7 +41,14 @@ object KinoNetworkDns : Dns {
         val staleUntilMs: Long,
     )
 
+    private class InFlightLookup {
+        val latch = CountDownLatch(1)
+        @Volatile var result: List<InetAddress>? = null
+        @Volatile var error: UnknownHostException? = null
+    }
+
     private val cache = ConcurrentHashMap<String, CacheEntry>()
+    private val inFlight = ConcurrentHashMap<String, InFlightLookup>()
     private val refreshing = ConcurrentHashMap<String, Boolean>()
     private val racing = ConcurrentHashMap<String, Boolean>()
     private val failedIps = ConcurrentHashMap<String, Long>()
@@ -134,7 +141,34 @@ object KinoNetworkDns : Dns {
                 return orderIpv4First(cached.addresses)
             }
         }
-        return resolveAndCache(hostname, cached, false)
+        val mine = InFlightLookup()
+        val existing = inFlight.putIfAbsent(hostname, mine)
+        if (existing != null) {
+            try {
+                if (existing.latch.await(5_000L, TimeUnit.MILLISECONDS)) {
+                    existing.result?.let { if (it.isNotEmpty()) return orderIpv4First(it) }
+                    existing.error?.let { throw it }
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            val afterWait = cache[hostname]
+            if (afterWait != null && afterWait.addresses.isNotEmpty()) {
+                return orderIpv4First(afterWait.addresses)
+            }
+            return resolveAndCache(hostname, cached, false)
+        }
+        return try {
+            val resolved = resolveAndCache(hostname, cached, false)
+            mine.result = resolved
+            resolved
+        } catch (ex: UnknownHostException) {
+            mine.error = ex
+            throw ex
+        } finally {
+            inFlight.remove(hostname, mine)
+            mine.latch.countDown()
+        }
     }
 
     private fun scheduleAsyncRefresh(hostname: String) {
@@ -284,6 +318,7 @@ object KinoNetworkDns : Dns {
     @JvmStatic
     fun clear() {
         cache.clear()
+        inFlight.clear()
         refreshing.clear()
         racing.clear()
         failedIps.clear()

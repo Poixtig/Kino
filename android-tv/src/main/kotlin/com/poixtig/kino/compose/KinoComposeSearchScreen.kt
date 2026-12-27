@@ -4,6 +4,7 @@ package com.poixtig.kino.compose
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,11 +34,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,19 +46,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -74,12 +70,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+@Immutable
 internal data class ComposeSearchFilterTab(
     val key: String,
     val label: String,
     val count: Int,
 )
 
+@Immutable
 internal data class ComposeSearchResultCard(
     val stableKey: String,
     val site: Cms.Site,
@@ -87,6 +85,7 @@ internal data class ComposeSearchResultCard(
     val sourceLabel: String,
 )
 
+@Immutable
 internal data class KinoComposeSearchUiState(
     val query: String = "",
     val suggestQuery: String = "",
@@ -153,6 +152,7 @@ private fun mapHardwareDigitKey(key: Key): Char? = when (key) {
     else -> null
 }
 
+@Immutable
 private data class T9KeySpec(
     val digit: String,
     val letters: String,
@@ -1018,9 +1018,10 @@ private fun SearchT9KeypadCell(
     modifier: Modifier = Modifier,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
     val scaleState = animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "t9KeyScale",
     )
     val interactionSource = remember { MutableInteractionSource() }

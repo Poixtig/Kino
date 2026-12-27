@@ -2,12 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
-import com.poixtig.kino.MotionTokens
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -183,33 +180,25 @@ internal fun TvObsidianFocusSurface(
         activeFocus -> KinoComposeTokens.FocusRimWhite
         else -> restStroke
     }
-    val scale by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val scaleState = animateFloatAsState(
         targetValue = if (activeFocus) focusScale else 1f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
         label = "surfaceScale",
     )
-    val bgColor by animateColorAsState(
-        targetValue = targetBg,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
-        label = "surfaceBg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = targetBorder,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
-        label = "surfaceBorder",
-    )
     val borderWidth = if (activeFocus && !invertOnFocus) 2.dp else 1.dp
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val interactionSource = remember { MutableInteractionSource() }
 
     val baseMod = modifier
         .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
+            val s = scaleState.value
+            scaleX = s
+            scaleY = s
         }
         .clip(shape)
-        .background(bgColor, shape)
-        .border(borderWidth, borderColor, shape)
+        .background(targetBg, shape)
+        .border(borderWidth, targetBorder, shape)
         .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
         .onFocusChanged { state ->
             val now = state.hasFocus

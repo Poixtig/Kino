@@ -660,6 +660,7 @@ class CspEngine @Throws(Exception::class) constructor(
     companion object {
         private const val CIRCUIT_FAST_COOLDOWN_MS = 180_000L
         private const val CIRCUIT_STD_COOLDOWN_MS = 120_000L
+        private const val CIRCUIT_MAX_COOLDOWN_MS = 1_800_000L
         private const val CIRCUIT_STD_THRESHOLD = 2
         private val searchCircuits = ConcurrentHashMap<String, SearchCircuitState>()
 
@@ -680,19 +681,29 @@ class CspEngine @Throws(Exception::class) constructor(
         }
 
         private fun isFastTripSearchError(err: Throwable): Boolean {
-            if (err is ArrayIndexOutOfBoundsException ||
-                err is IndexOutOfBoundsException ||
-                err is NullPointerException ||
-                err is NoClassDefFoundError ||
-                err is ClassNotFoundException ||
-                err is UnsatisfiedLinkError
-            ) {
-                return true
+            var cur: Throwable? = err
+            var depth = 0
+            while (cur != null && depth < 4) {
+                if (cur is ArrayIndexOutOfBoundsException ||
+                    cur is IndexOutOfBoundsException ||
+                    cur is NullPointerException ||
+                    cur is NoClassDefFoundError ||
+                    cur is ClassNotFoundException ||
+                    cur is UnsatisfiedLinkError
+                ) {
+                    return true
+                }
+                val msg = cur.message.orEmpty()
+                if (msg.contains("HTTP 403", ignoreCase = true) ||
+                    (msg.contains("403") && msg.contains("鉴权")) ||
+                    msg.contains("HTTP 401", ignoreCase = true)
+                ) {
+                    return true
+                }
+                cur = cur.cause
+                depth++
             }
-            val msg = err.message.orEmpty()
-            return msg.contains("HTTP 403", ignoreCase = true) ||
-                (msg.contains("403") && msg.contains("鉴权")) ||
-                msg.contains("HTTP 401", ignoreCase = true)
+            return false
         }
 
         private fun recordSearchCircuitFailure(circuitKey: String, err: Throwable) {
@@ -713,7 +724,10 @@ class CspEngine @Throws(Exception::class) constructor(
             state.lastReason = reason
             val shouldOpen = fastTrip || state.consecutiveFailures >= CIRCUIT_STD_THRESHOLD
             if (shouldOpen && state.openUntilElapsedMs <= now) {
-                val cooldownMs = if (fastTrip) CIRCUIT_FAST_COOLDOWN_MS else CIRCUIT_STD_COOLDOWN_MS
+                val baseMs = if (fastTrip) CIRCUIT_FAST_COOLDOWN_MS else CIRCUIT_STD_COOLDOWN_MS
+                val tripSteps = maxOf(0, state.consecutiveFailures - (if (fastTrip) 1 else CIRCUIT_STD_THRESHOLD))
+                val multiplier = 1L shl minOf(tripSteps, 4)
+                val cooldownMs = minOf(baseMs * multiplier, CIRCUIT_MAX_COOLDOWN_MS)
                 state.openUntilElapsedMs = now + cooldownMs
                 AppLog.w(
                     "CspCircuit",

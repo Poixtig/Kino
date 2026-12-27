@@ -5,7 +5,6 @@ package com.poixtig.kino
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import com.poixtig.kino.ui.KinoDetailUiPolicy
 import java.util.Locale
 import kotlin.math.max

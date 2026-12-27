@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -55,12 +56,14 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.LiveCatalog
 import com.poixtig.kino.core.KinoAppHost
 
+@Immutable
 internal data class ComposeLiveSourceTab(
     val index: Int,
     val name: String,
     val selected: Boolean,
 )
 
+@Immutable
 internal data class ComposeLiveGroupTab(
     val index: Int,
     val name: String,
@@ -68,6 +71,7 @@ internal data class ComposeLiveGroupTab(
     val selected: Boolean,
 )
 
+@Immutable
 internal data class ComposeLiveChannelItem(
     val index: Int,
     val channel: LiveCatalog.Channel,
@@ -76,6 +80,7 @@ internal data class ComposeLiveChannelItem(
     val streamCount: Int,
 )
 
+@Immutable
 internal data class KinoComposeLiveUiState(
     val statusText: String = "",
     val sources: List<ComposeLiveSourceTab> = emptyList(),

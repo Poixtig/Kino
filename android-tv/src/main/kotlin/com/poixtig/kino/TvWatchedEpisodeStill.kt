@@ -21,6 +21,13 @@ internal object TvWatchedEpisodeStill {
     private val images = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
 
     @JvmStatic
+    fun trimMemory() {
+        synchronized(images) {
+            images.clear()
+        }
+    }
+
+    @JvmStatic
     fun key(site: Cms.Site?, video: Cms.Video?, line: Cms.Line?, episode: Cms.Episode?): String {
         if (site == null || video == null || line == null || episode == null) return ""
         val fields = arrayOf(site.key, site.api, video.id, line.name, episode.name, episode.url)

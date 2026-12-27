@@ -11,6 +11,7 @@ import androidx.media3.exoplayer.ExoPlaybackException
 import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.media.KinoHlsPrefetcher
 import com.poixtig.kino.media.KinoPlaybackStageTracker
+import com.poixtig.kino.media.KinoRustStreamEngine
 import java.util.Collections
 import java.util.concurrent.Callable
 
@@ -252,9 +253,15 @@ internal object KinoMovieErrorRecovery {
                     error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                     isIsoStuck)
         val curUri = p.uri
+        val isStartupRstreamStuck =
+            !seekRecoverableErr &&
+                !p.readySent &&
+                curUri != null &&
+                KinoRustStreamEngine.isRustStreamUrl(curUri.toString())
         if (mountedIso == null &&
             curUri != null &&
             error != null &&
+            !isStartupRstreamStuck &&
             ((!p.netdiskStuckFallbackAttempted &&
                 (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT || isIsoStuck)) ||
                 seekRecoverableErr) &&

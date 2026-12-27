@@ -2,25 +2,14 @@
 package com.poixtig.kino
 import com.poixtig.kino.danmu.KinoDanmuSettingsFormattingAndClamps
 
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
 import android.content.SharedPreferences
-import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.text.InputType
-import android.text.TextUtils
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
-import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import com.poixtig.kino.DanmuProvider.BlockFilter
 import kotlin.math.abs

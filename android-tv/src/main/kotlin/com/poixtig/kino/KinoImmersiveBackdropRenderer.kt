@@ -15,6 +15,19 @@ import android.os.Build
  * and vignette/scrim overlays) extracted from [ImmersivePoster.Backdrop].
  */
 object KinoImmersiveBackdropRenderer {
+    @Volatile private var cachedHeroComposite: Bitmap? = null
+    @Volatile private var cachedHeroCompositeKey: Long = 0L
+
+    @JvmStatic
+    fun trimMemory() {
+        val old = cachedHeroComposite
+        cachedHeroComposite = null
+        cachedHeroCompositeKey = 0L
+        if (old != null && !old.isRecycled) {
+            runCatching { old.recycle() }
+        }
+    }
+
 
     @JvmStatic
     fun drawBackdrop(poster: ImmersivePoster, view: ImmersivePoster.Backdrop, c: Canvas) {
@@ -125,7 +138,7 @@ object KinoImmersiveBackdropRenderer {
         if (ImmersivePoster.useLightweightBackdropDraw(
                 Build.VERSION.SDK_INT,
                 poster.a.isReducedMotion,
-                ImmersivePoster.lowRamBudget || poster.a.isTvMode()
+                ImmersivePoster.lowRamBudget || poster.a.isTvMode() || TvGlassTier.isWeakTvGpu()
             )
         ) {
             val clip = c.save()
@@ -142,62 +155,88 @@ object KinoImmersiveBackdropRenderer {
             return
         }
 
-        val layer = c.saveLayer(0f, 0f, w.toFloat(), winH, null)
-
-        view.paint.alpha = 255
-        c.drawBitmap(hero, null, view.dstRect, view.paint)
-
-        if (blurred != null && !blurred.isRecycled) {
-            // Lower overlap frosted-glass blur (50%..100% of winH), matching MobileDetailScreen
-            val blurTop = winH * 0.50f
-            val blurLayer = c.saveLayer(0f, blurTop, w.toFloat(), winH, null)
-            view.paint.alpha = 255
-            c.drawBitmap(blurred, null, view.dstRect, view.paint)
-            view.maskPaint.shader = LinearGradient(
-                0f,
-                blurTop,
-                0f,
-                winH,
-                intArrayOf(
-                    0x00ffffff,
-                    0x90ffffff.toInt(),
-                    0xedffffff.toInt(),
-                    0xffffffff.toInt()
-                ),
-                floatArrayOf(0f, 0.35f, 0.72f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            c.drawRect(0f, blurTop, w.toFloat(), winH, view.maskPaint)
-            view.maskPaint.shader = null
-            c.restoreToCount(blurLayer)
-
-            if (view.scrollProgress > 0.01f) {
-                val scrollBlurAlpha = Math.min(230, Math.round(view.scrollProgress * 230f))
-                view.paint.alpha = scrollBlurAlpha
-                c.drawBitmap(blurred, null, view.dstRect, view.paint)
+        val winHInt = Math.max(1, Math.round(winH))
+        val cacheKey =
+            (System.identityHashCode(hero).toLong() shl 32) xor
+                (System.identityHashCode(blurred).toLong() and 0xffffffffL) xor
+                (w.toLong() shl 16) xor winHInt.toLong()
+        var composite = cachedHeroComposite
+        if (composite == null || composite.isRecycled || cachedHeroCompositeKey != cacheKey) {
+            composite = try {
+                val out = Bitmap.createBitmap(w, winHInt, Bitmap.Config.ARGB_8888)
+                val oc = Canvas(out)
                 view.paint.alpha = 255
+                oc.drawBitmap(hero, null, view.dstRect, view.paint)
+                if (blurred != null && !blurred.isRecycled) {
+                    val blurTop = winH * 0.50f
+                    val blurStripH = Math.max(1, winHInt - Math.floor(blurTop.toDouble()).toInt())
+                    val blurStrip = Bitmap.createBitmap(w, blurStripH, Bitmap.Config.ARGB_8888)
+                    val bc = Canvas(blurStrip)
+                    bc.translate(0f, -blurTop)
+                    bc.drawBitmap(blurred, null, view.dstRect, view.paint)
+                    view.maskPaint.shader = LinearGradient(
+                        0f,
+                        blurTop,
+                        0f,
+                        winH,
+                        intArrayOf(
+                            0x00ffffff,
+                            0x90ffffff.toInt(),
+                            0xedffffff.toInt(),
+                            0xffffffff.toInt()
+                        ),
+                        floatArrayOf(0f, 0.35f, 0.72f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    bc.drawRect(0f, blurTop, w.toFloat(), winH, view.maskPaint)
+                    view.maskPaint.shader = null
+                    oc.drawBitmap(blurStrip, 0f, blurTop, null)
+                    blurStrip.recycle()
+                }
+                view.maskPaint.shader = LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    winH,
+                    intArrayOf(
+                        0xffffffff.toInt(),
+                        0xffffffff.toInt(),
+                        0xd8ffffff.toInt(),
+                        0x58ffffff,
+                        0x00ffffff
+                    ),
+                    floatArrayOf(0f, 0.58f, 0.76f, 0.91f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                oc.drawRect(0f, 0f, w.toFloat(), winH, view.maskPaint)
+                view.maskPaint.shader = null
+                cachedHeroComposite?.let { old -> if (!old.isRecycled && old !== out) old.recycle() }
+                cachedHeroComposite = out
+                cachedHeroCompositeKey = cacheKey
+                out
+            } catch (_: OutOfMemoryError) {
+                null
             }
         }
 
-        // Feather bottom edge of hero window into ambient background
-        view.maskPaint.shader = LinearGradient(
-            0f,
-            0f,
-            0f,
-            winH,
-            intArrayOf(
-                0xffffffff.toInt(),
-                0xffffffff.toInt(),
-                0xd8ffffff.toInt(),
-                0x58ffffff,
-                0x00ffffff
-            ),
-            floatArrayOf(0f, 0.58f, 0.76f, 0.91f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        c.drawRect(0f, 0f, w.toFloat(), winH, view.maskPaint)
-        view.maskPaint.shader = null
-        c.restoreToCount(layer)
+        if (composite != null && !composite.isRecycled) {
+            c.drawBitmap(composite, 0f, 0f, null)
+        } else {
+            val clip = c.save()
+            c.clipRect(0f, 0f, w.toFloat(), winH)
+            view.paint.alpha = 255
+            c.drawBitmap(hero, null, view.dstRect, view.paint)
+            c.restoreToCount(clip)
+        }
+        if (blurred != null && !blurred.isRecycled && view.scrollProgress > 0.01f) {
+            val clip = c.save()
+            c.clipRect(0f, 0f, w.toFloat(), winH)
+            val scrollBlurAlpha = Math.min(230, Math.round(view.scrollProgress * 230f))
+            view.paint.alpha = scrollBlurAlpha
+            c.drawBitmap(blurred, null, view.dstRect, view.paint)
+            view.paint.alpha = 255
+            c.restoreToCount(clip)
+        }
     }
 
     private fun drawDominantAmbientPlaceholder(

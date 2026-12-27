@@ -7,9 +7,7 @@ import com.poixtig.kino.core.KinoExecutors
 import android.net.Uri
 import java.io.Closeable
 import java.io.File
-import java.io.FileInputStream
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
@@ -19,7 +17,6 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -48,7 +45,7 @@ object KinoIsoEngine {
     internal val upstreamBytesCounter = java.util.concurrent.atomic.AtomicLong(0L)
 
     @JvmStatic
-    fun totalUpstreamBytes(): Long = upstreamBytesCounter.get()
+    fun totalUpstreamBytes(): Long = upstreamBytesCounter.get() + KinoRustStreamEngine.totalUpstreamBytes()
 
     @Volatile
     private var lastSliceWarnMs: Long = 0L
@@ -320,7 +317,7 @@ object KinoIsoEngine {
         if (prev != null) {
             runCatching { prev.cancel(false) }
         }
-        val baseBytes = upstreamBytesCounter.get()
+        val baseBytes = totalUpstreamBytes()
         val plan = lastMountedPlan
         val avgMbps =
             if (plan != null && plan.totalLength > 0L && plan.durationMinutes > 0) {
@@ -332,7 +329,8 @@ object KinoIsoEngine {
             activePmtWatchdog =
                 isoWatchdogExec.schedule(
                     {
-                        val deltaBytes = max(0L, upstreamBytesCounter.get() - baseBytes)
+                        if (startupFirstFrameDone) return@schedule
+                        val deltaBytes = max(0L, totalUpstreamBytes() - baseBytes)
                         val speedMBs = deltaBytes.toDouble() / (8.0 * 1024.0 * 1024.0)
                         val neededMBs = avgMbps / 8.0
                         val hint =

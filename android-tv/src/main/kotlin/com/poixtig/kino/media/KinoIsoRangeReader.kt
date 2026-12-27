@@ -3,7 +3,6 @@
 package com.poixtig.kino.media
 
 import android.net.Uri
-import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream

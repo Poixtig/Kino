@@ -11,7 +11,6 @@ import com.poixtig.kino.ui.KinoTvQrGlyphView
 import java.util.Collections
 import kotlin.math.max
 import kotlin.math.min
-import org.json.JSONArray
 
 /**
  * Search-group scope filtering, search history persistence, and TV QR input button wiring

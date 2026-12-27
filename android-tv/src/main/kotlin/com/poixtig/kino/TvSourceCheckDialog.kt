@@ -4,7 +4,6 @@ import com.poixtig.kino.source.KinoSourceCheckSummaryAndFormatSupport
 
 import android.content.SharedPreferences
 import android.os.SystemClock
-import android.view.WindowManager
 import android.widget.TextView
 import java.util.AbstractMap
 import java.util.IdentityHashMap

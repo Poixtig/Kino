@@ -45,13 +45,13 @@ internal object CloudSync {
 
     private const val MAX_NO_CONDITIONAL_HOSTS: Int = 128
 
-    @JvmField
-    val MKCOL_CLIENT: OkHttpClient =
+    private val MKCOL_CLIENT: OkHttpClient by lazy {
         com.poixtig.kino.core.KinoHttpClient.withTimeouts(
             connectMs = 10_000,
             readMs = 10_000,
             followRedirects = false,
         )
+    }
 
     private val NO_CONDITIONAL_CREATE_HOSTS: MutableSet<String> =
         Collections.synchronizedSet(HashSet())
@@ -1642,6 +1642,7 @@ internal object CloudSync {
             val base = "$scheme://$authority"
 
             for (i in parts.indices) {
+                if (Thread.currentThread().isInterrupted) return
                 val part = parts[i]
                 current.append(part).append('/')
                 if (i < skipSegments) {

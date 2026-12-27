@@ -52,8 +52,28 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     private val pillRect = RectF()
     private val previewBounds = RectF()
     private val fontMetrics = Paint.FontMetrics()
-    private val wrappedLines = ArrayList<String>(8)
-    private val wrappedSecondary = BooleanArray(16)
+    private class ClusterLayoutCache {
+        val lines = ArrayList<String>(8)
+        val secondary = BooleanArray(16)
+        var count: Int = 0
+        var totalH: Float = 0f
+        var maxW: Float = 0f
+        var anySecondary: Boolean = false
+        var version: Int = -1
+        var width: Int = -1
+        var height: Int = -1
+        var size: Int = -1
+        var weight: Int = -1
+        var style: Int = -1
+    }
+
+    private val topCache = ClusterLayoutCache()
+    private val bottomCache = ClusterLayoutCache()
+    private val previewCache = ClusterLayoutCache()
+    private var cueVersion: Int = 0
+    private var lastShadowRad: Float = Float.NaN
+    private var lastShadowDy: Float = Float.NaN
+    private var lastShadowCol: Int = 0
     private var cinemaTypeface: Typeface = KinoSubtitleTypeface.get(context, DEFAULT_WEIGHT)
 
     init {
@@ -178,6 +198,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     }
 
     private fun rebuildCueBuckets() {
+        cueVersion += 1
         bottomLines.clear()
         topLines.clear()
         hasBitmapCues = false
@@ -248,13 +269,14 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
     private fun baseTextPx(viewHeight: Int): Float =
         max(dp(15f), min(dp(56f), viewHeight * (currentSize / 1000f)))
 
-    private fun wrapIntoBuffer(
+    private fun wrapIntoCache(
+        cache: ClusterLayoutCache,
         lines: List<String>,
         maxWidth: Float,
         primaryPx: Float,
         secondaryPx: Float,
     ): Int {
-        wrappedLines.clear()
+        cache.lines.clear()
         var hasZh = false
         var hasOther = false
         for (line in lines) {
@@ -266,15 +288,15 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             val isSec = bilingual && !isChineseLine(raw)
             fillPaint.textSize = if (isSec) secondaryPx else primaryPx
             if (fillPaint.measureText(raw) <= maxWidth) {
-                if (wrappedLines.size < wrappedSecondary.size) {
-                    wrappedSecondary[wrappedLines.size] = isSec
-                    wrappedLines.add(raw)
+                if (cache.lines.size < cache.secondary.size) {
+                    cache.secondary[cache.lines.size] = isSec
+                    cache.lines.add(raw)
                 }
                 continue
             }
             var start = 0
             val cjk = hasCjk(raw)
-            while (start < raw.length && wrappedLines.size < wrappedSecondary.size) {
+            while (start < raw.length && cache.lines.size < cache.secondary.size) {
                 val count = fillPaint.breakText(raw, start, raw.length, true, maxWidth, null)
                 if (count <= 0) break
                 var end = start + count
@@ -284,18 +306,20 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
                 }
                 val slice = raw.substring(start, end).trim()
                 if (slice.isNotEmpty()) {
-                    wrappedSecondary[wrappedLines.size] = isSec
-                    wrappedLines.add(slice)
+                    cache.secondary[cache.lines.size] = isSec
+                    cache.lines.add(slice)
                 }
                 start = end
             }
         }
-        return wrappedLines.size
+        return cache.lines.size
     }
 
     private fun renderCluster(
         canvas: Canvas,
         lines: List<String>,
+        cache: ClusterLayoutCache,
+        version: Int,
         w: Int,
         h: Int,
         centerX: Float,
@@ -328,7 +352,12 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             textAlign = Paint.Align.CENTER
             color = STYLE_COLORS[currentStylePreset]
             letterSpacing = -0.01f
-            setShadowLayer(shadowRad, 0f, shadowDy, shadowCol)
+            if (lastShadowRad != shadowRad || lastShadowDy != shadowDy || lastShadowCol != shadowCol) {
+                setShadowLayer(shadowRad, 0f, shadowDy, shadowCol)
+                lastShadowRad = shadowRad
+                lastShadowDy = shadowDy
+                lastShadowCol = shadowCol
+            }
         }
         strokePaint.apply {
             typeface = cinemaTypeface
@@ -342,27 +371,46 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
             clearShadowLayer()
         }
 
-        val count = wrapIntoBuffer(lines, maxWidth, primaryPx, secondaryPx)
-        if (count == 0) return
-
         val gap = max(dp(1.5f), primaryPx * 0.06f)
-        var totalH = 0f
-        var maxW = 0f
-        var anySecondary = false
-        for (i in 0 until count) {
-            val sec = wrappedSecondary[i]
-            if (sec) anySecondary = true
-            fillPaint.textSize = if (sec) secondaryPx else primaryPx
-            fillPaint.getFontMetrics(fontMetrics)
-            totalH += (fontMetrics.descent - fontMetrics.ascent) + if (i > 0) gap else 0f
-            val lw = fillPaint.measureText(wrappedLines[i])
-            if (lw > maxW) maxW = lw
+        if (cache.version != version ||
+            cache.width != w ||
+            cache.height != h ||
+            cache.size != currentSize ||
+            cache.weight != currentWeight ||
+            cache.style != currentStylePreset
+        ) {
+            val wrappedCount = wrapIntoCache(cache, lines, maxWidth, primaryPx, secondaryPx)
+            var totalH = 0f
+            var maxW = 0f
+            var anySecondary = false
+            for (i in 0 until wrappedCount) {
+                val sec = cache.secondary[i]
+                if (sec) anySecondary = true
+                fillPaint.textSize = if (sec) secondaryPx else primaryPx
+                fillPaint.getFontMetrics(fontMetrics)
+                totalH += (fontMetrics.descent - fontMetrics.ascent) + if (i > 0) gap else 0f
+                val lw = fillPaint.measureText(cache.lines[i])
+                if (lw > maxW) maxW = lw
+            }
+            cache.count = wrappedCount
+            cache.totalH = totalH
+            cache.maxW = maxW
+            cache.anySecondary = anySecondary
+            cache.version = version
+            cache.width = w
+            cache.height = h
+            cache.size = currentSize
+            cache.weight = currentWeight
+            cache.style = currentStylePreset
         }
+
+        val count = cache.count
+        if (count == 0) return
 
         val padX = if (pillBg) dp(14f) else dp(10f)
         val padY = if (pillBg) dp(7f) else dp(5f)
-        val boxW = min(w - dp(24f), maxW + padX * 2f)
-        val boxH = totalH + padY * 2f
+        val boxW = min(w - dp(24f), cache.maxW + padX * 2f)
+        val boxH = cache.totalH + padY * 2f
         val boxBottom = if (anchorTop) {
             min(h - dp(20f), dp(22f) + boxH)
         } else {
@@ -384,12 +432,12 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         }
 
         val presetColor = STYLE_COLORS[currentStylePreset]
-        val primaryCol = if (anySecondary && bilingualTint) BILINGUAL_PRIMARY_WHITE else presetColor
+        val primaryCol = if (cache.anySecondary && bilingualTint) BILINGUAL_PRIMARY_WHITE else presetColor
         val secondaryCol = if (bilingualTint) BILINGUAL_FOREIGN_YELLOW else presetColor
         var cursorY = boxTop + padY
         for (i in 0 until count) {
-            val line = wrappedLines[i]
-            val sec = wrappedSecondary[i]
+            val line = cache.lines[i]
+            val sec = cache.secondary[i]
             val sz = if (sec) secondaryPx else primaryPx
             fillPaint.textSize = sz
             fillPaint.color = if (sec) secondaryCol else primaryCol
@@ -420,12 +468,12 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         val bottomMargin = bottomMarginPx(h)
 
         if (!previewActive) {
-            if (topLines.isNotEmpty()) renderCluster(canvas, topLines, w, h, subX, true, bottomMargin, null)
-            if (bottomLines.isNotEmpty()) renderCluster(canvas, bottomLines, w, h, subX, false, bottomMargin, null)
+            if (topLines.isNotEmpty()) renderCluster(canvas, topLines, topCache, cueVersion, w, h, subX, true, bottomMargin, null)
+            if (bottomLines.isNotEmpty()) renderCluster(canvas, bottomLines, bottomCache, cueVersion, w, h, subX, false, bottomMargin, null)
             if (!showAxisGuides) return
         }
 
-        renderCluster(canvas, PREVIEW_LINES, w, h, subX, false, bottomMargin, previewBounds)
+        renderCluster(canvas, PREVIEW_LINES, previewCache, 0, w, h, subX, false, bottomMargin, previewBounds)
         if (!showAxisGuides) return
 
         val alignedX = abs(currentOffsetX) <= 2
@@ -467,7 +515,8 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         const val DEFAULT_BOTTOM_DP: Int = 36
         const val DEFAULT_WEIGHT: Int = 80
         const val DEFAULT_STYLE: Int = 0
-        private const val BILINGUAL_PRIMARY_WHITE: Int = 0xFFFFFFFF.toInt()
+        // Soft cinema white to prevent dark-scene halo/blooming on high-contrast 4K HDR TVs.
+        private const val BILINGUAL_PRIMARY_WHITE: Int = 0xFFF2F2F5.toInt()
         private const val BILINGUAL_FOREIGN_YELLOW: Int = 0xFFFFD84A.toInt()
 
         @JvmField
@@ -483,7 +532,7 @@ class SubtitleOverlayView(context: Context) : FrameLayout(context) {
         @JvmField val STYLE_LABELS: Array<String> = STYLE_NAMES
         @JvmField
         val STYLE_COLORS: IntArray = intArrayOf(
-            0xFFFFFFFF.toInt(),
+            0xFFF2F2F5.toInt(),
             0xFFF2F2F5.toInt(),
             0xFFF5DC82.toInt(),
             0xFFF2F2F5.toInt(),

@@ -429,7 +429,7 @@ private fun AllSourceSearchModalContent(
                     contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(state.filterTabs, key = { _, t -> "src-${t.key}" }) { _, tab ->
+                    itemsIndexed(state.filterTabs, key = { _, t -> "src-${t.key}" }, contentType = { _, _ -> "allsrc-tab" }) { _, tab ->
                         TvComposeFilterChip(
                             label = "${tab.label} ${tab.count}",
                             selected = state.activeFilter == tab.key,
@@ -464,7 +464,7 @@ private fun AllSourceSearchModalContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        itemsIndexed(state.cards, key = { idx, c -> "${c.stableKey}-$idx" }) { idx, card ->
+                        itemsIndexed(state.cards, key = { idx, c -> "${c.stableKey}-$idx" }, contentType = { _, _ -> "allsrc-card" }) { idx, card ->
                             AllSourceResultCard(
                                 activity = activity,
                                 card = card,
@@ -515,7 +515,7 @@ private fun AllSourceResultCard(
             .background(if (focused) KinoComposeTokens.SurfaceGlassHigh else KinoComposeTokens.SurfaceGlassLow)
             .border(
                 width = if (focused) 1.6.dp else 1.dp,
-                color = if (focused) Color.White else KinoComposeTokens.StrokeHairline,
+                color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
                 shape = RoundedCornerShape(14.dp),
             )
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -554,7 +554,7 @@ private fun AllSourceResultCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color.White,
+                    color = KinoComposeTokens.TextPrimary,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                 ),

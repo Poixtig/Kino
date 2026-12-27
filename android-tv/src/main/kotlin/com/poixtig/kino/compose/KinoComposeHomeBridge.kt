@@ -19,6 +19,7 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
     private var composeView: ComposeView? = null
     private var syncBatchDepth: Int = 0
     private var syncPendingInBatch: Boolean = false
+    private var pendingResumeFocus: Runnable? = null
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -95,21 +96,29 @@ internal class KinoComposeHomeBridge(private val host: HomeScreen) {
 
     fun requestFocusOnResume() {
         val cv = composeView ?: return
+        pendingResumeFocus?.let { cv.removeCallbacks(it) }
+        pendingResumeFocus = null
         val targetKey = stateController.snapshotFocusKeyForResume()
         stateController.commitFocusRestore(targetKey)
         cv.post {
-            if (!cv.hasFocus()) {
+            if (host.active() && !host.hasModalDialogOpen() && host.a.homeDock?.hasFocus() != true && !cv.hasFocus()) {
                 stateController.commitFocusRestore(targetKey)
             }
         }
-        cv.postDelayed(
-            {
-                if (cv.isAttachedToWindow && cv.visibility == View.VISIBLE && !cv.hasFocus()) {
-                    cv.requestFocus()
-                    stateController.commitFocusRestore(targetKey)
-                }
-            },
-            140L,
-        )
+        val delayed = Runnable {
+            pendingResumeFocus = null
+            if (host.active() &&
+                !host.hasModalDialogOpen() &&
+                host.a.homeDock?.hasFocus() != true &&
+                cv.isAttachedToWindow &&
+                cv.visibility == View.VISIBLE &&
+                !cv.hasFocus()
+            ) {
+                cv.requestFocus()
+                stateController.commitFocusRestore(targetKey)
+            }
+        }
+        pendingResumeFocus = delayed
+        cv.postDelayed(delayed, 140L)
     }
 }

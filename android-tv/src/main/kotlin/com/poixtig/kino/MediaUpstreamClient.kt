@@ -41,6 +41,9 @@ internal object MediaUpstreamClient {
     @Volatile
     var lastGlobalHost: String = ""
 
+    private const val HEALTHY_FULL_LOG_INTERVAL_MS = 60_000L
+    private val lastHealthyFullLogByHost = ConcurrentHashMap<String, Long>()
+
     @JvmStatic
     fun clearRedirectCache() {
         REDIRECT_CACHE.clear()
@@ -209,16 +212,30 @@ internal object MediaUpstreamClient {
             } catch (_: Throwable) {
             }
             val code = resp.code
-            if (code >= 400 ||
-                ttfbMs >= 600L ||
-                rangeHeader == null ||
-                rangeHeader.startsWith("bytes=0-")
-            ) {
-                var host = ""
-                try {
-                    host = resp.request.url.host
-                } catch (_: Throwable) {
+            var host = ""
+            try {
+                host = resp.request.url.host
+            } catch (_: Throwable) {
+            }
+            val isHealthyFull = code in 200..299 && ttfbMs < 600L && rangeHeader == null
+            val shouldLog =
+                if (isHealthyFull) {
+                    val nowMs = System.currentTimeMillis()
+                    val prev = lastHealthyFullLogByHost[host] ?: 0L
+                    if (nowMs - prev >= HEALTHY_FULL_LOG_INTERVAL_MS) {
+                        lastHealthyFullLogByHost[host] = nowMs
+                        if (lastHealthyFullLogByHost.size > 64) {
+                            lastHealthyFullLogByHost.clear()
+                            lastHealthyFullLogByHost[host] = nowMs
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    code >= 400 || ttfbMs >= 600L || rangeHeader?.startsWith("bytes=0-") == true
                 }
+            if (shouldLog) {
                 AppLog.i(
                     "UpstreamHttp",
                     "HTTP $code host=$host ttfb=${ttfbMs}ms range=${rangeHeader ?: "full"}",

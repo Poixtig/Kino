@@ -97,7 +97,7 @@ internal object KinoAppearanceStudioUiSupport {
                 nameTv.ellipsize = TextUtils.TruncateAt.END
                 capsule.addView(nameTv, LinearLayout.LayoutParams(0, -2, 1f))
 
-                val capsuleSwitch = MobileShell.IosSwitchView(a, enabled)
+                val capsuleSwitch = TvSettingControls.IosSwitchView(a, enabled)
                 val swLp = LinearLayout.LayoutParams(a.dp(44f), a.dp(26f))
                 swLp.leftMargin = a.dp(10f)
                 capsule.addView(capsuleSwitch, swLp)

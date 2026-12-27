@@ -419,8 +419,8 @@ class MpvPlayer private constructor(
                 }
 
                 // Start with vo=null until an Android Surface is attached; enabling gpu/gpu-next
-                // with wid=0 before attachSurface() can trigger EGL/libplacebo aborts on TV Mali
-                // drivers. Once attached, setSurface() immediately activates configuredVo ("gpu").
+                // with wid=0 before attachSurface() can trigger EGL/libplacebo aborts on some TV
+                // GPU drivers. Once attached, setSurface() immediately activates configuredVo ("gpu").
                 engine.setOptionString("vo", "null")
                 engine.setOptionString("gpu-context", "android")
                 engine.setOptionString("opengl-es", "yes")
@@ -435,10 +435,33 @@ class MpvPlayer private constructor(
                 engine.setOptionString("cache", "yes")
                 engine.setOptionString("cache-pause", "yes")
                 engine.setOptionString("cache-pause-wait", "1")
-                engine.setOptionString("demuxer-max-bytes", if (is64Bit) "128MiB" else "32MiB")
-                engine.setOptionString("demuxer-max-back-bytes", if (is64Bit) "16MiB" else "4MiB")
+                val totalRamGb = runCatching {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                    val mi = android.app.ActivityManager.MemoryInfo()
+                    if (am != null) {
+                        am.getMemoryInfo(mi)
+                        mi.totalMem / (1024L * 1024L * 1024L)
+                    } else 4L
+                }.getOrDefault(4L)
+                val demuxerMaxBytes = when {
+                    !is64Bit -> "32MiB"
+                    totalRamGb >= 6L -> "96MiB"
+                    else -> "64MiB"
+                }
+                val demuxerBackBytes = when {
+                    !is64Bit -> "4MiB"
+                    totalRamGb >= 6L -> "12MiB"
+                    else -> "8MiB"
+                }
+                val demuxerReadahead = when {
+                    !is64Bit -> "8"
+                    totalRamGb >= 6L -> "20"
+                    else -> "16"
+                }
+                engine.setOptionString("demuxer-max-bytes", demuxerMaxBytes)
+                engine.setOptionString("demuxer-max-back-bytes", demuxerBackBytes)
                 engine.setOptionString("demuxer-donate-buffer", "yes")
-                engine.setOptionString("demuxer-readahead-secs", if (is64Bit) "20" else "8")
+                engine.setOptionString("demuxer-readahead-secs", demuxerReadahead)
                 engine.setOptionString(
                     "demuxer-lavf-o",
                     if (is64Bit) {
@@ -1082,6 +1105,7 @@ class MpvPlayer private constructor(
     }
 
     override fun start() {
+        if (!mpvReleased) KinoNetworkDns.setPlaybackActive(true)
         onMain {
             checkState()
             wantPlay = true
@@ -1712,6 +1736,7 @@ class MpvPlayer private constructor(
         if (releaseStarted) return
         releaseStarted = true
         mpvReleased = true
+        KinoNetworkDns.setPlaybackActive(false)
         demuxerCacheTimeSec = 0.0
         playtimeRemainingSec = -1.0
         mpvCmdExecutor.shutdownNow()
@@ -1839,7 +1864,7 @@ class MpvPlayer private constructor(
         /**
          * Disables libplacebo GLES compute-shader HDR peak detection by default on Android to
          * prevent GPU driver / libplacebo __assert2 SIGABRT crashes (observed on Android 15-17
-         * arm64-v8a and 32-bit TV Mali/Adreno drivers).
+         * arm64-v8a and 32-bit TV GPU drivers).
          */
         @JvmStatic fun resolveHdrComputePeak(is64Bit: Boolean): String = "no"
 

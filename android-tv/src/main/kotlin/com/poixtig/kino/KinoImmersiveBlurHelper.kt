@@ -35,7 +35,7 @@ internal object KinoImmersiveBlurHelper {
                         return@execute
                     }
                     val extractedAmbient =
-                        MobileDetailScreen.extractAmbientColor(bitmap, 0xff090c14.toInt())
+                        com.poixtig.kino.ui.KinoAmbientExtractor.extractAmbientColor(bitmap, 0xff090c14.toInt())
                     blurred = createSoftenedBitmap(bitmap, 72, 108, 3, 3)
                     val ui = a.uiHandler
                     if (ui == null) {

@@ -125,7 +125,7 @@ object KinoHttpClient {
                 diskCache = cache
                 sharedClient?.let { current ->
                     sharedClient = current.newBuilder().cache(cache).build()
-                timeoutClients.clear()
+                    timeoutClients.clear()
                 }
             } catch (_: Throwable) {
             }

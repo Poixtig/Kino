@@ -22,6 +22,39 @@ import java.util.concurrent.Callable
  */
 internal object KinoMovieErrorRecovery {
 
+    @JvmStatic
+    internal fun describeInnerCodecException(cause: Throwable?): String {
+        var cur = cause
+        var depth = 0
+        while (cur != null && depth < 5) {
+            if (cur is android.media.MediaCodec.CodecException) {
+                val diag = cur.diagnosticInfo ?: ""
+                return " codecErr=${cur.errorCode} transient=${cur.isTransient} recoverable=${cur.isRecoverable}" +
+                    if (diag.isNotEmpty()) " diag=$diag" else ""
+            }
+            cur = cur.cause
+            depth++
+        }
+        return ""
+    }
+
+    @JvmStatic
+    internal fun isDolbyVisionDecoderFailure(videoDecoder: String?, cause: Throwable?): Boolean {
+        val vd = (videoDecoder ?: "").lowercase(java.util.Locale.ROOT)
+        if (vd.contains("dolby") || vd.contains("dvhe") || vd.contains("dovi")) return true
+        var cur = cause
+        var depth = 0
+        while (cur != null && depth < 4) {
+            val msg = (cur.message ?: "").lowercase(java.util.Locale.ROOT)
+            if (msg.contains("dolby_vision") || msg.contains("dolby") || msg.contains("dvhe")) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
     private fun dispatchFatalError(p: MoviePlayer, error: PlaybackException?) {
         val code = error?.errorCode ?: PlaybackException.ERROR_CODE_UNSPECIFIED
         p.lastError = error?.errorCodeName ?: "ERROR_CODE_UNSPECIFIED"
@@ -97,6 +130,79 @@ internal object KinoMovieErrorRecovery {
                 },
             null,
         )
+
+        val dvDecoderFailed =
+            error != null &&
+                (error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED) &&
+                !p.forceHevcFallbackForDv &&
+                !p.isUnsupportedDolbyVisionProfile5() &&
+                p.exo != null &&
+                isDolbyVisionDecoderFailure(p.videoDecoder, errCause)
+        if (dvDecoderFailed) {
+            var resumeMs = 0L
+            try {
+                resumeMs = maxOf(0L, p.exo?.currentPosition ?: 0L)
+            } catch (_: Throwable) {
+            }
+            val codecDiag = describeInnerCodecException(errCause)
+            val dvTicket = p.preparation
+            val tryRelaxedDv8 = !p.dvProfile8CompatRetryDone
+            if (tryRelaxedDv8) {
+                // Stage 1: preserve native Dolby Vision Profile 8 with relaxed MediaFormat
+                // and a short async-release settle delay before re-initializing the DV core.
+                p.enableDvProfile8RelaxedMode()
+                AppLog.w(
+                    "MoviePlayer",
+                    "DolbyVision decoder failed (vdec=${p.videoDecoder} code=${error!!.errorCode}$codecDiag); retrying native DV8 with relaxed format at ${resumeMs}ms",
+                    null,
+                )
+            } else {
+                // Stage 2: clean in-place fallback to hardware HEVC/HDR10 base layer.
+                p.enableHevcFallbackForDv()
+                AppLog.w(
+                    "MoviePlayer",
+                    "DolbyVision relaxed retry failed (vdec=${p.videoDecoder} code=${error!!.errorCode}$codecDiag); falling back in-place to hardware HEVC/HDR10 at ${resumeMs}ms",
+                    null,
+                )
+            }
+            val settleDelayMs = if (tryRelaxedDv8) 450L else 300L
+            p.onMain(
+                Callable<Any?> {
+                    val curExo = p.exo
+                    if (!p.released && p.preparation == dvTicket && curExo != null) {
+                        try {
+                            curExo.stop()
+                        } catch (_: Throwable) {
+                        }
+                        KinoExecutors.ioPool.execute {
+                            try {
+                                Thread.sleep(settleDelayMs)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                            }
+                            if (p.released || p.preparation != dvTicket) return@execute
+                            p.onMain(
+                                Callable<Any?> {
+                                    val retryExo = p.exo
+                                    if (!p.released && p.preparation == dvTicket && retryExo != null) {
+                                        try {
+                                            retryExo.prepare()
+                                            if (resumeMs > 0L) retryExo.seekTo(resumeMs)
+                                            retryExo.playWhenReady = true
+                                        } catch (_: Throwable) {
+                                        }
+                                    }
+                                    null
+                                },
+                            )
+                        }
+                    }
+                    null
+                },
+            )
+            return
+        }
 
         val isStuckPlayerCause = MoviePlayer.isStuckPlayerThrowable(error)
         val isIsoStuck =

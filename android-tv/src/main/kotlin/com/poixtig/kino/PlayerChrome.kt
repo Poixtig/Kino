@@ -270,6 +270,15 @@ internal class PlayerChrome @JvmOverloads constructor(
     private val relayoutVisibleRect: Rect = Rect()
     private val endsAtFormatter: java.text.SimpleDateFormat =
         java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+    private var cachedScrapeTitleKey: String = ""
+    private var cachedDisplayTitle: String = ""
+    private var cachedEpisodeTagKey: String = ""
+    private var cachedEpisodeTag: String = ""
+    private var cachedBadgesKey: String = ""
+    private var cachedBadges: List<String> = emptyList()
+    private var cachedToolbarItems: List<com.poixtig.kino.compose.KinoComposePlayerToolbarItem> = emptyList()
+    private var cachedEndsAtMinute: Long = -1L
+    private var cachedEndsAtStr: String = ""
     private var composeSyncBatchDepth: Int = 0
     private var composeSyncPendingInBatch: Boolean = false
     private var composeSyncPendingPosMs: Int = -1
@@ -1708,6 +1717,9 @@ internal class PlayerChrome @JvmOverloads constructor(
             slimProgressBar.setProgress(displayPosMs, durationMs)
             syncSlimProgressVisibility(durationMs, live)
         }
+        if (syncCompose) {
+            syncComposeProgressFast(displayPosMs = displayPosMs, durationMs = durationMs)
+        }
         val hudEnabled = a.prefs.getBoolean(
             if (isLiveStream) Prefs.TV_LIVE_TOP_RIGHT_CLOCK else Prefs.TV_PLAYER_TOP_RIGHT_HUD,
             true
@@ -1726,9 +1738,6 @@ internal class PlayerChrome @JvmOverloads constructor(
         if (shouldRefreshHudText(lastHudProgressKey, key, hudProgressView.length() > 0)) {
             lastHudProgressKey = key
             hudProgressView.text = formatTvHudProgress(elapsed, total)
-        }
-        if (syncCompose) {
-            syncComposeChromeState(displayPosMs = displayPosMs, durationMs = durationMs)
         }
     }
 
@@ -1927,6 +1936,77 @@ internal class PlayerChrome @JvmOverloads constructor(
         }
     }
 
+    private fun formatRemainingFast(remMs: Int): String {
+        val sec = remMs / 1000
+        val h = sec / 3600
+        val m = (sec % 3600) / 60
+        val s = sec % 60
+        return if (h > 0) {
+            String.format(java.util.Locale.US, "-%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(java.util.Locale.US, "-%02d:%02d", m, s)
+        }
+    }
+
+    private fun formatEndsAtCached(remMs: Int): String {
+        val endMillis = System.currentTimeMillis() + remMs.toLong()
+        val minuteBucket = endMillis / 60_000L
+        if (minuteBucket == cachedEndsAtMinute && cachedEndsAtStr.isNotEmpty()) {
+            return cachedEndsAtStr
+        }
+        val formatted = runCatching {
+            "预计 ${endsAtFormatter.format(java.util.Date(endMillis))} 结束"
+        }.getOrDefault("")
+        cachedEndsAtMinute = minuteBucket
+        cachedEndsAtStr = formatted
+        return formatted
+    }
+
+    /**
+     * Zero-I/O, zero-toolbar-allocation progress tick fast path called every 500ms-1000ms during
+     * playback and every 100ms during D-Pad fast-forward/rewind scrubbing.
+     */
+    fun syncComposeProgressFast(displayPosMs: Int, durationMs: Int) {
+        if (!chromeInitComplete) return
+        if (composeSyncBatchDepth > 0) {
+            composeSyncPendingInBatch = true
+            if (displayPosMs >= 0) composeSyncPendingPosMs = displayPosMs
+            if (durationMs >= 0) composeSyncPendingDurMs = durationMs
+            return
+        }
+        val pos = maxOf(0, displayPosMs)
+        var dur = durationMs
+        if (dur <= 0) {
+            val bmDur = a.playingBookmark?.duration ?: 0
+            if (bmDur > 0) dur = bmDur
+        }
+        val controls = a.playbackControls
+        val buffered = if (controls != null && dur > 0 && controls.timeline.max > 0) {
+            ((controls.timeline.secondaryProgress.toLong() * dur.toLong()) / controls.timeline.max.toLong()).toInt()
+                .coerceIn(0, dur)
+        } else {
+            pos
+        }
+        val elapsedStr = if (isLiveStream) "LIVE" else PlaybackController.formatTime(pos)
+        val totalStr = if (isLiveStream) "" else if (dur > 0) PlaybackController.formatTime(dur) else "--:--"
+        val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"
+        val remMs = if (!isLiveStream && dur > 0) (dur - pos).coerceAtLeast(0) else 0
+        val remainingStr = if (a.controlsVisible && !isLiveStream && dur > 0) formatRemainingFast(remMs) else ""
+        val endsAtStr = if (a.controlsVisible && !isLiveStream && dur > 0) formatEndsAtCached(remMs) else ""
+        composeHudBridge.updateProgressOnly(
+            com.poixtig.kino.compose.KinoComposePlayerProgressState(
+                positionMs = pos,
+                durationMs = dur,
+                bufferedMs = buffered,
+                elapsedText = elapsedStr,
+                totalText = totalStr,
+                remainingText = remainingStr,
+                endsAtText = endsAtStr,
+                topRightProgressText = topRightProg,
+            )
+        )
+    }
+
     fun syncComposeChromeState(displayPosMs: Int = -1, durationMs: Int = -1) {
         if (!chromeInitComplete) return
         if (composeSyncBatchDepth > 0) {
@@ -2004,62 +2084,90 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         val rawTitle = chromeVideo?.title?.trim().orEmpty()
         val epName = a.activeEpisode?.name?.trim().orEmpty()
-        val boundScrape =
-            if (!isLiveStream) SeriesScrapeStore.load(a, artworkSiteKey, chromeVideo?.id, rawTitle, chromeVideo?.year)
-            else null
-        val boundMatchedTitle = boundScrape?.matchedTitle?.trim().orEmpty()
-        val displayTitle = decodeDisplayEntities(
-            boundMatchedTitle.ifEmpty { rawTitle }.ifEmpty { epName }
-        )
-        val epTag = PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
+        val scrapeKey = "${if (isLiveStream) 1 else 0}|$artworkSiteKey|${chromeVideo?.id.orEmpty()}|$rawTitle|${chromeVideo?.year.orEmpty()}|$epName"
+        val displayTitle = if (scrapeKey == cachedScrapeTitleKey && cachedDisplayTitle.isNotEmpty()) {
+            cachedDisplayTitle
+        } else {
+            val boundScrape =
+                if (!isLiveStream) SeriesScrapeStore.load(a, artworkSiteKey, chromeVideo?.id, rawTitle, chromeVideo?.year)
+                else null
+            val boundMatchedTitle = boundScrape?.matchedTitle?.trim().orEmpty()
+            val resolved = decodeDisplayEntities(
+                boundMatchedTitle.ifEmpty { rawTitle }.ifEmpty { epName }
+            )
+            cachedScrapeTitleKey = scrapeKey
+            cachedDisplayTitle = resolved
+            resolved
+        }
+        val epTagKey = "${chromeVideo?.id.orEmpty()}|$epName|${a.activeEpisode?.url.orEmpty()}"
+        val epTag = if (epTagKey == cachedEpisodeTagKey) {
+            cachedEpisodeTag
+        } else {
+            val resolved = PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
+            cachedEpisodeTagKey = epTagKey
+            cachedEpisodeTag = resolved
+            resolved
+        }
         val lineName = a.activeLine?.name?.trim().orEmpty()
         val siteLineCaption = ""
-        val rawBadges = if (player != null && a.prepared) {
-            try {
-                buildHudBadgeLabels(
-                    player.mediaBadges(),
-                    lastVideoWidth,
-                    lastVideoHeight,
-                    lineName,
-                    epName,
-                    isLiveStream
-                )
-            } catch (_: Throwable) {
+        val badges = if (a.controlsVisible || cachedBadges.isEmpty()) {
+            val mediaBadges = if (player != null && a.prepared) {
+                runCatching { player.mediaBadges() }.getOrDefault(emptyList())
+            } else {
                 emptyList()
             }
-        } else {
-            emptyList()
-        }
-        val badges = LinkedHashSet<String>(8).apply {
-            for (raw in rawBadges) {
-                if (raw.isBlank()) continue
-                val expanded = KinoObsidianBadges.expandBadgeTokens(raw)
-                if (expanded.isNotEmpty()) {
-                    for (tok in expanded) {
-                        if (tok.isNotBlank() && size < 7) add(tok)
-                    }
-                } else if (size < 7) {
-                    add(raw.trim())
+            val bKey = "${if (isLiveStream) 1 else 0}|$lastVideoWidth|$lastVideoHeight|$lineName|$epName|${mediaBadges.joinToString(",")}"
+            if (bKey == cachedBadgesKey) {
+                cachedBadges
+            } else {
+                val rawBadges = if (player != null && a.prepared) {
+                    runCatching {
+                        buildHudBadgeLabels(
+                            mediaBadges,
+                            lastVideoWidth,
+                            lastVideoHeight,
+                            lineName,
+                            epName,
+                            isLiveStream
+                        )
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
                 }
+                val computed = LinkedHashSet<String>(8).apply {
+                    for (raw in rawBadges) {
+                        if (raw.isBlank()) continue
+                        val expanded = KinoObsidianBadges.expandBadgeTokens(raw)
+                        if (expanded.isNotEmpty()) {
+                            for (tok in expanded) {
+                                if (tok.isNotBlank() && size < 7) add(tok)
+                            }
+                        } else if (size < 7) {
+                            add(raw.trim())
+                        }
+                    }
+                }.toList()
+                cachedBadgesKey = bKey
+                cachedBadges = computed
+                computed
             }
-        }.toList()
+        } else {
+            cachedBadges
+        }
         val errTitle = runCatching { errorTitleView.text?.toString() }.getOrNull().orEmpty()
         val hasAltLines = controls?.hasAlternativeLines() == true
         val recError = KinoPlayerChromeErrorAndLoadingHelper.resolveRecommendedErrorActionKey(errTitle, hasAltLines)
 
-        val toolbarItems = buildComposeToolbarItems(controls)
+        val toolbarItems = if (a.controlsVisible || cachedToolbarItems.isEmpty()) {
+            buildComposeToolbarItems(controls).also { cachedToolbarItems = it }
+        } else {
+            cachedToolbarItems
+        }
         val topRightProg = if (isLiveStream) "LIVE" else "$elapsedStr / $totalStr"
 
         val remMs = if (!isLiveStream && dur > 0) (dur - pos).coerceAtLeast(0) else 0
-        val remainingStr = if (!isLiveStream && dur > 0) { val sec = remMs / 1000; val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60; if (h > 0) String.format(java.util.Locale.US, "-%d:%02d:%02d", h, m, s) else String.format(java.util.Locale.US, "-%02d:%02d", m, s) } else ""
-        val endsAtStr = if (!isLiveStream && dur > 0) {
-            runCatching {
-                val endMillis = System.currentTimeMillis() + remMs.toLong()
-                "预计 ${endsAtFormatter.format(java.util.Date(endMillis))} 结束"
-            }.getOrDefault("")
-        } else {
-            ""
-        }
+        val remainingStr = if (a.controlsVisible && !isLiveStream && dur > 0) formatRemainingFast(remMs) else ""
+        val endsAtStr = if (a.controlsVisible && !isLiveStream && dur > 0) formatEndsAtCached(remMs) else "" 
         composeHudBridge.updateChromeState { prev ->
             prev.copy(
                 controlsVisible = a.controlsVisible,

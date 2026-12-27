@@ -502,14 +502,21 @@ object PlaybackController {
         a.activeDanmuContext = pageDanmuCtx
         try {
             val am = a.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            if (am != null &&
+            val isTightMem = am != null &&
                 ((Build.VERSION.SDK_INT >= 19 && am.isLowRamDevice) || am.memoryClass <= 128)
-            ) {
+            if (isTightMem) {
                 a.images.evictAll()
+                com.poixtig.kino.core.KinoBitmapPool.clear()
+                JsEngine.trimIdleEngines(s.key)
                 KinoImmersiveBackdropRenderer.trimMemory()
                 TvWatchedEpisodeStill.trimMemory()
                 KinoObsidianBadges.trimMemory()
                 ImmersivePoster.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            } else {
+                // Reclaim transient poster/backdrop buffers before initializing 4K/HDR hardware decoders.
+                com.poixtig.kino.core.KinoBitmapPool.clear()
+                KinoImmersiveBackdropRenderer.trimMemory()
+                ImageLoader.trimMemory(a, ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
             }
         } catch (_: Throwable) {
         }
@@ -1458,10 +1465,13 @@ object PlaybackController {
                                     )
                                     return@setOnErrorListener true
                                 }
+                                vodStartupSettled.set(true)
+                                vodStartupTimeoutTask[0]?.let { a.ui.removeCallbacks(it) }
                                 val skipIsoContainerReResolve =
-                                    isIsoSourceForFallback &&
+                                    (isIsoSourceForFallback &&
                                         what ==
-                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                                            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) ||
+                                        PlaybackFailure.decoderFallback(what)
                                 val curLine = a.activeLine
                                 val curEp = a.activeEpisode
                                 if (!skipIsoContainerReResolve &&

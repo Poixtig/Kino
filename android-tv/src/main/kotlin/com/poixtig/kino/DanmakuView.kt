@@ -22,6 +22,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.net.URL
 import java.net.URLDecoder
 import java.util.ArrayList
@@ -124,6 +125,10 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
                     Thread.sleep(650L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+                    throw InterruptedIOException("弹幕加载已取消")
+                }
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("弹幕加载已取消")
                 }
                 payload = downloadHttpDanmaku(encoded, Collections.emptyMap(), allowCompressed = false)
             }
@@ -162,6 +167,9 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
             val cookieJar = LinkedHashMap<String, Cms.RedirectCookie>()
 
             for (hop in 0 until MAX_REDIRECT_HOPS) {
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("弹幕加载已取消")
+                }
                 val loopback = LocalProxy.loopbackHost(currentUrl.host)
                 val reqHeaders = LinkedHashMap<String, String>()
                 reqHeaders["User-Agent"] = Cms.USER_AGENT
@@ -271,7 +279,6 @@ internal class DanmakuView(context: Context, @JvmField val clock: Clock) :
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         val tf = KinoSubtitleTypeface.get(context) ?: FALLBACK_TYPEFACE
-        val density = resources.displayMetrics.density
         paint.typeface = tf
         paint.style = Paint.Style.FILL
         // Avoid per-frame HWUI software Gaussian blur from setShadowLayer; strokePaint provides

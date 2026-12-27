@@ -439,7 +439,6 @@ class TvMultiSourceStore(configDirectory: File) {
 
     fun readState(): State {
         val configDir = directory.parentFile
-        ConfigLibrary.recoverInterruptedRestoreIfNeeded(configDir)
         if (ConfigLibrary.isRestoreActiveInProcess(configDir)) {
             val f = ConfigLibrary.resolveLiveOrOldSnapshotForRead(
                 configDir, stateFile, "old-state.json", true
@@ -453,6 +452,7 @@ class TvMultiSourceStore(configDirectory: File) {
         }
         synchronized(LOCK) {
             cachedState?.let { return it.copy() }
+            ConfigLibrary.recoverInterruptedRestoreIfNeeded(configDir)
             var f = stateFile
             val bak = File(directory, "$STATE_FILENAME.bak")
             if (!f.exists() && bak.exists()) {

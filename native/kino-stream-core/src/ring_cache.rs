@@ -96,6 +96,7 @@ impl RingBlockCache {
             for idx in blocks {
                 cache.invalidate(&(Arc::clone(&sid_key), idx));
             }
+            cache.run_pending_tasks();
         }
     }
 

@@ -144,6 +144,7 @@ internal object KinoImmersiveArtworkCacheStore {
     @JvmStatic
     fun clearArtworkCaches() {
         ImmersivePoster.WIDE_MEM_CACHE.evictAll()
+        ImmersivePoster.PORTRAIT_HD_MEM_CACHE.evictAll()
         clearBundleState()
     }
 
@@ -174,7 +175,7 @@ internal object KinoImmersiveArtworkCacheStore {
                 )
             }
         } else {
-            val def = MobileDetailScreen.defaultAmbientForTitle(trimmedTitle)
+            val def = com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(trimmedTitle)
             putArtworkBundle(
                 key,
                 ImmersivePoster.ArtworkBundle("", trimmedLogo, def, def, System.currentTimeMillis()),
@@ -251,17 +252,29 @@ internal object KinoImmersiveArtworkCacheStore {
 
     @JvmStatic
     fun trimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
-        ) {
+        // ComponentCallbacks2 numeric order:
+        // RUNNING_MODERATE(5) < RUNNING_LOW(10) < RUNNING_CRITICAL(15)
+        // < UI_HIDDEN(20) < BACKGROUND(40) < MODERATE(60) < COMPLETE(80).
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
             ImmersivePoster.WIDE_MEM_CACHE.evictAll()
             ImmersivePoster.PORTRAIT_HD_MEM_CACHE.evictAll()
-        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
             ImmersivePoster.WIDE_MEM_CACHE.trimToSize(ImmersivePoster.WIDE_MEM_CACHE.maxSize() / 2)
             ImmersivePoster.PORTRAIT_HD_MEM_CACHE.trimToSize(
                 ImmersivePoster.PORTRAIT_HD_MEM_CACHE.maxSize() / 2,
             )
         }
         TvClearLogoResolver.trimMemory(level)
+        ImmersiveMetadataScraper.trimMemory(level)
+        TvTmdbArtworkClient.trimMemory(level)
+        TvDetailHost.trimMemory(level)
+        LiveEpgService.trimMemory(level)
+        LiveController.trimMemory(level)
     }
 }

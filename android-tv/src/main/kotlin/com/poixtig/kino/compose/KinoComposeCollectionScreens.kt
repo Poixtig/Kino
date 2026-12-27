@@ -183,6 +183,7 @@ internal fun KinoComposeFavoritesScreen(
                 itemsIndexed(
                     items = entries,
                     key = { idx, e -> "fav:${e.key()}:$idx" },
+                    contentType = { _, _ -> "favorite-poster-card" },
                 ) { idx, entry ->
                     TvComposePosterCard(
                         activity = activity,
@@ -352,6 +353,7 @@ internal fun KinoComposeLocalDriveScreen(
                 itemsIndexed(
                     items = state.driveLabels,
                     key = { idx, label -> "drive:$label:$idx" },
+                    contentType = { _, _ -> "drive-filter-chip" },
                 ) { _, label ->
                     TvComposeFilterChip(
                         label = label,
@@ -392,6 +394,7 @@ internal fun KinoComposeLocalDriveScreen(
                 itemsIndexed(
                     items = filtered,
                     key = { idx, item -> "local:${item.id}:$idx" },
+                    contentType = { _, _ -> "local-poster-card" },
                 ) { idx, item ->
                     val badge = when {
                         item.doubanScore > 0.0 -> "豆瓣 ${String.format("%.1f", item.doubanScore)}"

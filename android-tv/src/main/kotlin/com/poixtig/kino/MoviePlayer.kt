@@ -270,6 +270,17 @@ public open class MoviePlayer private constructor(
     @JvmField var livelockNudgeCount = 0
     @JvmField var lastLivelockNudgeMs = 0L
     @JvmField @Volatile var forceHevcFallbackForDv = false
+    @JvmField @Volatile var dvProfile8CompatRetryDone = false
+
+    internal fun enableDvProfile8RelaxedMode() {
+        dvProfile8CompatRetryDone = true
+        activeRenderers?.dvProfile8RelaxedMode = true
+    }
+
+    internal fun enableHevcFallbackForDv() {
+        forceHevcFallbackForDv = true
+        activeRenderers?.forceHevcFallbackForDv = true
+    }
     @JvmField var httpExpiryRetryAttempted = false
     @JvmField var loggedMediaTracks = false
     @JvmField var lastRebufferStartMs = 0L
@@ -1513,6 +1524,9 @@ public open class MoviePlayer private constructor(
             BluRayTsPayloadReaderFactory.clearLastPmtSummary()
             if (!readySent) {
                 forceHevcFallbackForDv = false
+                dvProfile8CompatRetryDone = false
+                activeRenderers?.forceHevcFallbackForDv = false
+                activeRenderers?.dvProfile8RelaxedMode = false
                 loadControl?.trimAllocator()
             }
             main.removeCallbacks(checkDvBlackScreen)

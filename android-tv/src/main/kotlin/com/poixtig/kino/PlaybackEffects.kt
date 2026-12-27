@@ -87,7 +87,7 @@ internal class PlaybackEffects : Closeable {
 
     companion object {
         /**
-         * Platform `android.media.audiofx` session effects conflict with Amlogic/Xiaomi TV
+         * Platform `android.media.audiofx` session effects conflict with certain Android TV platform
          * post-processing HALs (`Hpeq`/`Avl`/`MS12 DAP`). Only fall back to platform
          * session effects when the active player backend has no in-app PCM/audio-filter pipeline.
          */

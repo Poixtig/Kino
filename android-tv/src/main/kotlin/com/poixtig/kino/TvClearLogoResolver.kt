@@ -170,11 +170,14 @@ internal object TvClearLogoResolver {
 
     @JvmStatic
     fun trimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
             LOGO_BITMAP_CACHE.evictAll()
-        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
             LOGO_BITMAP_CACHE.trimToSize(LOGO_BITMAP_CACHE_MAX_BYTES / 2)
         }
     }

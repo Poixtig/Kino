@@ -172,7 +172,7 @@ private fun CatalogCategoriesContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            itemsIndexed(categories, key = { idx, c -> "${c.id}-$idx" }) { idx, cat ->
+            itemsIndexed(categories, key = { idx, c -> "${c.id}-$idx" }, contentType = { _, _ -> "catalog-category-tab" }) { idx, cat ->
                 TvComposeFilterChip(
                     label = cat.name,
                     selected = false,
@@ -294,7 +294,7 @@ private fun CatalogVideosContent(
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        itemsIndexed(state.videos, key = { idx, v -> "${v.id}-$idx" }) { idx, video ->
+                        itemsIndexed(state.videos, key = { idx, v -> "${v.id}-$idx" }, contentType = { _, _ -> "catalog-video-card" }) { idx, video ->
                             TvComposePosterCard(
                                 activity = activity,
                                 title = video.title.orEmpty(),

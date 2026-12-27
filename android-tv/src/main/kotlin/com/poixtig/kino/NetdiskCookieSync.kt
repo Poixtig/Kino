@@ -36,16 +36,22 @@ object NetdiskCookieSync {
         return LinkedHashSet(OBSERVED_PLUGIN_PREF_KEYS.keys)
     }
 
+    private const val MAX_OBSERVED_PREF_NAMES = 64
+    private const val MAX_OBSERVED_KEYS_PER_PREF = 128
+
     @JvmStatic
     fun recordObservedPluginPrefKey(prefName: String?, key: String?) {
         if (prefName.isNullOrEmpty()) return
         var set = OBSERVED_PLUGIN_PREF_KEYS[prefName]
         if (set == null) {
+            if (OBSERVED_PLUGIN_PREF_KEYS.size >= MAX_OBSERVED_PREF_NAMES) return
             val created = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
             val prev = OBSERVED_PLUGIN_PREF_KEYS.putIfAbsent(prefName, created)
             set = prev ?: created
         }
-        if (!key.isNullOrEmpty()) set.add(key)
+        if (!key.isNullOrEmpty() && set.size < MAX_OBSERVED_KEYS_PER_PREF) {
+            set.add(key)
+        }
     }
 
     private const val KEY_CRED_PREFIX = "cred_"
@@ -1765,7 +1771,7 @@ object NetdiskCookieSync {
 
     @JvmStatic
     fun confirmSyncAllSources(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         val confirmedConfig = a.config
         val center = AccountPanel.findConfigCenterSite(a)
         AppDialog.Builder(a)
@@ -1784,14 +1790,14 @@ object NetdiskCookieSync {
         confirmedConfig: Cms.Config?,
         center: Cms.Site?,
     ) {
-        if (a == null || a.isFinishing || a.worker == null) return
+        if (a == null || a.isFinishing || a.isDestroyed || a.worker == null) return
         // This is the positive button callback. Snapshot before queueing any work.
         val confirmed = confirmedRevisions(a)
         val remembered = ArrayList(AccountPanel.scopedPanLogins(a, center))
         try {
             a.worker.execute {
                 try {
-                    if (a.isFinishing || a.config !== confirmedConfig) {
+                    if (a.isFinishing || a.isDestroyed || a.config !== confirmedConfig) {
                         a.ui.post { a.toast("片源配置已切换，请重新确认同步") }
                         return@execute
                     }
@@ -1836,7 +1842,7 @@ object NetdiskCookieSync {
                         0
                     }
                     a.ui.post {
-                        if (a.isFinishing) return@post
+                        if (a.isFinishing || a.isDestroyed) return@post
                         AccountPanel.notifyLiveRefreshIfShowing()
                         if (summary.accountChanged) {
                             a.toast("同步期间网盘登录已变化，请再次确认同步")

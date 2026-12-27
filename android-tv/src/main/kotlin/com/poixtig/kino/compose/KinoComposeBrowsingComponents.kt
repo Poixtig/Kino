@@ -95,12 +95,24 @@ internal fun KinoPosterImage(
     contentAlignment: Alignment = Alignment.Center,
     highRes: Boolean = false,
 ) {
-    var bitmap by remember(url, highRes) { mutableStateOf<Bitmap?>(null) }
-    val ownerToken = remember(url, highRes) { Any() }
+    val clampedW = ImageLoader.clampTvDecodeWidth(targetWidthPx, highRes)
+    val clampedH = ImageLoader.clampTvDecodeHeight(targetHeightPx, highRes)
+    val cachedInitial = remember(activity, url, clampedW, clampedH, highRes) {
+        if (url.isBlank()) {
+            null
+        } else {
+            ImageLoader.cachedPosterBitmap(activity, url, clampedW, clampedH)
+                ?.takeIf { !it.isRecycled }
+        }
+    }
+    var bitmap by remember(url, clampedW, clampedH, highRes) { mutableStateOf(cachedInitial) }
+    val ownerToken = remember(url, clampedW, clampedH, highRes) { Any() }
 
-    DisposableEffect(activity, url, targetWidthPx, targetHeightPx, highRes) {
+    DisposableEffect(activity, url, clampedW, clampedH, highRes) {
         if (url.isBlank()) {
             bitmap = null
+        } else if (cachedInitial != null && !highRes) {
+            bitmap = cachedInitial
         } else {
             val cb = object : ImageLoader.BitmapCallback {
                 override fun onBitmap(loaded: Bitmap?) {
@@ -113,8 +125,8 @@ internal fun KinoPosterImage(
                 ImageLoader.loadBackdropBitmap(
                     activity,
                     url,
-                    targetWidthPx,
-                    targetHeightPx,
+                    clampedW,
+                    clampedH,
                     activity.hostGeneration,
                     0,
                     ownerToken,
@@ -124,8 +136,8 @@ internal fun KinoPosterImage(
                 ImageLoader.loadPosterBitmap(
                     activity,
                     url,
-                    targetWidthPx,
-                    targetHeightPx,
+                    clampedW,
+                    clampedH,
                     activity.hostGeneration,
                     0,
                     ownerToken,
@@ -135,6 +147,7 @@ internal fun KinoPosterImage(
         }
         onDispose {
             ImageLoader.unbindBitmapTarget(activity, ownerToken)
+            bitmap = null
         }
     }
 

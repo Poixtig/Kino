@@ -1,12 +1,14 @@
-## v0.2.48 (Build 259)
+## v0.2.49 (Build 260)
 
-### 冷启动动画与首屏无缝衔接
-- **影院光束点亮启动动画（Cinema Beam Reveal）**：新增纯 Compose `Canvas` 矢量启动页 `KinoComposeLaunchSplash`，冷启动首帧立即以 `#0E0F11` 深黑银幕衔接系统启动窗（零闪烁），按「朱红光点定焦 → 暖白对角光束投射 → 放映机剪影浮现 → `K I N O` 字标渐显」的 1.4 秒节奏流畅演绎，全程零 `saveLayer`、零位图解码。
-- **后台并行加载与同步淡出**：启动动画播放期间首页数据与首屏海报在后台并行准备，待动画完成且首屏内容就绪后（含 2.6 秒弱网/离线兜底上限）柔和淡出 360ms 直接进入首页，彻底消除打开应用时的纯黑空窗与突然弹出割裂感。
+### 纯 Android TV 架构精简与暗场防光晕统一
+- **移除手机端残留与暗场色板统一**：清理遗留手机端详情页与外壳实现，收敛为纯 Android TV `TvSettingControls` 并接入 CI 防回流门禁；全仓库 Compose 与字幕管线（`SubtitleOverlayView` 及 `MpvPlayer`）统一采用影院柔白 `#F2F2F5`，缓解高对比度 4K HDR 电视暗场光晕与眩光。
+- **播放器 HUD 零全量重组与焦点链路加固**：拆分 `KinoComposePlayerHud` 高频进度状态至独立叶节点，新增 `syncComposeProgressFast()` 快路径，拖拽寻道与倍速切换丝滑无卡顿；全量 `compose/` 补齐 `@Immutable`/`@Stable` 及列表 `key` + `contentType` 复用，加固主页、详情页、搜索页与设置页的异步回焦取消、Activity 销毁守卫与导航栏防抢焦。
+- **电视连续拼音输入法升级**：支持多字连打、简拼与九宫格数字直输，候选栏固定高度零抖动。
 
-### 历史记录与收藏页流畅度及焦点修复
-- **修复方向键下/上偶发无反应**：重构 `KinoComposeHistoryScreen` 网格焦点调度（`moveGridFocus`），可视区内卡片改为按键回调内同步切焦点；跨行翻页时自动取消过期滚动协程，改用无拖影 `scrollToItem` 配合 `withFrameNanos` 下一帧挂载信号精准聚焦，彻底解决快按卡死与偶发失灵问题，并同步覆盖「我的收藏」网格。
-- **卡片稳定模型与低负载解码**：将观看历史与收藏卡片数据收敛为 `@Immutable` 状态模型并提升圆角/背景常量，补齐 `contentType` 复用，中低端 TV GPU 下历史海报解码上限调整为 `200×300`，显著降低翻页重组与内存抖动。
+### 4K / HDR / 蓝光原盘播放与多语言内存治理
+- **Dolby Vision 与 MPV 内存分级**：新增杜比视界 Profile 8 两级兼容阶梯；`MpvPlayer` 按设备物理内存分级配置 `demuxer-max-bytes` / `demuxer-max-back-bytes` / `demuxer-readahead-secs`（受限内存 3–4 GB Android TV 实省约 72 MiB 原生内存），并在起播/释放闭环联动 `KinoNetworkDns` 播放静默状态。
+- **Rust 流引擎即时释放与蓝光 ISO / 磁力流加固**：`kino-stream-core` 在 `RingBlockCache::evict_session()` 中主动推进延迟清理，停播即刻回收最高 64 MiB 原生 RSS；`KinoIsoEngine` 惰性化看门狗线程池并复用探针客户端，补齐会话淘汰与中止清理；`KinoIsoPlanCache` 改用唯一临时文件消除并发原子写竞争；`MagnetStream` 修复早退时原生 `SessionManager` 泄漏竞态。
 
-### 搜索稳定性修复
-- **消除取消搜索导致的健康源误熔断**：`CspEngine` 熔断器新增 `isCancellationSearchError` 多层异常解包识别，主动关闭换源/搜索弹窗引发的 `InterruptedException` 与 `InterruptedIOException` 不再计入失败次数或触发 120s+ 冷却熔断。
+### 弹幕、字幕、海报缓存与底层网络优化
+- **字幕零分配渲染与弹幕生命周期闭环**：`SubtitleOverlayView` 新增 `ClusterLayoutCache` 缓存排版与阴影状态去重，重绘零分词与零字符串分配；`DanmuSegmentCache` 关闭时主动注销 `KinoDanmuRuntime` 回收钩子并释放全部强引用；`DanmakuView` 补齐重试与重定向中断退出；`KinoOnlineSubtitleClient` 惰性化搜索线程池、超时取消在途任务并增加 24 MiB 压缩包累计解压硬上限。
+- **全链路内存回收修复与底层网络稳健性**：修复多处 `ComponentCallbacks2` 内存级别顺序死分支（`KinoImageBudget`、`KinoImmersiveArtworkCacheStore`、`TvClearLogoResolver`、`GlobalSearchScreen`），打通 `ImmersiveMetadataScraper`、`TvTmdbArtworkClient`、`LiveEpgService`、`LiveController`、`JsEngine` 统一裁剪链路；修复 `KinoHlsPrefetcher` 字节上限滞后淘汰与清缓存后回填竞态；`KinoNetworkDns` 惰性化线程池、超时取消在途系统 DNS 并补齐缓存硬上限；`Cms`/`CloudSync`/`MediaDiskCache`/`LocalProxy` 补齐取消守卫、惰性初始化与幂等关闭。

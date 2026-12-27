@@ -198,6 +198,9 @@ internal object MoviePlayerSupport {
         }
     }
 
+    @Volatile
+    private var steadyNetdiagTickCount = 0
+
     @JvmStatic
     fun runNetdiagTick(p: MoviePlayer, selfTicker: Runnable) {
         val exo = p.exo
@@ -264,6 +267,9 @@ internal object MoviePlayerSupport {
                     bufMs,
                     allocMiB,
                     targetMiB,
+                    isHlsProxy = p.uri?.toString()?.contains("/hls?") == true,
+                    hlsUpstreamHost = MediaUpstreamClient.lastGlobalHost.ifEmpty { "-" },
+                    hlsUpstreamTtfbMs = MediaUpstreamClient.lastGlobalTtfbMs,
                 )
             val line = ndRes.line
             val isoBitrateKbps = ndRes.isoBitrateKbps
@@ -305,7 +311,22 @@ internal object MoviePlayerSupport {
                     }
                 }
             }
-            AppLog.i("Netdiag", line)
+            val veryHealthy =
+                p.readySent &&
+                    exo.playbackState == Player.STATE_READY &&
+                    p.lastRebufferStartMs == 0L &&
+                    bufMs >= 15_000L
+            val shouldEmitLog =
+                if (veryHealthy) {
+                    val count = ++steadyNetdiagTickCount
+                    count == 1 || count % 4 == 0
+                } else {
+                    steadyNetdiagTickCount = 0
+                    true
+                }
+            if (shouldEmitLog) {
+                AppLog.i("Netdiag", line)
+            }
         } catch (err: RuntimeException) {
             AppLog.w("Netdiag", "tick failed: ${err.message}")
         }

@@ -232,10 +232,7 @@ object KinoIsoEngine {
         }
         if (scheme != "http" && scheme != "https") return false
         return runCatching {
-            val probeClient = sharedIsoHttpClient.newBuilder()
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(4, TimeUnit.SECONDS)
-                .build()
+            val probeClient = sharedIsoProbeClient
             fun fetchProbe(offset: Long, len: Int): ByteArray? {
                 val rb = Request.Builder().url(uri.toString())
                 var hasUa = false
@@ -276,11 +273,20 @@ object KinoIsoEngine {
     @Volatile
     private var lastMountedPlan: MountPlan? = null
 
-    private val isoWatchdogExec = KinoExecutors.newScheduledPool(
-        namePrefix = "kino-iso-pmt-watchdog",
-        coreThreads = 1,
-        removeOnCancel = true,
-    )
+    private val sharedIsoProbeClient: okhttp3.OkHttpClient by lazy {
+        sharedIsoHttpClient.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val isoWatchdogExec by lazy {
+        KinoExecutors.newScheduledPool(
+            namePrefix = "kino-iso-pmt-watchdog",
+            coreThreads = 1,
+            removeOnCancel = true,
+        )
+    }
 
     @Volatile private var startupFirstFrameDone = false
     @Volatile
@@ -639,6 +645,14 @@ object KinoIsoEngine {
         while (iter.hasNext()) {
             if (iter.next().value == session.id) iter.remove()
         }
+        if (sessions.isEmpty()) {
+            val f = activePmtWatchdog
+            activePmtWatchdog = null
+            if (f != null) {
+                runCatching { f.cancel(false) }
+            }
+            lastMountedPlan = null
+        }
     }
 
     data class IsoRuntimeSnapshot(
@@ -737,6 +751,16 @@ object KinoIsoEngine {
         }
         for (id in stale) {
             sessions.remove(id)?.let { terminateSession(it) }
+        }
+        if (stale.isNotEmpty()) {
+            val staleSet = stale.toHashSet()
+            val iter = keyToSessionId.entries.iterator()
+            while (iter.hasNext()) {
+                if (staleSet.contains(iter.next().value)) iter.remove()
+            }
+        }
+        if (sessions.isEmpty()) {
+            lastMountedPlan = null
         }
     }
 

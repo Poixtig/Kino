@@ -1194,7 +1194,7 @@ internal class HttpRangeIsoReader(
     }
 
     private fun prefetchAhead(blockIdx: Long) {
-        if (blockIdx < 0L) return
+        if (aborted || blockIdx < 0L) return
         val alreadyCached = synchronized(cache) { cache.containsKey(blockIdx) }
         if (alreadyCached) return
         val pending = PendingBlock()
@@ -1269,7 +1269,12 @@ internal class HttpRangeIsoReader(
                 lastErr = e
                 if (aborted) throw e
                 if (attempt == 0) {
-                    try { Thread.sleep(250L) } catch (_: InterruptedException) { break }
+                    try {
+                        Thread.sleep(250L)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
                 }
             } finally {
                 activeCalls.remove(call)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.util.LruCache
 import com.poixtig.kino.ImmersivePoster.CastMember
@@ -55,6 +56,25 @@ internal object ImmersiveMetadataScraper {
         ConcurrentHashMap()
     private val INFLIGHT_SUBJECT_DETAILS: ConcurrentHashMap<String, CopyOnWriteArrayList<(SubjectDetails?) -> Unit>> =
         ConcurrentHashMap()
+
+    @JvmStatic
+    fun trimMemory(level: Int) {
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
+            DOUBAN_REXXAR_JSON_CACHE.evictAll()
+            DOUBAN_SUBJECT_BUNDLE_CACHE.evictAll()
+            SUBJECT_DETAILS_CACHE.trimToSize(16)
+            DOUBAN_SUBJECT_CACHE.trimToSize(24)
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
+            DOUBAN_REXXAR_JSON_CACHE.trimToSize(24)
+            DOUBAN_SUBJECT_BUNDLE_CACHE.trimToSize(24)
+        }
+    }
 
     @JvmField val SESSION_DOUBAN_BID: String = generateDoubanBid()
     @JvmField val SESSION_BILI_COOKIE: String = generateBiliSessionCookie()
@@ -924,6 +944,12 @@ internal object ImmersiveMetadataScraper {
         val existing = INFLIGHT_RATINGS.putIfAbsent(cacheKey, listeners)
         if (existing != null) {
             existing.add(uiCallback)
+            if (INFLIGHT_RATINGS[cacheKey] !== existing) {
+                val landed = MEDIA_RATINGS_CACHE.get(cacheKey)
+                if (landed != null && (landed.douban >= 2.0 || landed.rtPercent > 0)) {
+                    uiCallback.invoke(landed)
+                }
+            }
             return
         }
 
@@ -1238,6 +1264,12 @@ internal object ImmersiveMetadataScraper {
         val existing = INFLIGHT_SUBJECT_DETAILS.putIfAbsent(cacheKey, listeners)
         if (existing != null) {
             existing.add(uiCallback)
+            if (INFLIGHT_SUBJECT_DETAILS[cacheKey] !== existing) {
+                val landed = SUBJECT_DETAILS_CACHE.get(cacheKey)
+                if (landed != null) {
+                    uiCallback.invoke(landed)
+                }
+            }
             return
         }
 

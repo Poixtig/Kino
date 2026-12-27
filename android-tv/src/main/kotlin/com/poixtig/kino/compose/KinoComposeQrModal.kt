@@ -170,7 +170,7 @@ private fun QrModalContent(
                 modifier = Modifier
                     .size(196.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White)
+                    .background(KinoComposeTokens.FocusFillPearl)
                     .padding(10.dp),
                 contentAlignment = Alignment.Center,
             ) {

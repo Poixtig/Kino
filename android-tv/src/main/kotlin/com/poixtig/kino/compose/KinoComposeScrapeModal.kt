@@ -457,7 +457,7 @@ private fun ScrapeModalContent(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        itemsIndexed(filtered, key = { idx, c -> "${c.source}:${c.subjectId}:$idx" }) { idx, cand ->
+                        itemsIndexed(filtered, key = { idx, c -> "${c.source}:${c.subjectId}:$idx" }, contentType = { _, _ -> "scrape-candidate-row" }) { idx, cand ->
                             ScrapeCandidateRow(
                                 activity = activity,
                                 cand = cand,
@@ -528,7 +528,7 @@ private fun ScrapeCandidateRow(
             .border(
                 width = if (focused) 1.6.dp else 1.dp,
                 color = when {
-                    focused -> Color.White
+                    focused -> KinoComposeTokens.FocusRimWhite
                     isCurrent -> KinoComposeTokens.StrokeStrong
                     else -> KinoComposeTokens.StrokeHairline
                 },
@@ -567,7 +567,7 @@ private fun ScrapeCandidateRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color.White,
+                    color = KinoComposeTokens.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

@@ -810,7 +810,7 @@ internal object DetailScreen {
         tmdbSpans: List<TvTmdbArtworkClient.SeasonSpan>?,
     ): RelatedSeasons? {
         if (currentVideo?.title == null || candidates.isNullOrEmpty()) return null
-        val curMeta = MobileDetailScreen.parseSeasonMeta(currentVideo.title)
+        val curMeta = com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(currentVideo.title)
         val baseTitle = curMeta.baseTitle?.trim() ?: ""
         val baseKey = canonicalSeasonKey(baseTitle)
         if (baseKey.isEmpty()) return null
@@ -819,7 +819,7 @@ internal object DetailScreen {
 
         var curSeason = curMeta.seasonNumber
         var curLabel = curMeta.seasonLabel
-        if (!curMeta.explicit && !tmdbSpans.isNullOrEmpty()) {
+        if (!curMeta.explicitSeason && !tmdbSpans.isNullOrEmpty()) {
             val arc = TvTmdbArtworkClient.matchSeasonByArcName(currentVideo.title, tmdbSpans)
             if (arc > 0) {
                 curSeason = arc
@@ -839,7 +839,7 @@ internal object DetailScreen {
             if (!curIsFilm && (cTitle.contains("剧场版") || cTitle.contains("大电影") || cTitle.contains("OVA"))) {
                 continue
             }
-            val candMeta = MobileDetailScreen.parseSeasonMeta(cTitle)
+            val candMeta = com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(cTitle)
             val candKey = canonicalSeasonKey(candMeta.baseTitle)
             val exactMatch = baseKey == candKey
             val prefixMatch = prefixKey.length >= 2 && (candKey == prefixKey || candKey.startsWith(prefixKey))
@@ -848,7 +848,7 @@ internal object DetailScreen {
             var seasonNum = 0
             var seasonLabel = ""
             when {
-                candMeta.explicit -> {
+                candMeta.explicitSeason -> {
                     seasonNum = candMeta.seasonNumber
                     seasonLabel = candMeta.seasonLabel
                 }
@@ -863,7 +863,7 @@ internal object DetailScreen {
                         seasonLabel = "第1季"
                     }
                 }
-                exactMatch && curMeta.explicit -> {
+                exactMatch && curMeta.explicitSeason -> {
                     seasonNum = 1
                     seasonLabel = "第1季"
                 }
@@ -926,7 +926,7 @@ internal object DetailScreen {
         for (cand in candidates) {
             val cTitle = cand?.title?.trim() ?: continue
             if (!seenIds.add(cand.id ?: cTitle)) continue
-            if (MobileDetailScreen.parseSeasonMeta(cTitle).explicit) continue
+            if (com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(cTitle).explicitSeason) continue
             val (cBase, cNum) = parseMovieInstallment(cTitle)
             val cBaseKey = canonicalSeasonKey(cBase)
             val cFullKey = canonicalSeasonKey(stripBracketNoise(cTitle))
@@ -970,8 +970,8 @@ internal object DetailScreen {
         if (a == null || site == null || currentVideo == null || anchor == null || onFound == null) return
         if (TvCuratedHome.isCuratedSite(site) || site.key == "cast") return
 
-        val curMeta = MobileDetailScreen.parseSeasonMeta(currentVideo.title)
-        val isSeries = curMeta.explicit || ImmersivePoster.likelySeries(currentVideo)
+        val curMeta = com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(currentVideo.title)
+        val isSeries = curMeta.explicitSeason || ImmersivePoster.likelySeries(currentVideo)
         val baseTitle = if (isSeries) (curMeta.baseTitle?.trim() ?: "") else parseMovieInstallment(currentVideo.title).first.trim()
         if (canonicalSeasonKey(baseTitle).length < 2) return
 

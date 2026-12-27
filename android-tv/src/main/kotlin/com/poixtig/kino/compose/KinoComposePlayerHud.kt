@@ -146,6 +146,19 @@ internal data class KinoComposePlayerChromeState(
     val exitBackPromptVisible: Boolean = false,
 )
 
+@Immutable
+internal data class KinoComposePlayerProgressState(
+    val positionMs: Int = 0,
+    val durationMs: Int = 0,
+    val bufferedMs: Int = 0,
+    val elapsedText: String = "00:00",
+    val totalText: String = "--:--",
+    val remainingText: String = "",
+    val endsAtText: String = "",
+    val topRightProgressText: String = "",
+)
+
+@Immutable
 internal class KinoComposePlayerChromeCallbacks(
     val onTogglePlayPause: () -> Unit = {},
     val onSeekStep: (Int) -> Unit = {},
@@ -171,6 +184,7 @@ internal data class KinoComposePlayerTelemetryState(
     val subtitleStyleLabel: String = "描边",
 )
 
+@Immutable
 internal class KinoComposePlayerHudActions(
     val onAdjustSubtitleSize: (Int) -> Unit,
     val onAdjustSubtitleBottom: (Int) -> Unit,
@@ -195,6 +209,7 @@ private val HUD_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
 internal fun KinoComposePlayerHudOverlay(
     activity: KinoAppHost,
     telemetryStateFlow: StateFlow<KinoComposePlayerTelemetryState>,
+    progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
     chrome: KinoComposePlayerChromeState,
     actions: KinoComposePlayerHudActions,
     chromeCallbacks: KinoComposePlayerChromeCallbacks,
@@ -305,23 +320,7 @@ internal fun KinoComposePlayerHudOverlay(
                         ),
                     )
                 }
-                if (chrome.topRightProgressText.isNotBlank()) {
-                    BasicText(
-                        text = chrome.topRightProgressText,
-                        style = TextStyle(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color(0xDEFFFFFF),
-                            fontFeatureSettings = "tnum",
-                        ),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(12.dp)
-                            .background(Color(0x52FFFFFF)),
-                    )
-                }
+                ComposeTopRightProgressLeaf(progressStateFlow = progressStateFlow)
                 if (chrome.wallClock.isNotBlank()) {
                     BasicText(
                         text = chrome.wallClock,
@@ -480,6 +479,7 @@ internal fun KinoComposePlayerHudOverlay(
 
                     ComposePlayerTimelineRow(
                         chrome = chrome,
+                        progressStateFlow = progressStateFlow,
                         timelineFocusRequester = timelineFocusRequester,
                         forceFocused = !chrome.progressOnlyMode && chrome.activeZone == HUD_ZONE_TIMELINE,
                         onTogglePlayPause = chromeCallbacks.onTogglePlayPause,
@@ -506,6 +506,7 @@ internal fun KinoComposePlayerHudOverlay(
                             itemsIndexed(
                                 items = chrome.toolbarItems,
                                 key = { _, item -> item.key },
+                                contentType = { _, _ -> "hud-toolbar-btn" },
                             ) { idx, item ->
                                 val isActiveBtn = chrome.activeZone == HUD_ZONE_TOOLBAR && idx == chrome.activeToolbarIndex
                                 val isPrimaryAnchor = item.key == "play-pause"
@@ -588,14 +589,14 @@ internal fun KinoComposePlayerHudOverlay(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(Color.White),
+                        .background(KinoComposeTokens.FocusFillPearl),
                 )
                 BasicText(
                     text = "再按一次「返回」退出播放",
                     style = TextStyle(
                         fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = KinoComposeTokens.TextPrimary,
                     ),
                 )
             }
@@ -623,14 +624,14 @@ internal fun KinoComposePlayerHudOverlay(
                             .width(3.5.dp)
                             .height(14.dp)
                             .clip(RoundedCornerShape(1.5.dp))
-                            .background(Color.White),
+                            .background(KinoComposeTokens.FocusFillPearl),
                     )
                     Box(
                         modifier = Modifier
                             .width(3.5.dp)
                             .height(14.dp)
                             .clip(RoundedCornerShape(1.5.dp))
-                            .background(Color.White),
+                            .background(KinoComposeTokens.FocusFillPearl),
                     )
                 }
                 BasicText(
@@ -644,23 +645,12 @@ internal fun KinoComposePlayerHudOverlay(
             }
         }
 
-        // 6. Slim Bottom Progress Bar (when controls hidden & enabled)
-        if (!chrome.miniMode && chrome.showSlimProgress && !chrome.controlsVisible && chrome.durationMs > 0) {
-            val frac = (chrome.positionMs.toFloat() / chrome.durationMs.toFloat()).coerceIn(0f, 1f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(Color(0x24FFFFFF)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(frac)
-                        .fillMaxHeight()
-                        .background(Color(0xCCFFFFFF)),
-                )
-            }
+        // 6. Slim Bottom Progress Bar (isolated leaf — zero root HUD recomposition on tick)
+        if (!chrome.miniMode && chrome.showSlimProgress && !chrome.controlsVisible) {
+            ComposeSlimProgressLeaf(
+                progressStateFlow = progressStateFlow,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
 
         // 7. Unified Loading / Buffering Pill (always centered — never overlaps top-right clock or bottom seekbar)
@@ -866,7 +856,7 @@ private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
                         )
                         val lastY = size.height - ((samples.last() / maxVal).coerceIn(0f, 1f) * (size.height - 4f)) - 2f
                         drawCircle(
-                            color = Color.White,
+                            color = KinoComposeTokens.TextPrimary,
                             radius = 3.dp.toPx(),
                             center = Offset(size.width, lastY),
                         )
@@ -1244,26 +1234,75 @@ private fun ComposePlayerToolbarVectorIcon(
 }
 
 @Composable
+private fun ComposeTopRightProgressLeaf(
+    progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
+) {
+    val progress by progressStateFlow.collectAsState()
+    if (progress.topRightProgressText.isNotBlank()) {
+        BasicText(
+            text = progress.topRightProgressText,
+            style = TextStyle(
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color(0xDEFFFFFF),
+                fontFeatureSettings = "tnum",
+            ),
+        )
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(12.dp)
+                .background(Color(0x52FFFFFF)),
+        )
+    }
+}
+
+@Composable
+private fun ComposeSlimProgressLeaf(
+    progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
+    modifier: Modifier = Modifier,
+) {
+    val progress by progressStateFlow.collectAsState()
+    if (progress.durationMs <= 0) return
+    val frac = (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .background(Color(0x24FFFFFF)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(frac)
+                .fillMaxHeight()
+                .background(Color(0xCCFFFFFF)),
+        )
+    }
+}
+
+@Composable
 private fun ComposePlayerTimelineRow(
     chrome: KinoComposePlayerChromeState,
+    progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
     timelineFocusRequester: FocusRequester,
     forceFocused: Boolean = false,
     onTogglePlayPause: () -> Unit,
     onSeekStep: (Int) -> Unit,
     onUserInteraction: () -> Unit,
 ) {
+    val progress by progressStateFlow.collectAsState()
     var nativeFocused by remember { mutableStateOf(false) }
     val focused = nativeFocused || forceFocused
     val interactionSource = remember { MutableInteractionSource() }
-    val progressFrac = if (!chrome.isLive && chrome.durationMs > 0) {
-        (chrome.positionMs.toFloat() / chrome.durationMs.toFloat()).coerceIn(0f, 1f)
+    val progressFrac = if (!chrome.isLive && progress.durationMs > 0) {
+        (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
     } else if (chrome.isLive) {
         1f
     } else {
         0f
     }
-    val bufferedFrac = if (!chrome.isLive && chrome.durationMs > 0) {
-        (chrome.bufferedMs.toFloat() / chrome.durationMs.toFloat()).coerceIn(progressFrac, 1f)
+    val bufferedFrac = if (!chrome.isLive && progress.durationMs > 0) {
+        (progress.bufferedMs.toFloat() / progress.durationMs.toFloat()).coerceIn(progressFrac, 1f)
     } else {
         progressFrac
     }
@@ -1329,7 +1368,7 @@ private fun ComposePlayerTimelineRow(
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     BasicText(
-                        text = if (chrome.isPlaying) "${chrome.elapsedText}  ·  左右快进快退" else "${chrome.elapsedText}  ·  已暂停",
+                        text = if (chrome.isPlaying) "${progress.elapsedText}  ·  左右快进快退" else "${progress.elapsedText}  ·  已暂停",
                         style = TextStyle(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1386,7 +1425,7 @@ private fun ComposePlayerTimelineRow(
                     center = Offset(thumbX, cy),
                 )
                 drawCircle(
-                    color = Color.White,
+                    color = KinoComposeTokens.TextPrimary,
                     radius = 7.dp.toPx(),
                     center = Offset(thumbX, cy),
                 )
@@ -1412,7 +1451,7 @@ private fun ComposePlayerTimelineRow(
                     )
                 }
                 BasicText(
-                    text = if (chrome.isLive) "直播中" else chrome.elapsedText,
+                    text = if (chrome.isLive) "直播中" else progress.elapsedText,
                     style = TextStyle(
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1423,10 +1462,10 @@ private fun ComposePlayerTimelineRow(
             }
             val rightMeta = if (chrome.isLive) {
                 "实时信号"
-            } else if (chrome.remainingText.isNotBlank() && chrome.endsAtText.isNotBlank()) {
-                "${chrome.remainingText}   ·   ${chrome.endsAtText}"
+            } else if (progress.remainingText.isNotBlank() && progress.endsAtText.isNotBlank()) {
+                "${progress.remainingText}   ·   ${progress.endsAtText}"
             } else {
-                chrome.totalText
+                progress.totalText
             }
             BasicText(
                 text = rightMeta,
@@ -1487,7 +1526,7 @@ private fun ComposePlayerLoadingCard(
                 style = Stroke(width = 2.1.dp.toPx()),
             )
             drawArc(
-                color = Color.White,
+                color = KinoComposeTokens.TextPrimary,
                 startAngle = sweepAngle,
                 sweepAngle = 110f,
                 useCenter = false,
@@ -1583,8 +1622,11 @@ private fun HudStepperRow(
 internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     private val _telemetryState = MutableStateFlow(KinoComposePlayerTelemetryState())
     val telemetryState: StateFlow<KinoComposePlayerTelemetryState> = _telemetryState.asStateFlow()
+    private val _progressState = MutableStateFlow(KinoComposePlayerProgressState())
+    val progressState: StateFlow<KinoComposePlayerProgressState> = _progressState.asStateFlow()
     private val _chromeState = MutableStateFlow(KinoComposePlayerChromeState())
     val chromeState: StateFlow<KinoComposePlayerChromeState> = _chromeState.asStateFlow()
+    private var fullChromeMirror: KinoComposePlayerChromeState = KinoComposePlayerChromeState()
     private var callbacks: KinoComposePlayerChromeCallbacks = KinoComposePlayerChromeCallbacks()
     private val history = ArrayDeque<Float>(24)
     private var composeView: ComposeView? = null
@@ -1624,6 +1666,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             KinoComposePlayerHudOverlay(
                 activity = activity,
                 telemetryStateFlow = telemetryState,
+                progressStateFlow = progressState,
                 chrome = chrome,
                 actions = actions,
                 chromeCallbacks = callbacks,
@@ -1638,11 +1681,53 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
     }
 
     fun updateChromeState(transform: (KinoComposePlayerChromeState) -> KinoComposePlayerChromeState) {
-        val prev = _chromeState.value
-        val next = transform(prev)
-        if (next != prev) {
-            _chromeState.value = next
+        val curStruct = _chromeState.value
+        val curProg = _progressState.value
+        val prevFull = curStruct.copy(
+            positionMs = curProg.positionMs,
+            durationMs = curProg.durationMs,
+            bufferedMs = curProg.bufferedMs,
+            elapsedText = curProg.elapsedText,
+            totalText = curProg.totalText,
+            remainingText = curProg.remainingText,
+            endsAtText = curProg.endsAtText,
+            topRightProgressText = curProg.topRightProgressText,
+        )
+        val next = transform(prevFull)
+        if (next == prevFull) return
+        fullChromeMirror = next
+        val nextProgress = KinoComposePlayerProgressState(
+            positionMs = next.positionMs,
+            durationMs = next.durationMs,
+            bufferedMs = next.bufferedMs,
+            elapsedText = next.elapsedText,
+            totalText = next.totalText,
+            remainingText = next.remainingText,
+            endsAtText = next.endsAtText,
+            topRightProgressText = next.topRightProgressText,
+        )
+        if (nextProgress != curProg) {
+            _progressState.value = nextProgress
+        }
+        val nextStructural = next.copy(
+            positionMs = 0,
+            durationMs = 0,
+            bufferedMs = 0,
+            elapsedText = "",
+            totalText = "",
+            remainingText = "",
+            endsAtText = "",
+            topRightProgressText = "",
+        )
+        if (nextStructural != curStruct) {
+            _chromeState.value = nextStructural
             syncFocusability()
+        }
+    }
+
+    fun updateProgressOnly(nextProgress: KinoComposePlayerProgressState) {
+        if (nextProgress != _progressState.value) {
+            _progressState.value = nextProgress
         }
     }
 

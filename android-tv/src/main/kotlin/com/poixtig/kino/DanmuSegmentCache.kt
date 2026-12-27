@@ -665,9 +665,14 @@ class DanmuSegmentCache @JvmOverloads constructor(
             closed = true
             cancelInFlightLocked(true)
             windowCache.clear()
+            retried410Windows.clear()
             invalidateFastWindowLocked()
             totalCachedItems = 0
+            activeSession = null
+            activeRefreshFlight = null
+            listener = null
         }
+        KinoDanmuRuntime.unregisterTrimHook(trimHook)
         runtime.close()
     }
 

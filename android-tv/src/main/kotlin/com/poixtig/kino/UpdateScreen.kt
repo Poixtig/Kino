@@ -423,7 +423,6 @@ internal class UpdateScreen(
     companion object {
         const val INSTALL: Int = 1401
         const val TV_PREVIEW_MAX_ITEMS: Int = 4
-        const val XIAOMI_TV_SECURITY_ACTION: String = "com.xiaomi.mitv.settings.SECURITY_SETTINGS"
         private const val APK_MIME = "application/vnd.android.package-archive"
 
         @JvmStatic
@@ -557,7 +556,7 @@ internal class UpdateScreen(
 
         @JvmStatic
         fun unknownSourcesSettingsActionOrder(tvDevice: Boolean): List<String> =
-            KinoUpdateScreenPolicySupport.unknownSourcesSettingsActionOrder(tvDevice, XIAOMI_TV_SECURITY_ACTION)
+            KinoUpdateScreenPolicySupport.unknownSourcesSettingsActionOrder(tvDevice)
 
         @JvmStatic
         fun unknownSourcesSettingsFallbacks(packageName: String?, tvDevice: Boolean): List<Intent> {
@@ -566,7 +565,6 @@ internal class UpdateScreen(
             val intents = ArrayList<Intent>(6)
             if (pkgUri != null) intents.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri))
             intents.add(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
-            if (tvDevice) intents.add(Intent(XIAOMI_TV_SECURITY_ACTION))
             intents.add(Intent(Settings.ACTION_SECURITY_SETTINGS))
             if (pkgUri != null) intents.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
             intents.add(Intent(Settings.ACTION_SETTINGS))

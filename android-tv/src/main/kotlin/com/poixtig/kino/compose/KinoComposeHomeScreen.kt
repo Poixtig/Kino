@@ -757,7 +757,7 @@ internal fun KinoComposeHomeScreen(
                                                     .height(5.dp)
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(
-                                                        if (isSelected) Color.White else Color(0x55FFFFFF),
+                                                        if (isSelected) KinoComposeTokens.FocusFillPearl else Color(0x55FFFFFF),
                                                     ),
                                             )
                                         }
@@ -1420,7 +1420,7 @@ private fun CinemaColdStartCurtain() {
         ) {
             Canvas(modifier = Modifier.size(46.dp)) {
                 drawCircle(
-                    color = Color.White.copy(alpha = glowAlpha * 0.14f),
+                    color = KinoComposeTokens.FocusFillPearl.copy(alpha = glowAlpha * 0.14f),
                     radius = size.minDimension * 0.56f,
                 )
                 drawArc(
@@ -1431,7 +1431,7 @@ private fun CinemaColdStartCurtain() {
                     style = Stroke(width = 2.6.dp.toPx()),
                 )
                 drawArc(
-                    color = Color.White.copy(alpha = 0.92f),
+                    color = KinoComposeTokens.FocusFillPearl.copy(alpha = 0.92f),
                     startAngle = sweep,
                     sweepAngle = 108f,
                     useCenter = false,

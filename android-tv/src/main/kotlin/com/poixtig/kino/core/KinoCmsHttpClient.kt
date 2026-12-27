@@ -48,6 +48,10 @@ object KinoCmsHttpClient {
                         it.remove()
                     }
                 }
+                if (negativeDnsCache.size > MAX_NEGATIVE_ENTRIES) {
+                    val oldest = negativeDnsCache.entries.minByOrNull { it.value }?.key
+                    if (oldest != null) negativeDnsCache.remove(oldest)
+                }
             }
             emptyList()
         }

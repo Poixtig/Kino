@@ -38,8 +38,6 @@ internal class KinoComposeDetailBridge(
 ) {
     companion object {
         private var activeBridgeRef: WeakReference<KinoComposeDetailBridge>? = null
-
-        @JvmStatic
         fun onActivityWindowFocusGained(a: KinoAppHost) {
             val bridge = activeBridgeRef?.get() ?: return
             if (bridge.host.host !== a || !bridge.isMounted()) return
@@ -67,6 +65,7 @@ internal class KinoComposeDetailBridge(
         isPlayEnabled = isPlayEnabled,
     )
     private var composeView: ComposeView? = null
+    private var pendingFocusRunnable: Runnable? = null
     private val windowFocusTick = MutableStateFlow(0)
     private var syncBatchDepth: Int = 0
     private var syncPendingInBatch: Boolean = false
@@ -76,13 +75,27 @@ internal class KinoComposeDetailBridge(
         return cv.parent === host.view && cv.visibility == View.VISIBLE && cv.isAttachedToWindow
     }
 
-    fun notifyWindowFocusGained() {
-        val cv = composeView ?: return
-        cv.post {
+    private fun scheduleSafeFocus(cv: ComposeView, bumpTick: Boolean) {
+        pendingFocusRunnable?.let { cv.removeCallbacks(it) }
+        val task = Runnable {
+            pendingFocusRunnable = null
+            val act = host.host.asActivity()
+            if (act.isFinishing || act.isDestroyed || !cv.isAttachedToWindow || cv.visibility != View.VISIBLE) {
+                return@Runnable
+            }
             cv.requestFocus()
             cv.getChildAt(0)?.requestFocus()
-            windowFocusTick.update { it + 1 }
+            if (bumpTick) {
+                windowFocusTick.update { it + 1 }
+            }
         }
+        pendingFocusRunnable = task
+        cv.post(task)
+    }
+
+    fun notifyWindowFocusGained() {
+        val cv = composeView ?: return
+        scheduleSafeFocus(cv, bumpTick = true)
     }
 
     fun mountIfTv() {
@@ -110,7 +123,7 @@ internal class KinoComposeDetailBridge(
         host.view.addView(cv, FrameLayout.LayoutParams(-1, -1))
         composeView = cv
         sync()
-        cv.post { cv.getChildAt(0)?.requestFocus() }
+        scheduleSafeFocus(cv, bumpTick = false)
     }
 
     fun runBatchedSync(block: () -> Unit) {
@@ -131,7 +144,6 @@ internal class KinoComposeDetailBridge(
             syncPendingInBatch = true
             return
         }
-        val a = host.host
         if (composeView == null) return
         stateController.refreshState()
     }

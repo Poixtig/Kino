@@ -24,6 +24,7 @@ import org.json.JSONObject
 
 /** Remote-friendly settings. Each row changes a setting consumed by the app. */
 internal class SettingsScreen(@JvmField val a: MainActivity) {
+    private val composeRowScratchBody: LinearLayout by lazy { LinearLayout(a) }
     fun page(title: String, subtitle: String) { a.renderPage(title, subtitle) }
     private var composeRowSink: MutableList<com.poixtig.kino.compose.ComposeSettingRow>? = null
 
@@ -187,10 +188,11 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 val prevSink = composeRowSink
                 val prevBody = a.body
                 composeRowSink = out
-                a.body = LinearLayout(a)
+                a.body = composeRowScratchBody
                 try {
                     renderTvCategoryRows(catIdx)
                 } finally {
+                    composeRowScratchBody.removeAllViews()
                     composeRowSink = prevSink
                     a.body = prevBody
                 }
@@ -1083,9 +1085,9 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         row.setPadding(a.dp(22f), a.dp(18f), a.dp(22f), a.dp(18f))
 
         val icon =
-            MobileShell.SettingIconView(
+            TvSettingControls.SettingIconView(
                 a,
-                MobileShell.SettingIconView.kindForSetting(key, title),
+                TvSettingControls.SettingIconView.kindForSetting(key, title),
             )
         val iconLp = LinearLayout.LayoutParams(a.dp(36f), a.dp(36f))
         iconLp.rightMargin = a.dp(16f)
@@ -1108,7 +1110,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             }
         row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val toggleSwitch = MobileShell.IosSwitchView(a, initial)
+        val toggleSwitch = TvSettingControls.IosSwitchView(a, initial)
         val switchLp = LinearLayout.LayoutParams(a.dp(50f), a.dp(30f))
         switchLp.leftMargin = a.dp(8f)
         row.addView(toggleSwitch, switchLp)

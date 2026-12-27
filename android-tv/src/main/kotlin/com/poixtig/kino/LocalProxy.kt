@@ -770,6 +770,7 @@ class LocalProxy internal constructor(
     }
 
     override fun close() {
+        if (closed) return
         closed = true
         try {
             server.close()

@@ -261,6 +261,7 @@ internal fun KinoComposeLiveScreen(
                 itemsIndexed(
                     items = state.sources,
                     key = { idx, s -> "live-src:${s.index}:$idx" },
+                    contentType = { _, _ -> "live-source-chip" },
                 ) { _, src ->
                     TvComposeFilterChip(
                         label = src.name,
@@ -323,6 +324,7 @@ internal fun KinoComposeLiveScreen(
                     itemsIndexed(
                         items = state.groups,
                         key = { idx, g -> "live-grp:${g.name}:$idx" },
+                        contentType = { _, _ -> "live-group-row" },
                     ) { idx, grp ->
                         TvObsidianFocusSurface(
                             onClick = { actions.onSelectGroup(grp.index) },
@@ -407,6 +409,7 @@ internal fun KinoComposeLiveScreen(
                         itemsIndexed(
                             items = state.channels,
                             key = { idx, c -> "ch:${c.channel.name}:$idx" },
+                            contentType = { _, _ -> "live-channel-card" },
                         ) { idx, item ->
                             TvObsidianFocusSurface(
                                 onClick = { actions.onPlayChannel(item.channel, item.index) },

@@ -146,5 +146,6 @@ internal object KinoPlaybackSeekController {
                 " · 松开跳转"
         a.playStatus?.text = msg
         a.playerChrome?.seekHint?.text = msg
+        a.playerChrome?.syncComposeProgressFast(a.seekGesture.target, a.seekGesture.duration)
     }
 }

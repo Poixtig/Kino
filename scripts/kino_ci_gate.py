@@ -745,6 +745,33 @@ def check_compose_motion_tokens() -> None:
                     fail("MOTION_TOKENS", f"{rel}:{lineno}: use MotionTokens.DURATION_* instead of hardcoded durationMillis")
 
 
+
+def check_compose_no_pure_white_glare() -> None:
+    """Forbid raw Color.White / 0xFFFFFFFF in Compose UI to preserve high-contrast dark-screen anti-blooming."""
+    compose_dir = os.path.join(ROOT, "android-tv", "src", "main", "kotlin", "com", "poixtig", "kino", "compose")
+    if not os.path.isdir(compose_dir):
+        return
+    pure_white = re.compile(r"\bColor\.White\b|0x[Ff]{8}")
+    for fn in sorted(os.listdir(compose_dir)):
+        if not fn.endswith(".kt"):
+            continue
+        fp = os.path.join(compose_dir, fn)
+        rel = os.path.relpath(fp, ROOT)
+        with open(fp, encoding="utf-8", errors="replace") as f:
+            for lineno, line in enumerate(f, 1):
+                if pure_white.search(line):
+                    fail("PURE_WHITE_GLARE", f"{rel}:{lineno}: use KinoComposeTokens pearl/rim tokens instead of pure white")
+
+
+
+def check_no_mobile_shell_legacy() -> None:
+    """Forbid reintroducing stripped mobile shell classes in this pure Android TV repository."""
+    kt_base = os.path.join(ROOT, "android-tv", "src", "main", "kotlin", "com", "poixtig", "kino")
+    for forbidden in ("MobileShell.kt", "MobileDetailScreen.kt"):
+        if os.path.exists(os.path.join(kt_base, forbidden)):
+            fail("MOBILE_LEGACY", f"android-tv/.../{forbidden} must not exist in pure Android TV build")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -766,6 +793,8 @@ def main() -> int:
     check_rust_production_zero_panic()
     check_no_new_marco_traces()
     check_compose_motion_tokens()
+    check_compose_no_pure_white_glare()
+    check_no_mobile_shell_legacy()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

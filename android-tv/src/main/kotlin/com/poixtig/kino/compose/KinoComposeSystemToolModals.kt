@@ -165,7 +165,7 @@ internal object KinoComposeSystemToolModals {
                 ) {
                     BasicText(
                         text = "TMDB 高清剧照与官方艺术字",
-                        style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
                         text = "配置个人 TMDB v3 API Key（或 v4 Token）后，首页与详情页优先拉取官方高清横版剧照与透明艺术字（ClearLogo）。",
@@ -254,7 +254,7 @@ internal object KinoComposeSystemToolModals {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             BasicText(
                 text = label,
-                style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             )
             KinoComposeQrInputField(
                 activity = activity,
@@ -359,7 +359,7 @@ internal object KinoComposeSystemToolModals {
                             setup && step == 1 -> "再次输入确认密码"
                             else -> "进入隐私空间"
                         },
-                        style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
                         text = errorMsg.ifBlank {
@@ -376,7 +376,7 @@ internal object KinoComposeSystemToolModals {
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(if (i < currentLen) Color.White else Color(0x28FFFFFF))
+                                    .background(if (i < currentLen) KinoComposeTokens.FocusFillPearl else Color(0x28FFFFFF))
                                     .border(1.dp, Color(0x55FFFFFF), CircleShape),
                             )
                         }

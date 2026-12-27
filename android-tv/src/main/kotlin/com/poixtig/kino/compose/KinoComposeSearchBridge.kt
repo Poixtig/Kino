@@ -68,6 +68,18 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         return cv.parent === host.a.root && cv.visibility == View.VISIBLE
     }
 
+    private var pendingResumeFocus: Runnable? = null
+
+    fun suspendPendingWork() {
+        val ui = host.a.ui
+        pendingSync?.let { ui?.removeCallbacks(it) }
+        pendingSync = null
+        pendingResumeFocus?.let { composeView?.removeCallbacks(it) }
+        pendingResumeFocus = null
+        trendingJob?.cancel()
+        trendingJob = null
+    }
+
     fun mountIfTv() {
         val a = host.a
         val root = a.root ?: return
@@ -407,6 +419,18 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     }
 
     fun requestFocusOnResume() {
-        composeView?.post { composeView?.requestFocus() }
+        val cv = composeView ?: return
+        pendingResumeFocus?.let { cv.removeCallbacks(it) }
+        val task = Runnable {
+            pendingResumeFocus = null
+            val a = host.a
+            if (!a.isFinishing && !a.isDestroyed && isMounted() && cv.isAttachedToWindow &&
+                a.homeDock?.hasFocus() != true && !cv.hasFocus()
+            ) {
+                cv.requestFocus()
+            }
+        }
+        pendingResumeFocus = task
+        cv.post(task)
     }
 }

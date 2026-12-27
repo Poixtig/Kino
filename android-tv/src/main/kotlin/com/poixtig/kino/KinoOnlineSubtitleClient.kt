@@ -18,6 +18,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import java.util.zip.ZipInputStream
@@ -31,8 +32,9 @@ import kotlin.math.min
  * ZIP extraction, and UTF-8 normalization for Kino TV.
  */
 object KinoOnlineSubtitleClient {
-    private val SUB_SEARCH_POOL: java.util.concurrent.ExecutorService =
+    private val SUB_SEARCH_POOL: java.util.concurrent.ExecutorService by lazy {
         com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-sub", 4, 30L)
+    }
 
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -40,6 +42,7 @@ object KinoOnlineSubtitleClient {
     private const val CONNECT_TIMEOUT_MS = 5500
     private const val READ_TIMEOUT_MS = 7000
     private const val MAX_SUBTITLE_BYTES = 12 * 1024 * 1024
+    private const val MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 24 * 1024 * 1024
     private const val MAX_SAVED_SUB_FILES = 50
     private const val MAX_SUBTITLE_ZIP_ENTRIES = 128
 
@@ -180,8 +183,9 @@ object KinoOnlineSubtitleClient {
 
         val merged = Collections.synchronizedList(ArrayList<Result>())
         val latch = CountDownLatch(4)
+        val futures = ArrayList<Future<*>>(4)
 
-        SUB_SEARCH_POOL.execute {
+        futures.add(SUB_SEARCH_POOL.submit {
             try {
                 if (cleanQuery.isNotEmpty()) {
                     val xl = searchXunlei(cleanQuery, cleanQuery, season, episode, videoDurationMs)
@@ -197,9 +201,9 @@ object KinoOnlineSubtitleClient {
             } finally {
                 latch.countDown()
             }
-        }
+        })
 
-        SUB_SEARCH_POOL.execute {
+        futures.add(SUB_SEARCH_POOL.submit {
             try {
                 if (finalImdb.isNotEmpty()) {
                     merged.addAll(searchOpenSubV3(finalImdb, cleanQuery, season, episode, videoDurationMs))
@@ -208,9 +212,9 @@ object KinoOnlineSubtitleClient {
             } finally {
                 latch.countDown()
             }
-        }
+        })
 
-        SUB_SEARCH_POOL.execute {
+        futures.add(SUB_SEARCH_POOL.submit {
             try {
                 val q = finalEnTitle.ifEmpty { cleanQuery }
                 if (q.isNotEmpty()) {
@@ -220,9 +224,9 @@ object KinoOnlineSubtitleClient {
             } finally {
                 latch.countDown()
             }
-        }
+        })
 
-        SUB_SEARCH_POOL.execute {
+        futures.add(SUB_SEARCH_POOL.submit {
             try {
                 if (finalImdb.isNotEmpty() && season <= 0 && episode <= 0) {
                     merged.addAll(searchYify(finalImdb, cleanQuery, videoDurationMs))
@@ -231,12 +235,16 @@ object KinoOnlineSubtitleClient {
             } finally {
                 latch.countDown()
             }
-        }
+        })
 
         try {
             latch.await(7500L, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+        } finally {
+            for (f in futures) {
+                if (!f.isDone) f.cancel(true)
+            }
         }
 
         val dedup = ArrayList<Result>()
@@ -562,11 +570,12 @@ object KinoOnlineSubtitleClient {
         var best: ExtractedSub? = null
         var bestScore = Int.MIN_VALUE
         var seenEntries = 0
+        var totalUncompressed = 0
         val buf = ByteArray(8192)
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
-                if (++seenEntries > MAX_SUBTITLE_ZIP_ENTRIES) {
+                if (++seenEntries > MAX_SUBTITLE_ZIP_ENTRIES || totalUncompressed >= MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
                     zis.closeEntry()
                     break
                 }
@@ -589,7 +598,8 @@ object KinoOnlineSubtitleClient {
                         val n = zis.read(buf)
                         if (n <= 0) break
                         total += n
-                        if (total > MAX_SUBTITLE_BYTES) {
+                        totalUncompressed += n
+                        if (total > MAX_SUBTITLE_BYTES || totalUncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES) {
                             oversized = true
                             break
                         }

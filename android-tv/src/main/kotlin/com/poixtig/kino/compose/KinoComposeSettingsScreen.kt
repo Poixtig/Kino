@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,8 +57,11 @@ import com.poixtig.kino.SettingsScreen
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvSettingsRegistry
 
+@Immutable
 internal sealed class ComposeSettingRow {
+    @Immutable
     data class Section(val title: String) : ComposeSettingRow()
+    @Immutable
     data class Action(
         val key: String,
         val title: String,
@@ -65,6 +69,7 @@ internal sealed class ComposeSettingRow {
         val onClick: () -> Unit,
     ) : ComposeSettingRow()
 
+    @Immutable
     data class Toggle(
         val key: String,
         val title: String,
@@ -216,7 +221,12 @@ internal object KinoComposeSettingsScreen {
                 is ComposeSettingRow.Action -> {
                     TvFocusSound.onConfirmKey(a)
                     row.onClick()
-                    a.uiHandler.postDelayed({ refreshCurrentCategory() }, 180L)
+                    a.uiHandler.postDelayed({
+                        val act = a.asActivity()
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            refreshCurrentCategory()
+                        }
+                    }, 180L)
                 }
                 is ComposeSettingRow.Toggle -> {
                     TvFocusSound.onConfirmKey(a)
@@ -495,13 +505,23 @@ private fun SettingsSplitPaneContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                itemsIndexed(rows, key = { idx, item ->
-                    when (item) {
-                        is ComposeSettingRow.Section -> "sec-${item.title}-$idx"
-                        is ComposeSettingRow.Action -> "act-${item.key}-$idx"
-                        is ComposeSettingRow.Toggle -> "tog-${item.key}-$idx"
-                    }
-                }) { idx, row ->
+                itemsIndexed(
+                    items = rows,
+                    key = { idx, item ->
+                        when (item) {
+                            is ComposeSettingRow.Section -> "sec-${item.title}-$idx"
+                            is ComposeSettingRow.Action -> "act-${item.key}-$idx"
+                            is ComposeSettingRow.Toggle -> "tog-${item.key}-$idx"
+                        }
+                    },
+                    contentType = { _, item ->
+                        when (item) {
+                            is ComposeSettingRow.Section -> "setting-section"
+                            is ComposeSettingRow.Action -> "setting-action"
+                            is ComposeSettingRow.Toggle -> "setting-toggle"
+                        }
+                    },
+                ) { idx, row ->
                     val isRowFocused = activePane == 1 && idx == activeRightIdx
                     when (row) {
                         is ComposeSettingRow.Section -> {
@@ -588,7 +608,7 @@ private fun SettingsSidebarItem(
             style = TextStyle(
                 color = when {
                     isActiveFocus -> Color(0xFF0A0B0F)
-                    selected -> Color.White
+                    selected -> KinoComposeTokens.TextPrimary
                     else -> Color(0xB8DCE3F0)
                 },
                 fontSize = 15.sp,
@@ -613,7 +633,7 @@ private fun SettingsActionRowCard(
             .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
             .border(
                 width = 1.dp,
-                color = if (focused) Color.White else Color(0x16FFFFFF),
+                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(
@@ -688,7 +708,7 @@ private fun SettingsToggleRowCard(
             .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
             .border(
                 width = 1.dp,
-                color = if (focused) Color.White else Color(0x16FFFFFF),
+                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
                 shape = RoundedCornerShape(16.dp),
             )
             .clickable(
@@ -758,7 +778,7 @@ private fun SettingsToggleRowCard(
                     .clip(CircleShape)
                     .background(
                         when {
-                            focused && checked -> Color.White
+                            focused && checked -> KinoComposeTokens.FocusFillPearl
                             focused -> Color(0xFF0E131D)
                             checked -> Color(0xFF0E131D)
                             else -> Color(0xF0FFFFFF)

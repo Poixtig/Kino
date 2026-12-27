@@ -737,6 +737,7 @@ class ConfigLibrary(configDirectory: File?) {
         fun isRestoreActiveInProcess(configDir: File?): Boolean {
             if (configDir == null) return false
             synchronized(LOCK) {
+                if (ACTIVE_IN_PROCESS_TX.isEmpty()) return false
                 return ACTIVE_IN_PROCESS_TX.containsKey(canonicalDirKey(configDir))
             }
         }

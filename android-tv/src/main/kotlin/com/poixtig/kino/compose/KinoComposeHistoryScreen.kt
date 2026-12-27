@@ -299,7 +299,7 @@ internal object KinoComposeHistoryScreen {
                         BasicText(
                             text = if (activeTab == 1) "我的收藏" else "观看历史",
                             style = TextStyle(
-                                color = Color.White,
+                                color = KinoComposeTokens.TextPrimary,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -529,7 +529,7 @@ internal object KinoComposeHistoryScreen {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = Color.White,
+                                color = KinoComposeTokens.TextPrimary,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center,
@@ -689,7 +689,7 @@ internal object KinoComposeHistoryScreen {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color.White,
+                    color = KinoComposeTokens.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -725,9 +725,9 @@ internal object KinoComposeHistoryScreen {
             else -> Color(0x1EFFFFFF)
         }
         val fg = when {
-            focused && danger -> Color.White
+            focused && danger -> KinoComposeTokens.TextPrimary
             focused -> Color(0xFF0C1018)
-            selected -> Color.White
+            selected -> KinoComposeTokens.TextPrimary
             danger -> Color(0xFFFFB2B2)
             else -> Color(0xFFE7ECF5)
         }
@@ -737,7 +737,7 @@ internal object KinoComposeHistoryScreen {
                 .background(bg)
                 .border(
                     width = if (focused) 1.5.dp else 1.dp,
-                    color = if (focused) Color.White else Color(0x28FFFFFF),
+                    color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x28FFFFFF),
                     shape = shape,
                 )
                 .onFocusChanged { focused = it.isFocused }

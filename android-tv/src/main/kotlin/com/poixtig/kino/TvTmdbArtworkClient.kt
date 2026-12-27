@@ -2,6 +2,7 @@
 package com.poixtig.kino
 import com.poixtig.kino.scrape.KinoTmdbTitleAndLogoSupport
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
@@ -331,6 +332,30 @@ object TvTmdbArtworkClient {
             .putString(KEY_IMAGE_PROXY, cleanImgProxy)
             .apply()
         clearCache()
+    }
+
+    @JvmStatic
+    fun trimMemory(level: Int) {
+        val now = System.currentTimeMillis()
+        for ((k, until) in NEGATIVE_CACHE_UNTIL) {
+            if (until <= now) NEGATIVE_CACHE_UNTIL.remove(k, until)
+        }
+        for ((k, until) in BAD_HOST_IP_UNTIL) {
+            if (until <= now) BAD_HOST_IP_UNTIL.remove(k, until)
+        }
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
+            SEASON_EP_TITLES_CACHE.evictAll()
+            LOCALIZED_LOGOS.trimToSize(32)
+            ARTWORK_CACHE.trimToSize(48)
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
+            SEASON_EP_TITLES_CACHE.trimToSize(32)
+        }
     }
 
     @JvmStatic

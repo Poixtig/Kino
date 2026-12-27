@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 /**
  * Single Source of Truth for Kino Design System 2.0 (Obsidian Cinema × Apple TV+ Liquid Glass).
  *
- * Tuned for 10-foot living-room legibility, Mini-LED anti-blooming (avoids pure #000000 haloing and
+ * Tuned for 10-foot living-room legibility, high-contrast dark-screen anti-blooming (avoids pure #000000 haloing and
  * saturated full-screen glows), and 60fps 32-bit Android TV hardware (elevation = 0f, zero per-frame
  * allocations, and opaque/high-opacity fallbacks on weak GPUs).
  *

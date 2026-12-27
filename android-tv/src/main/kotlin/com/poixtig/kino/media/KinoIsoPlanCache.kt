@@ -422,11 +422,16 @@ internal object KinoIsoPlanCache {
     }
 
     private fun writeAtomically(file: File, payload: String) {
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        tmp.writeText(payload, StandardCharsets.UTF_8)
-        if (!tmp.renameTo(file)) {
-            file.writeText(payload, StandardCharsets.UTF_8)
+        val tmp = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeText(payload, StandardCharsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(payload, StandardCharsets.UTF_8)
+                runCatching { tmp.delete() }
+            }
+        } catch (t: Throwable) {
             runCatching { tmp.delete() }
+            throw t
         }
     }
 

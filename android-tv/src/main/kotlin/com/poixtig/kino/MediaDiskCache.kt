@@ -271,7 +271,8 @@ class MediaDiskCache(
     )
 
     private val pendingBlocks = ConcurrentHashMap<String, ByteArray>()
-    private val pendingWritePermits = Semaphore(MAX_PENDING_BLOCKS)
+    private val pendingWritePermits = Semaphore(if (is32BitProcess()) 4 else MAX_PENDING_BLOCKS)
+    private val clearGeneration = AtomicLong(0L)
     private val diskWriteExecutor = createDiskWriteExecutor()
 
     init {
@@ -614,9 +615,11 @@ class MediaDiskCache(
             return
         }
         val target = File(entryDir, "b_$blockIndex.bin")
+        val enqueuedGen = clearGeneration.get()
         try {
             diskWriteExecutor.execute {
                 try {
+                    if (clearGeneration.get() != enqueuedGen) return@execute
                     writeAtomically(target, data)
                     touchMeta(entryDir)
                     if ((blockIndex and 15L) == 0L) scheduleTrimAsync()
@@ -1228,6 +1231,8 @@ class MediaDiskCache(
 
     @Synchronized
     fun clear() {
+        clearGeneration.incrementAndGet()
+        pendingBlocks.clear()
         MediaCacheDiskStore.clear(rootDir)
     }
 
@@ -1252,8 +1257,8 @@ class MediaDiskCache(
         @Volatile
         private var sharedCloudParallelClient: OkHttpClient? = null
         private val CLOUD_THREAD_SEQ = AtomicInteger(1)
-        private val CLOUD_POOL = createCloudPool()
-        private val CLOUD_HEDGE_POOL = createCloudHedgePool()
+        private val CLOUD_POOL: ThreadPoolExecutor by lazy { createCloudPool() }
+        private val CLOUD_HEDGE_POOL: ThreadPoolExecutor by lazy { createCloudHedgePool() }
         private val UPSTREAM_BYTES_TRANSFERRED = AtomicLong(0L)
 
         @Volatile

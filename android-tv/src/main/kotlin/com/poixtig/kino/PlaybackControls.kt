@@ -971,7 +971,6 @@ public class PlaybackControls internal constructor(
     }
 
     fun restoreToolbarFocusAfterSubmenu() {
-        a.playerChrome?.syncComposeChromeState()
         a.playerChrome?.composeHudBridge?.requestFocusTarget("primary_action")
     }
 

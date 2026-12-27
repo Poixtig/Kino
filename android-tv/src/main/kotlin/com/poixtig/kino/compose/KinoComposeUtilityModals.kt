@@ -155,7 +155,7 @@ internal object KinoComposeUtilityModals {
                         )
                         BasicText(
                             text = title,
-                            style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                         )
                     }
                     if (subtitle.isNotBlank()) {
@@ -236,7 +236,7 @@ internal object KinoComposeUtilityModals {
                 ) {
                     BasicText(
                         text = title,
-                        style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -252,7 +252,7 @@ internal object KinoComposeUtilityModals {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White)
+                                        .background(KinoComposeTokens.FocusFillPearl)
                                         .padding(10.dp),
                                 ) {
                                     Image(
@@ -436,7 +436,7 @@ internal object KinoComposeUtilityModals {
                 ) {
                     BasicText(
                         text = "手机全局伴侣",
-                        style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
                         text = "扫码一次即可在手机端遥控、导出运行日志、推送影视/直播源或同步输入文字",
@@ -450,7 +450,7 @@ internal object KinoComposeUtilityModals {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White)
+                                .background(KinoComposeTokens.FocusFillPearl)
                                 .padding(10.dp),
                         ) {
                             Image(
@@ -554,7 +554,7 @@ internal object KinoComposeUtilityModals {
                 ) {
                     BasicText(
                         text = if (manual) "崩溃日志与问题反馈" else "上次异常退出 · 提交崩溃日志",
-                        style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                        style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                     )
                     BasicText(
                         text = if (manual) {

@@ -45,8 +45,6 @@ import kotlinx.coroutines.Job
  * and lifecycle-cancelled [KinoCoroutines] probing.
  */
 internal object KinoComposeNetdiskHealthModal {
-
-    @JvmStatic
     fun show(a: KinoAppHost) {
         if (!a.isHostAlive()) return
 
@@ -259,7 +257,7 @@ private fun HealthActionPill(
     modifier: Modifier = Modifier,
 ) {
     val bg = if (focused) Color(0xFFF5F7FB) else Color(0x24FFFFFF)
-    val border = if (focused) Color(0xFFFFFFFF) else Color(0x38FFFFFF)
+    val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x38FFFFFF)
     val textColor = if (focused) Color(0xFF14161B) else Color(0xFFF5F7FB)
     Box(
         modifier = modifier

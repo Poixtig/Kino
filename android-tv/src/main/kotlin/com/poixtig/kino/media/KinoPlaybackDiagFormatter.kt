@@ -59,6 +59,9 @@ object KinoPlaybackDiagFormatter {
         bufMs: Long,
         allocMiB: Int,
         targetMiB: Int,
+        isHlsProxy: Boolean = false,
+        hlsUpstreamHost: String = "-",
+        hlsUpstreamTtfbMs: Long = 0L,
     ): NetdiagResult {
         if (rustSnap != null) {
             val effectiveRate = if (rustSnap.rateBytesPerSec > 0L) rustSnap.rateBytesPerSec else liveRate
@@ -117,19 +120,37 @@ object KinoPlaybackDiagFormatter {
                 isoRetries = isoSnap.totalRetries
             }
         }
+        val effectiveProvider =
+            when {
+                activeIsoMountedUrl != null -> "iso"
+                isHlsProxy -> "hls"
+                else -> "direct"
+            }
+        val effectiveHost =
+            if (activeIsoMountedUrl == null && isHlsProxy && hlsUpstreamHost.isNotEmpty()) {
+                hlsUpstreamHost
+            } else {
+                isoHost
+            }
+        val effectiveTtfb =
+            if (activeIsoMountedUrl == null && isHlsProxy && hlsUpstreamTtfbMs > 0L) {
+                hlsUpstreamTtfbMs
+            } else {
+                isoTtfb
+            }
         val line = KinoNetdiag.formatSummary(
             "-",
-            if (activeIsoMountedUrl != null) "iso" else "direct",
+            effectiveProvider,
             "S",
             isoBitrateKbps,
             liveRate,
             bufMs,
             allocMiB,
             targetMiB,
-            isoHost,
+            effectiveHost,
             isoSliceBytes,
             isoLanes,
-            isoTtfb,
+            effectiveTtfb,
             isoRetries,
             0,
         )

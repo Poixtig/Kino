@@ -219,7 +219,7 @@ internal fun KinoComposeQrInputField(
                 .background(if (boxFocused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow)
                 .border(
                     width = if (boxFocused) 1.8.dp else 1.dp,
-                    color = if (boxFocused) Color.White else KinoComposeTokens.StrokeSpecular,
+                    color = if (boxFocused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeSpecular,
                     shape = QrInputShape,
                 )
                 .padding(horizontal = 13.dp, vertical = 10.dp),
@@ -297,7 +297,7 @@ internal fun KinoComposeQrInputField(
                         value = value,
                         onValueChange = onValueChange,
                         singleLine = true,
-                        cursorBrush = SolidColor(Color.White),
+                        cursorBrush = SolidColor(KinoComposeTokens.TextPrimary),
                         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                         textStyle = TextStyle(
                             fontSize = 15.sp,
@@ -408,7 +408,7 @@ private fun QrInlineButton(
             .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassMid, QrBtnShape)
             .border(
                 width = if (focused) 1.8.dp else 1.dp,
-                color = if (focused) Color.White else KinoComposeTokens.StrokeSpecular,
+                color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeSpecular,
                 shape = QrBtnShape,
             )
             .onFocusChanged { focused = it.isFocused }

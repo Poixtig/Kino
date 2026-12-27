@@ -154,8 +154,9 @@ class JsEngine @JvmOverloads constructor(
             val run = Callable { runOperation(job, operation) }
             if (scope == null) run.call() else scope.call(run)
         })
+        val waitBudgetMs = maxOf(operationTimeoutMillis + 3_000L, 6_000L)
         try {
-            return pending.get(48, TimeUnit.SECONDS)
+            return pending.get(waitBudgetMs, TimeUnit.MILLISECONDS)
         } catch (e: InterruptedException) {
             failedOperation = true
             operation.cancel()
@@ -1082,6 +1083,11 @@ class JsEngine @JvmOverloads constructor(
                     nativeDeadline = null
                     context?.destroy()
                     context = null
+                    modules.clear()
+                    try {
+                        cookies.cookieStore.removeAll()
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -1094,6 +1100,24 @@ class JsEngine @JvmOverloads constructor(
         private val RX_DASH_DASH = Pattern.compile("--")
         private val ACTIVE = ConcurrentHashMap<String, JsEngine>()
         private val CURRENT = ConcurrentHashMap<String, JsEngine>()
+
+        @JvmStatic
+        fun trimIdleEngines(keepSiteKey: String? = null) {
+            val toClose = ArrayList<JsEngine>()
+            synchronized(ACTIVE) {
+                for ((k, eng) in CURRENT) {
+                    if (keepSiteKey == null || k != keepSiteKey) {
+                        toClose.add(eng)
+                    }
+                }
+            }
+            for (eng in toClose) {
+                try {
+                    eng.close()
+                } catch (_: Throwable) {
+                }
+            }
+        }
         private val REQUEST_TIMEOUTS = createRequestTimeouts()
         private val LINE_BREAK = Pattern.compile("\\r?\\n")
         private val COMMONJS_PATTERN =

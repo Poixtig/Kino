@@ -54,10 +54,7 @@ object KinoMainNavigationController {
         if (view == null || view.visibility != View.VISIBLE || view.width <= 0 || view.height <= 0) {
             return false
         }
-        if (view is MobileDetailScreen.PortraitBackdropView ||
-            view is MobileDetailScreen.PosterHookImageView ||
-            view is ImmersivePoster.Backdrop
-        ) {
+        if (view is ImmersivePoster.Backdrop) {
             return false
         }
         if (view is ImmersivePoster && view.immersiveMode) {
@@ -124,10 +121,6 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun extractDetailPosterBitmap(posterView: View?): Bitmap? {
-        if (posterView is MobileDetailScreen.PortraitBackdropView) {
-            val bmp = posterView.posterBitmap
-            return if (bmp != null && !bmp.isRecycled) bmp else null
-        }
         if (posterView is ImmersivePoster.Backdrop) {
             val wb = posterView.wideBitmap
             if (wb != null && !wb.isRecycled) {
@@ -925,6 +918,9 @@ object KinoMainNavigationController {
             TvWatchedEpisodeStill.trimMemory()
             KinoObsidianBadges.trimMemory()
         }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            JsEngine.trimIdleEngines(host.current?.explicitlySelectedHomeSite)
+        }
         ImmersivePoster.trimMemory(level)
         GlobalSearchScreen.trimMemory(level)
         KinoMemoryGuardian.onTrimMemory(level)
@@ -933,6 +929,8 @@ object KinoMainNavigationController {
     @JvmStatic
     fun onLowMemory(host: MainActivity) {
         host.images.evictAll()
+        com.poixtig.kino.core.KinoBitmapPool.clear()
+        JsEngine.trimIdleEngines(host.current?.explicitlySelectedHomeSite)
         host.detachRetainedHistoryRoot()
         ImageLoader.clearWallpaperCache()
         KinoImmersiveBackdropRenderer.trimMemory()

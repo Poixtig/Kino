@@ -358,8 +358,8 @@ private fun DeterministicModalPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (focused) Color.White else Color(0x14FFFFFF)
-    val border = if (focused) Color.White else Color(0x16FFFFFF)
+    val bg = if (focused) KinoComposeTokens.FocusFillPearl else Color(0x14FFFFFF)
+    val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF)
     val textColor = if (focused) Color(0xFF0A0B0F) else Color(0xCCDCE3F0)
     Box(
         modifier = modifier

@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Heap-bounded HLS segment sliding prefetcher.
@@ -30,20 +31,11 @@ object KinoHlsPrefetcher {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inflight = ConcurrentHashMap.newKeySet<String>()
+    private val clearGeneration = AtomicLong(0L)
     private var totalBytes = 0L
 
     private val cache = Collections.synchronizedMap(
-        object : LinkedHashMap<String, CachedSegment>(16, 0.75f, true) {
-            override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, CachedSegment>?,
-            ): Boolean {
-                val evict = size > MAX_ENTRIES || totalBytes > MAX_TOTAL_BYTES
-                if (evict && eldest != null) {
-                    totalBytes = (totalBytes - eldest.value.bytes.size).coerceAtLeast(0L)
-                }
-                return evict
-            }
-        }
+        LinkedHashMap<String, CachedSegment>(16, 0.75f, true)
     )
 
     private fun key(sid: String, targetId: Int): String = "$sid::$targetId"
@@ -72,16 +64,26 @@ object KinoHlsPrefetcher {
             if (cache.containsKey(k)) return
         }
         if (!inflight.add(k)) return
+        val gen = clearGeneration.get()
         scope.launch {
             try {
                 val seg = fetcher.fetch(targetUrl) ?: return@launch
                 if (seg.bytes.isEmpty() || seg.bytes.size > MAX_ENTRY_BYTES) return@launch
+                if (clearGeneration.get() != gen) return@launch
                 synchronized(cache) {
+                    if (clearGeneration.get() != gen) return@launch
                     val prev = cache.put(k, seg)
                     if (prev != null) {
                         totalBytes = (totalBytes - prev.bytes.size).coerceAtLeast(0L)
                     }
                     totalBytes += seg.bytes.size.toLong()
+                    val it = cache.entries.iterator()
+                    while (it.hasNext() && (cache.size > MAX_ENTRIES || totalBytes > MAX_TOTAL_BYTES)) {
+                        val eldest = it.next()
+                        if (eldest.key == k && cache.size == 1) break
+                        totalBytes = (totalBytes - eldest.value.bytes.size).coerceAtLeast(0L)
+                        it.remove()
+                    }
                 }
             } catch (_: Throwable) {
             } finally {
@@ -92,6 +94,7 @@ object KinoHlsPrefetcher {
 
     @JvmStatic
     fun clear() {
+        clearGeneration.incrementAndGet()
         synchronized(cache) {
             cache.clear()
             totalBytes = 0L

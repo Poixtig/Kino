@@ -121,11 +121,13 @@ object KinoImageBudget {
     fun trimTargetBytes(maxSize: Int, level: Int): Int {
         if (maxSize <= 0) return -1
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         ) {
             return 0
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        ) {
             return maxSize / 2
         }
         return -1

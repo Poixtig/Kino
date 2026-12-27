@@ -210,7 +210,6 @@ internal object KinoSourceLiveImportDialogs {
             if (primary) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
             a.dp(1f),
         )
-        MobileDetailScreen.bindTouchFeedback(btn)
         btn.setOnClickListener { onClick.run() }
         return btn
     }

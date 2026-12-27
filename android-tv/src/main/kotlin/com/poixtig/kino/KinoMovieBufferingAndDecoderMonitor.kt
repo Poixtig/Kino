@@ -32,7 +32,7 @@ object KinoMovieBufferingAndDecoderMonitor {
             return
         }
         if (pos >= 2500L && state == Player.STATE_READY) {
-            player.forceHevcFallbackForDv = true
+            player.enableHevcFallbackForDv()
             AppLog.w(
                 "MoviePlayer",
                 "DolbyVision black-screen detected (vdec=${player.videoDecoder} audioPos=${pos}ms without video frame); falling back to HEVC/HDR10",

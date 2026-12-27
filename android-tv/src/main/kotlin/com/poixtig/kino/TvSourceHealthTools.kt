@@ -149,9 +149,9 @@ internal object TvSourceHealthTools {
     private val VERIFY_ITEMS = ArrayList<VerifyItem>()
     private val LAST_BY_KEY = ConcurrentHashMap<String, VerifyItem>()
 
-    private val COORDINATOR_POOL: ExecutorService = KinoExecutors.newBoundedPool("kino-verify-coord", 1, 30L)
-    private val WORKER_POOL: ExecutorService = KinoExecutors.newBoundedPool("kino-verify-worker", VERIFY_CONCURRENCY, 30L)
-    private val PROBE_POOL: ExecutorService = KinoExecutors.newBoundedPool("kino-verify-probe", VERIFY_CONCURRENCY * 2, 30L)
+    private val COORDINATOR_POOL: ExecutorService by lazy { KinoExecutors.newBoundedPool("kino-verify-coord", 1, 30L) }
+    private val WORKER_POOL: ExecutorService by lazy { KinoExecutors.newBoundedPool("kino-verify-worker", VERIFY_CONCURRENCY, 30L) }
+    private val PROBE_POOL: ExecutorService by lazy { KinoExecutors.newBoundedPool("kino-verify-probe", VERIFY_CONCURRENCY * 2, 30L) }
 
     @JvmStatic
     fun formatBytes(bytes: Long): String = KinoSourceHealthPolicySupport.formatBytes(bytes)

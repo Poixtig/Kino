@@ -416,14 +416,37 @@ internal object ImageLoader {
     }
 
     @JvmStatic
+    fun clampTvDecodeWidth(requestedWidth: Int, highRes: Boolean): Int {
+        val maxW = if (highRes) {
+            if (Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L) 1280 else 1920
+        } else {
+            720
+        }
+        return if (requestedWidth <= 0) maxW else min(requestedWidth, maxW)
+    }
+
+    @JvmStatic
+    fun clampTvDecodeHeight(requestedHeight: Int, highRes: Boolean): Int {
+        val maxH = if (highRes) {
+            if (Runtime.getRuntime().maxMemory() <= 256L * 1024L * 1024L) 720 else 1080
+        } else {
+            1080
+        }
+        return if (requestedHeight <= 0) maxH else min(requestedHeight, maxH)
+    }
+
+    @JvmStatic
     fun trimMemory(a: KinoAppHost, level: Int) {
         val images = a.bitmapCache ?: return
         val target = KinoImageBudget.trimTargetBytes(images.maxSize(), level)
         if (target == 0) {
             images.evictAll()
             LAST_CACHE_KEY_BY_URL.evictAll()
+            KinoBitmapPool.clear()
+            clearWallpaperCache()
         } else if (target > 0) {
             UiCompat.trimCache(images, target)
+            KinoBitmapPool.clear()
         }
     }
 

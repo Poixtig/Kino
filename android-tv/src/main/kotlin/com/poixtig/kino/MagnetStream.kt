@@ -143,11 +143,16 @@ class MagnetStream @Throws(IOException::class) constructor(
             status("正在连接磁力网络，获取影片文件列表…")
 
             val params = buildTvSessionParams(fixtureSettings)
+            checkOpen()
             val sm = SessionManager(false)
             session = sm
             sm.addListener(createAlertListener(sm))
             sm.start(params)
-            checkOpen()
+            if (closed.get()) {
+                runCatching { sm.stop() }
+                session = null
+                throw IOException("磁力播放已取消")
+            }
 
             sm.download(
                 magnet,
@@ -549,9 +554,13 @@ class MagnetStream @Throws(IOException::class) constructor(
         sockets.clear()
         clients.close()
         control.close()
+        val smToStop = session
+        session = null
+        handle = null
+        info = null
         daemon("torrent-cleanup").newThread {
             try {
-                session?.stop()
+                smToStop?.stop()
             } catch (_: Throwable) {
             }
             try {

@@ -6,7 +6,7 @@ import android.content.Context
 import kotlin.math.roundToInt
 
 /**
- * TV-only visual design tokens tuned for 10-foot living-room viewing and Mini LED anti-blooming.
+ * TV-only visual design tokens tuned for 10-foot living-room viewing and high-contrast dark-screen anti-blooming.
  * Persistence and device policy are supplied by the host.
  */
 internal class TvTheme(

@@ -181,20 +181,14 @@ internal object KinoComposeHostBridge {
         attachOwnersToView(decor?.findViewById(android.R.id.content), owner)
         return owner
     }
-
-    @JvmStatic
     fun ensureInstalled(activity: Activity) {
         ensureActivityOwner(activity)
     }
-
-    @JvmStatic
     fun attachToDialog(activity: Activity, dialog: android.app.Dialog, composeView: ComposeView) {
         val owner = ensureActivityOwner(activity)
         attachOwnersToView(dialog.window?.decorView, owner)
         attachOwnersToView(composeView, owner)
     }
-
-    @JvmStatic
     fun createComposeView(
         host: KinoAppHost,
         content: @Composable () -> Unit,

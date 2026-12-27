@@ -225,6 +225,15 @@ object NetdiskResolveCache {
             val oldest = cache.entries.minByOrNull { it.value.storedAtMs }?.key ?: break
             cache.remove(oldest)
         }
+        if (keyEpochs.size > MAX_ENTRIES * 4) {
+            val it = keyEpochs.keys.iterator()
+            while (it.hasNext()) {
+                val k = it.next()
+                if (!cache.containsKey(k) && !inFlight.containsKey(k)) {
+                    it.remove()
+                }
+            }
+        }
     }
 
     private fun putPlayable(key: String, raw: String): String {
@@ -361,5 +370,11 @@ object NetdiskResolveCache {
     @JvmStatic
     fun clear() {
         cache.clear()
+        val it = keyEpochs.keys.iterator()
+        while (it.hasNext()) {
+            if (!inFlight.containsKey(it.next())) {
+                it.remove()
+            }
+        }
     }
 }

@@ -161,6 +161,7 @@ internal class TvLiveScreen(private val a: MainActivity) {
                     if (serial != loadSerial ||
                         gen != a.generation ||
                         a.isFinishing ||
+                        a.isDestroyed ||
                         ctx == null ||
                         !ctx.matches(a.config, a.privateMode, a.engineEpoch)
                     ) {
@@ -173,7 +174,7 @@ internal class TvLiveScreen(private val a: MainActivity) {
                 }
             } catch (err: Exception) {
                 a.ui.post {
-                    if (serial != loadSerial || gen != a.generation || a.isFinishing) return@post
+                    if (serial != loadSerial || gen != a.generation || a.isFinishing || a.isDestroyed) return@post
                     headerStatus = "加载失败：${a.message(err)}"
                     pushComposeState(loading = false)
                     a.notice("读取直播源失败：${a.message(err)}")

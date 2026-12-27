@@ -519,7 +519,7 @@ class GlobalSearchScreen(
         }
         pageContext = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
         // Solid opaque BG_PAGE avoids 1920x1080 full-screen GradientDrawable shader overdraw on
-        // Mali-450 during RecyclerView scroll frames and matches KinoTvSearchPosterArtView corner
+        // legacy TV GPUs during RecyclerView scroll frames and matches KinoTvSearchPosterArtView corner
         // masks.
         a.root?.setBackgroundColor(BG_PAGE)
         val kb: PinyinKeyboardModel = try {
@@ -1435,6 +1435,7 @@ class GlobalSearchScreen(
             a.ui.removeCallbacks(it)
             pendingSearch = null
         }
+        composeBridge.suspendPendingWork()
     }
 
     /**
@@ -1604,9 +1605,11 @@ class GlobalSearchScreen(
 
         @JvmStatic
         fun trimMemory(level: Int) {
-            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
-            ) {
+            val severe =
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+            if (severe) {
                 cache = null
             }
         }

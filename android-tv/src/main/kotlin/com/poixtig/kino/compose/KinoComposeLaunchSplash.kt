@@ -67,8 +67,6 @@ internal object KinoComposeLaunchSplash {
     )
 
     private val activeSessions = WeakHashMap<Activity, SplashSession>()
-
-    @JvmStatic
     fun showIfNeeded(activity: KinoAppHost) {
         if (!activity.isHostAlive()) return
         val act = activity.asActivity()
@@ -101,14 +99,10 @@ internal object KinoComposeLaunchSplash {
         } catch (_: Throwable) {
         }
     }
-
-    @JvmStatic
     fun markContentReady(activity: KinoAppHost) {
         val session = activeSessions[activity.asActivity()] ?: return
         session.contentReadyState.value = true
     }
-
-    @JvmStatic
     fun dismissImmediate(activity: Activity) {
         val session = activeSessions.remove(activity) ?: return
         try {

@@ -56,6 +56,14 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
     @Volatile
     var dvProfile5GlFallbackActive: Boolean = false
 
+    @JvmField
+    @Volatile
+    var forceHevcFallbackForDv: Boolean = false
+
+    @JvmField
+    @Volatile
+    var dvProfile8RelaxedMode: Boolean = false
+
     init {
         DecoderSupport.configure()
         displaySupportsDolbyVision = hasDisplayDolbyVisionSupport(appContext)
@@ -187,18 +195,21 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
     private fun hasNativeDolbyVisionDecoder(format: Format?): Boolean {
         try {
             val dvFormat = format?.let { ensureDolbyVisionMime(it) }
-            val requireProfile5 = dvFormat != null && isDolbyVisionProfile5(dvFormat)
+            val dvProfile = if (dvFormat != null) extractDolbyVisionProfile(dvFormat) else -1
+            val requireProfile5 = dvProfile == 5
+            val requireProfile8 = dvProfile == 8
             for (info in MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false)) {
                 if (!info.hardwareAccelerated || isSoftwareCodec(info)) continue
-                if (!requireProfile5) return true
+                if (!requireProfile5 && !requireProfile8) return true
                 try {
                     if (dvFormat != null && info.isFormatSupported(appContext, dvFormat)) return true
                 } catch (_: Throwable) {
                 }
                 val levels = info.profileLevels
                 if (levels == null || levels.isEmpty()) return true
+                val expectedProfile = if (requireProfile5) 0x20 else 0x100
                 for (pl in levels) {
-                    if (pl != null && pl.profile == 0x20) return true
+                    if (pl != null && pl.profile == expectedProfile) return true
                 }
             }
         } catch (_: Throwable) {
@@ -309,7 +320,7 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                 }
                 if (MimeTypes.VIDEO_DOLBY_VISION == format.sampleMimeType) {
                     val baseFormat = toBaseLayerFormat(format) ?: format
-                    if (mode == 2 || !displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(format)) {
+                    if (mode == 2 || forceHevcFallbackForDv || !displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(format)) {
                         return super.supportsFormat(mediaCodecSelector, baseFormat)
                     }
                     val dvSupport = super.supportsFormat(mediaCodecSelector, format)
@@ -356,7 +367,7 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                 }
                 if (MimeTypes.VIDEO_DOLBY_VISION == format.sampleMimeType) {
                     val combined = ArrayList<MediaCodecInfo>()
-                    if (mode != 2 && displaySupportsDolbyVision && hasNativeDolbyVisionDecoder(format)) {
+                    if (mode != 2 && !forceHevcFallbackForDv && displaySupportsDolbyVision && hasNativeDolbyVisionDecoder(format)) {
                         try {
                             for (info in super.getDecoderInfos(
                                 mediaCodecSelector,
@@ -449,6 +460,41 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                     }
                 val config = super.getMediaCodecConfiguration(codecInfo, resolved, crypto, codecOperatingRate)
                 val mf = config.mediaFormat
+                if (MimeTypes.VIDEO_DOLBY_VISION == codecInfo.mimeType && !isSoftwareCodec(codecInfo)) {
+                    val dvProfile = extractDolbyVisionProfile(resolved)
+                    if (dvProfile == 8) {
+                        val compatId = extractDolbyVisionCompatibilityId(resolved)
+                        val normalized = normalizeBaseLayerColorInfo(resolved.colorInfo, dvProfile, compatId)
+                        if (Build.VERSION.SDK_INT >= 24) {
+                            if (!mf.containsKey(MediaFormat.KEY_COLOR_STANDARD) && normalized.colorSpace != Format.NO_VALUE) {
+                                mf.setInteger(MediaFormat.KEY_COLOR_STANDARD, normalized.colorSpace)
+                            }
+                            if (!mf.containsKey(MediaFormat.KEY_COLOR_TRANSFER) && normalized.colorTransfer != Format.NO_VALUE) {
+                                mf.setInteger(MediaFormat.KEY_COLOR_TRANSFER, normalized.colorTransfer)
+                            }
+                            if (!mf.containsKey(MediaFormat.KEY_COLOR_RANGE) && normalized.colorRange != Format.NO_VALUE) {
+                                mf.setInteger(MediaFormat.KEY_COLOR_RANGE, normalized.colorRange)
+                            }
+                        }
+                        // Align UHD wide-aspect crop bounds (e.g. 3840x1740 / 3832x1600) to avoid vendor DV alloc/reconfig failures
+                        if (resolved.width >= 3000 || resolved.height >= 1600) {
+                            val curMaxW = try { if (mf.containsKey(MediaFormat.KEY_MAX_WIDTH)) mf.getInteger(MediaFormat.KEY_MAX_WIDTH) else 0 } catch (_: Throwable) { 0 }
+                            val curMaxH = try { if (mf.containsKey(MediaFormat.KEY_MAX_HEIGHT)) mf.getInteger(MediaFormat.KEY_MAX_HEIGHT) else 0 } catch (_: Throwable) { 0 }
+                            if (curMaxW < 3840) mf.setInteger(MediaFormat.KEY_MAX_WIDTH, 3840)
+                            if (curMaxH < 2160) mf.setInteger(MediaFormat.KEY_MAX_HEIGHT, 2160)
+                        }
+                        // Stage 1 compatibility pass: drop conflicting static HDR/profile overrides on retry
+                        if (dvProfile8RelaxedMode) {
+                            try { mf.removeKey(MediaFormat.KEY_HDR_STATIC_INFO) } catch (_: Throwable) {}
+                            try { mf.removeKey(MediaFormat.KEY_PROFILE) } catch (_: Throwable) {}
+                            try { mf.removeKey(MediaFormat.KEY_LEVEL) } catch (_: Throwable) {}
+                            try { mf.removeKey(MediaFormat.KEY_MAX_INPUT_SIZE) } catch (_: Throwable) {}
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                try { mf.removeKey("color-transfer-request") } catch (_: Throwable) {}
+                            }
+                        }
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= 24) {
                     val isHdr = ColorInfo.isTransferHdr(resolved.colorInfo)
                     if (!isHdr && MimeTypes.VIDEO_H265 == resolved.sampleMimeType) {
@@ -506,7 +552,7 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                     if (isDolbyVisionProfile5(fmt)) {
                         formatHolder.format = ensureDolbyVisionMime(fmt)
                     } else if (MimeTypes.VIDEO_DOLBY_VISION == fmt.sampleMimeType &&
-                        (mode == 2 || !displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(fmt))
+                        (mode == 2 || forceHevcFallbackForDv || !displaySupportsDolbyVision || !hasNativeDolbyVisionDecoder(fmt))
                     ) {
                         formatHolder.format = toBaseLayerFormat(fmt)
                     }

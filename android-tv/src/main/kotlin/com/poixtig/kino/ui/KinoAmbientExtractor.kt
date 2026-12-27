@@ -9,7 +9,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Shared TV ambient-color and season-metadata engine decoupled from MobileDetailScreen.
+ * Shared TV ambient-color and season-metadata engine for Android TV detail and poster surfaces.
  * Uses row-stride bulk pixel sampling to avoid per-pixel JNI overhead on 4K TV posters.
  */
 object KinoAmbientExtractor {

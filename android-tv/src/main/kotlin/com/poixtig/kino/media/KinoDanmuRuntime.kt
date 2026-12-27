@@ -87,6 +87,17 @@ class KinoDanmuRuntime {
         }
 
         @JvmStatic
+        fun unregisterTrimHook(hook: Runnable?) {
+            if (hook == null) return
+            for (ref in trimHooks) {
+                val target = ref.get()
+                if (target == null || target === hook) {
+                    trimHooks.remove(ref)
+                }
+            }
+        }
+
+        @JvmStatic
         fun trimAllCaches() {
             for (ref in trimHooks) {
                 val hook = ref.get()

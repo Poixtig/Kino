@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.InputStream
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -54,6 +55,36 @@ object LiveEpgService {
     fun clearCache() {
         synchronized(CACHE) { CACHE.clear() }
         synchronized(CHANNEL_CACHE) { CHANNEL_CACHE.clear() }
+    }
+
+    @JvmStatic
+    fun trimMemory(level: Int) {
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
+            clearCache()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
+            synchronized(CACHE) {
+                while (CACHE.size > 1) {
+                    val it = CACHE.entries.iterator()
+                    if (!it.hasNext()) break
+                    it.next()
+                    it.remove()
+                }
+            }
+            synchronized(CHANNEL_CACHE) {
+                while (CHANNEL_CACHE.size > 64) {
+                    val it = CHANNEL_CACHE.entries.iterator()
+                    if (!it.hasNext()) break
+                    it.next()
+                    it.remove()
+                }
+            }
+        }
     }
 
     private const val MAX_COMPRESSED_BYTES = 12 * 1024 * 1024
@@ -743,7 +774,7 @@ object LiveEpgService {
         }
         val rawBytes = downloadBytes(normUrl, Collections.emptyMap())
         val guide = parseXmltv(rawBytes, nowMs)
-        val maxGuides = if (Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L) 2 else 6
+        val maxGuides = if (Runtime.getRuntime().maxMemory() <= 512L * 1024L * 1024L) 2 else 3
         synchronized(CACHE) {
             evictMemoryCacheLocked(normUrl, maxGuides, nowMs)
             CACHE[normUrl] = CachedGuide(guide, nowMs)
@@ -1092,6 +1123,9 @@ object LiveEpgService {
         }
         var hop = 0
         while (hop < 6) {
+            if (Thread.currentThread().isInterrupted || RequestScope.current()?.cancelled == true) {
+                throw InterruptedIOException("EPG 请求已取消")
+            }
             var fallback = !forceDirect && ProxyAddress.hasActiveHttpProxy(next)
             val conn = ProxyAddress.openHttpConnection(next, forceDirect)
             conn.connectTimeout = connectTimeoutMs
@@ -1140,7 +1174,9 @@ object LiveEpgService {
                     )
                 }
             } catch (error: IOException) {
-                if (!fallback || Thread.currentThread().isInterrupted) throw error
+                if (!fallback || Thread.currentThread().isInterrupted || RequestScope.current()?.cancelled == true) {
+                    throw error
+                }
                 forceDirect = true
             } finally {
                 RequestScope.detach(conn)

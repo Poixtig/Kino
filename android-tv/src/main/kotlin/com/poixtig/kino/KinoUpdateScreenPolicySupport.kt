@@ -58,14 +58,10 @@ internal object KinoUpdateScreenPolicySupport {
     @JvmStatic
     fun unknownSourcesSettingsActionOrder(
         tvDevice: Boolean,
-        xiaomiTvSecurityAction: String
     ): List<String> {
         val actions = ArrayList<String>()
         actions.add(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES + "|package")
         actions.add(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
-        if (tvDevice) {
-            actions.add(xiaomiTvSecurityAction)
-        }
         actions.add(Settings.ACTION_SECURITY_SETTINGS)
         actions.add(Settings.ACTION_APPLICATION_DETAILS_SETTINGS + "|package")
         actions.add(Settings.ACTION_SETTINGS)

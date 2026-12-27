@@ -261,7 +261,9 @@ class CspEngine @Throws(Exception::class) constructor(
             diagnostic("loaded", className, null)
         } catch (error: Throwable) {
             val cause = unwrap(error)
-            diagnostic("load_failed", site.api, cause)
+            if (!isCancellationSearchError(cause, RequestScope.current())) {
+                diagnostic("load_failed", site.api, cause)
+            }
             val detail = safePluginErrorDetail(cause)
             throw EngineException(
                 "扩展引擎初始化失败：${cause.javaClass.simpleName}" +
@@ -276,6 +278,9 @@ class CspEngine @Throws(Exception::class) constructor(
     private fun call(operation: String, c: Call, cmsObject: Boolean = true): String {
         synchronized(pluginLock) {
             try {
+                if (Thread.currentThread().isInterrupted || RequestScope.current()?.cancelled == true) {
+                    throw InterruptedIOException("请求已取消")
+                }
                 syncAllPluginActivities(MainActivity.activeActivity)
                 var result = c.run()
                 var trimmed = (result ?: "").trim().removePrefix("\uFEFF").trim()
@@ -308,7 +313,9 @@ class CspEngine @Throws(Exception::class) constructor(
                 return result ?: trimmed
             } catch (t: Throwable) {
                 val error = unwrap(t)
-                diagnostic("${operation}_failed", site.api, error)
+                if (!isCancellationSearchError(error, RequestScope.current())) {
+                    diagnostic("${operation}_failed", site.api, error)
+                }
                 throw EngineException(
                     "扩展来源请求失败：${error.javaClass.simpleName}。请检查来源或稍后重试。",
                     error,
@@ -652,13 +659,13 @@ class CspEngine @Throws(Exception::class) constructor(
     }
 
     private class SearchCircuitState(
-        @JvmField var consecutiveFailures: Int = 0,
-        @JvmField var openUntilElapsedMs: Long = 0L,
-        @JvmField var lastReason: String = "",
+        @Volatile var consecutiveFailures: Int = 0,
+        @Volatile var openUntilElapsedMs: Long = 0L,
+        @Volatile var lastReason: String = "",
     )
 
     companion object {
-        private const val CIRCUIT_FAST_COOLDOWN_MS = 180_000L
+        private const val CIRCUIT_FAST_COOLDOWN_MS = 300_000L
         private const val CIRCUIT_STD_COOLDOWN_MS = 120_000L
         private const val CIRCUIT_MAX_COOLDOWN_MS = 1_800_000L
         private const val CIRCUIT_STD_THRESHOLD = 2
@@ -675,9 +682,11 @@ class CspEngine @Throws(Exception::class) constructor(
 
         private fun recordSearchCircuitSuccess(circuitKey: String) {
             val state = searchCircuits[circuitKey] ?: return
-            state.consecutiveFailures = 0
-            state.openUntilElapsedMs = 0L
-            state.lastReason = ""
+            synchronized(state) {
+                state.consecutiveFailures = 0
+                state.openUntilElapsedMs = 0L
+                state.lastReason = ""
+            }
         }
 
         private fun isFastTripSearchError(err: Throwable): Boolean {
@@ -738,19 +747,27 @@ class CspEngine @Throws(Exception::class) constructor(
             }
             val now = SystemClock.elapsedRealtime()
             val fastTrip = isFastTripSearchError(err)
-            state.consecutiveFailures += 1
             val reason = "${err.javaClass.simpleName}: ${err.message.orEmpty().take(60)}"
-            state.lastReason = reason
-            val shouldOpen = fastTrip || state.consecutiveFailures >= CIRCUIT_STD_THRESHOLD
-            if (shouldOpen && state.openUntilElapsedMs <= now) {
-                val baseMs = if (fastTrip) CIRCUIT_FAST_COOLDOWN_MS else CIRCUIT_STD_COOLDOWN_MS
-                val tripSteps = maxOf(0, state.consecutiveFailures - (if (fastTrip) 1 else CIRCUIT_STD_THRESHOLD))
-                val multiplier = 1L shl minOf(tripSteps, 4)
-                val cooldownMs = minOf(baseMs * multiplier, CIRCUIT_MAX_COOLDOWN_MS)
-                state.openUntilElapsedMs = now + cooldownMs
+            var openedFails = 0
+            var openedCooldownSec = 0L
+            synchronized(state) {
+                state.consecutiveFailures += 1
+                state.lastReason = reason
+                val shouldOpen = fastTrip || state.consecutiveFailures >= CIRCUIT_STD_THRESHOLD
+                if (shouldOpen && state.openUntilElapsedMs <= now) {
+                    val baseMs = if (fastTrip) CIRCUIT_FAST_COOLDOWN_MS else CIRCUIT_STD_COOLDOWN_MS
+                    val tripSteps = maxOf(0, state.consecutiveFailures - (if (fastTrip) 1 else CIRCUIT_STD_THRESHOLD))
+                    val multiplier = 1L shl minOf(tripSteps, 4)
+                    val cooldownMs = minOf(baseMs * multiplier, CIRCUIT_MAX_COOLDOWN_MS)
+                    state.openUntilElapsedMs = now + cooldownMs
+                    openedFails = state.consecutiveFailures
+                    openedCooldownSec = cooldownMs / 1000L
+                }
+            }
+            if (openedCooldownSec > 0L) {
                 AppLog.w(
                     "CspCircuit",
-                    "open key=$circuitKey fails=${state.consecutiveFailures} cooldownSec=${cooldownMs / 1000L} reason=$reason",
+                    "open key=$circuitKey fails=$openedFails cooldownSec=$openedCooldownSec reason=$reason",
                 )
             }
         }

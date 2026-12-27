@@ -1608,7 +1608,7 @@ object Cms {
             if (candidates.size > 1) {
                 var lastErr: Exception? = null
                 for (cand in candidates) {
-                    if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                    if (isFetchCancelled()) throw InterruptedIOException()
                     try {
                         return fetchSingle(cand, headers, null, defaultUa)
                     } catch (fatal: NonRetryableFetchException) {
@@ -1623,6 +1623,9 @@ object Cms {
         }
         return fetchSingle(address, headers, form, defaultUa)
     }
+
+    private fun isFetchCancelled(): Boolean =
+        Thread.currentThread().isInterrupted || RequestScope.current()?.cancelled == true
 
     @Throws(Exception::class)
     private fun fetchSingle(
@@ -1682,12 +1685,12 @@ object Cms {
             if (!isRetryableUaStatus(httpErr.status)) throw httpErr
             firstFailure = httpErr
         } catch (interrupted: InterruptedIOException) {
-            if (interrupted !is SocketTimeoutException || Thread.currentThread().isInterrupted) {
+            if (interrupted !is SocketTimeoutException || isFetchCancelled()) {
                 throw interrupted
             }
             firstFailure = interrupted
         } catch (transportErr: IOException) {
-            if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+            if (isFetchCancelled()) throw InterruptedIOException()
             firstFailure = transportErr
         }
 
@@ -1700,7 +1703,7 @@ object Cms {
         if (tryUaFallback) {
             for (candidateUa in FETCH_FALLBACK_UAS) {
                 if (candidateUa == primaryUa) continue
-                if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                if (isFetchCancelled()) throw InterruptedIOException()
                 try {
                     return fetchOnce(initialUrl, baseForwarded, body, candidateUa, true, false)
                 } catch (fatal: NonRetryableFetchException) {
@@ -1709,11 +1712,19 @@ object Cms {
                 } catch (httpErr: HttpStatusException) {
                     if (!isRetryableUaStatus(httpErr.status)) throw httpErr
                     firstFailure = httpErr
-                } catch (_: IOException) {
-                    if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                } catch (ioErr: IOException) {
+                    if (isFetchCancelled()) throw InterruptedIOException()
+                    if (ioErr is UnknownHostException ||
+                        ioErr is ConnectException ||
+                        ioErr is SocketTimeoutException
+                    ) {
+                        break
+                    }
                 }
             }
         }
+
+        if (isFetchCancelled()) throw InterruptedIOException()
 
         // Phase B: DoH resolution fallback against DNS pollution / blackhole / edge resets.
         val dohAddrs = resolveViaDoh(initialUrl.host)
@@ -1725,7 +1736,7 @@ object Cms {
                     arrayOf(primaryUa, MOBILE_USER_AGENT, TVBOX_USER_AGENT, SAFARI_USER_AGENT)
                 }
             for (candidateUa in dohUas) {
-                if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                if (isFetchCancelled()) throw InterruptedIOException()
                 try {
                     return fetchOnce(
                         initialUrl,
@@ -1741,8 +1752,15 @@ object Cms {
                 } catch (httpErr: HttpStatusException) {
                     if (!isRetryableUaStatus(httpErr.status)) throw httpErr
                     firstFailure = httpErr
-                } catch (_: IOException) {
-                    if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+                } catch (ioErr: IOException) {
+                    if (isFetchCancelled()) throw InterruptedIOException()
+                    // Switching User-Agent cannot cure an unreachable or timing-out DoH endpoint.
+                    if (ioErr is UnknownHostException ||
+                        ioErr is ConnectException ||
+                        ioErr is SocketTimeoutException
+                    ) {
+                        break
+                    }
                 }
             }
         }
@@ -1766,7 +1784,7 @@ object Cms {
         var forceDirect = false
         var hop = 0
         while (hop < 5) {
-            if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
+            if (isFetchCancelled()) throw InterruptedIOException()
             var dohOverride: InetAddress? = null
             if (useDoh) {
                 val addrs = resolveViaDoh(next.host)
@@ -1780,14 +1798,22 @@ object Cms {
             }
             val connectMs = KinoCmsHttpClient.recommendedConnectTimeoutMs(next.host, 6500)
             val readMs = KinoCmsHttpClient.recommendedReadTimeoutMs(next.host, 11000)
-            val clientBuilder = KinoHttpClient.withTimeouts(connectMs, readMs, 0, false).newBuilder()
-            if (forceDirect || isLoopbackUrlHost(next.host)) {
-                clientBuilder.proxy(Proxy.NO_PROXY)
-            }
-            if (dohOverride != null) {
-                val pinned = listOf(dohOverride)
-                clientBuilder.dns(Dns { pinned })
-            }
+            val baseHttpClient = KinoHttpClient.withTimeouts(connectMs, readMs, 0, false)
+            val needsDirectProxy = forceDirect || isLoopbackUrlHost(next.host)
+            val httpClient =
+                if (needsDirectProxy || dohOverride != null) {
+                    val clientBuilder = baseHttpClient.newBuilder()
+                    if (needsDirectProxy) {
+                        clientBuilder.proxy(Proxy.NO_PROXY)
+                    }
+                    if (dohOverride != null) {
+                        val pinned = listOf(dohOverride)
+                        clientBuilder.dns(Dns { pinned })
+                    }
+                    clientBuilder.build()
+                } else {
+                    baseHttpClient
+                }
             val rb = Request.Builder().url(next)
             val reqHeaders = LinkedHashMap<String, String>()
             reqHeaders["User-Agent"] = effectiveUa ?: USER_AGENT
@@ -1809,7 +1835,7 @@ object Cms {
             }
             val resp = try {
                 KinoHttpClient.executeRequest(
-                    client = clientBuilder.build(),
+                    client = httpClient,
                     request = rb.build(),
                     maxBytes = MAX_JSON,
                     includeErrorBody = false,

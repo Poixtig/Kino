@@ -245,7 +245,7 @@ internal class TvDetailScreen(
     init {
         val showArtwork = a.prefs.getBoolean(Prefs.TV_DETAIL_ARTWORK, true)
         this.artworkEnabled = showArtwork
-        val initialAmbient = MobileDetailScreen.defaultAmbientForTitle(video.title)
+        val initialAmbient = com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(video.title)
         view = FrameLayout(a)
         view.tag = "tv-v17-detail"
         view.setBackgroundColor(initialAmbient)
@@ -1663,7 +1663,11 @@ internal class TvDetailScreen(
         pill.setTypeface(null, Typeface.BOLD)
         pill.includeFontPadding = false
         pill.setPadding(host.dp(10f), host.dp(4.5f), host.dp(10f), host.dp(4.5f))
-        pill.background = MobileDetailScreen.glassBg(host, fillColor, strokeColor, 8f)
+        pill.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(fillColor)
+            cornerRadius = host.dpPx(8f).toFloat()
+            setStroke(kotlin.math.max(1, host.dpPx(0.8f)), strokeColor)
+        }
         return pill
     }
 

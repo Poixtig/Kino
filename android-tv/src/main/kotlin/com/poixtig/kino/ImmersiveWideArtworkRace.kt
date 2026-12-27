@@ -538,7 +538,7 @@ internal object ImmersiveWideArtworkRace {
         }
 
         if (resolvedLogo.isNotEmpty()) {
-            val def = MobileDetailScreen.defaultAmbientForTitle(item?.title ?: cleanTitle)
+            val def = com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(item?.title ?: cleanTitle)
             ImmersivePoster.putArtworkBundle(
                 cacheKey,
                 ImmersivePoster.ArtworkBundle("", resolvedLogo, def, def, System.currentTimeMillis()),

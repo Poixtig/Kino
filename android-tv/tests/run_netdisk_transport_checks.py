@@ -543,15 +543,13 @@ def run_transport_contract_tests() -> None:
         and "val media = resolved?.media" in menu_kt
         and "abs(PLAYBACK_SPEEDS[i] - curSpeed) < 0.01f" in menu_kt,
     )
-    np_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt")
     shelf_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoHomeShelfNavigator.kt")
     dt_java = read(KOTLIN_KINO / "TvDetailScreen.kt")
     hs_java = read(KOTLIN_KINO / "HomeScreen.kt")
     check(
-        "Phase K KinoDetailNameplateRenderer + KinoHomeShelfNavigator split & Kotlin float-dp/null guards",
-        ("KinoDetailNameplateRenderer.rebuildNameplateBadges(this)" in dt_java or "KinoComposeDetailBridge" in dt_java)
+        "Phase K Compose Detail bridge + KinoHomeShelfNavigator split & Kotlin float-dp/null guards",
+        "KinoComposeDetailBridge" in dt_java
         and "KinoHomeShelfNavigator.moveBetweenShelves(this, focus, key)" in hs_java
-        and "val host = s.host ?: return" in np_kt
         and "val scroll = home.a.scroll ?: return" in shelf_kt
         and "if (focus == null) return false" in shelf_kt,
     )

@@ -486,7 +486,7 @@ private fun SourceWorkbenchContent(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(groups, key = { _, g -> "side-grp-$g" }) { idx, g ->
+                    itemsIndexed(groups, key = { _, g -> "side-grp-$g" }, contentType = { _, _ -> "source-side-group" }) { idx, g ->
                         val count = groupCounts[g] ?: 0
                         SidebarNavItem(
                             label = g,
@@ -673,7 +673,7 @@ private fun SourceWorkbenchContent(
                                         ),
                                     )
                                 }
-                                itemsIndexed(targetGroups, key = { _, g -> "tgrp-$g" }) { _, g ->
+                                itemsIndexed(targetGroups, key = { _, g -> "tgrp-$g" }, contentType = { _, _ -> "source-target-group" }) { _, g ->
                                     CompactModePill(
                                         label = g,
                                         active = false,
@@ -704,7 +704,7 @@ private fun SourceWorkbenchContent(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            itemsIndexed(rows, key = { _, r -> r.key }) { idx, row ->
+                            itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, _ -> "source-picker-row" }) { idx, row ->
                                 SourceWorkbenchCard(
                                     row = row,
                                     subtitle = if (multiGroupAllView) row.subtitleMultiGroup else row.subtitleSingleGroup,
@@ -742,7 +742,7 @@ private fun SidebarNavItem(
         else -> Color.Transparent
     }
     val stroke = when {
-        focused -> Color.White
+        focused -> KinoComposeTokens.FocusRimWhite
         selected -> KinoComposeTokens.StrokeSpecular
         else -> Color.Transparent
     }
@@ -908,7 +908,7 @@ private fun SourceWorkbenchCard(
             }
             .clip(SourceCardShape)
             .background(bgColor, SourceCardShape)
-            .border(if (focused) 2.4.dp else if (checked || row.current) 1.5.dp else 1.dp, if (focused) Color.White else borderColor, SourceCardShape)
+            .border(if (focused) 2.4.dp else if (checked || row.current) 1.5.dp else 1.dp, if (focused) KinoComposeTokens.FocusRimWhite else borderColor, SourceCardShape)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)

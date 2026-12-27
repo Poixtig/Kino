@@ -436,13 +436,13 @@ private fun ComposeTopNavPill(
         else -> Color.Transparent
     }
     val borderColor = when {
-        focused -> Color.White
+        focused -> KinoComposeTokens.FocusRimWhite
         selected -> Color(0x48FFFFFF)
         else -> Color.Transparent
     }
     val fgColor = when {
         focused -> Color(0xFF0C1018)
-        selected -> Color.White
+        selected -> KinoComposeTokens.TextPrimary
         else -> Color(0xD6EFF2F8)
     }
     val iconSizeDp = (15f * fitScale).coerceIn(13f, 18f).dp

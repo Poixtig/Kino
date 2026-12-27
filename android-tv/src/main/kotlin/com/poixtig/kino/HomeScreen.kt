@@ -274,7 +274,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         a.ui.postDelayed(settleNavigation, NAVIGATION_QUIET_MS)
     }
 
-    fun active(): Boolean = ticket == a.generation && !a.isFinishing
+    fun active(): Boolean = ticket == a.generation && !a.isFinishing && !a.isDestroyed
 
     fun show() {
         val startupCache = a.startupHomeCache

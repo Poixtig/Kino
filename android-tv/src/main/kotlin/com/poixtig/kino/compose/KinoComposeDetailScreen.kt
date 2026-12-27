@@ -799,6 +799,7 @@ internal fun KinoComposeDetailScreen(
                         val first = row.firstOrNull()
                         "ep-row-${state.activeLineIndex}-${state.descending}-$safeGroup-$rowIdx-${first?.originalIndex ?: 0}"
                     },
+                    contentType = { _, _ -> "detail-episode-row" },
                 ) { rowIdx, rowEps ->
                     Row(
                         modifier = Modifier
@@ -845,6 +846,7 @@ internal fun KinoComposeDetailScreen(
                             itemsIndexed(
                                 items = state.cast,
                                 key = { idx, c -> "cast-${c.name}-$idx" },
+                                contentType = { _, _ -> "detail-cast-card" },
                             ) { _, member ->
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,

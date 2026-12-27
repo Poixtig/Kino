@@ -7,8 +7,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
-import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.abs
@@ -19,37 +17,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Pure Android TV build: mobile shell navigation & pages stripped; shared Liquid Glass UI
- * components (bindCardTouchFeedback, IosSwitchView, SettingIconView)
- * remain intact for TV Settings/Update screens.
+ * Shared vector icon and capsule toggle controls for Android TV Settings & Appearance dialogs.
  */
-internal object MobileShell {
-    @JvmStatic
-    fun bindCardTouchFeedback(
-        a: com.poixtig.kino.core.KinoAppHost,
-        card: View?,
-        normalBg: Drawable?,
-        pressedBg: Drawable?
-    ) {
-        if (card == null) return
-        card.setOnTouchListener { v, ev ->
-            val act = ev.actionMasked
-            if (act == MotionEvent.ACTION_DOWN) {
-                if (pressedBg != null) v.background = pressedBg
-                if (!a.isReducedMotion) {
-                    v.animate().cancel()
-                    v.animate().scaleX(0.986f).scaleY(0.986f).setDuration(80L).start()
-                }
-            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                if (normalBg != null) v.background = normalBg
-                if (!a.isReducedMotion) {
-                    v.animate().cancel()
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()
-                }
-            }
-            false
-        }
-    }
+internal object TvSettingControls {
 
     /** iOS-style capsule toggle switch (`50dp × 30dp`, emerald/iOS-green track + sliding white thumb). */
     internal class IosSwitchView(

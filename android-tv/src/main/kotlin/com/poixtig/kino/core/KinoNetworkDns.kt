@@ -33,6 +33,8 @@ object KinoNetworkDns : Dns {
     private const val STALE_TTL_MS = 1_800_000L
     private const val FAILED_IP_COOLDOWN_MS = 600_000L
     private const val RACE_TIMEOUT_MS = 2_000
+    private const val LOOKUP_TIMEOUT_WITH_FALLBACK_MS = 2_500L
+    private const val LOOKUP_TIMEOUT_COLD_MS = 4_000L
     private const val MAX_HOSTS = 256
 
     private data class CacheEntry(
@@ -52,8 +54,9 @@ object KinoNetworkDns : Dns {
     private val refreshing = ConcurrentHashMap<String, Boolean>()
     private val racing = ConcurrentHashMap<String, Boolean>()
     private val failedIps = ConcurrentHashMap<String, Long>()
-    private val refreshExecutor = KinoExecutors.newBoundedPool("kino-dns-swr", 1, 30L)
-    private val raceExecutor = KinoExecutors.newBoundedPool("kino-dns-race", 2, 30L)
+    private val refreshExecutor by lazy { KinoExecutors.newBoundedPool("kino-dns-swr", 1, 30L) }
+    private val raceExecutor by lazy { KinoExecutors.newBoundedPool("kino-dns-race", 2, 30L) }
+    private val lookupExecutor by lazy { KinoExecutors.newBoundedPool("kino-dns-lookup", 4, 30L) }
 
     @Volatile
     private var logSink: LogSink? = null
@@ -85,6 +88,10 @@ object KinoNetworkDns : Dns {
                 if (now >= it.next().value) {
                     it.remove()
                 }
+            }
+            if (failedIps.size > MAX_HOSTS) {
+                val oldest = failedIps.entries.minByOrNull { it.value }?.key
+                if (oldest != null) failedIps.remove(oldest)
             }
         }
     }
@@ -260,7 +267,44 @@ object KinoNetworkDns : Dns {
     ): List<InetAddress> {
         val t0 = System.nanoTime()
         return try {
-            val raw = Dns.SYSTEM.lookup(hostname)
+            val timeoutMs =
+                if (fallback != null && fallback.addresses.isNotEmpty()) {
+                    LOOKUP_TIMEOUT_WITH_FALLBACK_MS
+                } else {
+                    LOOKUP_TIMEOUT_COLD_MS
+                }
+            val raw =
+                if (isAsyncRefresh) {
+                    Dns.SYSTEM.lookup(hostname)
+                } else {
+                    val future = lookupExecutor.submit<List<InetAddress>> { Dns.SYSTEM.lookup(hostname) }
+                    try {
+                        future.get(timeoutMs, TimeUnit.MILLISECONDS)
+                    } catch (te: java.util.concurrent.TimeoutException) {
+                        future.cancel(true)
+                        if (fallback != null && fallback.addresses.isNotEmpty()) {
+                            return orderIpv4First(fallback.addresses)
+                        }
+                        throw UnknownHostException("DNS timeout after ${timeoutMs}ms for $hostname").apply {
+                            initCause(te)
+                        }
+                    } catch (ee: java.util.concurrent.ExecutionException) {
+                        val c = ee.cause
+                        if (c is UnknownHostException) throw c
+                        throw UnknownHostException("DNS lookup failed for $hostname: ${c?.message}").apply {
+                            if (c != null) initCause(c)
+                        }
+                    } catch (ie: InterruptedException) {
+                        future.cancel(true)
+                        Thread.currentThread().interrupt()
+                        if (fallback != null && fallback.addresses.isNotEmpty()) {
+                            return orderIpv4First(fallback.addresses)
+                        }
+                        throw UnknownHostException("DNS interrupted for $hostname").apply {
+                            initCause(ie)
+                        }
+                    }
+                }
             val resolved = orderIpv4First(raw)
             val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
             val now = System.currentTimeMillis()
@@ -276,6 +320,10 @@ object KinoNetworkDns : Dns {
                         if (now >= it.next().value.staleUntilMs) {
                             it.remove()
                         }
+                    }
+                    if (cache.size > MAX_HOSTS) {
+                        val oldest = cache.entries.minByOrNull { it.value.staleUntilMs }?.key
+                        if (oldest != null) cache.remove(oldest)
                     }
                 }
                 scheduleIpv4Race(hostname, resolved)

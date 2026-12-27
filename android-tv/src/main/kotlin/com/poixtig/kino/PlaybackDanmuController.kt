@@ -13,6 +13,9 @@ import org.json.JSONObject
 internal class PlaybackDanmuController(private val host: PlaybackControls) {
     private val a: MainActivity = host.a
 
+    private fun isUiAlive(): Boolean =
+        !a.isFinishing && (Build.VERSION.SDK_INT < 17 || !a.isDestroyed) && !host.danmaku.closed
+
     private fun buildDanmuMatchQuery(): DanmuProvider.MatchQuery {
         val rawTitle = host.video?.title?.trim() ?: ""
         val siteKey = host.site?.key ?: ""
@@ -166,7 +169,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     )
                 )
                 a.ui.post {
-                    if (token.isCancelled() ||
+                    if (!isUiAlive() ||
+                        token.isCancelled() ||
                         serial != host.danmuSessionSerial ||
                         loadSer != host.danmuLoadSerial ||
                         !host.isDanmuOwnerStillActive(ownerSnap)
@@ -198,7 +202,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                         object : DanmakuView.SegmentEventListener {
                             override fun onSessionReady(segmented: Boolean, knownTotalCount: Int) {
                                 a.ui.post {
-                                    if (serial != host.danmuSessionSerial ||
+                                    if (!isUiAlive() ||
+                                        serial != host.danmuSessionSerial ||
                                         !host.isDanmuOwnerStillActive(ownerSnap)
                                     ) {
                                         return@post
@@ -232,7 +237,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
 
                             override fun onWindowReady(windowIndex: Int, count: Int) {
                                 a.ui.post {
-                                    if (serial != host.danmuSessionSerial ||
+                                    if (!isUiAlive() ||
+                                        serial != host.danmuSessionSerial ||
                                         !host.isDanmuOwnerStillActive(ownerSnap)
                                     ) {
                                         return@post
@@ -266,7 +272,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                                     null
                                 )
                                 a.ui.post {
-                                    if (serial != host.danmuSessionSerial ||
+                                    if (!isUiAlive() ||
+                                        serial != host.danmuSessionSerial ||
                                         !host.isDanmuOwnerStillActive(ownerSnap)
                                     ) {
                                         return@post
@@ -308,7 +315,8 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     null
                 )
                 a.ui.post {
-                    if (token.isCancelled() ||
+                    if (!isUiAlive() ||
+                        token.isCancelled() ||
                         serial != host.danmuSessionSerial ||
                         loadSer != host.danmuLoadSerial ||
                         !host.isDanmuOwnerStillActive(ownerSnap)

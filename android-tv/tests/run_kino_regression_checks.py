@@ -502,7 +502,7 @@ def check_v165_cloud_skip_overhaul() -> None:
         ("TvCommunitySkipClient.clearCache();" in detail or "TvCommunitySkipClient.clearCache()" in detail)
         and ("probeCloudSkipSupportBadge();" in detail or "probeCloudSkipSupportBadge(screen)" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailMetadataEnricher.kt"))
         and "buildNameplatePill(" in detail
-        and ("云端跳过" in detail or "云端跳过" in (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8")),
+        and ("云端跳过" in detail or "cloudSkipBadgeSource" in detail),
         "Missing v0.1.56 detail screen cloud-skip badge / cache invalidation in TvDetailScreen.java",
     )
 
@@ -1024,7 +1024,7 @@ def check_v175_playback_startup_detail_return() -> None:
         "reuseOrCreatePillDrawable" in detail
         and "applyButtonFocusScale" in detail
         and ("updateTier2LineSelectionInPlace" in tv_detail or "updateTier2LineSelectionInPlace" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailWorkbenchLinesHelper.kt"))
-        and ("if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail or ("!TvGlassTier.isWeakTvGpu()" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt") and "metaText" in read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt")))
+        and ("if (!TvGlassTier.isWeakTvGpu()) UiCompat.setShadowLayer(metaText" in tv_detail or "KinoComposeDetailBridge" in tv_detail)
         and ("!TvGlassTier.isWeakTvGpu()" in detail_views and "UiCompat.setShadowLayer(score" in detail_views),
     )
 
@@ -1101,7 +1101,7 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
     check(
         "Phase 3B TvDetailScreen split: KinoDetailUiPolicy diff-guarded hero badges, detached-card focus guard, dual-line prefetch dedup",
         ("KinoDetailUiPolicy.resolveGridEntryId(" in detail_src or "KinoComposeDetailBridge" in detail_src)
-        and ("KinoDetailUiPolicy.buildRatingsSignature(" in detail_src or "KinoDetailUiPolicy.buildRatingsSignature(" in (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailNameplateRenderer.kt").read_text(encoding="utf-8"))
+        and ("KinoDetailUiPolicy.buildRatingsSignature(" in detail_src or "KinoComposeDetailBridge" in detail_src)
         and "lastPrefetchedDualKey" in detail_src
         and "if (cell === lastFocusedCard)" in detail_pol,
     )

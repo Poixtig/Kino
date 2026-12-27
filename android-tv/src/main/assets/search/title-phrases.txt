@@ -197,3 +197,138 @@
 五哈
 喜剧之王单口季
 脱口秀和Ta的朋友们
+流浪地球	liu lang di qiu
+狂飙	kuang biao
+漫长的季节	man chang de ji jie
+繁花	fan hua
+甄嬛传	zhen huan zhuan
+庆余年	qing yu nian
+琅琊榜	lang ya bang
+三体	san ti
+我的阿勒泰	wo de a le tai
+山海情	shan hai qing
+觉醒年代	jue xing nian dai
+人世间	ren shi jian
+隐秘的角落	yin mi de jiao luo
+沉默的真相	chen mo de zhen xiang
+开端	kai duan
+去有风的地方	qu you feng de di fang
+唐朝诡事录	tang chao gui shi lu
+莲花楼	lian hua lou
+长相思	chang xiang si
+苍兰诀	cang lan jue
+梦华录	meng hua lu
+知否知否	zhi fou zhi fou
+武林外传	wu lin wai zhuan
+亮剑	liang jian
+潜伏	qian fu
+大明王朝	da ming wang chao
+西游记	xi you ji
+三国演义	san guo yan yi
+红楼梦	hong lou meng
+水浒传	shui hu zhuan
+哪吒	ne zha
+哪吒之魔童闹海	ne zha zhi mo tong nao hai
+长安三万里	chang an san wan li
+封神	feng shen
+让子弹飞	rang zi dan fei
+霸王别姬	ba wang bie ji
+无间道	wu jian dao
+功夫	gong fu
+大话西游	da hua xi you
+唐人街探案	tang ren jie tan an
+我不是药神	wo bu shi yao shen
+药神	yao shen
+满江红	man jiang hong
+孤注一掷	gu zhu yi zhi
+消失的她	xiao shi de ta
+热辣滚烫	re la gun tang
+飞驰人生	fei chi ren sheng
+第二十条	di er shi tiao
+抓娃娃	zhua wa wa
+周处除三害	zhou chu chu san hai
+九龙城寨	jiu long cheng zhai
+复仇者联盟	fu chou zhe lian meng
+蜘蛛侠	zhi zhu xia
+钢铁侠	gang tie xia
+美国队长	mei guo dui zhang
+蝙蝠侠	bian fu xia
+阿凡达	a fan da
+沙丘	sha qiu
+奥本海默	ao ben hai mo
+星际穿越	xing ji chuan yue
+盗梦空间	dao meng kong jian
+肖申克的救赎	xiao shen ke de jiu shu
+泰坦尼克号	tai tan ni ke hao
+哈利波特	ha li bo te
+指环王	zhi huan wang
+霍比特人	huo bi te ren
+黑客帝国	hei ke di guo
+速度与激情	su du yu ji qing
+碟中谍	die zhong die
+变形金刚	bian xing jin gang
+侏罗纪公园	zhu luo ji gong yuan
+哥斯拉	ge si la
+头号玩家	tou hao wan jia
+楚门的世界	chu men de shi jie
+疯狂动物城	feng kuang dong wu cheng
+寻梦环游记	xun meng huan you ji
+千与千寻	qian yu qian xun
+龙猫	long mao
+铃芽之旅	ling ya zhi lv
+你的名字	ni de ming zi
+灌篮高手	guan lan gao shou
+海贼王	hai zei wang
+火影忍者	huo ying ren zhe
+进击的巨人	jin ji de ju ren
+鬼灭之刃	gui mie zhi ren
+咒术回战	zhou shu hui zhan
+名侦探柯南	ming zhen tan ke nan
+死神	si shen
+龙珠	long zhu
+蜡笔小新	la bi xiao xin
+樱桃小丸子	ying tao xiao wan zi
+哆啦A梦	duo la a meng
+间谍过家家	jian die guo jia jia
+葬送的芙莉莲	zang song de fu li lian
+我独自升级	wo du zi sheng ji
+权力的游戏	quan li de you xi
+绝命毒师	jue ming du shi
+风骚律师	feng sao lv shi
+怪奇物语	guai qi wu yu
+黑袍纠察队	hei pao jiu cha dui
+纸牌屋	zhi pai wu
+老友记	lao you ji
+生活大爆炸	sheng huo da bao zha
+摩登家庭	mo deng jia ting
+神探夏洛克	shen tan xia luo ke
+黑镜	hei jing
+行尸走肉	xing shi zou rou
+越狱	yue yu
+鱿鱼游戏	you yu you xi
+黑暗荣耀	hei an rong yao
+请回答1988	qing hui da
+鬼怪	gui guai
+寄生虫	ji sheng chong
+釜山行	fu shan xing
+电视剧	dian shi ju
+纪录片	ji lu pian
+综艺	zong yi
+动漫	dong man
+电影	dian ying
+美剧	mei ju
+韩剧	han ju
+日剧	ri ju
+港剧	gang ju
+国漫	guo man
+日漫	ri man
+科幻	ke huan
+悬疑	xuan yi
+喜剧	xi ju
+动作	dong zuo
+恐怖	kong bu
+爱情	ai qing
+古装	gu zhuang
+武侠	wu xia
+仙侠	xian xia
+动画	dong hua

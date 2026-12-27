@@ -753,7 +753,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         generation: Int,
         sourceTag: String? = null,
     ) {
-        val ambient = MobileDetailScreen.extractAmbientColor(wide, 0xff090c14.toInt())
+        val ambient = com.poixtig.kino.ui.KinoAmbientExtractor.extractAmbientColor(wide, 0xff090c14.toInt())
         val softWide = createSoftenedBitmap(wide, 96, 54, 3, 2)
         a.uiHandler.post {
             if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
@@ -876,7 +876,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         HD_POOL.execute {
             try {
                 if (wide.isRecycled) return@execute
-                val ambient = MobileDetailScreen.extractAmbientColor(wide, 0xff090c14.toInt())
+                val ambient = com.poixtig.kino.ui.KinoAmbientExtractor.extractAmbientColor(wide, 0xff090c14.toInt())
                 val softWide = createSoftenedBitmap(wide, 96, 54, 3, 2)
                 a.uiHandler.post {
                     if (!a.isHostAlive() || backdrop.wideBitmap !== wide) return@post
@@ -1480,7 +1480,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                             if (bundle != null && bundle.leftColor != 0) {
                                 bundle.leftColor
                             } else {
-                                MobileDetailScreen.defaultAmbientForTitle(item.title)
+                                com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(item.title)
                             }
                         val right =
                             if (bundle != null && bundle.rightColor != 0) bundle.rightColor else left
@@ -1503,7 +1503,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                         if (bundle != null && bundle.leftColor != 0) {
                             bundle.leftColor
                         } else {
-                            MobileDetailScreen.defaultAmbientForTitle(item.title)
+                            com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(item.title)
                         }
                     val right =
                         if (bundle != null && bundle.rightColor != 0) bundle.rightColor else left
@@ -1552,7 +1552,7 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                 val cleanTitle = normalizeTitleForBackdrop(item.title)
                 val cleanYear = extractFourDigitYear(item.year)
                 if (cleanTitle.isNotEmpty()) {
-                    val def = MobileDetailScreen.defaultAmbientForTitle(item.title)
+                    val def = com.poixtig.kino.ui.KinoAmbientExtractor.defaultAmbientForTitle(item.title)
                     val bundle = ArtworkBundle(emby[0], "", def, def, System.currentTimeMillis())
                     putResolvedArtworkBundle(cleanTitle, cleanYear, bundle)
                     return bundle

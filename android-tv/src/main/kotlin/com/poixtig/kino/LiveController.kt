@@ -26,9 +26,9 @@ import kotlin.math.min
  */
 internal object LiveController {
     private const val CATALOG_CACHE_TTL_MS = 15L * 60L * 1000L
-    private val CATALOG_CACHE = object : LinkedHashMap<String, CachedCatalog>(8, 0.75f, true) {
+    private val CATALOG_CACHE = object : LinkedHashMap<String, CachedCatalog>(4, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedCatalog>?): Boolean =
-            size > 6
+            size > 3
     }
 
     private class CachedCatalog(
@@ -41,6 +41,36 @@ internal object LiveController {
     fun clearCatalogCache() {
         synchronized(CATALOG_CACHE) {
             CATALOG_CACHE.clear()
+        }
+    }
+
+    @JvmStatic
+    fun trimMemory(level: Int) {
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
+            clearCatalogCache()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        ) {
+            synchronized(CATALOG_CACHE) {
+                while (CATALOG_CACHE.size > 1) {
+                    val it = CATALOG_CACHE.entries.iterator()
+                    if (!it.hasNext()) break
+                    it.next()
+                    it.remove()
+                }
+                // Drop strong Guide references held by cached catalogs so LiveEpgService trim frees EPG heap.
+                val entries = ArrayList(CATALOG_CACHE.entries)
+                for (entry in entries) {
+                    val v = entry.value
+                    if (v.guide != null) {
+                        CATALOG_CACHE[entry.key] = CachedCatalog(v.catalog, null, v.loadedAtMs)
+                    }
+                }
+            }
         }
     }
 
@@ -367,7 +397,7 @@ internal object LiveController {
             }
             guide
         }) { guide ->
-            if (a.isFinishing || a.generation != ticket) return@launchEpgLoadCoalesced
+            if (a.isFinishing || a.isDestroyed || a.generation != ticket) return@launchEpgLoadCoalesced
             session.epgGuide = guide
             onLoaded?.run()
         }
@@ -641,7 +671,7 @@ internal object LiveController {
                 val embySession = resolved.optJSONObject("embySession")
                 val headerObj = resolved.optJSONObject("header")
                 a.ui.post {
-                    if (a.isFinishing || ticket != a.generation || resolveSerial != a.playbackResolveSerial) {
+                    if (a.isFinishing || a.isDestroyed || ticket != a.generation || resolveSerial != a.playbackResolveSerial) {
                         if (embySession != null) {
                             try {
                                 lib.track(embySession).stop(0)
@@ -673,7 +703,7 @@ internal object LiveController {
             } catch (ex: Exception) {
                 AppLog.w("LiveController", "resolve Emby live failed", ex)
                 a.ui.post {
-                    if (a.isFinishing || ticket != a.generation || resolveSerial != a.playbackResolveSerial) {
+                    if (a.isFinishing || a.isDestroyed || ticket != a.generation || resolveSerial != a.playbackResolveSerial) {
                         return@post
                     }
                     if (!PlaybackController.tryAdvanceQualityOrLiveStream(a, ticket, site, video, ep)) {
@@ -789,7 +819,7 @@ internal object LiveController {
     }
 
     private fun presentEpgDialog(a: MainActivity, channel: LiveCatalog.Channel, guide: LiveEpgService.Guide) {
-        if (a.isFinishing || a.playbackControls == null) return
+        if (a.isFinishing || a.isDestroyed || a.playbackControls == null) return
         val nowMs = System.currentTimeMillis()
         val tvgName = channel.options["tvg-name"]
         val current = guide.currentProgram(channel.id, tvgName, channel.name, nowMs)

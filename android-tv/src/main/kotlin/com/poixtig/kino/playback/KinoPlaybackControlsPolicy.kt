@@ -129,7 +129,7 @@ object KinoPlaybackControlsPolicy {
         }
         val fromVideo = TvSeriesScraper.inferVideoSeasonNumber(video)
         if (fromVideo > 0) return fromVideo
-        val sm = MobileDetailScreen.parseSeasonMeta(title)
+        val sm = com.poixtig.kino.ui.KinoAmbientExtractor.parseSeasonMeta(title)
         if (sm != null && sm.seasonNumber > 0) return sm.seasonNumber
         return 1
     }

@@ -86,6 +86,14 @@ import kotlinx.coroutines.launch
  * - Playback Toolbar Order ([com.poixtig.kino.TvToolbarOrderDialog])
  * - First-Play Remote Guide ([com.poixtig.kino.TvFirstPlayGuideOverlay])
  */
+private val SUBTITLE_LANG_FILTERS = listOf(
+    KinoOnlineSubtitleClient.LANG_ALL to "全部语言",
+    KinoOnlineSubtitleClient.LANG_BILINGUAL to "中英双语",
+    KinoOnlineSubtitleClient.LANG_CHS to "简体中文",
+    KinoOnlineSubtitleClient.LANG_CHT to "繁体中文",
+    KinoOnlineSubtitleClient.LANG_ENG to "英文",
+)
+
 internal object KinoComposePlaybackToolModals {
 
     private fun createOverlayDialog(
@@ -256,7 +264,7 @@ internal object KinoComposePlaybackToolModals {
                     Column {
                         BasicText(
                             text = "在线字幕搜索",
-                            style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                            style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                         )
                         BasicText(
                             text = status,
@@ -320,15 +328,8 @@ internal object KinoComposePlaybackToolModals {
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val langs = listOf(
-                        KinoOnlineSubtitleClient.LANG_ALL to "全部语言",
-                        KinoOnlineSubtitleClient.LANG_BILINGUAL to "中英双语",
-                        KinoOnlineSubtitleClient.LANG_CHS to "简体中文",
-                        KinoOnlineSubtitleClient.LANG_CHT to "繁体中文",
-                        KinoOnlineSubtitleClient.LANG_ENG to "英文",
-                    )
                     items(
-                        items = langs,
+                        items = SUBTITLE_LANG_FILTERS,
                         key = { it.first },
                         contentType = { "sub_lang" },
                     ) { (code, label) ->
@@ -485,7 +486,7 @@ internal object KinoComposePlaybackToolModals {
                         Column {
                             BasicText(
                                 text = "手动搜索弹幕",
-                                style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                                style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                             )
                             BasicText(
                                 text = status,
@@ -603,14 +604,14 @@ internal object KinoComposePlaybackToolModals {
         val shape = RoundedCornerShape(999.dp)
         val bg = when {
             showFocused && danger -> Color(0xFFE5484D)
-            showFocused -> Color.White
+            showFocused -> KinoComposeTokens.FocusFillPearl
             selected -> Color(0x24FFFFFF)
             danger -> Color(0x22D84A4A)
             primary -> Color(0x16FFFFFF)
             else -> Color(0x16FFFFFF)
         }
         val fg = when {
-            showFocused && danger -> Color.White
+            showFocused && danger -> KinoComposeTokens.TextPrimary
             showFocused -> Color(0xFF0A0B0F)
             danger -> Color(0xFFFFB4B4)
             primary -> Color(0xECF2F5FA)
@@ -687,7 +688,7 @@ internal object KinoComposePlaybackToolModals {
                 )
                 .border(
                     width = if (showFocused) 1.5.dp else if (selected) 1.dp else 0.dp,
-                    color = if (showFocused) Color.White else if (selected) Color(0x24FFFFFF) else Color.Transparent,
+                    color = if (showFocused) KinoComposeTokens.FocusRimWhite else if (selected) Color(0x24FFFFFF) else Color.Transparent,
                     shape = shape,
                 )
                 .then(

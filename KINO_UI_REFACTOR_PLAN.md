@@ -8,9 +8,9 @@
 ## 0. 给 Antigravity 的硬性约束（执行前必读，严禁违反）
 
 1. **品牌去文字铁律（Strict UI Branding Rule）**：应用内**任何界面**（首页导航栏、片库顶栏、弹窗标题、播放 HUD、设置页、关于页）都**绝对禁止出现 `"Kino"` 或 `"KINO"` 字样**。品牌标识仅保留纯图形 App 图标。
-2. **性能与抗光晕铁律（32-bit Android TV & Mini-LED Guardrail）**：
+2. **性能与抗光晕铁律（32-bit Android TV & High-Contrast Dark-Screen Guardrail）**：
    - 严禁在滚动列表、聚焦卡片或高频动画视图上叠加实时动态模糊（`RenderEffect` 级联）或动态 `elevation` 阴影；所有动画与聚焦视图必须保持 `elevation = 0f`，严禁在 `onDraw()` 中分配对象。
-   - 全局背景坚持 **深黑曜石影院基调（`#08090D`）** 与克制低饱和海报底光，避免 Mini-LED 电视在大面积亮色色块上产生严重光晕（Blooming）。
+   - 全局背景坚持 **深黑曜石影院基调（`#08090D`）** 与克制低饱和海报底光，避免高对比度大屏电视在大面积亮色色块上产生严重光晕（Blooming）。
 3. **核心能力零回退**：重构仅限 UI/UX 渲染层、布局结构、主题令牌与焦点编排；**严禁破坏**以下既有核心链路：
    - 双播放内核（`MoviePlayer` ExoPlayer + `MpvPlayer` libmpv）及实时双语字幕同步（思源黑体 VF `KinoSubtitleTypeface`）。
    - `TvSeekTimeNeedle`（Apple TV+ 竖直时间针）与既有 B·A·A 加载/缓冲动效（`BrandLogoLoaderView`）。
@@ -185,7 +185,7 @@
 ```text
 请先完整阅读仓库根目录的 `KINO_UI_REFACTOR_PLAN.md`，严格遵守第 0 节的所有硬性约束：
 1. 应用 UI 内绝对禁止出现 "Kino" 或 "KINO" 文字（品牌仅限图标）。
-2. 必须兼顾 32 位 Android TV 低算力设备（动画与聚焦视图 elevation = 0f，禁用滚动列表动态模糊，禁止 onDraw 分配对象）以及 Mini-LED 暗黑曜石防光晕规范。
+2. 必须兼顾 32 位 Android TV 低算力设备（动画与聚焦视图 elevation = 0f，禁用滚动列表动态模糊，禁止 onDraw 分配对象）以及高对比度深黑曜石防光晕规范。
 3. 严禁破坏 ExoPlayer / libmpv 双内核、思源黑体双语字幕、TvSeekTimeNeedle 时间针、B·A·A 缓冲动效以及 Rust / ISO / 扩展源链路。
 
 请严格按第 5 节的 6 阶段路线图推进，每次只执行一个 Phase：

@@ -776,12 +776,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         if (privateMode) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         activeActivity = this
         installPluginCrashGuard()
-        requestedOrientation =
-            if (isTvDevice()) {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_USER
-            }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         configStore = ConfigStore(filesDir)
         multiSourceStore = TvMultiSourceStore(filesDir)
         @Suppress("DEPRECATION")
@@ -792,7 +787,10 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         CrashReportStore.noteExitState(this, CrashReportStore.ExitPhase.STARTUP, -1, -1)
         // Keep the watch guard tiny and ordered with onPause/onDestroy cleanup. The actual
         // restore, recursive cache cleanup, reads and subscription parsing run on a worker.
-        com.poixtig.kino.core.KinoHttpClient.configureDiskCache(java.io.File(cacheDir, "okhttp_http_cache"), 32L * 1024 * 1024)
+        val httpCacheDir = java.io.File(cacheDir, "okhttp_http_cache")
+        com.poixtig.kino.core.KinoExecutors.io.execute {
+            com.poixtig.kino.core.KinoHttpClient.configureDiskCache(httpCacheDir, 32L * 1024 * 1024)
+        }
         val priorBootCrashes = recordStartupBootGuard(cacheDir)
         reduced = sp.getBoolean(Prefs.REDUCED, false)
         // Defer heavy cold-start pinyin/YAML parsing past initial TV navigation and any open
@@ -827,7 +825,11 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
                 com.poixtig.kino.compose.KinoComposeLaunchSplash.showIfNeeded(this)
             }
             observeStartupDraw()
-            TvFocusSound.prewarm(this)
+            initialRoot.post {
+                if (!isFinishing && !isDestroyed) {
+                    TvFocusSound.prewarm(this)
+                }
+            }
             initialRoot.viewTreeObserver.addOnGlobalFocusChangeListener { oldFocus, newFocus ->
                 TvFocusSound.onFocusMoved(this@MainActivity, oldFocus, newFocus)
             }

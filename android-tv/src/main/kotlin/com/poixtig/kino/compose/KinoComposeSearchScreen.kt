@@ -355,6 +355,49 @@ internal fun KinoComposeSearchScreen(
                 )
             }
 
+            // 2b. Top Keyboard Control Strip: Switch Keypad + Pinyin/EN + Backspace + Clear (near input box)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SearchActionKey(
+                    label = if (useT9Keypad) "全键" else "九键",
+                    primary = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (!useT9Keypad && state.inputMode != PinyinKeyboardModel.Mode.PINYIN) {
+                            actions.onToggleInputMode()
+                        }
+                        useT9Keypad = !useT9Keypad
+                    },
+                )
+                SearchActionKey(
+                    label = if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) "拼音" else "英文",
+                    primary = state.inputMode != PinyinKeyboardModel.Mode.PINYIN,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (useT9Keypad && state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
+                            actions.onToggleInputMode()
+                            useT9Keypad = false
+                        } else {
+                            actions.onToggleInputMode()
+                        }
+                    },
+                )
+                SearchActionKey(
+                    label = "退格",
+                    primary = false,
+                    modifier = Modifier.weight(0.95f),
+                    onClick = actions.onBackspace,
+                )
+                SearchActionKey(
+                    label = "清空",
+                    primary = false,
+                    modifier = Modifier.weight(0.95f),
+                    onClick = actions.onClear,
+                )
+            }
+
             // 3. Fixed-Height Pinyin Candidate Strip (zero vertical layout jump while typing)
             Box(
                 modifier = Modifier
@@ -371,6 +414,7 @@ internal fun KinoComposeSearchScreen(
                         itemsIndexed(
                             items = state.candidates.take(16),
                             key = { idx, c -> "cand:${c.text}:$idx" },
+                            contentType = { _, _ -> "search-ime-candidate" },
                         ) { _, candidate ->
                             TvObsidianFocusSurface(
                                 onClick = { actions.onPickCandidate(candidate) },
@@ -394,9 +438,9 @@ internal fun KinoComposeSearchScreen(
                 } else {
                     BasicText(
                         text = if (useT9Keypad) {
-                            "九宫格支持简拼/全拼与遥控器数字键直输"
+                            "九宫格支持连打整句、简拼与遥控器数字直输"
                         } else if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
-                            "全键拼音模式 · 点击下方可切换英文"
+                            "全键拼音支持多字连打与简拼 · 上方可切换模式"
                         } else {
                             "英文直输模式 · 适合搜索外文片名"
                         },
@@ -427,6 +471,7 @@ internal fun KinoComposeSearchScreen(
                             itemsIndexed(
                                 items = state.t9Syllables,
                                 key = { _, syl -> "syl:$syl" },
+                            contentType = { _, _ -> "search-t9-syllable" },
                             ) { _, syl ->
                                 val selected = syl == state.selectedT9Syllable
                                 TvObsidianFocusSurface(
@@ -552,68 +597,14 @@ internal fun KinoComposeSearchScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
-
-            // 5. Compact Bottom Utility Row: Mode Switch + Pinyin/EN + Space + Backspace + Clear
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (useT9Keypad) {
-                    SearchActionKey(
-                        label = "英文全键",
-                        primary = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) {
-                                actions.onToggleInputMode()
-                            }
-                            useT9Keypad = false
-                        },
-                    )
-                    SearchActionKey(
-                        label = "清空",
-                        primary = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = actions.onClear,
-                    )
-                } else {
-                    SearchActionKey(
-                        label = "九键",
-                        primary = false,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = {
-                            if (state.inputMode != PinyinKeyboardModel.Mode.PINYIN) {
-                                actions.onToggleInputMode()
-                            }
-                            useT9Keypad = true
-                        },
-                    )
-                    SearchActionKey(
-                        label = if (state.inputMode == PinyinKeyboardModel.Mode.PINYIN) "拼音" else "英文",
-                        primary = state.inputMode != PinyinKeyboardModel.Mode.PINYIN,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = actions.onToggleInputMode,
-                    )
-                    SearchActionKey(
-                        label = "空格",
-                        primary = false,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = actions.onSpace,
-                    )
-                    SearchActionKey(
-                        label = "退格",
-                        primary = false,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = actions.onBackspace,
-                    )
-                    SearchActionKey(
-                        label = "清空",
-                        primary = false,
-                        modifier = Modifier.weight(0.95f),
-                        onClick = actions.onClear,
-                    )
-                }
+            // Compact Space bar directly beneath 6x6 full keypad (no bottom Spacer gap)
+            if (!useT9Keypad) {
+                SearchActionKey(
+                    label = if (state.candidates.isNotEmpty()) "空格 / 上屏首选词" else "空格",
+                    primary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = actions.onSpace,
+                )
             }
         }
 
@@ -687,6 +678,7 @@ internal fun KinoComposeSearchScreen(
                         itemsIndexed(
                             items = liveSuggestions,
                             key = { idx, s -> "sug:$s:$idx" },
+                            contentType = { _, _ -> "search-suggestion-chip" },
                         ) { _, title ->
                             TvComposeFilterChip(
                                 label = title,
@@ -707,6 +699,7 @@ internal fun KinoComposeSearchScreen(
                     itemsIndexed(
                         items = state.filters,
                         key = { idx, f -> "flt:${f.key}:$idx" },
+                            contentType = { _, _ -> "search-filter-tab" },
                     ) { _, tab ->
                         TvComposeFilterChip(
                             label = tab.label,
@@ -866,6 +859,7 @@ internal fun KinoComposeSearchScreen(
                     itemsIndexed(
                         items = state.items,
                         key = { idx, item -> "${item.stableKey}:$idx" },
+                            contentType = { _, _ -> "search-result-poster" },
                     ) { _, item ->
                         TvComposePosterCard(
                             activity = activity,

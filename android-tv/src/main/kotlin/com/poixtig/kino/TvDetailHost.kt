@@ -105,6 +105,19 @@ object TvDetailHost {
             ): Boolean = size > SESSION_CACHE_MAX_ENTRIES
         }
 
+    @JvmStatic
+    fun trimMemory(level: Int) {
+        val severe =
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (severe) {
+            synchronized(SESSION_CACHE_LOCK) {
+                SESSION_SOURCE_CACHE.clear()
+            }
+        }
+    }
+
     private val SESSION_SEASON_MARKER_PATTERN: Pattern =
         Pattern.compile(
             "(?i)(?:第\\s*(?:0*\\d{1,2}|[一二三四五六七八九十两兩]{1,3})\\s*季|season\\s*0*\\d{1,2}|(?<![a-z0-9])s0*\\d{1,2}(?=$|[^a-z0-9]))",
@@ -890,7 +903,9 @@ object TvDetailHost {
         activeSite: Array<Cms.Site>,
     ) {
         if (a == null || cand == null || cand.listing == null) return
-        if (session.cancelled.get() ||
+        if (a.isFinishing ||
+            a.isDestroyed ||
+            session.cancelled.get() ||
             !valid.get() ||
             !context.matches(a.config, a.privateMode, a.engineEpoch)
         ) {
@@ -900,7 +915,9 @@ object TvDetailHost {
             cand.site,
             cand.listing.id,
             { detail ->
-                if (session.cancelled.get() ||
+                if (a.isFinishing ||
+                    a.isDestroyed ||
+                    session.cancelled.get() ||
                     !valid.get() ||
                     !context.matches(a.config, a.privateMode, a.engineEpoch) ||
                     !Cms.hasReadyLines(detail) ||

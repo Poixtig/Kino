@@ -310,7 +310,7 @@ private fun AccountModalContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                itemsIndexed(drives, key = { _, d -> d.key }) { idx, spec ->
+                itemsIndexed(drives, key = { _, d -> d.key }, contentType = { _, _ -> "account-drive-row" }) { idx, spec ->
                     val loggedIn = loggedInMap[spec.key] == true
                     AccountDriveCard(
                         activity = activity,
@@ -358,7 +358,7 @@ private fun AccountDriveCard(
             .border(
                 width = if (focused) 1.6.dp else 1.dp,
                 color = when {
-                    focused -> Color.White
+                    focused -> KinoComposeTokens.FocusRimWhite
                     loggedIn -> Color(0x7722C55E)
                     else -> KinoComposeTokens.StrokeHairline
                 },
@@ -381,7 +381,7 @@ private fun AccountDriveCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                style = TextStyle(color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 15.5.sp, fontWeight = FontWeight.Bold),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Box(

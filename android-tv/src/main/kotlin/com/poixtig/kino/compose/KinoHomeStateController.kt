@@ -294,6 +294,15 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
             lastFocusedKey = lastFocusedKey,
             restoreFocusSerial = restoreSerial,
         )
+        val cur = _uiState.value
+        if (cur.heroItems.isNotEmpty() ||
+            cur.mergedShelves.isNotEmpty() ||
+            cur.libraryVideos.isNotEmpty() ||
+            cur.continueWatching.isNotEmpty() ||
+            (!cur.loading && (cur.errorDetail.isNotEmpty() || cur.statusText.isNotEmpty()))
+        ) {
+            KinoComposeLaunchSplash.markContentReady(a)
+        }
     }
 
     private fun formatHistoryBadge(entry: WatchHistory.Entry): String {

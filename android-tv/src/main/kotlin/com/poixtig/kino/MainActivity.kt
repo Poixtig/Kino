@@ -823,6 +823,9 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         initialRoot.setBackgroundColor(DARK)
         presentRoot(initialRoot, false)
         if (isTvDevice()) {
+            if (b == null) {
+                com.poixtig.kino.compose.KinoComposeLaunchSplash.showIfNeeded(this)
+            }
             observeStartupDraw()
             TvFocusSound.prewarm(this)
             initialRoot.viewTreeObserver.addOnGlobalFocusChangeListener { oldFocus, newFocus ->
@@ -1235,7 +1238,10 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         stopWeb()
         stopMagnet()
         releasePlayer()
-        if (navigation) pendingHistoryMigration = null else pauseOccludedHomeAnimations()
+        if (navigation) pendingHistoryMigration = null else {
+            pauseOccludedHomeAnimations()
+            com.poixtig.kino.compose.KinoComposeLaunchSplash.markContentReady(this)
+        }
         generation++
     }
 
@@ -2066,6 +2072,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     override fun onDestroy() {
+        com.poixtig.kino.compose.KinoComposeLaunchSplash.dismissImmediate(this)
         com.poixtig.kino.app.KinoMainLifecycleCoordinator.onDestroyBeforeSuper(this)
         super.onDestroy()
     }

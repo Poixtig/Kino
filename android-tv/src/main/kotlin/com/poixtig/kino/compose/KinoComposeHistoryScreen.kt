@@ -31,7 +31,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +66,7 @@ import com.poixtig.kino.TvHistoryPage
 import com.poixtig.kino.Favorites
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.WatchHistory
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -71,6 +74,23 @@ import kotlinx.coroutines.launch
  * Pure Jetpack Compose TV Watch History full-screen page replacing legacy RecyclerView
  * rendering in [TvHistoryPage.historyPage] on Android TV.
  */
+@Immutable
+private data class HistoryCardUiModel(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val posterUrl: String,
+    val progressRatio: Float,
+)
+
+private val HISTORY_BG_BRUSH = Brush.verticalGradient(
+    listOf(Color(0xFF0E121B), Color(0xFF080B12)),
+)
+private val HISTORY_CARD_SHAPE = RoundedCornerShape(14.dp)
+private val HISTORY_POSTER_SHAPE = RoundedCornerShape(10.dp)
+private val HISTORY_PILL_SHAPE = RoundedCornerShape(999.dp)
+private val HISTORY_SHEET_SHAPE = RoundedCornerShape(22.dp)
+
 internal object KinoComposeHistoryScreen {
 
     fun show(
@@ -129,15 +149,78 @@ internal object KinoComposeHistoryScreen {
     ) {
         val historyTabFocus = remember { FocusRequester() }
         val gridState = rememberLazyGridState()
+        val favGridState = rememberLazyGridState()
         val coroutineScope = rememberCoroutineScope()
+        var navJob by remember { mutableStateOf<Job?>(null) }
         var activeTab by remember { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
         var liveEntries by remember(entries) { mutableStateOf(entries) }
+        val historyCardModels = remember(liveEntries) {
+            liveEntries.map { entry ->
+                val ratio = if (entry.duration > 0L) {
+                    (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val ep = entry.episode.orEmpty().trim()
+                val badge = TvHistoryPage.historyProgressBadge(entry)
+                val subtitle = when {
+                    ep.isNotEmpty() && badge.isNotEmpty() -> "$ep · $badge"
+                    ep.isNotEmpty() -> ep
+                    badge.isNotEmpty() -> badge
+                    else -> TvHistoryPage.historyTimeSummary(entry)
+                }
+                HistoryCardUiModel(
+                    key = entry.key(),
+                    title = entry.title.orEmpty().ifBlank { "未命名影片" },
+                    subtitle = subtitle.ifBlank { "继续观看" },
+                    posterUrl = entry.poster.orEmpty(),
+                    progressRatio = ratio,
+                )
+            }
+        }
         var favRefreshTick by remember { mutableIntStateOf(0) }
         val favEntries = remember(favRefreshTick, activeTab) {
             runCatching { Favorites.read(a.hostPrefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
         }
+        val favCardModels = remember(favEntries) {
+            favEntries.mapIndexed { idx, fav ->
+                HistoryCardUiModel(
+                    key = "fav_${fav.key()}_$idx",
+                    title = fav.title.orEmpty().ifBlank { "未命名影片" },
+                    subtitle = "收藏",
+                    posterUrl = fav.poster.orEmpty(),
+                    progressRatio = 0f,
+                )
+            }
+        }
         val cardRequesters = remember { HashMap<Int, FocusRequester>() }
         fun cardRequester(idx: Int): FocusRequester = cardRequesters.getOrPut(idx) { FocusRequester() }
+        val favRequesters = remember { HashMap<Int, FocusRequester>() }
+        fun favRequester(idx: Int): FocusRequester = favRequesters.getOrPut(idx) { FocusRequester() }
+
+        fun moveGridFocus(
+            state: androidx.compose.foundation.lazy.grid.LazyGridState,
+            requesterFor: (Int) -> FocusRequester,
+            target: Int,
+            cols: Int,
+        ) {
+            navJob?.cancel()
+            val isVisible = state.layoutInfo.visibleItemsInfo.any { it.index == target }
+            if (isVisible) {
+                val moved = runCatching { requesterFor(target).requestFocus(); true }.getOrDefault(false)
+                if (moved) return
+            }
+            navJob = coroutineScope.launch {
+                val rowStart = (target / cols) * cols
+                state.scrollToItem(rowStart)
+                withFrameNanos { }
+                val ok = runCatching { requesterFor(target).requestFocus(); true }.getOrDefault(false)
+                if (!ok) {
+                    withFrameNanos { }
+                    runCatching { requesterFor(target).requestFocus() }
+                }
+            }
+        }
 
         var managingEntry by remember { mutableStateOf<WatchHistory.Entry?>(null) }
         var managingIndex by remember { mutableIntStateOf(-1) }
@@ -177,11 +260,7 @@ internal object KinoComposeHistoryScreen {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF0E121B), Color(0xFF080B12)),
-                    ),
-                )
+                .background(HISTORY_BG_BRUSH)
                 .onPreviewKeyEvent { ev ->
                     if (ev.key == Key.Back || ev.key == Key.Escape) {
                         if (ev.type == KeyEventType.KeyDown) {
@@ -277,6 +356,7 @@ internal object KinoComposeHistoryScreen {
                         }
                     } else {
                         LazyVerticalGrid(
+                            state = favGridState,
                             columns = GridCells.Fixed(5),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
@@ -284,19 +364,42 @@ internal object KinoComposeHistoryScreen {
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             itemsIndexed(
-                                items = favEntries,
-                                key = { idx, item -> "fav_${item.key()}_$idx" },
-                            ) { _, fav ->
-                                val pseudo = remember(fav) {
-                                    WatchHistory.Entry().apply {
-                                        title = fav.title
-                                        poster = fav.poster
-                                        episode = "收藏"
-                                    }
-                                }
+                                items = favCardModels,
+                                key = { _, model -> model.key },
+                                contentType = { _, _ -> "fav_card" },
+                            ) { idx, model ->
+                                val fav = favEntries.getOrNull(idx) ?: return@itemsIndexed
                                 HistoryPosterCard(
                                     a = a,
-                                    entry = pseudo,
+                                    model = model,
+                                    modifier = Modifier
+                                        .focusRequester(favRequester(idx))
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                            val cols = 5
+                                            val total = favCardModels.size
+                                            when (ev.key) {
+                                                Key.DirectionDown -> {
+                                                    val curRow = idx / cols
+                                                    val lastRow = (total - 1) / cols
+                                                    if (curRow >= lastRow) {
+                                                        true
+                                                    } else {
+                                                        moveGridFocus(favGridState, ::favRequester, (idx + cols).coerceAtMost(total - 1), cols)
+                                                        true
+                                                    }
+                                                }
+                                                Key.DirectionUp -> {
+                                                    if (idx >= cols) {
+                                                        moveGridFocus(favGridState, ::favRequester, idx - cols, cols)
+                                                        true
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
+                                                else -> false
+                                            }
+                                        },
                                     onClick = {
                                         val site = a.currentConfig?.sites?.firstOrNull { it.key == fav.site } ?: return@HistoryPosterCard
                                         a.openVideoListing(site, fav.video())
@@ -346,49 +449,34 @@ internal object KinoComposeHistoryScreen {
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         itemsIndexed(
-                            items = liveEntries,
-                            key = { _, item -> item.key() },
-                        ) { index, entry ->
+                            items = historyCardModels,
+                            key = { _, model -> model.key },
+                            contentType = { _, _ -> "history_card" },
+                        ) { index, model ->
+                            val entry = liveEntries.getOrNull(index) ?: return@itemsIndexed
                             HistoryPosterCard(
                                 a = a,
-                                entry = entry,
+                                model = model,
                                 modifier = Modifier
                                     .focusRequester(cardRequester(index))
                                     .onPreviewKeyEvent { ev ->
                                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         val cols = 5
-                                        val total = liveEntries.size
+                                        val total = historyCardModels.size
                                         when (ev.key) {
                                             Key.DirectionDown -> {
-                                                val nextIdx = index + cols
                                                 val curRow = index / cols
                                                 val lastRow = (total - 1) / cols
                                                 if (curRow >= lastRow) {
                                                     true
                                                 } else {
-                                                    val target = nextIdx.coerceAtMost(total - 1)
-                                                    coroutineScope.launch {
-                                                        val ok = runCatching { cardRequester(target).requestFocus(); true }.getOrDefault(false)
-                                                        if (!ok) {
-                                                            gridState.animateScrollToItem(target)
-                                                            delay(32L)
-                                                            runCatching { cardRequester(target).requestFocus() }
-                                                        }
-                                                    }
+                                                    moveGridFocus(gridState, ::cardRequester, (index + cols).coerceAtMost(total - 1), cols)
                                                     true
                                                 }
                                             }
                                             Key.DirectionUp -> {
                                                 if (index >= cols) {
-                                                    val target = index - cols
-                                                    coroutineScope.launch {
-                                                        val ok = runCatching { cardRequester(target).requestFocus(); true }.getOrDefault(false)
-                                                        if (!ok) {
-                                                            gridState.animateScrollToItem(target)
-                                                            delay(32L)
-                                                            runCatching { cardRequester(target).requestFocus() }
-                                                        }
-                                                    }
+                                                    moveGridFocus(gridState, ::cardRequester, index - cols, cols)
                                                     true
                                                 } else {
                                                     false
@@ -425,7 +513,7 @@ internal object KinoComposeHistoryScreen {
                         .background(KinoComposeTokens.LiquidGlassScrim),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val sheetShape = RoundedCornerShape(22.dp)
+                    val sheetShape = HISTORY_SHEET_SHAPE
                     Column(
                         modifier = Modifier
                             .widthIn(min = 280.dp, max = 324.dp)
@@ -520,29 +608,15 @@ internal object KinoComposeHistoryScreen {
     @Composable
     private fun HistoryPosterCard(
         a: KinoLibraryHost,
-        entry: WatchHistory.Entry,
+        model: HistoryCardUiModel,
         modifier: Modifier = Modifier,
         onClick: () -> Unit,
         onManage: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
-        val ratio = if (entry.duration > 0L) {
-            (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val subtitle = remember(entry) {
-            val ep = entry.episode.orEmpty().trim()
-            val badge = TvHistoryPage.historyProgressBadge(entry)
-            when {
-                ep.isNotEmpty() && badge.isNotEmpty() -> "$ep · $badge"
-                ep.isNotEmpty() -> ep
-                badge.isNotEmpty() -> badge
-                else -> TvHistoryPage.historyTimeSummary(entry)
-            }
-        }
-        val shape = remember { RoundedCornerShape(14.dp) }
         val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+        val posterW = if (weakGpu) 200 else 280
+        val posterH = if (weakGpu) 300 else 420
         val cardScaleState = animateFloatAsState(
             targetValue = if (focused) 1.045f else 1f,
             animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
@@ -556,12 +630,12 @@ internal object KinoComposeHistoryScreen {
                     scaleX = sc
                     scaleY = sc
                 }
-                .clip(shape)
+                .clip(HISTORY_CARD_SHAPE)
                 .background(if (focused) Color(0xFF232B3A) else Color(0xFF131823))
                 .border(
                     width = if (focused) 2.dp else 1.dp,
                     color = if (focused) Color(0xFFF4F6FA) else Color(0x28FFFFFF),
-                    shape = shape,
+                    shape = HISTORY_CARD_SHAPE,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .onPreviewKeyEvent { ev ->
@@ -582,17 +656,17 @@ internal object KinoComposeHistoryScreen {
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(HISTORY_POSTER_SHAPE)
                     .background(Color(0xFF1A202D)),
             ) {
                 KinoPosterImage(
                     activity = a,
-                    url = entry.poster.orEmpty(),
-                    targetWidthPx = 280,
-                    targetHeightPx = 420,
+                    url = model.posterUrl,
+                    targetWidthPx = posterW,
+                    targetHeightPx = posterH,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (ratio > 0.01f) {
+                if (model.progressRatio > 0.01f) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -603,7 +677,7 @@ internal object KinoComposeHistoryScreen {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .fillMaxWidth(ratio)
+                                .fillMaxWidth(model.progressRatio)
                                 .background(Color(0xFFEFF4FF)),
                         )
                     }
@@ -611,7 +685,7 @@ internal object KinoComposeHistoryScreen {
             }
             Spacer(modifier = Modifier.height(7.dp))
             BasicText(
-                text = entry.title.orEmpty().ifBlank { "未命名影片" },
+                text = model.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
@@ -622,7 +696,7 @@ internal object KinoComposeHistoryScreen {
             )
             Spacer(modifier = Modifier.height(2.dp))
             BasicText(
-                text = subtitle.ifBlank { "继续观看" },
+                text = model.subtitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
@@ -642,7 +716,7 @@ internal object KinoComposeHistoryScreen {
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
-        val shape = RoundedCornerShape(999.dp)
+        val shape = HISTORY_PILL_SHAPE
         val bg = when {
             focused && danger -> Color(0xFFD84A4A)
             focused -> Color(0xFFF2F5FA)

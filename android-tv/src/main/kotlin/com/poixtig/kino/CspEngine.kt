@@ -706,9 +706,28 @@ class CspEngine @Throws(Exception::class) constructor(
             return false
         }
 
+        private fun isCancellationSearchError(err: Throwable, curScope: RequestScope?): Boolean {
+            if (curScope != null && curScope.cancelled) return true
+            if (Thread.currentThread().isInterrupted) return true
+            var cur: Throwable? = err
+            var depth = 0
+            while (cur != null && depth < 4) {
+                if (cur is InterruptedException || cur is InterruptedIOException) {
+                    return true
+                }
+                val msg = cur.message.orEmpty()
+                if (msg.contains("InterruptedException") || msg.contains("InterruptedIOException")) {
+                    return true
+                }
+                cur = cur.cause
+                depth++
+            }
+            return false
+        }
+
         private fun recordSearchCircuitFailure(circuitKey: String, err: Throwable) {
             val curScope = RequestScope.current()
-            if (err is InterruptedIOException && curScope != null && curScope.cancelled) {
+            if (isCancellationSearchError(err, curScope)) {
                 return
             }
             var state = searchCircuits[circuitKey]

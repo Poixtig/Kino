@@ -695,15 +695,22 @@ async fn await_with_hedge(
         return (&mut head.handle).await.ok().flatten();
     }
 
+    // Scale hedge wait by slice size so healthy 2 MiB slices (which naturally take 1.5-2.5s
+    // across 12 concurrent lanes) never trigger duplicate-request storms or CDN throttling.
+    let (min_hedge_ms, max_hedge_ms) = if head.len > (BLOCK_SIZE as usize) {
+        (2_600u64, 4_000u64)
+    } else {
+        (HEDGE_TIMEOUT_MS.max(1_500), 2_500u64)
+    };
     let hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
         let ttfb = session.last_ttfb_ms.load(Ordering::Relaxed);
         if ttfb > 0 {
-            ttfb.saturating_mul(3).clamp(750, HEDGE_TIMEOUT_MS)
+            ttfb.saturating_mul(4).clamp(min_hedge_ms, max_hedge_ms)
         } else {
-            HEDGE_TIMEOUT_MS
+            min_hedge_ms
         }
     } else {
-        HEDGE_TIMEOUT_MS
+        min_hedge_ms
     };
     match tokio::time::timeout(Duration::from_millis(hedge_ms), &mut head.handle).await {
         Ok(res) => res.ok().flatten(),

@@ -446,7 +446,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             0,
         )
         toggle("Rust 高速流媒体引擎（实验 · 异常自动回退）", Prefs.RUST_STREAM_ENGINE, false, null)
-        toggle("杜比视界 P7→P8.1 实时转换（ISO / MKV / MP4）", Prefs.ISO_DV_P7_TO_P81, true, null)
+        toggle("杜比视界 P7→P8.1 实时转换（MKV / MP4）", Prefs.ISO_DV_P7_TO_P81, true, null)
         ints(
             "自动帧率匹配（AFR）",
             Prefs.AUTO_FRAME_RATE_MODE,

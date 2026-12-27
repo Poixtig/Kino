@@ -97,6 +97,7 @@ internal class BluRayTsPayloadReaderFactory(
                                 override fun format(format: Format) {
                                     if (
                                         dvElDetected &&
+                                        KinoIsoEngine.isoDualTrackDvEnabled &&
                                         KinoIsoEngine.dvP7ToP81Enabled &&
                                         hasHardwareDolbyVisionDecoder() &&
                                         KinoRustStreamEngine.isAvailable() &&
@@ -124,7 +125,10 @@ internal class BluRayTsPayloadReaderFactory(
                                     offset: Int,
                                     cryptoData: TrackOutput.CryptoData?,
                                 ) {
-                                    if (dvTagged && size > 0) {
+                                    // Only append RPU when offset == 0; H265Reader writes lookahead bytes of the
+                                    // next Access Unit into SampleQueue (offset > 0), so appending after them
+                                    // would shift frame boundaries and corrupt every subsequent HEVC frame.
+                                    if (dvTagged && size > 0 && offset == 0) {
                                         val rpu = dvRpuStore.takeForPts(timeUs)
                                         if (rpu != null && rpu.isNotEmpty()) {
                                             val totalRpu = 4 + rpu.size
@@ -377,6 +381,7 @@ internal class BluRayTsPayloadReaderFactory(
                 dvElDetected = true
                 recordPmtMapping(streamType, "SKIP(el_hevc)")
                 if (
+                    KinoIsoEngine.isoDualTrackDvEnabled &&
                     KinoIsoEngine.dvP7ToP81Enabled &&
                     hasHardwareDolbyVisionDecoder() &&
                     KinoRustStreamEngine.isAvailable()

@@ -75,8 +75,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
-private val POSTER_BADGE_SHAPE = POSTER_BADGE_SHAPE
-private val POSTER_PROGRESS_SHAPE = POSTER_PROGRESS_SHAPE
+private val POSTER_BADGE_SHAPE = RoundedCornerShape(6.dp)
+private val POSTER_PROGRESS_SHAPE = RoundedCornerShape(2.dp)
 private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(5.dp)
 private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, Color(0xD808090D)))
 

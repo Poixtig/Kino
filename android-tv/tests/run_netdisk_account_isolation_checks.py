@@ -100,6 +100,7 @@ public class MainActivity extends Context {
     public Executor worker = Runnable::run;
     public Ui ui = new Ui();
     public boolean isFinishing() { return false; }
+    public boolean isDestroyed() { return false; }
     public void toast(String text) {}
     public String message(Throwable error) { return error.getMessage(); }
 }

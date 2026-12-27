@@ -93,6 +93,8 @@ internal class TvEpisodeFocusCard(
     private val media: FrameLayout
     private val art: ImageView
     private val placeholder: TextView
+    private val sizeBadge: TextView
+    private val durationBadge: TextView
     private val number: TextView
     private val status: TextView
     private val title: TextView
@@ -197,6 +199,37 @@ internal class TvEpisodeFocusCard(
         placeholder.tag = "episode-card-no-art"
         placeholder.gravity = Gravity.CENTER
         media.addView(placeholder, FrameLayout.LayoutParams(-1, -1))
+
+        val badgePadH = host.dp(5f)
+        val badgePadV = host.dp(2f)
+        val badgeMargin = host.dp(6f)
+        fun createCornerBadge(tag: String): TextView = host.text("", if (compactGrid) 9.5f else 10.5f, 0xFFF4F6FA.toInt()).apply {
+            this.tag = tag
+            setTypeface(null, Typeface.BOLD)
+            TvDesignTokens.applyTabularNums(this)
+            includeFontPadding = false
+            isSingleLine = true
+            setPadding(badgePadH, badgePadV, badgePadH, badgePadV)
+            background = GradientDrawable().apply {
+                setColor(0xD408090D.toInt())
+                cornerRadius = host.dp(5f).toFloat()
+            }
+            visibility = GONE
+        }
+        sizeBadge = createCornerBadge("episode-card-size")
+        media.addView(
+            sizeBadge,
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
+                setMargins(badgeMargin, 0, 0, badgeMargin)
+            },
+        )
+        durationBadge = createCornerBadge("episode-card-duration")
+        media.addView(
+            durationBadge,
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, badgeMargin, badgeMargin)
+            },
+        )
 
         val body = host.vertical()
         body.setPadding(host.dp(if (compactGrid) 3f else 4f), host.dp(if (compactGrid) 5f else 7f), host.dp(if (compactGrid) 3f else 4f), 0)
@@ -460,6 +493,12 @@ internal class TvEpisodeFocusCard(
         number.text = displayNumber
         title.text = if (distinct) official else ""
         title.visibility = if (distinct) VISIBLE else GONE
+        val sz = KinoEpisodeFocusCardTextSupport.extractFileSizeLabel(episode)
+        sizeBadge.text = sz
+        sizeBadge.visibility = if (sz.isEmpty()) GONE else VISIBLE
+        val dur = KinoEpisodeFocusCardTextSupport.extractDurationLabel(episode, curInfo)
+        durationBadge.text = dur
+        durationBadge.visibility = if (dur.isEmpty()) GONE else VISIBLE
         val plot = synopsisText(curInfo, !lookedUp, metadataAttempts, isSingleMovieCard())
         if (!TextUtils.equals(summary.text, plot)) summary.text = plot
         contentDescription =

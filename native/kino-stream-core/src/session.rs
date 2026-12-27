@@ -10,6 +10,8 @@ use serde::Serialize;
 pub const BLOCK_SIZE: u64 = 1024 * 1024;
 pub const HIGH_BITRATE_FILE_BYTES: u64 = 12 * 1024 * 1024 * 1024;
 pub const HIGH_BITRATE_BPS: u64 = 25_000_000;
+pub const ULTRA_HIGH_BITRATE_FILE_BYTES: u64 = 40 * 1024 * 1024 * 1024;
+pub const ULTRA_HIGH_BITRATE_BPS: u64 = 40_000_000;
 pub const HEDGE_TIMEOUT_MS: u64 = 1_200;
 pub const HEDGE_MAX_WAIT_MS: u64 = 12_000;
 pub const DEFAULT_RESOLVED_URL_TTL_SECS: u64 = 180;
@@ -275,7 +277,11 @@ impl StreamSession {
         }
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
-        if !self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS) {
+        let ultra_high_bitrate = len >= ULTRA_HIGH_BITRATE_FILE_BYTES || br >= ULTRA_HIGH_BITRATE_BPS;
+        // 4K UHD Blu-ray ISOs (>= 40 GiB or >= 40 Mbps) pay excessive HTTP 206 TTFB overhead on
+        // 1 MiB slices (300-700ms per slice). Use 2 MiB slices even on 32-bit so each socket
+        // ramps past TCP slow-start while keeping total off-heap in-flight bounded (~24 MiB).
+        if ultra_high_bitrate || (!self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS)) {
             2 * 1024 * 1024
         } else {
             1024 * 1024
@@ -290,12 +296,18 @@ impl StreamSession {
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
         let high_bitrate = len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS;
-        // High-bitrate Blu-ray ISOs & 4K remuxes (>= 25 Mbps or >= 12 GiB) need 16 off-heap lanes
-        // to overcome per-connection netdisk CDN speed caps (~450-550 KB/s per socket).
-        // Automatically step back to 10 lanes if upstream reports rate-limit/transient retries.
+        let ultra_high_bitrate = len >= ULTRA_HIGH_BITRATE_FILE_BYTES || br >= ULTRA_HIGH_BITRATE_BPS;
+        // High-bitrate Blu-ray ISOs & 4K remuxes need deep off-heap parallelism to overcome
+        // per-connection netdisk CDN speed caps and TTFB jitter, stepping back on retries.
         let retries = self.retries.load(Ordering::Relaxed);
         let full = if slice >= 2 * 1024 * 1024 {
-            if self.is_32bit { 8 } else { 12 }
+            if ultra_high_bitrate {
+                if retries >= 3 { 8 } else { 12 }
+            } else if self.is_32bit {
+                8
+            } else {
+                12
+            }
         } else if high_bitrate {
             if retries >= 3 { 10 } else { 16 }
         } else if self.is_32bit {

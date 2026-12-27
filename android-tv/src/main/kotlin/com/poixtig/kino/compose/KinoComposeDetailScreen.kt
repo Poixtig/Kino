@@ -1015,6 +1015,12 @@ private fun CinemaEpisodeStillCard(
     val resolvedStillUrl = episodeMeta?.stillUrl?.takeIf { it.isNotBlank() } ?: item.fallbackStillUrl
     val resolvedTitle = episodeMeta?.title?.takeIf { it.isNotBlank() } ?: item.displayTitle
     val resolvedOverview = episodeMeta?.overview?.trim().orEmpty()
+    val sizeLabel = remember(item.episode) {
+        com.poixtig.kino.KinoEpisodeFocusCardTextSupport.extractFileSizeLabel(item.episode)
+    }
+    val durationLabel = remember(item.episode, episodeMeta) {
+        com.poixtig.kino.KinoEpisodeFocusCardTextSupport.extractDurationLabel(item.episode, episodeMeta)
+    }
 
     Column(
         modifier = modifier
@@ -1104,6 +1110,53 @@ private fun CinemaEpisodeStillCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (item.isCurrent) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextSecondary,
+                        ),
+                    )
+                }
+            }
+
+            val bottomBadgePad = if (item.progressFraction in 0f..1f) 13.dp else 7.dp
+            // File Size Badge (Bottom-Left: e.g. 91.9 GB)
+            if (sizeLabel.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 7.dp, bottom = bottomBadgePad)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xD408090D))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    BasicText(
+                        text = sizeLabel,
+                        maxLines = 1,
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KinoComposeTokens.FocusFillPearl,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+
+            // Duration Badge (Bottom-Right: e.g. 48m / 2h 14m)
+            if (durationLabel.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 7.dp, bottom = bottomBadgePad)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(0xD408090D))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    BasicText(
+                        text = durationLabel,
+                        maxLines = 1,
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KinoComposeTokens.FocusFillPearl,
+                            fontFeatureSettings = "tnum",
                         ),
                     )
                 }

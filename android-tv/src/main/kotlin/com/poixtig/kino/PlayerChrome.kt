@@ -648,7 +648,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         loadingPill.background = chromeSurface(TvDesignTokens.SURFACE_GLASS_HIGH, 18f, TvDesignTokens.STROKE_SPECULAR)
         UiCompat.setElevation(loadingPill, 0f)
 
-        val initialTitle = formatLoadingSubtitle(video?.title ?: "", episode?.name ?: "").trim()
+        val initialTitle = PlayerChromeHudAndLogoSupport.formatBoundLoadingTitle(a, artworkSiteKey, video, episode).trim()
         loadingTitleText = a.text(initialTitle, if (a.isTvDevice()) 15f else 13.5f, 0xfff5f5f7.toInt())
         loadingTitleText.tag = "player-loading-title"
         loadingTitleText.typeface = Typeface.DEFAULT_BOLD
@@ -678,7 +678,7 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         loadingText = a.text(resolveInitialLoadingHeadline(episode), 14.5f, MainActivity.WHITE)
         loadingSubText = a.text(
-            formatLoadingSubtitle(video?.title ?: "", episode?.name ?: ""),
+            initialTitle,
             12f,
             0xffaeaeb2.toInt()
         )
@@ -1663,7 +1663,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         bindPlaybackArtisticTitle(chromeVideo, episode)
         renderBadgePills(buildHudBadgeLabels(null, 0, 0, lineName, epName, isLiveStream))
         resolution.text = "分辨率读取中"
-        val loadingSub = formatLoadingSubtitle(chromeVideo?.title ?: "", epName)
+        val loadingSub = PlayerChromeHudAndLogoSupport.formatBoundLoadingTitle(a, artworkSiteKey, chromeVideo, episode)
         if (a.playStatus != null) a.playStatus!!.text = "正在加载播放…"
         setLoadingStatus("正在切换剧集…", loadingSub)
         overlayState.resetForEpisodeSwitch()
@@ -2007,12 +2007,14 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         val rawTitle = chromeVideo?.title?.trim().orEmpty()
         val epName = a.activeEpisode?.name?.trim().orEmpty()
+        val boundScrape =
+            if (!isLiveStream) SeriesScrapeStore.load(a, artworkSiteKey, chromeVideo?.id, rawTitle, chromeVideo?.year)
+            else null
+        val boundMatchedTitle = boundScrape?.matchedTitle?.trim().orEmpty()
         val displayTitle = decodeDisplayEntities(
-            if (rawTitle.isNotEmpty()) TvTitleNormalizer.cleanDisplayTitle(rawTitle)?.trim().orEmpty().ifEmpty { rawTitle }
-            else epName
+            boundMatchedTitle.ifEmpty { rawTitle }.ifEmpty { epName }
         )
         val epTag = PlayerChromeHudAndLogoSupport.formatEpisodeTagOnly(this, chromeVideo, a.activeEpisode)
-            .ifEmpty { modernEpisodeLabel?.text?.toString()?.trim().orEmpty() }
         val lineName = a.activeLine?.name?.trim().orEmpty()
         val siteLineCaption = ""
         val rawBadges = if (player != null && a.prepared) {

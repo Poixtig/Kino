@@ -213,7 +213,7 @@ internal class TvExoLoadControl private constructor(
         // cushion (3s for ISO, up to 6s when adaptiveRebufferMs is bumped after >=3 stalls) unless
         // >=85% of the allocator budget is already full.
         if (p.rebuffering) {
-            var minRebufUs = if (isoSource) 4_500_000L else 0L
+            var minRebufUs = if (isoSource) 5_500_000L else 0L
             val adaptiveMs = adaptiveRebufferMs
             if (adaptiveMs > 0) {
                 minRebufUs = maxOf(minRebufUs, adaptiveMs * 1000L)
@@ -222,6 +222,12 @@ internal class TvExoLoadControl private constructor(
                 if (limit <= 0 || allocated < (limit * 85L / 100L)) {
                     return false
                 }
+            }
+        } else if (isoSource && p.playbackPositionUs == 0L && p.bufferedDurationUs < 3_500_000L) {
+            // Initial startup cushion for 4K UHD Blu-ray ISOs (60-90 Mbps): build 3.5s before
+            // first frame release so initial VBR spikes do not trigger an immediate Rebuffer #1.
+            if (limit <= 0 || allocated < (limit * 80L / 100L)) {
+                return false
             }
         } else if (isoSource && p.playbackPositionUs > 0L && p.bufferedDurationUs < 2_500_000L) {
             // Post-seek cushion for high-bitrate Blu-ray ISOs: accumulate 2.5s before resuming

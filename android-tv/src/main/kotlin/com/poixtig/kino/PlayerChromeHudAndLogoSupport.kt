@@ -40,78 +40,125 @@ internal object PlayerChromeHudAndLogoSupport {
         return base.ifEmpty { ep }
     }
 
-    private val SIZE_PREFIX_RE = Regex("""^\[\s*[0-9.]+\s*(?:GB|MB|KB|TB|G|M)\s*]\s*""", RegexOption.IGNORE_CASE)
-    private val FILE_EXT_RE = Regex("""\.(?:mkv|mp4|ts|m2ts|avi|mov|flv|iso|rmvb|webm)$""", RegexOption.IGNORE_CASE)
-    private val TECH_NOISE_RE = Regex(
-        """(?:\[[^\]]*(?:1080p|2160p|4k|720p|remux|bluray|bdrip|web-dl|x265|x264|hevc|10bit|hdr|dts|aac|flac|jp|chs|cht|gb|mb)[^\]]*]|\b(?:2160p|1080p|720p|4k|uhd|hdr10\+?|hdr|dv|dolby|vision|remux|bluray|blu-ray|bdrip|web-dl|webrip|x265|x264|h265|h264|hevc|avc|10bit|8bit|dts-hd|dts|atmos|truehd|ac3|eac3|aac|flac|ma\.?5\.1|5\.1|7\.1|jp\.bd|gbr|theatrical|proper|repack)\b)""",
-        RegexOption.IGNORE_CASE,
-    )
     private val EP_NUM_RE = Regex("""(?:S\d{1,2}E(\d{1,4})|第\s*(\d{1,4})\s*[集话話回期]|\bEP?(\d{1,4})\b)""", RegexOption.IGNORE_CASE)
-    private val DOT_UNDERSCORE_RE = Regex("""[._]+""")
-    private val TRAILING_DASH_RE = Regex("""\s*-\s*$""")
-    private val MULTI_SPACE_RE = Regex("""\s{2,}""")
-    private val PURE_EP_ZH_RE = Regex("""^第?\s*\d+\s*[集话話]?$""")
-    private val PURE_EP_SE_RE = Regex("""^S\d{1,2}E\d{1,4}$""", RegexOption.IGNORE_CASE)
+
+    @JvmStatic
+    fun resolveBoundEpisodeNumber(episodeName: String?): Int? {
+        val raw = episodeName?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        val match = EP_NUM_RE.find(raw) ?: return null
+        return match.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.toIntOrNull()
+    }
+
+    @JvmStatic
+    fun formatBoundLoadingTitle(
+        a: MainActivity,
+        siteKey: String?,
+        video: Cms.Video?,
+        episode: Cms.Episode?,
+    ): String {
+        val rawTitle = video?.title?.trim().orEmpty()
+        val rawEp = episode?.name?.trim().orEmpty()
+        val isLive = video?.live == true
+        val boundRec = if (!isLive) {
+            SeriesScrapeStore.load(a, siteKey, video?.id, rawTitle, video?.year)
+        } else {
+            null
+        }
+        val baseTitle = PlayerChrome.decodeDisplayEntities(
+            boundRec?.matchedTitle?.trim().orEmpty().ifEmpty { rawTitle }
+        )
+        val totalEps = a.activeLine?.episodes?.size
+            ?: video?.lines?.firstOrNull()?.episodes?.size
+            ?: 0
+        val multi = !isLive && totalEps > 1
+        val epNum = resolveBoundEpisodeNumber(rawEp)
+        val curIdx1Based = (a.playbackControls?.episodeIndex() ?: -1).let { if (it >= 0) it + 1 else 0 }
+        val lookupKey = if (epNum != null && epNum > 0) epNum else curIdx1Based
+        val boundEpTitle = if (lookupKey > 0) {
+            boundRec?.officialEpisodeTitles?.get(lookupKey)?.trim().orEmpty()
+        } else {
+            ""
+        }
+        val metaTitle = TvEpisodeMetadata.fromSource(episode)?.title?.trim().orEmpty().ifEmpty { boundEpTitle }
+
+        val out = if (multi) {
+            val numPrefix = if (lookupKey > 0) "第 ${lookupKey} 集" else ""
+            val epLabel = when {
+                numPrefix.isNotEmpty() &&
+                    metaTitle.isNotEmpty() &&
+                    !metaTitle.equals(numPrefix, ignoreCase = true) &&
+                    !metaTitle.equals(baseTitle, ignoreCase = true) -> "$numPrefix · $metaTitle"
+                numPrefix.isNotEmpty() -> numPrefix
+                metaTitle.isNotEmpty() && !metaTitle.equals(baseTitle, ignoreCase = true) -> metaTitle
+                else -> ""
+            }
+            when {
+                baseTitle.isNotEmpty() && epLabel.isNotEmpty() -> "$baseTitle · $epLabel"
+                baseTitle.isNotEmpty() -> baseTitle
+                else -> epLabel
+            }
+        } else {
+            baseTitle.ifEmpty {
+                if (metaTitle.isNotEmpty()) metaTitle else rawEp
+            }
+        }
+        return KinoPlayerChromeSupport.clampLoadingText(out, 34)
+    }
 
     @JvmStatic
     fun formatEpisodeTagOnly(c: PlayerChrome, video: Cms.Video?, episode: Cms.Episode?): String {
         val base = video?.title?.trim() ?: ""
-        val cleanBase = TvTitleNormalizer.cleanDisplayTitle(base)?.trim().orEmpty().ifEmpty { base }
         val rawEp = episode?.name?.trim() ?: ""
         val totalEps = c.a.activeLine?.episodes?.size ?: 0
-        val multi = totalEps > 1
+        val multi = !c.isLiveStream && totalEps > 1
         val curIdx1Based = (c.a.playbackControls?.episodeIndex() ?: -1).let { if (it >= 0) it + 1 else 0 }
+        val epNum = resolveBoundEpisodeNumber(rawEp)
+        val lookupKey = if (epNum != null && epNum > 0) epNum else curIdx1Based
 
-        // Check scraped / embedded episode metadata title first
-        val metaTitle = TvEpisodeMetadata.fromSource(episode)?.title?.trim().orEmpty()
-        var cleaned = SIZE_PREFIX_RE.replace(rawEp, "").trim()
-        cleaned = FILE_EXT_RE.replace(cleaned, "").trim()
-        val epNumMatch = EP_NUM_RE.find(cleaned)
-        val epNum = epNumMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.toIntOrNull()
-
-        cleaned = TECH_NOISE_RE.replace(cleaned, " ")
-            .replace(DOT_UNDERSCORE_RE, " ")
-            .replace(TRAILING_DASH_RE, "")
-            .replace(MULTI_SPACE_RE, " ")
-            .trim()
-        if (cleanBase.isNotEmpty()) {
-            cleaned = cleaned.replace(cleanBase, "", ignoreCase = true)
-                .replace("【】", "")
-                .replace("[]", "")
-                .trim(' ', '-', '·', '|', '_', '【', '】', '[', ']')
+        val boundRec = if (!c.isLiveStream) {
+            SeriesScrapeStore.load(c.a, c.artworkSiteKey, video?.id, base, video?.year)
+        } else {
+            null
         }
+        val boundBase = boundRec?.matchedTitle?.trim().orEmpty().ifEmpty { base }
+        val boundEpTitle = if (lookupKey > 0) {
+            boundRec?.officialEpisodeTitles?.get(lookupKey)?.trim().orEmpty()
+        } else {
+            ""
+        }
+        val metaTitle = TvEpisodeMetadata.fromSource(episode)?.title?.trim().orEmpty().ifEmpty { boundEpTitle }
 
-        val countSuffix = if (multi) "共 ${totalEps} 集" else ""
         if (multi) {
-            val numPrefix = when {
-                epNum != null && epNum > 0 -> "第 ${epNum} 集"
-                curIdx1Based > 0 -> "第 ${curIdx1Based} 集"
-                else -> ""
-            }
-            val subTitle = when {
-                metaTitle.isNotEmpty() && !metaTitle.equals(numPrefix, ignoreCase = true) && !metaTitle.equals(cleanBase, ignoreCase = true) -> metaTitle
-                cleaned.isNotEmpty() &&
-                    !cleaned.equals(cleanBase, ignoreCase = true) &&
-                    !cleaned.equals(numPrefix, ignoreCase = true) &&
-                    !PURE_EP_ZH_RE.matches(cleaned) &&
-                    !PURE_EP_SE_RE.matches(cleaned) -> cleaned
-                else -> ""
-            }
+            val countSuffix = "共 ${totalEps} 集"
+            val numPrefix = if (lookupKey > 0) "第 ${lookupKey} 集" else ""
+            val subTitle =
+                if (metaTitle.isNotEmpty() &&
+                    !metaTitle.equals(numPrefix, ignoreCase = true) &&
+                    !metaTitle.equals(boundBase, ignoreCase = true) &&
+                    !metaTitle.equals(base, ignoreCase = true)
+                ) {
+                    metaTitle
+                } else {
+                    ""
+                }
             val head = when {
                 numPrefix.isNotEmpty() && subTitle.isNotEmpty() -> "$numPrefix · $subTitle"
                 numPrefix.isNotEmpty() -> numPrefix
                 subTitle.isNotEmpty() -> subTitle
-                else -> rawEp
+                else -> ""
             }
             return if (head.isNotEmpty()) "$head  ·  $countSuffix" else countSuffix
         }
 
-        if (rawEp.isEmpty() || rawEp.equals(base, ignoreCase = true) || KinoPlayerChromeSupport.isGenericEpisodeLabel(rawEp)) {
-            return ""
+        if (metaTitle.isNotEmpty() &&
+            !metaTitle.equals(boundBase, ignoreCase = true) &&
+            !metaTitle.equals(base, ignoreCase = true) &&
+            !KinoPlayerChromeSupport.isGenericEpisodeLabel(metaTitle)
+        ) {
+            return metaTitle
         }
-        val singleLabel = metaTitle.ifEmpty { cleaned }
-        if (singleLabel.isEmpty() || singleLabel.equals(cleanBase, ignoreCase = true)) return ""
-        return singleLabel
+        return ""
     }
 
     @JvmStatic
@@ -120,37 +167,33 @@ internal object PlayerChromeHudAndLogoSupport {
         val serial = ++c.hudLogoSerial
         val target = c.persistentTitleLogo
         val base = video?.title?.trim() ?: ""
+        val boundOverride =
+            if (!c.isLiveStream) SeriesScrapeStore.load(a, c.artworkSiteKey, video?.id, base, video?.year)
+            else null
+        val boundTitle = boundOverride?.matchedTitle?.trim().orEmpty()
         var epTag = formatEpisodeTagOnly(c, video, episode)
-        val rawDisplayTitle = PlayerChrome.decodeDisplayEntities(base.ifEmpty { epTag })
-        val cleanedDisplayTitle =
-            if (!c.isLiveStream) TvTitleNormalizer.cleanDisplayTitle(rawDisplayTitle)
-            else rawDisplayTitle
-        val displayTitle =
-            if (!cleanedDisplayTitle.isNullOrBlank()) cleanedDisplayTitle.trim()
-            else rawDisplayTitle
+        val displayTitle = PlayerChrome.decodeDisplayEntities(
+            boundTitle.ifEmpty { base }.ifEmpty { epTag }
+        )
         epTag = PlayerChrome.decodeDisplayEntities(epTag)
-        val cleanedEp =
-            if (!c.isLiveStream) TvTitleNormalizer.cleanDisplayTitle(epTag) else epTag
         c.modernEpisodeLabel?.let { labelView ->
-            val duplicateMovieName =
-                !c.isLiveStream &&
-                    cleanedEp != null &&
-                    cleanedEp.trim().equals(displayTitle, ignoreCase = true)
             val showEp =
                 epTag.isNotEmpty() &&
                     !epTag.equals(displayTitle, ignoreCase = true) &&
-                    !epTag.equals(rawDisplayTitle, ignoreCase = true) &&
-                    !duplicateMovieName
+                    !epTag.equals(base, ignoreCase = true)
             labelView.isSingleLine = true
             labelView.ellipsize = TextUtils.TruncateAt.END
             labelView.text = if (showEp) epTag else ""
             labelView.visibility = if (showEp) View.VISIBLE else View.GONE
         }
-        val yearStr = video?.year ?: ""
+        val yearStr = boundOverride?.year?.trim().orEmpty().ifEmpty { video?.year ?: "" }
         val cleanYear = TvArtisticTitleView.extractFourDigitYear(yearStr)
         val cleanTitle = ImmersivePoster.normalizeTitleForBackdrop(displayTitle)
+        val boundLogo = boundOverride?.logoUrl?.trim().orEmpty()
         val cachedLogo =
-            if (!c.isLiveStream && cleanTitle.isNotEmpty()) {
+            if (!c.isLiveStream && boundLogo.isNotEmpty()) {
+                boundLogo
+            } else if (!c.isLiveStream && cleanTitle.isNotEmpty()) {
                 ImmersivePoster.peekResolvedLogoUrl(a, c.artworkSiteKey, video) ?: ""
             } else {
                 ""

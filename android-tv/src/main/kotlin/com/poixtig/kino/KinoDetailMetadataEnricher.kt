@@ -122,17 +122,36 @@ internal object KinoDetailMetadataEnricher {
                             !artTmdbId.isNullOrEmpty() &&
                             DIGITS_REGEX.matches(artTmdbId)
                         ) {
-                            val locked = SeriesScrapeStore.OverrideRecord()
+                            val locked = effectiveOv?.copy() ?: SeriesScrapeStore.OverrideRecord()
                             locked.metadataSource = "tmdb"
                             locked.subjectId = artTmdbId
-                            locked.matchedTitle =
-                                if (effectiveOv != null && !effectiveOv.matchedTitle.isNullOrEmpty()) {
-                                    effectiveOv.matchedTitle
-                                } else {
-                                    mdbTitle
-                                }
-                            locked.year = if (seasonYearSnap.isNotEmpty()) seasonYearSnap else cleanY
+                            val bestTitle = art.localizedWebLogoTitle.trim().ifEmpty { cleanT }
+                            if (locked.matchedTitle.isEmpty() && bestTitle.isNotEmpty()) {
+                                locked.matchedTitle = bestTitle
+                            }
+                            if (locked.year.isEmpty()) {
+                                locked.year = if (seasonYearSnap.isNotEmpty()) seasonYearSnap else cleanY
+                            }
+                            val bestPoster = art.seasonPosterUrl.trim()
+                            if (locked.posterUrl.isEmpty() && bestPoster.isNotEmpty()) {
+                                locked.posterUrl = bestPoster
+                            }
+                            val bestBackdrop = art.backdropUrl.trim()
+                            if (locked.backdropUrl.isEmpty() && bestBackdrop.isNotEmpty()) {
+                                locked.backdropUrl = bestBackdrop
+                            }
+                            val bestLogo = art.logoUrl.trim()
+                            if (locked.logoUrl.isEmpty() && bestLogo.isNotEmpty()) {
+                                locked.logoUrl = bestLogo
+                            }
+                            val bestOverview = art.overview.trim()
+                            if (locked.synopsis.isEmpty() && bestOverview.isNotEmpty()) {
+                                locked.synopsis = bestOverview
+                            }
                             effectiveOv = locked
+                            // Auto-bind resolved TMDB artwork (poster, backdrop, ClearLogo) so both
+                            // detail re-entry and playback HUD immediately reuse the bound metadata.
+                            SeriesScrapeStore.save(host, siteK, vidId, mdbTitle, locked)
                         }
                     }
                 }
@@ -426,6 +445,34 @@ internal object KinoDetailMetadataEnricher {
                     }
                 }
                 if (!addedAny) return@execute
+                // Persist auto-scraped official episode titles onto the bound SeriesScrapeStore
+                // record so PlayerChrome HUD and Episode Sheet immediately show current episode titles.
+                try {
+                    val curStored = SeriesScrapeStore.load(host, siteKey, videoId, rawTitle, video.year)
+                        ?.copy() ?: SeriesScrapeStore.OverrideRecord().apply {
+                        metadataSource = "tmdb"
+                        subjectId = artTmdbId
+                        matchedTitle = art.localizedWebLogoTitle.trim()
+                            .ifEmpty { rawTitle.trim() }
+                        year = screen.resolvedSeasonYear.ifEmpty {
+                            TvTitleNormalizer.extractYearFallback(video.year, rawTitle)
+                        }
+                        if (art.seasonPosterUrl.isNotEmpty()) posterUrl = art.seasonPosterUrl
+                        if (art.backdropUrl.isNotEmpty()) backdropUrl = art.backdropUrl
+                        if (art.logoUrl.isNotEmpty()) logoUrl = art.logoUrl
+                    }
+                    var merged = false
+                    for ((epK, epTitle) in screen.autoTmdbEpisodeTitles) {
+                        if (epK > 0 && !epTitle.isNullOrBlank() && curStored.officialEpisodeTitles[epK].isNullOrBlank()) {
+                            curStored.officialEpisodeTitles[epK] = epTitle.trim()
+                            merged = true
+                        }
+                    }
+                    if (merged) {
+                        SeriesScrapeStore.save(host, siteKey, videoId, rawTitle, curStored)
+                    }
+                } catch (_: Throwable) {
+                }
                 host.ui.post {
                     if (host.isFinishing || host.isDestroyed || host.generation != ticket) return@post
                     screen.renderTier3Episodes(null)

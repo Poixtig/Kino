@@ -10,6 +10,7 @@ import java.util.regex.Pattern
  */
 internal object TvTitleNormalizer {
     private val YEAR_PATTERN: Pattern = Pattern.compile("((?:19|20)\\d{2})")
+    private val PURE_YEAR_PATTERN: Pattern = Pattern.compile("^(?:19[4-9]\\d|20[0-2]\\d|203[0-2])$")
     private val MULTI_SPACE: Pattern = Pattern.compile("\\s{2,}")
     private val TITLE_LEADING_CLOUD_PREFIX: Pattern =
         Pattern.compile(
@@ -35,10 +36,11 @@ internal object TvTitleNormalizer {
                 "|(?:24|25|30|48|50|60|120)\\s*(?:fps|hz|帧)" +
                 "|(?:8|10|12)\\s*bit" +
                 "|hdr\\s*vivid|audio\\s*vivid|dolby\\s*vision|hdr10\\+|hdr10|hdr|hlg|sdr|dovi(?:\\.p[578])?|dv|imax" +
-                "|atmos|truehd|dts(?:-?hd)?|ddp\\s*5\\.?1|ddp\\s*2\\.?0|dd\\+?\\s*5\\.?1|aac(?:\\s*2\\.?0)?|flac|eac3|ac3" +
+                "|atmos|truehd|dts(?:-?hd|-?x)?|ma\\.?[57]\\.?1|ddp\\s*[257]\\.?[01]|dd\\+?\\s*[257]\\.?[01]|aac(?:\\s*2\\.?0)?|flac|eac3|ac3|lpcm|pcm|[57]\\.1|2\\.0" +
                 "|h\\.?265|h\\.?264|x\\.?265|x\\.?264|hevc|avc|av1|vp9|avs[23]" +
-                "|web-?dl|webrip|blu-?ray|bdrip|hdrip|hdtv|dvdrip|remux|uhd|fhd|hdtc|hdts|hq|hd|bd" +
-                "|mp4|mkv|avi|flv|bdmv|bd-?iso|iso|\\d+(?:\\.\\d+)?\\s*(?:gb|gib|mb|mib)" +
+                "|web-?dl|webrip|blu-?ray|bdremux|bdrip|hdrip|hdtv|dvdrip|remux|uhd|fhd|hdtc|hdts|hq|hd|bd|diy|proper|repack|hybrid|complete" +
+                "|mp4|mkv|avi|flv|bdmv|bd-?iso|iso|strm" +
+                "|chdbits|ourbits|hdsky|mteam|cmct|frds|ttg|wiki|pter|audiences|ubits|hdhome|dreamhd|adweb|hhweb|zmweb|lemonhd|beitai" +
                 ")(?![A-Za-z0-9])"
         )
     private val TITLE_CAM_MODIFIERS: Pattern =
@@ -62,7 +64,7 @@ internal object TvTitleNormalizer {
     private val TITLE_ATTACHED_RECENT_YEAR_TAIL: Pattern =
         Pattern.compile("(?<=[\\u4e00-\\u9fa5])(?:20[2-3]\\d)\\s*$")
     private val TITLE_DANGLING_SEPARATORS: Pattern =
-        Pattern.compile("^[\\s._\\-·•—–|/+,:：]+|[\\s._\\-·•—–|/+,:：]+$")
+        Pattern.compile("^[\\s._\\-·•—–|/+,:：\\[\\]【】()（）]+|[\\s._\\-·•—–|/+,:：\\[\\]【】()（）]+$")
     private val TITLE_EXTRACTABLE_YEAR: Pattern =
         Pattern.compile(
             "(?:[\\[【(（]|[\\s._\\-·•—–|/+])(19[4-9]\\d|20[0-2]\\d|203[0-2])(?=[\\]】)）]|[\\s._\\-·•—–|/+]|$)"
@@ -103,7 +105,6 @@ internal object TvTitleNormalizer {
         s = TITLE_DELIMITED_LINE_WORDS.matcher(s).replaceAll(" ")
         var strippedModifiers = s != beforeModifiers
 
-        // Repeat cleanup pass in case removing middle modifiers exposed trailing route words or years.
         for (pass in 0 until 2) {
             s = TITLE_DANGLING_SEPARATORS.matcher(s).replaceAll("").trim()
             val withoutDelims = TITLE_DELIMITED_LINE_WORDS.matcher(s).replaceAll(" ")
@@ -125,8 +126,8 @@ internal object TvTitleNormalizer {
         if (strippedModifiers && s.contains('_')) {
             s = s.replace('_', ' ')
         }
-        val base = MULTI_SPACE.matcher(s).replaceAll(" ").trim()
-        return if (base.isEmpty()) original else base
+        s = MULTI_SPACE.matcher(s).replaceAll(" ").trim()
+        return if (s.isEmpty() || PURE_YEAR_PATTERN.matcher(s).matches()) original else s
     }
 
     /** Cleans noisy TVBox/netdisk tags for crisp 10-foot poster card titles. */

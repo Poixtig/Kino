@@ -196,34 +196,10 @@ object KinoPlayerChromeSupport {
     fun formatLoadingSubtitle(videoTitle: String?, episodeName: String?): String {
         val title = videoTitle?.trim().orEmpty()
         val ep = episodeName?.trim().orEmpty()
-        val out = if (ep.isEmpty() || ep.equals(title, ignoreCase = true) || isGenericEpisodeLabel(ep)) {
+        val out = if (title.isNotEmpty()) {
             title
         } else {
-            val rawFilename = ep.length > 26 || LOADING_RAW_RELEASE_PATTERN.matcher(ep).find()
-            if (rawFilename) {
-                val epMarker = extractEpisodeMarker(ep)
-                val sizeTag = extractSizeTag(ep)
-                when {
-                    title.isNotEmpty() -> when {
-                        epMarker.isNotEmpty() -> "$title · $epMarker"
-                        sizeTag.isNotEmpty() -> "$title · $sizeTag"
-                        else -> title
-                    }
-                    epMarker.isNotEmpty() ->
-                        if (sizeTag.isEmpty()) epMarker else "$epMarker · $sizeTag"
-                    else -> {
-                        val cleaned = LOADING_SIZE_TAG_PATTERN
-                            .matcher(ep)
-                            .replaceAll(" ")
-                            .replace(TRAILING_MEDIA_EXT_REGEX, "")
-                            .replace(WHITESPACE_REGEX, " ")
-                            .trim()
-                        cleaned.ifEmpty { ep }
-                    }
-                }
-            } else {
-                if (title.isEmpty()) ep else "$title · $ep"
-            }
+            ep
         }
         return clampLoadingText(out, 34)
     }

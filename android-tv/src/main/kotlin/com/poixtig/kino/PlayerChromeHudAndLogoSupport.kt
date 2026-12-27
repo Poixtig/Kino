@@ -59,7 +59,7 @@ internal object PlayerChromeHudAndLogoSupport {
     ): String {
         val rawTitle = video?.title?.trim().orEmpty()
         val rawEp = episode?.name?.trim().orEmpty()
-        val isLive = video?.live == true
+        val isLive = a.playerChrome?.isLiveStream == true
         val boundRec = if (!isLive) {
             SeriesScrapeStore.load(a, siteKey, video?.id, rawTitle, video?.year)
         } else {

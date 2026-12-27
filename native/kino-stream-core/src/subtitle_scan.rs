@@ -376,7 +376,7 @@ pub fn sanitize_cue_utf8(raw: &[u8]) -> Vec<u8> {
     let mut drawing_mode = false;
     while i < n {
         let b = raw[i];
-        if !no_more_close_brace && b == b'{' && i + 1 < n && raw[i + 1] == b'\' {
+        if !no_more_close_brace && b == b'{' && i + 1 < n && raw[i + 1] == b'\\' {
             let mut j = i + 2;
             while j < n && raw[j] != b'}' {
                 j += 1;

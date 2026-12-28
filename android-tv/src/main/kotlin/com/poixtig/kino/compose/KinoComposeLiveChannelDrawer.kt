@@ -274,7 +274,7 @@ private fun LiveChannelDrawerContent(
                         ),
                     ),
                 )
-                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, androidx.compose.ui.graphics.RectangleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

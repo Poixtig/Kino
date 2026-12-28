@@ -94,8 +94,7 @@ internal object KinoOnlineSubtitleFormatSupport {
         var moveCount = 0
         var idx = text.indexOf("Dialogue:")
         while (idx >= 0 && dialogueCount < 120) {
-            val lineEnd = text.indexOf('
-', idx).let { if (it < 0) text.length else it }
+            val lineEnd = text.indexOf('\n', idx).let { if (it < 0) text.length else it }
             val line = text.substring(idx, lineEnd)
             dialogueCount++
             if (line.contains("\move(", ignoreCase = true)) {

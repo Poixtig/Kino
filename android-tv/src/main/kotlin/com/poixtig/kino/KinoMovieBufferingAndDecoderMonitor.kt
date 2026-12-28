@@ -152,9 +152,9 @@ object KinoMovieBufferingAndDecoderMonitor {
                 if (lc != null && !isLive) {
                     val targetCushion =
                         when {
-                            isIsoStream && player.rebufferCount >= 5 -> 9500
-                            isIsoStream && player.rebufferCount >= 2 -> 6500
-                            !isIsoStream && player.rebufferCount >= 3 -> 6000
+                            isIsoStream && player.rebufferCount >= 5 -> 5500
+                            isIsoStream && player.rebufferCount >= 2 -> 4000
+                            !isIsoStream && player.rebufferCount >= 3 -> 4500
                             else -> 0
                         }
                     if (targetCushion > 0 && lc.adaptiveRebufferMs < targetCushion) {

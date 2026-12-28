@@ -494,6 +494,7 @@ async fn fetch_slice_with_retry(
 struct InflightSlice {
     start: u64,
     len: usize,
+    started_at: Instant,
     handle: JoinHandle<Option<Bytes>>,
 }
 
@@ -522,7 +523,8 @@ pub fn spawn_sliding_stream(
     end_pos: u64,
     initial_probe: Option<Bytes>,
 ) -> mpsc::Receiver<Result<Bytes, String>> {
-    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(12);
+    let channel_cap = if session.is_32bit { 24 } else { 36 };
+    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(channel_cap);
     tokio::spawn(async move {
         let mut pos = start_pos;
 
@@ -633,6 +635,7 @@ pub fn spawn_sliding_stream(
                 inflight.push_back(InflightSlice {
                     start: slice_start,
                     len: slice_len,
+                    started_at: Instant::now(),
                     handle,
                 });
             }
@@ -677,8 +680,9 @@ pub fn spawn_sliding_stream(
                             blk += 1;
                         }
                     }
-                    session.record_clean_slice();
                     session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
+                    session.record_clean_slice();
+                    let _ = session.maybe_rotate_cdn_node_on_deficit();
                     if tx.send(Ok(bytes)).await.is_err() {
                         break;
                     }
@@ -708,26 +712,28 @@ async fn await_with_hedge(
         return (&mut head.handle).await.ok().flatten();
     }
 
-    // Scale hedge wait by slice size so healthy 2 MiB slices (which naturally take 1.5-2.5s
-    // across 12 concurrent lanes) never trigger duplicate-request storms or CDN throttling.
+    // Elapsed-aware head-of-line tail hedging: subtract time the slice has ALREADY spent
+    // in flight behind earlier slices so stragglers never stall the entire 16-lane pipeline.
     let (min_hedge_ms, max_hedge_ms) = if head.len > (2 * BLOCK_SIZE as usize) {
-        (3_800u64, 6_000u64)
+        (2_400u64, 4_200u64)
     } else if head.len > (BLOCK_SIZE as usize) {
-        (2_400u64, 3_800u64)
+        (1_200u64, 2_200u64)
     } else {
-        (HEDGE_TIMEOUT_MS.max(1_500), 2_400u64)
+        (HEDGE_TIMEOUT_MS.min(900), 1_600u64)
     };
-    let hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
+    let target_hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
         let ttfb = session.last_ttfb_ms.load(Ordering::Relaxed);
         if ttfb > 0 {
-            ttfb.saturating_mul(4).clamp(min_hedge_ms, max_hedge_ms)
+            ttfb.saturating_mul(3).clamp(min_hedge_ms, max_hedge_ms)
         } else {
             min_hedge_ms
         }
     } else {
         min_hedge_ms
     };
-    match tokio::time::timeout(Duration::from_millis(hedge_ms), &mut head.handle).await {
+    let already_elapsed_ms = head.started_at.elapsed().as_millis() as u64;
+    let remaining_hedge_ms = target_hedge_ms.saturating_sub(already_elapsed_ms).max(250);
+    match tokio::time::timeout(Duration::from_millis(remaining_hedge_ms), &mut head.handle).await {
         Ok(res) => res.ok().flatten(),
         Err(_) => {
             if session.is_cancelled() {

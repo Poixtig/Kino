@@ -105,7 +105,8 @@ pub fn spawn_iso_virtual_stream(
     start: u64,
     end: u64,
 ) -> mpsc::Receiver<Result<Bytes, String>> {
-    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(12);
+    let iso_cap = if meta.stream.is_32bit { 16 } else { 24 };
+    let (tx, rx) = mpsc::channel::<Result<Bytes, String>>(iso_cap);
     let content_len = end.saturating_sub(start).saturating_add(1);
     let ops = map_virtual_range_to_iso_slices(&meta.extents, start, content_len, meta.bdav192);
     let spans = coalesce_iso_read_ops(

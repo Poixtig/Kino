@@ -101,6 +101,9 @@ pub struct StreamSession {
     pub retries: AtomicU32,
     pub active_retry_penalty: AtomicU32,
     pub clean_slices_streak: AtomicU32,
+    pub healthy_surplus_streak: AtomicU32,
+    pub deficit_streak: AtomicU32,
+    pub last_node_rotate_epoch_secs: AtomicU64,
     pub cache_hits: AtomicU32,
     pub cache_misses: AtomicU32,
     pub rate_window: RateWindow,
@@ -146,6 +149,9 @@ impl StreamSession {
             retries: AtomicU32::new(0),
             active_retry_penalty: AtomicU32::new(0),
             clean_slices_streak: AtomicU32::new(0),
+            healthy_surplus_streak: AtomicU32::new(0),
+            deficit_streak: AtomicU32::new(0),
+            last_node_rotate_epoch_secs: AtomicU64::new(0),
             cache_hits: AtomicU32::new(0),
             cache_misses: AtomicU32::new(0),
             rate_window: RateWindow::new(),
@@ -316,8 +322,8 @@ impl StreamSession {
         );
     }
 
-    /// Records a clean slice delivery and decays AIMD retry penalty every 16 healthy slices
-    /// so transient network blips never permanently handicap a long movie.
+    /// Records a clean slice delivery, decays AIMD retry penalty every 16 healthy slices,
+    /// and updates hysteresis streaks for 4 MiB chunk stability and sustained-deficit CDN rotation.
     pub fn record_clean_slice(&self) {
         self.delivered_slices.fetch_add(1, Ordering::Relaxed);
         let streak = self.clean_slices_streak.fetch_add(1, Ordering::Relaxed) + 1;
@@ -328,6 +334,66 @@ impl StreamSession {
                 Ordering::Relaxed,
                 |cur| if cur > 0 { Some(cur - 1) } else { None },
             );
+        }
+        let br = self.bitrate_bps.load(Ordering::Relaxed);
+        if br > 0 {
+            let live_bps = self
+                .rate_window
+                .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed))
+                .saturating_mul(8);
+            if live_bps > 0 {
+                if live_bps >= br.saturating_mul(5) / 4 {
+                    let _ = self.healthy_surplus_streak.fetch_update(
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                        |cur| Some(cur.saturating_add(1).min(16)),
+                    );
+                    self.deficit_streak.store(0, Ordering::Relaxed);
+                } else if live_bps < br.saturating_mul(85) / 100 {
+                    self.healthy_surplus_streak.store(0, Ordering::Relaxed);
+                    let _ = self.deficit_streak.fetch_update(
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                        |cur| Some(cur.saturating_add(1).min(32)),
+                    );
+                } else {
+                    self.healthy_surplus_streak.store(0, Ordering::Relaxed);
+                    let _ = self.deficit_streak.fetch_update(
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                        |cur| if cur > 0 { Some(cur - 1) } else { None },
+                    );
+                }
+            }
+        }
+    }
+
+    /// On sustained throughput deficit (< 0.85x bitrate for >= 10 slices), invalidates the cached
+    /// 302 CDN URL at most once every 60 seconds to rotate off a throttled edge node.
+    pub fn maybe_rotate_cdn_node_on_deficit(&self) -> bool {
+        if self.fallback_active.load(Ordering::Relaxed)
+            || self.deficit_streak.load(Ordering::Relaxed) < 10
+        {
+            return false;
+        }
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let prev = self.last_node_rotate_epoch_secs.load(Ordering::Relaxed);
+        if prev > 0 && now_secs.saturating_sub(prev) < 60 {
+            return false;
+        }
+        if self
+            .last_node_rotate_epoch_secs
+            .compare_exchange(prev, now_secs, Ordering::SeqCst, Ordering::Relaxed)
+            .is_ok()
+        {
+            self.deficit_streak.store(0, Ordering::Relaxed);
+            self.invalidate_resolved_url();
+            true
+        } else {
+            false
         }
     }
 
@@ -341,19 +407,20 @@ impl StreamSession {
         let penalty = self.active_retry_penalty.load(Ordering::Relaxed);
         let delivered = self.delivered_slices.load(Ordering::Relaxed);
         let ttfb = self.last_ttfb_ms.load(Ordering::Relaxed);
-        // Throughput-health gate for 4 MiB sequential chunk escalation:
-        // Only escalate to 4 MiB chunks when throughput already has healthy headroom (>= 1.25x
-        // media bitrate). During a throughput deficit, stay on 2 MiB chunks so 32-bit/64-bit
-        // concurrency can scale freely up to 14-16 lanes without hitting the 4 MiB memory cap.
+        // Hysteresis-gated 4 MiB sequential chunk escalation:
+        // Require sustained surplus throughput (>= 1.25x bitrate across >= 6 consecutive slices)
+        // so transient post-HoL bursts never flap 2048K/16 <-> 4096K/10.
+        let surplus_streak = self.healthy_surplus_streak.load(Ordering::Relaxed);
         let live_bps = self
             .rate_window
             .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed))
             .saturating_mul(8);
-        let throughput_healthy = br == 0 || live_bps == 0 || live_bps >= br.saturating_mul(5) / 4;
+        let sustained_healthy =
+            br == 0 || (live_bps >= br.saturating_mul(5) / 4 && surplus_streak >= 6);
         if ultra_high_bitrate
             && penalty == 0
             && delivered >= 8
-            && throughput_healthy
+            && sustained_healthy
             && (!self.is_32bit || ttfb >= 220)
         {
             4 * 1024 * 1024

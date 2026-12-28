@@ -97,7 +97,7 @@ internal object KinoOnlineSubtitleFormatSupport {
             val lineEnd = text.indexOf('\n', idx).let { if (it < 0) text.length else it }
             val line = text.substring(idx, lineEnd)
             dialogueCount++
-            if (line.contains("\move(", ignoreCase = true)) {
+            if (line.contains("\\move(", ignoreCase = true)) {
                 moveCount++
             }
             idx = text.indexOf("Dialogue:", lineEnd)

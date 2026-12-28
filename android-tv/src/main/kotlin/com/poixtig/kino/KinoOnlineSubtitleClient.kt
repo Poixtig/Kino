@@ -93,17 +93,17 @@ object KinoOnlineSubtitleClient {
     private val providerFailStreak = ConcurrentHashMap<String, Int>()
     private val providerCooldownUntilMs = ConcurrentHashMap<String, Long>()
 
-    private val IMDB_ID_PATTERN: Pattern = Pattern.compile("tt\d{5,12}")
+    private val IMDB_ID_PATTERN: Pattern = Pattern.compile("tt\\d{5,12}")
     private val SUBCAT_PAGE_LINK: Pattern =
-        Pattern.compile("href=\"(subs/[^\"]+\.html)\"[^>]*>([^<]+)<", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("href=\"(subs/[^\"]+\\.html)\"[^>]*>([^<]+)<", Pattern.CASE_INSENSITIVE)
     private val SUBCAT_SRT_LINK: Pattern =
-        Pattern.compile("href=\"(/subs/[^\"]+\.srt)\"", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("href=\"(/subs/[^\"]+\\.srt)\"", Pattern.CASE_INSENSITIVE)
     private val YIFY_ROW: Pattern = Pattern.compile(
         "<span class=\"sub-lang\">([^<]+)</span>.*?href=\"(/subtitles/[^\"]+)\"[^>]*>(.*?)</a>",
         Pattern.CASE_INSENSITIVE or Pattern.DOTALL
     )
     private val ZIMUKU_DETAIL_LINK: Pattern = Pattern.compile(
-        "href=\"(/detail/\d+\.html)\"[^>]*(?:title=\"([^\"]+)\")?[^>]*>(.*?)</a>",
+        "href=\"(/detail/\\d+\\.html)\"[^>]*(?:title=\"([^\"]+)\")?[^>]*>(.*?)</a>",
         Pattern.CASE_INSENSITIVE or Pattern.DOTALL
     )
     private val ZIMUKU_DL_LINK: Pattern = Pattern.compile(
@@ -115,20 +115,20 @@ object KinoOnlineSubtitleClient {
         Pattern.CASE_INSENSITIVE or Pattern.DOTALL
     )
     private val SUBHD_DL_LINK: Pattern = Pattern.compile(
-        "href=\"(https?://[^\"]+\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/do\d*/[^\"]+)\"",
+        "href=\"(https?://[^\"]+\\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/do\\d*/[^\"]+)\"",
         Pattern.CASE_INSENSITIVE
     )
     private val A4K_DETAIL_LINK: Pattern = Pattern.compile(
-        "href=\"(/subtitle/\d+)\"[^>]*>(.*?)</a>",
+        "href=\"(/subtitle/\\d+)\"[^>]*>(.*?)</a>",
         Pattern.CASE_INSENSITIVE or Pattern.DOTALL
     )
     private val A4K_DL_LINK: Pattern = Pattern.compile(
-        "href=\"(https?://[^\"]+\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/subtitle/\d+/download[^\"]*)\"",
+        "href=\"(https?://[^\"]+\\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/subtitle/\\d+/download[^\"]*)\"",
         Pattern.CASE_INSENSITIVE
     )
-    private val SEASON_EP_SUFFIX: Pattern = Pattern.compile("(?i)\s+S\d{1,2}E\d{1,3}.*$")
+    private val SEASON_EP_SUFFIX: Pattern = Pattern.compile("(?i)\\s+S\\d{1,2}E\\d{1,3}.*$")
     private val HTML_TAG_PATTERN: Pattern = Pattern.compile("<[^>]+>")
-    private val WHITESPACE_RUN: Pattern = Pattern.compile("\s+")
+    private val WHITESPACE_RUN: Pattern = Pattern.compile("\\s+")
 
     class ImdbHint(imdbId: String?, enTitle: String?) {
         @JvmField val imdbId: String = imdbId?.trim() ?: ""

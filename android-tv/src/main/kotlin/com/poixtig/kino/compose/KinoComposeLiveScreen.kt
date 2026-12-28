@@ -315,9 +315,9 @@ internal fun KinoComposeLiveScreen(
                     modifier = Modifier
                         .width(216.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(KinoComposeTokens.PanelBrush)
-                        .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(18.dp))
+                        .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -382,9 +382,9 @@ internal fun KinoComposeLiveScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(KinoComposeTokens.GlassLow)
-                            .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(18.dp)),
+                            .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         BasicText(

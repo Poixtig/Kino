@@ -346,8 +346,9 @@ impl StreamSession {
             12
         };
         match self.delivered_slices.load(Ordering::Relaxed) {
-            0 => full.min(6),
-            1 => full.min(10),
+            0..=1 => full.min(6),
+            2..=3 => full.min(8),
+            4..=5 => full.min(10),
             _ => full,
         }
     }

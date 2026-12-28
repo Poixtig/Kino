@@ -138,7 +138,6 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         owner.activeDialog?.dismiss()
         owner.activeDialog = dlg
         owner.dialogOpen = true
-        owner.hideButtonTooltip(true)
         hideControls?.let { ui.removeCallbacks(it) }
         playerChrome?.syncComposeChromeState()
         return true
@@ -175,8 +174,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         if (controlsVisible) PlaybackController.showControls(this, false)
         playbackControls?.let { pc ->
             pc.dialogOpen = true
-            pc.hideButtonTooltip(true)
-        }
+            }
     }
 
     override fun endLiveDrawerOverlay() {

@@ -389,7 +389,7 @@ private fun SourceWorkbenchContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xCE04070D).copy(alpha = 0.82f * enterProgress))
+            .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.82f * enterProgress))
             .onFocusChanged { anyChildFocused = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown && !anyChildFocused &&
@@ -433,7 +433,7 @@ private fun SourceWorkbenchContent(
                     alpha = enterProgress
                 }
                 .clip(WorkbenchModalShape)
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, WorkbenchModalShape)
                 .padding(18.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -589,7 +589,7 @@ private fun SourceWorkbenchContent(
                             onClick = onOpenReorder,
                         )
                         CompactModePill(
-                            label = "✕",
+                            label = "关闭",
                             active = false,
                             activeBg = KinoComposeTokens.GlassHigh,
                             onClick = onDismiss,
@@ -603,7 +603,7 @@ private fun SourceWorkbenchContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(BatchBarShape)
-                            .background(Color(0x221E293B))
+                            .background(KinoComposeTokens.GlassLow)
                             .border(1.dp, Color(0x40FFFFFF), BatchBarShape)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -941,13 +941,11 @@ private fun SourceWorkbenchCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (checked) {
-                        BasicText(
-                            text = "✓",
-                            style = TextStyle(
-                                color = if (focused) KinoComposeTokens.FocusFillPearl else Color(0xFF06101B),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextOnFocus),
                         )
                     }
                 }

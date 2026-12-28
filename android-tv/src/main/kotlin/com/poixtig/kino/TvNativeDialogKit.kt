@@ -33,16 +33,17 @@ import kotlin.math.min
  */
 internal object TvNativeDialogKit {
 
-    const val PANEL_BG: Int = 0xF20D1118.toInt()
-    const val PANEL_STROKE: Int = 0x30FFFFFF
-    const val SCRIM_COLOR: Int = 0x66000000
-    const val ROW_BG_REST: Int = 0x0BFFFFFF
+    const val PANEL_BG: Int = 0xF2101216.toInt()
+    const val PANEL_STROKE: Int = 0x2EFFFFFF
+    const val SCRIM_COLOR: Int = 0x9905070A.toInt()
+    const val ROW_BG_REST: Int = 0x0DFFFFFF
     const val ROW_BG_SELECTED: Int = 0x1EFFFFFF
     const val ROW_STROKE_REST: Int = 0x00000000
-    const val FOCUS_BG: Int = 0xFFFFFFFF.toInt()
+    const val FOCUS_BG: Int = 0xFFF5F7FA.toInt()
     const val FOCUS_TEXT: Int = 0xFF0A0B0F.toInt()
     const val REST_TEXT: Int = 0xFFF2F5FA.toInt()
-    const val MUTED_TEXT: Int = 0x99CBD5E1.toInt()
+    const val MUTED_TEXT: Int = 0xA8C8D0DC.toInt()
+    private const val TAG_ROW_CHECKED: String = "kino_row_checked"
 
     fun createPanelDrawable(a: KinoAppHost, radiusDp: Float = 20f): GradientDrawable =
         GradientDrawable().apply {
@@ -184,7 +185,7 @@ internal object TvNativeDialogKit {
                         b.setTypeface(null, Typeface.BOLD)
                     } else {
                         if (b.hasFocus()) b.clearFocus()
-                        val checked = b.text?.toString()?.startsWith("✓") == true
+                        val checked = b.tag == TAG_ROW_CHECKED
                         b.setTypeface(null, if (checked) Typeface.BOLD else Typeface.NORMAL)
                     }
                 }
@@ -299,6 +300,31 @@ internal object TvNativeDialogKit {
         return { ensureSelected() }
     }
 
+    private fun createSelectedAccentDrawable(a: KinoAppHost): StateListDrawable {
+        val w = max(2, a.dpPx(3f))
+        val h = max(12, a.dpPx(16f))
+        val r = w.toFloat()
+        val onFocusBar = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(FOCUS_TEXT)
+            setBounds(0, 0, w, h)
+        }
+        val restBar = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(FOCUS_BG)
+            setBounds(0, 0, w, h)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected), onFocusBar)
+            addState(intArrayOf(android.R.attr.state_focused), onFocusBar)
+            addState(intArrayOf(android.R.attr.state_pressed), onFocusBar)
+            addState(intArrayOf(), restBar)
+            setBounds(0, 0, w, h)
+        }
+    }
+
     fun createRowButton(
         a: KinoAppHost,
         label: String,
@@ -306,9 +332,14 @@ internal object TvNativeDialogKit {
         onClick: () -> Unit,
     ): Button {
         val ctx = a.asActivity()
-        val clean = label.trimStart('●', '•', '✓', ' ')
+        val clean = label.trimStart('●', '•', '✓', '✔', ' ')
         return Button(ctx).apply {
-            text = if (selected) "✓  $clean" else clean
+            text = clean
+            if (selected) {
+                tag = TAG_ROW_CHECKED
+                compoundDrawablePadding = a.dpPx(10f)
+                setCompoundDrawablesRelative(createSelectedAccentDrawable(a), null, null, null)
+            }
             isAllCaps = false
             textSize = 15f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL

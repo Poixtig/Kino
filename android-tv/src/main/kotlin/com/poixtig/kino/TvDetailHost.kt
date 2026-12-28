@@ -1311,10 +1311,11 @@ object TvDetailHost {
         a.renderPage(listing.title.ifEmpty { "详情" }, "")
         val screen = a.current!!
         val ticket = a.generation
+        val detailRoot = a.root
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
             a.current === screen &&
-                ticket == a.generation &&
+                (ticket == a.generation || (detailRoot != null && a.root === detailRoot)) &&
                 !a.isFinishing &&
                 contextRef[0].matches(a.config, a.privateMode, a.engineEpoch)
         }
@@ -1993,10 +1994,11 @@ object TvDetailHost {
         a.renderPage(query.ifEmpty { "热门推荐" }, "")
         val screen = a.current!!
         val ticket = a.generation
+        val detailRoot = a.root
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
             a.current === screen &&
-                ticket == a.generation &&
+                (ticket == a.generation || (detailRoot != null && a.root === detailRoot)) &&
                 !a.isFinishing &&
                 contextRef[0].matches(a.config, a.privateMode, a.engineEpoch)
         }

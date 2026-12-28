@@ -582,11 +582,18 @@ pub fn spawn_sliding_stream(
             }
 
             let target_lanes = session.effective_lanes();
-            let target_slice = session.effective_slice_bytes() as u64;
+            let steady_slice = session.effective_slice_bytes() as u64;
 
             while inflight.len() < target_lanes && next_launch <= end_pos {
                 let slice_start = next_launch;
                 let rem = end_pos.saturating_sub(slice_start).saturating_add(1);
+                // Use a fast 1 MiB first window (first 2 MiB of every new range/seek) to cut
+                // head-of-line latency after seek, then ramp to steady_slice (2 MiB on UHD ISO).
+                let target_slice = if slice_start.saturating_sub(start_pos) < 2 * BLOCK_SIZE {
+                    steady_slice.min(BLOCK_SIZE)
+                } else {
+                    steady_slice
+                };
                 // Align to BLOCK_SIZE boundary for both 1 MiB and 2 MiB slices so ring cache hits on 64-bit streams.
                 let dist_to_align = BLOCK_SIZE - (slice_start % BLOCK_SIZE);
                 let ideal = if target_slice >= BLOCK_SIZE && dist_to_align < BLOCK_SIZE {

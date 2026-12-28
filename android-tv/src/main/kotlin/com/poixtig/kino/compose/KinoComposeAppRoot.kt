@@ -296,15 +296,15 @@ private fun ComposeAlertModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA6000000)),
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
                 .widthIn(min = 420.dp, max = 560.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF511131A))
-                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(22.dp))
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(22.dp))
                 .padding(horizontal = 26.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -360,7 +360,7 @@ private fun DeterministicModalPill(
 ) {
     val bg = if (focused) KinoComposeTokens.FocusFillPearl else Color(0x14FFFFFF)
     val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF)
-    val textColor = if (focused) Color(0xFF0A0B0F) else Color(0xCCDCE3F0)
+    val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))

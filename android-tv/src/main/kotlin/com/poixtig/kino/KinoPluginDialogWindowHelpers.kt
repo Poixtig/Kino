@@ -21,7 +21,6 @@ object KinoPluginDialogWindowHelpers {
         "detail-all-source-search-dialog",
         "tv-live-channel-drawer",
         "player-bubble",
-        "player-button-tooltip",
         "mobile-drawer",
         "account-panel",
         "netdisk-qr-bubble",

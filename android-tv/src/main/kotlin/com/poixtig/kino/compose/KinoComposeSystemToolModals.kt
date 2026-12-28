@@ -158,7 +158,7 @@ internal object KinoComposeSystemToolModals {
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 820.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xF2121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -203,7 +203,7 @@ internal object KinoComposeSystemToolModals {
                                         false
                                     }
                                     testing = false
-                                    testStatus = if (ok) "✓ 连接成功，TMDB 接口与 Key 均有效" else "✕ 连接失败，请检查 Key 或反代域名"
+                                    testStatus = if (ok) "连接成功，TMDB 接口与 Key 均有效" else "连接失败，请检查 Key 或反代域名"
                                 }
                             },
                         )

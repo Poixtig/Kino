@@ -501,7 +501,7 @@ internal object TvQrInputHelper {
                     a.uiHandler.post {
                         if (!a.isHostAlive()) return@post
                         statusHolder[0]?.let {
-                            it.text = if (!resultMsg.isNullOrEmpty()) "✓ $resultMsg" else "✓ 文件已导入"
+                            it.text = if (!resultMsg.isNullOrEmpty()) resultMsg else "文件已导入"
                             it.setTextColor(0xFFF2F4F8.toInt())
                         }
                         a.uiHandler.postDelayed({
@@ -519,7 +519,7 @@ internal object TvQrInputHelper {
                     targetInput.setText(next)
                     targetInput.setSelection(next.length)
                     statusHolder[0]?.let {
-                        it.text = if (clear) "✓ 已清空" else "✓ 已填入输入框"
+                        it.text = if (clear) "已清空" else "已填入输入框"
                         it.setTextColor(0xFFF2F4F8.toInt())
                     }
                     a.showToast(if (clear) "已清空输入内容" else "已接收手机同步输入")

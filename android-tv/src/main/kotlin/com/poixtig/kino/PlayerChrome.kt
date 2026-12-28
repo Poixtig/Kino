@@ -22,7 +22,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.poixtig.kino.hud.EpisodeHoldSwitchOverlay
 import com.poixtig.kino.hud.PlayerHudPrefs
-import com.poixtig.kino.hud.SlimProgressBar
 import com.poixtig.kino.hud.StartSpecBanner
 import com.poixtig.kino.media.KinoPlaybackStageTracker
 import java.util.Collections
@@ -174,8 +173,10 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val modernHeaderRow: LinearLayout?
     @JvmField val modernProgressRow: LinearLayout?
     @JvmField val mobileSpecBadgeRow: LinearLayout? = null
-    @JvmField val loadingPill: LinearLayout
-    @JvmField val loadingTitleText: TextView
+    @JvmField var loadingHeadlineText: String = ""
+    @JvmField var loadingStatusHeadline: String = ""
+    @JvmField var loadingSubtitleText: String = ""
+    @JvmField var loadingSpeedLabelText: String = ""
     @JvmField val errorCard: LinearLayout
     @JvmField val errorTitleView: TextView
     @JvmField val errorDetailView: TextView
@@ -186,30 +187,19 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField val errorLogBtn: Button
     @JvmField val centerRow: LinearLayout? = null
     @JvmField val topActions: LinearLayout? = null
-    @JvmField val tvTopRightHud: LinearLayout
     @JvmField val startSpecBanner: StartSpecBanner
-    @JvmField val slimProgressBar: SlimProgressBar
     @JvmField val episodeHoldOverlay: EpisodeHoldSwitchOverlay
     @JvmField val firstPlayGestureHintSlot: FrameLayout
-    @JvmField val loadingIndicatorSlot: FrameLayout
-    @JvmField val brandLoader: BrandLogoLoaderView
-    @JvmField val sleepHudPill: TextView
-    @JvmField val hudProgressView: TextView
     @JvmField var lastSleepHudText: String = ""
-    @JvmField val hudDivider: View
     @JvmField val backBtn: Button? = null
     @JvmField val lockBtn: FrameLayout? = null
     @JvmField val unlockPill: LinearLayout? = null
     @JvmField val rewindBtn: TextView? = null
     @JvmField val forwardBtn: TextView? = null
-    @JvmField val loadingText: TextView
-    @JvmField val loadingSubText: TextView
-    @JvmField val loadingSpeedText: TextView
     @JvmField val episodeLabel: TextView
     @JvmField val titleView: TextView
     @JvmField val seekHint: TextView
     @JvmField val wallClock: TextView
-    @JvmField val persistentClock: TextView
     @JvmField val cardTitleView: TextView?
     @JvmField val modernEpisodeLabel: TextView?
     @JvmField val style1ResolutionSubline: TextView?
@@ -220,7 +210,6 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField var quietStartup: Boolean = automaticEpisode
     @JvmField val fsBtn: Button? = null
     @JvmField val state: KinoStateGlyph
-    @JvmField val tvMinimalPauseBadge: View
     @JvmField val resolution: TextView
     @JvmField val chromeVideo: Cms.Video? = video
     @JvmField val loadingSpeedMonitor: NetworkSpeedMonitor
@@ -242,9 +231,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     @JvmField var layoutPending: Boolean = false
     @JvmField var lastBadgeSignature: String = ""
     @JvmField var lastWallClock: String = ""
-    @JvmField var lastPersistentClockText: String = ""
     @JvmField var lastWallClockText: String = ""
-    @JvmField var lastHudProgressKey: String = ""
     @JvmField var lastVideoWidth: Int = 0
     @JvmField var lastVideoHeight: Int = 0
 
@@ -643,70 +630,11 @@ internal class PlayerChrome @JvmOverloads constructor(
         bindPlaybackArtisticTitle(video, episode)
         a.playbackLayer!!.addView(overlay, FrameLayout.LayoutParams(-1, -1))
 
-        loadingPill = LinearLayout(a)
-        loadingPill.visibility = View.GONE
-        loadingPill.orientation = LinearLayout.VERTICAL
-        loadingPill.tag = "player-loading"
-        loadingPill.contentDescription = "正在加载播放"
-        loadingPill.gravity = Gravity.CENTER_HORIZONTAL
-        loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
-        loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
-        loadingPill.background = chromeSurface(TvDesignTokens.SURFACE_GLASS_HIGH, 18f, TvDesignTokens.STROKE_SPECULAR)
-        UiCompat.setElevation(loadingPill, 0f)
-
         val initialTitle = PlayerChromeHudAndLogoSupport.formatBoundLoadingTitle(a, artworkSiteKey, video, episode).trim()
-        loadingTitleText = a.text(initialTitle, if (a.isTvDevice()) 15f else 13.5f, 0xfff5f5f7.toInt())
-        loadingTitleText.tag = "player-loading-title"
-        loadingTitleText.typeface = Typeface.DEFAULT_BOLD
-        loadingTitleText.includeFontPadding = false
-        loadingTitleText.isSingleLine = true
-        loadingTitleText.ellipsize = TextUtils.TruncateAt.END
-        loadingTitleText.maxWidth = a.dp(if (a.isTvDevice()) 300f else 220f)
-        loadingTitleText.gravity = Gravity.CENTER
-        loadingTitleText.visibility = if (initialTitle.isEmpty()) View.GONE else View.VISIBLE
-        loadingPill.addView(loadingTitleText, LinearLayout.LayoutParams(-2, -2))
-
-        val loaderW = a.dp(if (a.isTvDevice()) 240f else 184f)
-        val loaderH = a.dp(if (a.isTvDevice()) 10f else 8f)
-        loadingIndicatorSlot = FrameLayout(a)
-        loadingIndicatorSlot.tag = "player-loading-indicator-slot"
-        brandLoader = BrandLogoLoaderView(a)
-        brandLoader.tag = "player-loading-logo"
-        brandLoader.setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
-        brandLoader.setReducedMotion(a.reduced)
-        brandLoader.setActive(true)
-        loadingIndicatorSlot.addView(
-            brandLoader, FrameLayout.LayoutParams(loaderW, loaderH, Gravity.CENTER)
-        )
-        val loaderLp = LinearLayout.LayoutParams(loaderW, loaderH)
-        loaderLp.topMargin = if (initialTitle.isEmpty()) 0 else a.dp(14f)
-        loadingPill.addView(loadingIndicatorSlot, loaderLp)
-
-        loadingText = a.text(resolveInitialLoadingHeadline(episode), 14.5f, MainActivity.WHITE)
-        loadingSubText = a.text(
-            initialTitle,
-            12f,
-            0xffaeaeb2.toInt()
-        )
-
-        loadingSpeedText = a.text(
-            NetworkSpeedMonitor.formatSpeedLabel(0L),
-            if (a.isTvDevice()) 14f else 12f,
-            0xffe5e5ea.toInt()
-        )
-        loadingSpeedText.tag = "player-loading-speed"
-        loadingSpeedText.fontFeatureSettings = "tnum"
-        loadingSpeedText.includeFontPadding = false
-        loadingSpeedText.isSingleLine = true
-        loadingSpeedText.ellipsize = TextUtils.TruncateAt.END
-        applyPlayerShadow(
-            loadingSpeedText, a.dp(4f).toFloat(), 0f, a.dp(1.5f).toFloat(), 0xcc000000.toInt()
-        )
-        loadingSpeedText.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        loadingSpeedText.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_NONE
-        val spdLp = LinearLayout.LayoutParams(-2, -2)
-        spdLp.topMargin = a.dp(10f)
-        loadingPill.addView(loadingSpeedText, spdLp)
+        loadingHeadlineText = initialTitle
+        loadingStatusHeadline = resolveInitialLoadingHeadline(episode)
+        loadingSubtitleText = initialTitle
+        loadingSpeedLabelText = NetworkSpeedMonitor.formatSpeedLabel(0L)
 
         loadingSpeedMonitor = NetworkSpeedMonitor(
             {
@@ -722,7 +650,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 if (a.prepared) {
                     KinoPlaybackStageTracker.clearStage()
                 }
-                if (a.prepared && overlayState.buffering) {
+                loadingSpeedLabelText = if (a.prepared && overlayState.buffering) {
                     var bufPrefix =
                         if (overlayState.bufferingPercent in 0 until 100) {
                             "正在缓冲 ${overlayState.bufferingPercent}%"
@@ -732,18 +660,16 @@ internal class PlayerChrome @JvmOverloads constructor(
                     if (KinoPlaybackStageTracker.isRateLimited()) {
                         bufPrefix = "疑似限速 · $bufPrefix"
                     }
-                    loadingSpeedText.text =
-                        if (speedStr.isEmpty()) bufPrefix else "$bufPrefix · $speedStr"
+                    if (speedStr.isEmpty()) bufPrefix else "$bufPrefix · $speedStr"
                 } else if (!a.prepared && stage.isNotEmpty()) {
-                    loadingSpeedText.text =
-                        if (speedStr.isEmpty()) stage else "$stage · $speedStr"
+                    if (speedStr.isEmpty()) stage else "$stage · $speedStr"
                 } else {
-                    loadingSpeedText.text = speedStr
+                    speedStr
                 }
                 syncComposeChromeState()
             }
         )
-        loadingPill.addOnAttachStateChangeListener(
+        overlay.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {
                     if (a.playerChrome === this@PlayerChrome) {
@@ -753,14 +679,10 @@ internal class PlayerChrome @JvmOverloads constructor(
 
                 override fun onViewDetachedFromWindow(v: View) {
                     loadingSpeedMonitor.stop()
-                    brandLoader.setActive(false)
                     cancelLightSeekCapsuleHide()
                 }
             }
         )
-
-        applyLoadingCardBounds(a.windowWidth())
-        a.playbackLayer!!.addView(loadingPill, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         errorCard = a.vertical()
         errorCard.tag = "player-error-panel"
@@ -826,103 +748,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         errorCard.visibility = View.GONE
         overlay.addView(errorCard, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
-        tvMinimalPauseBadge = KinoMinimalPauseBadge(a)
-        tvMinimalPauseBadge.tag = "player-minimal-pause"
-        tvMinimalPauseBadge.isFocusable = false
-        tvMinimalPauseBadge.isClickable = false
-        tvMinimalPauseBadge.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        tvMinimalPauseBadge.visibility = View.GONE
-        val badgeSize = vp(a, 54f)
-        a.playbackLayer!!.addView(
-            tvMinimalPauseBadge, FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.CENTER)
-        )
-
-        val initialPersistentTime = formatWallTime()
-        tvTopRightHud = a.row()
-        tvTopRightHud.tag = "player-tv-top-right-hud"
-        tvTopRightHud.gravity = Gravity.CENTER_VERTICAL
-        tvTopRightHud.isFocusable = false
-        tvTopRightHud.isClickable = false
-        tvTopRightHud.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        tvTopRightHud.background = null
-        tvTopRightHud.setPadding(0, 0, 0, 0)
-
-        sleepHudPill = a.text("", HUD_PROGRESS_SIZE_U, 0xfffbbf24.toInt())
-        sleepHudPill.tag = "player-sleep-countdown"
-        sleepHudPill.isFocusable = false
-        sleepHudPill.isClickable = false
-        sleepHudPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U)
-        sleepHudPill.typeface = Typeface.create(HUD_PROGRESS_FONT_FAMILY, Typeface.BOLD)
-        sleepHudPill.fontFeatureSettings = "tnum"
-        sleepHudPill.letterSpacing = 0.025f
-        sleepHudPill.includeFontPadding = false
-        sleepHudPill.isSingleLine = true
-        applyPlayerShadow(sleepHudPill, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
-        sleepHudPill.visibility = View.GONE
-        val sleepHudLp = LinearLayout.LayoutParams(-2, -2)
-        sleepHudLp.rightMargin = vp(a, 10f)
-        tvTopRightHud.addView(sleepHudPill, sleepHudLp)
-
-        hudProgressView = a.text("", HUD_PROGRESS_SIZE_U, 0xd6dce6f4.toInt())
-        hudProgressView.tag = "player-hud-progress"
-        hudProgressView.isFocusable = false
-        hudProgressView.isClickable = false
-        hudProgressView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U)
-        hudProgressView.typeface = Typeface.create(HUD_PROGRESS_FONT_FAMILY, Typeface.NORMAL)
-        hudProgressView.fontFeatureSettings = "tnum"
-        hudProgressView.letterSpacing = 0.025f
-        hudProgressView.includeFontPadding = false
-        hudProgressView.isSingleLine = true
-        applyPlayerShadow(hudProgressView, u * 3.2f, 0f, u * 1.0f, 0xc0000000.toInt())
-        val initElapsed =
-            if (live) "LIVE"
-            else PlaybackController.formatTime(a.playingBookmark?.position ?: 0)
-        val initTotal =
-            if (live) ""
-            else if (a.playingBookmark != null && a.playingBookmark!!.duration > 0) {
-                PlaybackController.formatTime(a.playingBookmark!!.duration)
-            } else {
-                "--:--"
-            }
-        lastHudProgressKey = "$initElapsed/$initTotal"
-        hudProgressView.text = formatTvHudProgress(initElapsed, initTotal)
-        if (live) {
-            hudProgressView.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            hudProgressView.setTextColor(0xffffffff.toInt())
-            hudProgressView.setPadding(vp(a, 9f), vp(a, 2f), vp(a, 9f), vp(a, 2f))
-            hudProgressView.background = chromeSurface(0xe6ac2437.toInt(), 7f, 0x60ffffff)
-        }
-        tvTopRightHud.addView(hudProgressView, LinearLayout.LayoutParams(-2, -2))
-
-        hudDivider = View(a)
-        val divBg = GradientDrawable()
-        divBg.setColor(0x52ffffff)
-        divBg.cornerRadius = u * 1f
-        hudDivider.background = divBg
-        val divLp = LinearLayout.LayoutParams(maxOf(1, Math.round(u * 1f)), vp(a, 12.5f))
-        divLp.leftMargin = vp(a, 10f)
-        divLp.rightMargin = vp(a, 10f)
-        tvTopRightHud.addView(hudDivider, divLp)
-
-        persistentClock = a.text("", HUD_CLOCK_SIZE_U, 0xfaffffff.toInt())
-        persistentClock.tag = "player-persistent-clock"
-        persistentClock.isFocusable = false
-        persistentClock.isClickable = false
-        persistentClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_CLOCK_SIZE_U)
-        persistentClock.typeface = Typeface.create(HUD_CLOCK_FONT_FAMILY, Typeface.BOLD)
-        persistentClock.fontFeatureSettings = "tnum"
-        persistentClock.letterSpacing = 0.04f
-        persistentClock.includeFontPadding = false
-        persistentClock.isSingleLine = true
-        applyPlayerShadow(persistentClock, u * 3.8f, 0f, u * 1.2f, 0xd4000000.toInt())
-        persistentClock.text = styledWallTime(initialPersistentTime)
-        tvTopRightHud.addView(persistentClock, LinearLayout.LayoutParams(-2, -2))
-
-        tvTopRightHud.visibility = View.GONE
-        val hudLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)
-        hudLp.topMargin = vp(a, 20f)
-        hudLp.rightMargin = vp(a, 28f)
-        a.playbackLayer!!.addView(tvTopRightHud, hudLp)
+        lastWallClock = formatWallTime()
         composeHudBridge.setChromeCallbacks(
             com.poixtig.kino.compose.KinoComposePlayerChromeCallbacks(
                 onTogglePlayPause = {
@@ -940,18 +766,8 @@ internal class PlayerChrome @JvmOverloads constructor(
                         }
                     }
                 },
-                onSeekStep = { dir ->
-                    val player = a.player
-                    if (!isLiveStream && player != null && a.prepared) {
-                        val dur = player.getDuration()
-                        if (dur > 0) {
-                            val cur = player.getCurrentPosition()
-                            val target = maxOf(0, minOf(dur, cur + dir * 15000))
-                            player.seekTo(target)
-                            updatePlaybackHud(target, dur, false)
-                            syncComposeChromeState()
-                        }
-                    }
+                onSeekStep = { _ ->
+                    // Handled uniformly by KinoPlaybackKeyDispatcher -> SeekGesture.
                 },
                 onToolbarAction = { key ->
                     val controls = a.playbackControls
@@ -1018,14 +834,14 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         persistentClockTicker = object : Runnable {
             override fun run() {
-                if (!persistentClock.isAttachedToWindow || a.playerChrome !== this@PlayerChrome) {
+                if (!overlay.isAttachedToWindow || a.playerChrome !== this@PlayerChrome) {
                     return
                 }
                 syncClockViews()
-                persistentClock.postDelayed(this, 15000L)
+                overlay.postDelayed(this, 15000L)
             }
         }
-        persistentClock.addOnAttachStateChangeListener(
+        overlay.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {
                     v.removeCallbacks(persistentClockTicker)
@@ -1050,14 +866,6 @@ internal class PlayerChrome @JvmOverloads constructor(
         specLp.topMargin = a.dp(16f)
         a.playbackLayer!!.addView(startSpecBanner, specLp)
 
-        slimProgressBar = SlimProgressBar(a, a.isTvDevice())
-        slimProgressBar.setReducedMotion(a.reduced)
-        a.playbackLayer!!.addView(
-            slimProgressBar,
-            FrameLayout.LayoutParams(
-                -1, SlimProgressBar.preferredHeightPx(a, a.isTvDevice()), Gravity.BOTTOM
-            )
-        )
 
 
 
@@ -1323,24 +1131,6 @@ internal class PlayerChrome @JvmOverloads constructor(
             safe.left, safe.top, measuredWidth - safe.right, measuredHeight - safe.bottom
         )
 
-        val hudLp = tvTopRightHud.layoutParams
-        if (hudLp is FrameLayout.LayoutParams) {
-            val nextTop = maxOf(vp(a, 20f), safe.top + vp(a, 18f))
-            val nextRight = maxOf(vp(a, 28f), (measuredWidth - safe.right) + vp(a, 26f))
-            if (hudLp.gravity != (Gravity.TOP or Gravity.RIGHT) ||
-                hudLp.topMargin != nextTop ||
-                hudLp.rightMargin != nextRight
-            ) {
-                hudLp.gravity = Gravity.TOP or Gravity.RIGHT
-                hudLp.topMargin = nextTop
-                hudLp.rightMargin = nextRight
-                tvTopRightHud.layoutParams = hudLp
-            }
-            val u = modernUnit(a)
-            sleepHudPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U)
-            hudProgressView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_PROGRESS_SIZE_U)
-            persistentClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * HUD_CLOCK_SIZE_U)
-        }
         a.playbackControls?.updateSafeTop(safe.top)
 
         val width = safe.width()
@@ -1397,11 +1187,6 @@ internal class PlayerChrome @JvmOverloads constructor(
         }
         syncStartSpecBannerSafeLayout(safe)
         a.playbackControls?.relayout(false)
-        applyLoadingCardBounds(width)
-    }
-
-    private fun applyLoadingCardBounds(containerWidth: Int) {
-        KinoPlayerChromeErrorAndLoadingHelper.applyLoadingCardBounds(this, containerWidth)
     }
 
     fun setLoadingStatus(headline: String?, subtitle: String?) {
@@ -1425,7 +1210,6 @@ internal class PlayerChrome @JvmOverloads constructor(
         if (a.generation != generation) return
         cancelLightSeekCapsuleHide()
         lightSeekCapsuleActive = false
-        // Apple TV+ Time Needle (TvSeekTimeNeedle) owns the seek indicator & slim lightRail.
     }
 
     fun scheduleLightSeekCapsuleHide(seekSerial: Int, generation: Int, delayMs: Long) {
@@ -1477,7 +1261,6 @@ internal class PlayerChrome @JvmOverloads constructor(
 
     fun syncTvScrubCapsule() {
         // Legacy side scrub capsule & frame preview removed;
-        // TvSeekTimeNeedle owns the Apple TV+ hairline time needle above the timeline.
     }
 
     private fun renderMobileInlineSpecBadges(badges: List<StartSpecBanner.Badge>?) {
@@ -1612,7 +1395,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         overlayState.applyOutputOverlayMode(mode, stalledMessage, a.prepared)
         mirrorOverlayFields()
         if (mode == PlaybackOutputState.UiOverlayMode.WAITING_FIRST_FRAME &&
-            (!wasWaiting || loadingText.text.isEmpty())
+            (!wasWaiting || loadingStatusHeadline.isEmpty())
         ) {
             setLoadingStatus(overlayState.loadingHeadline, null)
         } else if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR &&
@@ -1709,55 +1492,9 @@ internal class PlayerChrome @JvmOverloads constructor(
         live: Boolean,
         syncCompose: Boolean = true,
     ) {
-        val suppressLiveHud =
-            shouldSuppressLiveHudRedraws(a.isTvDevice(), hdrSurfaceActive, a.controlsVisible)
-        if (suppressLiveHud) {
-            slimProgressBar.setActiveVisible(false)
-        } else {
-            slimProgressBar.setProgress(displayPosMs, durationMs)
-            syncSlimProgressVisibility(durationMs, live)
-        }
         if (syncCompose) {
             syncComposeProgressFast(displayPosMs = displayPosMs, durationMs = durationMs)
         }
-        val hudEnabled = a.prefs.getBoolean(
-            if (isLiveStream) Prefs.TV_LIVE_TOP_RIGHT_CLOCK else Prefs.TV_PLAYER_TOP_RIGHT_HUD,
-            true
-        )
-        if (!shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible)) return
-        val elapsed: String
-        val total: String
-        if (isLiveStream) {
-            elapsed = "LIVE"
-            total = ""
-        } else {
-            elapsed = PlaybackController.formatTime(maxOf(0, displayPosMs))
-            total = if (durationMs > 0) PlaybackController.formatTime(durationMs) else "--:--"
-        }
-        val key = "$elapsed/$total"
-        if (shouldRefreshHudText(lastHudProgressKey, key, hudProgressView.length() > 0)) {
-            lastHudProgressKey = key
-            hudProgressView.text = formatTvHudProgress(elapsed, total)
-        }
-    }
-
-    private fun syncSlimProgressVisibility(durationMs: Int, live: Boolean) {
-        slimProgressBar.setReducedMotion(a.reduced)
-        val suppressLiveHud =
-            shouldSuppressLiveHudRedraws(a.isTvDevice(), hdrSurfaceActive, a.controlsVisible)
-        val showSlim =
-            !suppressLiveHud &&
-                !(a.seekGesture.active && a.seekLightCapsuleMode) &&
-                shouldShowSlimProgressBar(
-                    a.controlsVisible,
-                    a.miniMode,
-                    live,
-                    a.prepared,
-                    durationMs,
-                    PlayerHudPrefs.isSlimProgressEnabled(a)
-                )
-        // Pure Compose renders the slim bottom progress bar.
-        slimProgressBar.setActiveVisible(false)
     }
 
     private fun isEffectivePersistentLogo(): Boolean =
@@ -1796,7 +1533,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         if (pending != null && a.ui != null) {
             a.ui.removeCallbacks(pending)
         }
-        persistentClock.removeCallbacks(persistentClockTicker)
+        overlay.removeCallbacks(persistentClockTicker)
         cancelEpisodeHoldSwitch()
         hideLightSeekCapsuleNow()
         loadingSpeedMonitor.stop()
@@ -1817,7 +1554,6 @@ internal class PlayerChrome @JvmOverloads constructor(
 
     fun syncClockViews(syncCompose: Boolean = true) {
         PlayerChromeHudAndLogoSupport.syncClockViews(this)
-        tvTopRightHud.visibility = View.GONE
         if (syncCompose) {
             syncComposeChromeState()
         }
@@ -1843,19 +1579,12 @@ internal class PlayerChrome @JvmOverloads constructor(
         if (!a.miniMode) {
             startSpecBanner.onControlsVisibilityChanged(a.controlsVisible)
         }
-        val dur = if (a.player != null && a.prepared) a.player!!.getDuration() else 0
-        syncSlimProgressVisibility(dur, isLiveStream)
         syncTvScrubCapsule()
         val showSpinner =
             !quietStartup &&
                 overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode)
         syncLoadingPillPlacement(a.prepared && overlayState.buffering)
-        // Pure Compose PlayerChrome renders loading/buffering and pause indicators.
-        loadingPill.visibility = View.GONE
         if (showSpinner) loadingSpeedMonitor.start() else loadingSpeedMonitor.stop()
-        brandLoader.setReducedMotion(a.reduced)
-        brandLoader.setActive(false)
-        tvMinimalPauseBadge.visibility = View.GONE
         overlay.visibility = View.GONE
 
         if (!a.controlsVisible && !loading && !buffering && !terminalError && a.prepared) {
@@ -1966,8 +1695,10 @@ internal class PlayerChrome @JvmOverloads constructor(
      * Zero-I/O, zero-toolbar-allocation progress tick fast path called every 500ms-1000ms during
      * playback and every 100ms during D-Pad fast-forward/rewind scrubbing.
      */
-    fun syncComposeProgressFast(displayPosMs: Int, durationMs: Int) {
+    @JvmOverloads
+    fun syncComposeProgressFast(displayPosMs: Int, durationMs: Int, seekOverlayText: String = "") {
         if (!chromeInitComplete) return
+        if (a.seekGesture.active && seekOverlayText.isEmpty()) return
         if (composeSyncBatchDepth > 0) {
             composeSyncPendingInBatch = true
             if (displayPosMs >= 0) composeSyncPendingPosMs = displayPosMs
@@ -2003,6 +1734,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 remainingText = remainingStr,
                 endsAtText = endsAtStr,
                 topRightProgressText = topRightProg,
+                seekOverlayText = seekOverlayText,
             )
         )
     }
@@ -2198,9 +1930,9 @@ internal class PlayerChrome @JvmOverloads constructor(
                 showMinimalPause = showMinimalPause,
                 showSpinner = showSpinner,
                 spinnerCompactCorner = loadingPillCompactCornerMode,
-                loadingHeadline = runCatching { loadingTitleText.text?.toString() }.getOrNull().orEmpty(),
-                loadingSubtitle = runCatching { loadingSubText.text?.toString() }.getOrNull().orEmpty(),
-                loadingSpeedText = runCatching { loadingSpeedText.text?.toString() }.getOrNull().orEmpty(),
+                loadingHeadline = loadingHeadlineText,
+                loadingSubtitle = loadingSubtitleText,
+                loadingSpeedText = loadingSpeedLabelText,
                 showError = showError,
                 errorTitle = errTitle,
                 errorDetail = runCatching { errorDetailView.text?.toString() }.getOrNull().orEmpty(),

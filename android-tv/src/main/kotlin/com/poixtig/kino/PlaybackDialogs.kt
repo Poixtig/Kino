@@ -112,7 +112,7 @@ internal object PlaybackDialogs {
             weightValRef[0]?.text = wt.toString()
             posValRef[0]?.text =
                 "高度 ${bt}dp · " +
-                    if (abs(ox) <= 2) "中轴线居中 ✓" else "水平 ${if (ox > 0) "+" else ""}$ox"
+                    if (abs(ox) <= 2) "中轴线居中" else "水平 ${if (ox > 0) "+" else ""}$ox"
             styleBtnTextRef[0]?.let { btn ->
                 btn.text = "字幕外观与样式  ·  ${SubtitleOverlayView.STYLE_LABELS[st]}  ▸"
                 btn.setTextColor(SubtitleOverlayView.STYLE_COLORS[st])
@@ -121,7 +121,7 @@ internal object PlaybackDialogs {
                 val pb = presetButtons[pi]
                 val isCur = pi == st
                 val focused = pb.isFocused
-                pb.text = (if (isCur) "✓ " else "") + SubtitleOverlayView.STYLE_SHORT_NAMES[pi]
+                pb.text = SubtitleOverlayView.STYLE_SHORT_NAMES[pi]
                 FocusMotion.style(
                     a, pb, focused,
                     if (isCur) 0x34FFFFFF else 0x14FFFFFF,

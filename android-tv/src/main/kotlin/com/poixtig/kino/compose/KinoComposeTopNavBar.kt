@@ -468,7 +468,7 @@ private fun ComposeTopNavPill(
             )
             .focusRequester(focusRequester)
             .focusProperties { this.canFocus = canFocus }
-            .onFocusChanged { onFocusChanged(it.isFocused) }
+            .onFocusChanged { if (it.isFocused) TvFocusSound.onComposeFocusMoved(activity); onFocusChanged(it.isFocused) }
             .tvConfirmKey(enabled = canFocus) {
                 TvFocusSound.onConfirmKey(activity)
                 onClick()

@@ -228,10 +228,9 @@ internal class TvMarkerOverlay(a: KinoAppHost, private val listener: Listener) :
         val time = PlaybackController.formatTime(minOf(Int.MAX_VALUE.toLong(), state.selectedTimeMs).toInt())
         status.text = "已暂停  $time$scopeNote"
         choices.text =
-            (if (state.intro) "● " else "○ ") +
-                "片头结束     " +
-                (if (!state.intro) "● " else "○ ") +
-                "片尾开始"
+            (if (state.intro) "「片头结束」" else "片头结束") +
+                "     " +
+                (if (!state.intro) "「片尾开始」" else "片尾开始")
         val percent =
             if (state.durationMs > 0L) {
                 (1000.0 * state.selectedTimeMs / state.durationMs).toInt().coerceIn(0, 1000)

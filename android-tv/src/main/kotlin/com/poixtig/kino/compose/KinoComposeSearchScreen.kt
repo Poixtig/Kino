@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -1019,6 +1021,11 @@ private fun SearchT9KeypadCell(
         label = "t9KeyScale",
     )
     val interactionSource = remember { MutableInteractionSource() }
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
     Column(
         modifier = modifier
             .graphicsLayer {
@@ -1037,12 +1044,16 @@ private fun SearchT9KeypadCell(
                 shape = T9CellShape,
             )
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .onFocusChanged { focused = it.hasFocus }
-            .tvConfirmKey(enabled = true, onClick = onClick)
+            .onFocusChanged {
+                val now = it.hasFocus
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                focused = now
+            }
+            .tvConfirmKey(enabled = true, onClick = onClickWithSound)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = onClickWithSound,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -1081,6 +1092,11 @@ private fun SearchKeypadCell(
 ) {
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
     Box(
         modifier = modifier
             .clip(KeypadCellShape)
@@ -1091,12 +1107,16 @@ private fun SearchKeypadCell(
                 shape = KeypadCellShape,
             )
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .onFocusChanged { focused = it.hasFocus }
-            .tvConfirmKey(enabled = true, onClick = onClick)
+            .onFocusChanged {
+                val now = it.hasFocus
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                focused = now
+            }
+            .tvConfirmKey(enabled = true, onClick = onClickWithSound)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = onClickWithSound,
             ),
         contentAlignment = Alignment.Center,
     ) {

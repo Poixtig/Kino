@@ -354,7 +354,7 @@ private fun AllSourceSearchModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -370,7 +370,7 @@ private fun AllSourceSearchModalContent(
                 .fillMaxWidth(0.90f)
                 .fillMaxHeight(0.86f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -416,7 +416,7 @@ private fun AllSourceSearchModalContent(
                     )
                 }
                 TvComposeFilterChip(
-                    label = "✕ 关闭",
+                    label = "关闭",
                     selected = false,
                     focusRequester = closeRequester,
                     onClick = onDismiss,
@@ -534,7 +534,7 @@ private fun AllSourceResultCard(
                 .width(54.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1A1F2B)),
+                .background(KinoComposeTokens.GlassLow),
         ) {
             KinoPosterImage(
                 activity = activity,

@@ -27,7 +27,6 @@ import com.poixtig.kino.hud.PlayerHudPrefs
 import com.poixtig.kino.hud.SkipCountdownPill
 import com.poixtig.kino.hud.SleepTimerSheet
 import com.poixtig.kino.ui.KinoDramaSpeedSession
-import com.poixtig.kino.ui.KinoTooltipBubbleDrawable
 import java.util.ArrayList
 import java.util.HashSet
 import java.util.LinkedHashMap
@@ -49,7 +48,6 @@ public class PlaybackControls internal constructor(
     @JvmField val a: MainActivity = host
     @JvmField internal val danmuController: PlaybackDanmuController = PlaybackDanmuController(this)
     @JvmField internal val trackController: PlaybackTrackController = PlaybackTrackController(this)
-    private var seekTimeNeedle: TvSeekTimeNeedle? = null
     private var sliderCancelled = false
     @JvmField val modernTv: Boolean
     @JvmField val site: Cms.Site = s
@@ -85,11 +83,6 @@ public class PlaybackControls internal constructor(
     @JvmField val classicGroupDividers: MutableList<View> = ArrayList()
     @JvmField val classicDividerBeforeKey: MutableList<String> = ArrayList()
     @JvmField val classicDividerAfterKey: MutableList<String> = ArrayList()
-    @JvmField var buttonTooltip: TextView? = null
-    @JvmField var buttonTooltipBg: KinoTooltipBubbleDrawable? = null
-    @JvmField var activeTooltipButton: Button? = null
-    @JvmField var activeTooltipKey: String? = null
-    @JvmField var pendingTooltipHide: Runnable? = null
     @JvmField var activeDialog: Dialog? = null
     @JvmField var sourceWarmCoordinator: SearchCoordinator? = null
     @JvmField val scannedSwitchSites: MutableSet<String> = HashSet()
@@ -280,7 +273,6 @@ public class PlaybackControls internal constructor(
                 override fun onTvDialogStateChanged(open: Boolean) {
                     if (open) {
                         dialogOpen = true
-                        hideButtonTooltip(true)
                     } else if (activeDialog == null || !activeDialog!!.isShowing) {
                         dialogOpen = false
                         if (a.isTvDevice()) {
@@ -461,13 +453,6 @@ public class PlaybackControls internal constructor(
                             if (communityIntroSec > 5 && position < communityIntroSec * 1000 - 2000) {
                                 introAutoSkipCancelledForEpisode = true
                             }
-                            if (dur > 0 && a.isTvDevice()) {
-                                if (seekTimeNeedle == null) {
-                                    seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
-                                }
-                                seekTimeNeedle?.update(position, dur)
-                                seekTimeNeedle?.scheduleEnd(800L)
-                            }
                             recordUserSeek(position)
                             player.seekTo(position)
                         }
@@ -489,7 +474,6 @@ public class PlaybackControls internal constructor(
             if (child is Button) child.id = UiCompat.generateViewId()
         }
         rebuildToolDock(false)
-        initButtonTooltip()
         updateLabels()
     }
 
@@ -588,8 +572,6 @@ public class PlaybackControls internal constructor(
 
     fun onSwitchingAway() {
         cancelSourceWarmup()
-        seekTimeNeedle?.close()
-        seekTimeNeedle = null
         danmuLoadSerial++
         closeSegmentedDanmuSession()
         danmaku.clearAll()
@@ -907,54 +889,29 @@ public class PlaybackControls internal constructor(
         KinoPlaybackToolbarController.rebuildTvToolbarFromPrefs(this)
     }
 
-    private fun initButtonTooltip() {
-        KinoPlaybackToolbarController.initButtonTooltip(this)
-    }
-
     fun effectivePlaybackSpeed(): Float {
         if ("live" == site.key) return 1.0f
         return TV_DRAMA_SPEED_SESSION.getSpeedForDrama(site, video)
     }
 
-    fun showButtonTooltip(anchor: Button?, key: String?) {
-        KinoPlaybackToolbarController.showButtonTooltip(this, anchor, key ?: "")
-    }
-
-    fun hideButtonTooltip(immediate: Boolean) {
-        KinoPlaybackToolbarController.hideButtonTooltip(this, immediate)
-    }
-
-    fun refreshTooltipForCurrentFocus() {
-        KinoPlaybackToolbarController.refreshTooltipForCurrentFocus(this)
-    }
-
     internal fun updateRemoteSeekPreview(gesture: SeekGesture) {
-        if (!a.isTvDevice()) return
-        if (seekTimeNeedle == null) {
-            seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
-        }
-        seekTimeNeedle?.update(gesture.target, gesture.duration)
+        // Unified single-track Compose HUD owns all seek previews.
     }
 
     fun settleSeekPreview(target: Int, duration: Int) {
-        seekTimeNeedle?.update(target, duration)
-        seekTimeNeedle?.scheduleEnd(800L)
+        // Unified single-track Compose HUD owns seek settle & fade-out.
     }
 
     fun cancelCommittedSeekPreview() {
-        // No-op: time needle does not hold a frame commit lock.
+        // No-op: unified Compose HUD handles seek state directly.
     }
 
     fun updateTouchSeekPreview(target: Int, duration: Int) {
-        if (!a.isTvDevice()) return
-        if (seekTimeNeedle == null) {
-            seekTimeNeedle = TvSeekTimeNeedle(a, timeline)
-        }
-        seekTimeNeedle?.update(target, duration)
+        // Unified single-track Compose HUD owns all seek previews.
     }
 
     fun cancelSeekPreview() {
-        seekTimeNeedle?.end()
+        // No-op: unified Compose HUD handles seek preview dismissal.
     }
 
     private fun styleModernTimeline(focused: Boolean) {
@@ -1116,7 +1073,6 @@ public class PlaybackControls internal constructor(
             menuAnchor = buttons["more"]
         }
         dialogOpen = true
-        hideButtonTooltip(true)
         a.hideControls?.let { a.ui.removeCallbacks(it) }
         a.playerChrome?.syncComposeChromeState()
         val holder = arrayOfNulls<Dialog>(1)
@@ -1138,7 +1094,6 @@ public class PlaybackControls internal constructor(
                         a.ui.post {
                             if (a.playbackControls === this && !dialogOpen) {
                                 restoreToolbarFocusAfterSubmenu()
-                                refreshTooltipForCurrentFocus()
                             }
                         }
                     }
@@ -1391,13 +1346,7 @@ public class PlaybackControls internal constructor(
 
     fun close() {
         cancelSourceWarmup()
-        seekTimeNeedle?.close()
-        seekTimeNeedle = null
         cancelPendingSkipTap()
-        hideButtonTooltip(true)
-        (buttonTooltip?.parent as? ViewGroup)?.removeView(buttonTooltip)
-        buttonTooltip = null
-        buttonTooltipBg = null
         markerObservedPlayer?.setOnSeekPositionListener(null)
         markerObservedPlayer = null
         // Drop unidentified-media session markers with their owning player controls.
@@ -2076,9 +2025,7 @@ public class PlaybackControls internal constructor(
         val progressOnly = a.playerChrome != null && a.playerChrome!!.progressOnlyMode
         if (a.isTvDevice()) {
             if (!modernTv || !visible || progressOnly || dialogOpen || a.miniMode) {
-                hideButtonTooltip(true)
             } else {
-                refreshTooltipForCurrentFocus()
             }
         }
         if (subtitle.isPreviewActive()) {

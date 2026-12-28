@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.core.KinoAppHost
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
@@ -84,7 +87,7 @@ private data class HistoryCardUiModel(
 )
 
 private val HISTORY_BG_BRUSH = Brush.verticalGradient(
-    listOf(Color(0xFF0E121B), Color(0xFF080B12)),
+    listOf(Color(0xFF0C0E12), Color(0xFF07080B)),
 )
 private val HISTORY_CARD_SHAPE = RoundedCornerShape(14.dp)
 private val HISTORY_POSTER_SHAPE = RoundedCornerShape(10.dp)
@@ -614,6 +617,11 @@ internal object KinoComposeHistoryScreen {
         onManage: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
+        val soundHost = LocalContext.current as? KinoAppHost
+        val onClickWithSound: () -> Unit = {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
         val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
         val posterW = if (weakGpu) 200 else 280
         val posterH = if (weakGpu) 300 else 420
@@ -631,16 +639,21 @@ internal object KinoComposeHistoryScreen {
                     scaleY = sc
                 }
                 .clip(HISTORY_CARD_SHAPE)
-                .background(if (focused) Color(0xFF232B3A) else Color(0xFF131823))
+                .background(if (focused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow)
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) Color(0xFFF4F6FA) else Color(0x28FFFFFF),
+                    color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x28FFFFFF),
                     shape = HISTORY_CARD_SHAPE,
                 )
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged {
+                    val now = it.isFocused
+                    if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                    focused = now
+                }
                 .onPreviewKeyEvent { ev ->
                     if (ev.key == Key.Menu || ev.key == Key.Info) {
                         if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
+                            TvFocusSound.onConfirmKey(soundHost)
                             onManage()
                         }
                         true
@@ -648,8 +661,8 @@ internal object KinoComposeHistoryScreen {
                         false
                     }
                 }
-                .tvConfirmKey(onClick = onClick)
-                .clickable(onClick = onClick)
+                .tvConfirmKey(onClick = onClickWithSound)
+                .clickable(onClick = onClickWithSound)
                 .padding(6.dp),
         ) {
             Box(
@@ -716,17 +729,22 @@ internal object KinoComposeHistoryScreen {
         onClick: () -> Unit,
     ) {
         var focused by remember { mutableStateOf(false) }
+        val soundHost = LocalContext.current as? KinoAppHost
+        val onClickWithSound: () -> Unit = {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
         val shape = HISTORY_PILL_SHAPE
         val bg = when {
             focused && danger -> Color(0xFFD84A4A)
-            focused -> Color(0xFFF2F5FA)
+            focused -> KinoComposeTokens.FocusFillPearl
             selected -> Color(0x3DFFFFFF)
             danger -> Color(0x33D84A4A)
             else -> Color(0x1EFFFFFF)
         }
         val fg = when {
             focused && danger -> KinoComposeTokens.TextPrimary
-            focused -> Color(0xFF0C1018)
+            focused -> KinoComposeTokens.TextOnFocus
             selected -> KinoComposeTokens.TextPrimary
             danger -> Color(0xFFFFB2B2)
             else -> Color(0xFFE7ECF5)
@@ -740,9 +758,13 @@ internal object KinoComposeHistoryScreen {
                     color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x28FFFFFF),
                     shape = shape,
                 )
-                .onFocusChanged { focused = it.isFocused }
-                .tvConfirmKey(onClick = onClick)
-                .clickable(onClick = onClick)
+                .onFocusChanged {
+                    val now = it.isFocused
+                    if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                    focused = now
+                }
+                .tvConfirmKey(onClick = onClickWithSound)
+                .clickable(onClick = onClickWithSound)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,
         ) {

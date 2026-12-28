@@ -132,6 +132,15 @@ internal object TvFocusSound {
     }
 
     @JvmStatic
+    fun onComposeFocusMoved(a: KinoAppHost?) {
+        if (a == null || !isEnabled(a.appContext)) return
+        val now = SystemClock.uptimeMillis()
+        if (!shouldPlayTick(true, true, a.isInHiddenFullscreenPlayback, now, lastTickMs)) return
+        lastTickMs = now
+        dispatchOrWarm(a.appContext, tickId, VOL_FOCUS)
+    }
+
+    @JvmStatic
     fun onConfirmKey(a: KinoAppHost?) {
         if (a == null || !isEnabled(a.appContext) || a.isInHiddenFullscreenPlayback) return
         lastTickMs = SystemClock.uptimeMillis()

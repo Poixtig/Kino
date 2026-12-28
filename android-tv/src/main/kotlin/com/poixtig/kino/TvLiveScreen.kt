@@ -359,8 +359,10 @@ internal class TvLiveScreen(private val a: MainActivity) {
         val blocked = LivePreferences.loadBlockedGroups(a)
         val labels = Array(catalog.groups.size) { idx ->
             val group = catalog.groups[idx]
-            val prefix = if (blocked.contains(group.name)) "✕ [已隐藏]  " else "✓  "
-            "$prefix${group.name}  (${group.channels.size})"
+            val isHidden = blocked.contains(group.name)
+            val prefix = if (isHidden) "" else "●  "
+            val suffix = if (isHidden) "  ·  已隐藏" else ""
+            "$prefix${group.name}  (${group.channels.size})$suffix"
         }
         val dialogBuilder =
             AppDialog.Builder(a)

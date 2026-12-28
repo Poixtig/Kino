@@ -156,6 +156,7 @@ internal data class KinoComposePlayerProgressState(
     val remainingText: String = "",
     val endsAtText: String = "",
     val topRightProgressText: String = "",
+    val seekOverlayText: String = "",
 )
 
 @Immutable
@@ -1318,24 +1319,6 @@ private fun ComposePlayerTimelineRow(
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
-                    Key.DirectionLeft -> {
-                        if (!chrome.isLive) {
-                            onUserInteraction()
-                            onSeekStep(-1)
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    Key.DirectionRight -> {
-                        if (!chrome.isLive) {
-                            onUserInteraction()
-                            onSeekStep(1)
-                            true
-                        } else {
-                            false
-                        }
-                    }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                         if (ev.nativeKeyEvent.repeatCount == 0) {
                             onUserInteraction()
@@ -1357,8 +1340,11 @@ private fun ComposePlayerTimelineRow(
             .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        // Floating Scrub-Time Glass Capsule (visible when focused on timeline or scrubbing)
-        if (!chrome.isLive && (focused || chrome.progressOnlyMode)) {
+        // Floating Scrub-Time Glass Capsule (single unified indicator for both full-screen & HUD seek)
+        if (!chrome.isLive && (focused || chrome.progressOnlyMode || progress.seekOverlayText.isNotBlank())) {
+            val capsuleText = progress.seekOverlayText.ifBlank {
+                if (chrome.isPlaying) "${progress.elapsedText}  ·  左右快进快退" else "${progress.elapsedText}  ·  已暂停"
+            }
             Box(modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
@@ -1368,7 +1354,7 @@ private fun ComposePlayerTimelineRow(
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     BasicText(
-                        text = if (chrome.isPlaying) "${progress.elapsedText}  ·  左右快进快退" else "${progress.elapsedText}  ·  已暂停",
+                        text = capsuleText,
                         style = TextStyle(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1509,13 +1495,13 @@ private fun ComposePlayerLoadingCard(
 
     Row(
         modifier = Modifier
-            .widthIn(max = 420.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xC80B0F17))
-            .border(1.dp, Color(0x32FFFFFF), RoundedCornerShape(999.dp))
-            .padding(horizontal = 16.dp, vertical = 9.dp),
+            .widthIn(max = 608.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xF0101216))
+            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Canvas(modifier = Modifier.size(17.dp)) {
             drawArc(
@@ -1533,12 +1519,19 @@ private fun ComposePlayerLoadingCard(
                 style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round),
             )
         }
+        val labelVisualLen = labelText.sumOf { ch -> if (ch.code > 0x7F) 2 else 1 }
+        val adaptiveFontSp = when {
+            labelVisualLen <= 20 -> 15.sp
+            labelVisualLen <= 36 -> 13.5.sp
+            labelVisualLen <= 54 -> 12.5.sp
+            else -> 11.5.sp
+        }
         BasicText(
             text = labelText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = 13.sp,
+                fontSize = adaptiveFontSp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xF2FFFFFF),
                 fontFeatureSettings = "tnum",
@@ -1705,6 +1698,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             remainingText = next.remainingText,
             endsAtText = next.endsAtText,
             topRightProgressText = next.topRightProgressText,
+            seekOverlayText = if (next.controlsVisible) curProg.seekOverlayText else "",
         )
         if (nextProgress != curProg) {
             _progressState.value = nextProgress
@@ -1795,6 +1789,12 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
         return c.showError || (c.controlsVisible && !c.progressOnlyMode)
     }
 
+    fun isTimelineFocused(): Boolean {
+        val c = _chromeState.value
+        if (c.miniMode || c.dialogOpen || c.showError || !c.controlsVisible || c.progressOnlyMode) return false
+        return c.activeZone != HUD_ZONE_TOOLBAR || c.toolbarItems.isEmpty()
+    }
+
     fun dispatchTvKey(event: KeyEvent): Boolean {
         val c = _chromeState.value
         if (c.miniMode) return false
@@ -1874,32 +1874,34 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
                 true
             }
             key == KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (down) {
-                    callbacks.onUserInteraction()
-                    if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                    if (down) {
+                        callbacks.onUserInteraction()
                         val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
                         if (cur > 0) {
                             _chromeState.update { it.copy(activeToolbarIndex = cur - 1) }; composeView?.postInvalidateOnAnimation()
                         }
-                    } else if (!c.isLive) {
-                        callbacks.onSeekStep(-1)
                     }
+                    true
+                } else {
+                    // Hand off timeline horizontal keys to the unified KinoPlaybackKeyDispatcher -> SeekGesture pipeline
+                    false
                 }
-                true
             }
             key == KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (down) {
-                    callbacks.onUserInteraction()
-                    if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                if (zone == HUD_ZONE_TOOLBAR && items.isNotEmpty()) {
+                    if (down) {
+                        callbacks.onUserInteraction()
                         val cur = c.activeToolbarIndex.coerceIn(0, items.lastIndex)
                         if (cur < items.lastIndex) {
                             _chromeState.update { it.copy(activeToolbarIndex = cur + 1) }; composeView?.postInvalidateOnAnimation()
                         }
-                    } else if (!c.isLive) {
-                        callbacks.onSeekStep(1)
                     }
+                    true
+                } else {
+                    // Hand off timeline horizontal keys to the unified KinoPlaybackKeyDispatcher -> SeekGesture pipeline
+                    false
                 }
-                true
             }
             isConfirm -> {
                 if (down && event.repeatCount == 0) {

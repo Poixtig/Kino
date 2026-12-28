@@ -32,6 +32,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
+import com.poixtig.kino.core.KinoAppHost
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +167,11 @@ internal fun TvObsidianFocusSurface(
     onFocused: (() -> Unit)? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
     var focused by remember { mutableStateOf(false) }
     val activeFocus = if (deterministicFocus != null) {
         deterministicFocus && enabled
@@ -204,15 +212,18 @@ internal fun TvObsidianFocusSurface(
             val now = state.hasFocus
             if (now != focused) {
                 focused = now
-                if (now) onFocused?.invoke()
+                if (now) {
+                    TvFocusSound.onComposeFocusMoved(soundHost)
+                    onFocused?.invoke()
+                }
             }
         }
-        .tvConfirmKey(enabled = enabled, onClick = onClick)
+        .tvConfirmKey(enabled = enabled, onClick = onClickWithSound)
         .clickable(
             enabled = enabled,
             interactionSource = interactionSource,
             indication = null,
-            onClick = onClick,
+            onClick = onClickWithSound,
         )
         .padding(contentPadding)
 

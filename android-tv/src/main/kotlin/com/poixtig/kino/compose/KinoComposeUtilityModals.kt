@@ -582,7 +582,7 @@ internal object KinoComposeUtilityModals {
                                 ""
                             }
                             KinoComposePlaybackToolModals.ModalListRow(
-                                title = "${if (isChecked) "[✓]" else "[ ]"} ${r.displayTime()} · ${r.summary}$statusTag",
+                                title = "${r.displayTime()} · ${r.summary}$statusTag",
                                 subtitle = "${r.kindLabel()} · ${r.deviceModel} · Android ${r.androidRelease} (API ${r.sdkInt})",
                                 selected = isChecked,
                                 onClick = {

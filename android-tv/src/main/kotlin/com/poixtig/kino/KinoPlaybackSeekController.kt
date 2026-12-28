@@ -77,7 +77,7 @@ internal object KinoPlaybackSeekController {
         modernTv: Boolean,
         controlsVisible: Boolean,
         progressOnlyMode: Boolean,
-    ): Boolean = tvDevice && modernTv && (!controlsVisible || progressOnlyMode)
+    ): Boolean = false
 
     @JvmStatic
     fun isDedicatedSeekKey(keyCode: Int): Boolean =
@@ -92,21 +92,13 @@ internal object KinoPlaybackSeekController {
         val position = if (a.seekGesture.active) a.seekGesture.target else player.getCurrentPosition()
         if (startingNew) {
             a.seekStatus = a.playStatus?.text?.toString().orEmpty()
-            val chrome = a.playerChrome
-            a.seekLightCapsuleMode =
-                shouldUseLightSeekCapsule(
-                    a.isTvDevice(),
-                    chrome != null && chrome.modernTv,
-                    a.controlsVisible,
-                    chrome != null && chrome.progressOnlyMode
-                )
+            a.seekLightCapsuleMode = false
         }
         a.seekGestureSerial++
         a.playerChrome?.cancelLightSeekCapsuleHide()
         a.seekGesture.begin(direction, position, player.getDuration(), SystemClock.uptimeMillis())
-        if (!a.seekLightCapsuleMode) {
-            PlaybackController.showControls(a, true, a.isTvDevice() && !a.controlsVisible)
-            a.playbackControls?.timeline?.requestFocus()
+        if (!a.controlsVisible) {
+            PlaybackController.showControls(a, true, true)
         }
         previewSeek(a)
         a.ui.removeCallbacks(a.seekPulse)
@@ -116,28 +108,17 @@ internal object KinoPlaybackSeekController {
     @JvmStatic
     fun previewSeek(a: MainActivity) {
         if (!a.seekGesture.active) return
-        val controls = a.playbackControls
-        controls?.updateRemoteSeekPreview(a.seekGesture)
-        if (a.seekLightCapsuleMode) {
-            a.playerChrome?.showLightSeekCapsule(
-                a.seekGesture.direction,
-                a.seekGesture.target,
-                a.seekGestureSerial,
-                a.generation
-            )
-            return
-        }
-        if (controls == null) return
+        val controls = a.playbackControls ?: return
         controls.timeline?.progress = a.seekGesture.target
-        a.playClock?.text =
-            PlaybackController.formatTime(a.seekGesture.target) +
-                " / " +
-                PlaybackController.formatTime(a.seekGesture.duration)
+        val targetText = PlaybackController.formatTime(a.seekGesture.target)
+        val durationText = PlaybackController.formatTime(a.seekGesture.duration)
+        a.playClock?.text = "$targetText / $durationText"
         val now = SystemClock.uptimeMillis()
         val seekSpeed = a.seekGesture.speed(now)
         val accel = a.seekGesture.accelerated(now)
         val msg =
             (if (a.seekGesture.direction > 0) "快进" else "快退") +
+                " · " + targetText +
                 (if (seekSpeed > 0) {
                     (if (accel) " · 加速 " else " · ") + seekSpeed + " 秒/秒"
                 } else {
@@ -146,6 +127,6 @@ internal object KinoPlaybackSeekController {
                 " · 松开跳转"
         a.playStatus?.text = msg
         a.playerChrome?.seekHint?.text = msg
-        a.playerChrome?.syncComposeProgressFast(a.seekGesture.target, a.seekGesture.duration)
+        a.playerChrome?.syncComposeProgressFast(a.seekGesture.target, a.seekGesture.duration, msg)
     }
 }

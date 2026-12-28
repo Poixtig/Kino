@@ -384,7 +384,7 @@ internal object TvSourceHealthTools {
             if (a.isFinishing || a.isDestroyed || dlg == null || !dlg.isShowing) return@Runnable
             val s = snapshot()
             statusTv.text = if (s.running) "正在核验 ${s.checked} / ${s.total} 条线路…" else "核验完成（共 ${s.total} 条线路）"
-            summaryTv.text = "✓ 正常 ${s.okCount}   ·   ○ 空数据 ${s.emptyCount}   ·   ✕ 失效/超时 ${s.failCount}   ·   不可用 ${s.unsupportedCount}"
+            summaryTv.text = "正常 ${s.okCount}   ·   空数据 ${s.emptyCount}   ·   失效/超时 ${s.failCount}   ·   不可用 ${s.unsupportedCount}"
             listBox.removeAllViews()
             var shown = 0
             for (it in s.items) {
@@ -397,10 +397,10 @@ internal object TvSourceHealthTools {
                     background = a.bg(0x18FFFFFF, 8f)
                 }
                 val (badge, col) = when (it.status) {
-                    STATUS_OK -> "✓ ${it.latencyMs}ms" to 0xFFE8ECF2.toInt()
-                    STATUS_EMPTY -> "○ 空内容" to 0xFFFCD34D.toInt()
-                    STATUS_UNSUPPORTED -> "— 暂不支持" to 0xFF94A3B8.toInt()
-                    else -> "✕ 失效" to 0xFFFCA5A5.toInt()
+                    STATUS_OK -> "${it.latencyMs}ms" to 0xFFE8ECF2.toInt()
+                    STATUS_EMPTY -> "空内容" to 0xFFFCD34D.toInt()
+                    STATUS_UNSUPPORTED -> "暂不支持" to 0xFF94A3B8.toInt()
+                    else -> "失效" to 0xFFFCA5A5.toInt()
                 }
                 val nameTv = a.text(it.name, 13f, MainActivity.WHITE).apply { setSingleLine(true) }
                 row.addView(nameTv, LinearLayout.LayoutParams(0, -2, 1f))

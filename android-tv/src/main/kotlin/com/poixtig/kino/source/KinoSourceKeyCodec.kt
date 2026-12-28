@@ -321,7 +321,7 @@ object KinoSourceKeyCodec {
         }
         if (current) {
             if (sb.isNotEmpty()) sb.append("  ·  ")
-            sb.append("✓ 当前")
+            sb.append("当前")
         }
         if (preferred) {
             if (sb.isNotEmpty()) sb.append("  ·  ")

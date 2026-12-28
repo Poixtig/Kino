@@ -154,7 +154,7 @@ private fun CloudSyncModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -169,7 +169,7 @@ private fun CloudSyncModalContent(
             modifier = Modifier
                 .widthIn(min = 560.dp, max = 760.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
                 .padding(horizontal = 26.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -189,7 +189,7 @@ private fun CloudSyncModalContent(
                         style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     )
                 }
-                TvComposeFilterChip(label = "✕ 关闭", selected = false, onClick = onDismiss)
+                TvComposeFilterChip(label = "关闭", selected = false, onClick = onDismiss)
             }
 
             CloudInputField(activity = activity, label = "WebDAV 目录或文件地址", value = url, onValueChange = { url = it })
@@ -207,12 +207,12 @@ private fun CloudSyncModalContent(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvComposeFilterChip(
-                    label = if (autoSync) "✓ 启动/退出自动同步" else "启动/退出自动同步",
+                    label = "启动/退出自动同步",
                     selected = autoSync,
                     onClick = { autoSync = !autoSync },
                 )
                 TvComposeFilterChip(
-                    label = if (syncSubs) "✓ 同步公开订阅源" else "同步公开订阅源",
+                    label = "同步公开订阅源",
                     selected = syncSubs,
                     onClick = { syncSubs = !syncSubs },
                 )

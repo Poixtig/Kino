@@ -1465,6 +1465,37 @@ object PlaybackController {
                                     )
                                     return@setOnErrorListener true
                                 }
+                                val nonIsoContainerFatal =
+                                    !isIsoSourceForFallback &&
+                                        mp !is MpvPlayer &&
+                                        mp !is SystemPlayer &&
+                                        mpvReadyForIso &&
+                                        !ep.media.optBoolean("_exoToMpvFallback") &&
+                                        !ep.media.optBoolean("_mpvFallback") &&
+                                        (what == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                                            what == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED)
+                                if (nonIsoContainerFatal) {
+                                    try {
+                                        KinoPlaybackEngineRouter.markExoToMpvFallback(ep.media)
+                                    } catch (_: Exception) {
+                                    }
+                                    AppLog.w(
+                                        "Playback",
+                                        "ExoPlayer container error (code=$what), falling back to MPV",
+                                    )
+                                    relaunchPlayerPage(
+                                        a,
+                                        ticket,
+                                        sessionId,
+                                        s,
+                                        v,
+                                        ep,
+                                        playWhenPrepared,
+                                        preservedResumePos,
+                                        "当前视频封装不兼容，正在自动切换 MPV 内核播放…",
+                                    )
+                                    return@setOnErrorListener true
+                                }
                                 vodStartupSettled.set(true)
                                 vodStartupTimeoutTask[0]?.let { a.ui.removeCallbacks(it) }
                                 val skipIsoContainerReResolve =

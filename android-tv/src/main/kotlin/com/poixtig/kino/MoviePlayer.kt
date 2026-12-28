@@ -1538,7 +1538,7 @@ public open class MoviePlayer private constructor(
                 activeIsoMountedUrl,
                 object : KinoPrepareWatchdog.Host {
                     override fun isStillPreparing(t: Int): Boolean =
-                        !released && preparation == t && !readySent
+                        !released && preparation == t && !readySent && lastError.isEmpty()
 
                     override fun isActiveIsoUrl(isoUrl: String): Boolean = isoUrl == activeIsoMountedUrl
 

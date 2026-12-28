@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -93,7 +94,7 @@ internal fun KinoComposeUpdateScreen(
         }
     }
 
-    val panelShape = RoundedCornerShape(18.dp)
+    val panelShape = RoundedCornerShape(20.dp)
     val pillShape = RoundedCornerShape(999.dp)
 
     Column(
@@ -192,7 +193,7 @@ internal fun KinoComposeUpdateScreen(
                     val targetFraction = (state.progressPercent.coerceIn(0, 100) / 100f).coerceAtLeast(0.02f)
                     val animatedFraction = animateFloatAsState(
                         targetValue = targetFraction,
-                        animationSpec = spring(
+                        animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
                             stiffness = Spring.StiffnessLow,
                         ),

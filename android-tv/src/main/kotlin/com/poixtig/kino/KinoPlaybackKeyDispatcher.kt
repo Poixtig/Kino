@@ -78,7 +78,7 @@ internal object KinoPlaybackKeyDispatcher {
                 }
             }
         }
-        if (chrome != null && chrome.composeHudBridge.isInteractiveHudActive()) {
+        if (!a.seekGesture.active && chrome != null && chrome.composeHudBridge.isInteractiveHudActive()) {
             if (chrome.composeHudBridge.dispatchTvKey(event)) {
                 return true
             }
@@ -184,7 +184,8 @@ internal object KinoPlaybackKeyDispatcher {
             (a.seekGesture.active ||
                 dedicatedSeek ||
                 !a.controlsVisible ||
-                focusOnPlayerSurfaceOrTimeline)
+                focusOnPlayerSurfaceOrTimeline ||
+                (chrome != null && chrome.composeHudBridge.isTimelineFocused()))
         ) {
             val direction =
                 if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_MEDIA_REWIND) -1

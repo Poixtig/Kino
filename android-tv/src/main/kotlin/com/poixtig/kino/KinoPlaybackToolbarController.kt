@@ -32,8 +32,7 @@ import kotlin.math.roundToInt
 /**
  * Modular Kotlin controller for the TV playback toolbar, timeline styling, dock relayout,
  * capability-driven action visibility, and D-Pad focus restoration.
- * Vector icon rendering lives in [KinoModernIconButton] and tooltip management in
- * [KinoToolbarTooltipController].
+ * Vector icon rendering lives in [KinoModernIconButton]; focus labels are rendered by Compose HUD.
  */
 object KinoPlaybackToolbarController {
 
@@ -69,7 +68,6 @@ object KinoPlaybackToolbarController {
         if (host.dockOverlay == null) return
         val live = "live" == host.site.key
         val savedToolbarOrder = if (a.prefs != null) TvPlayerToolbarOrder.saved(a.prefs, live) else ""
-        hideButtonTooltip(host, true)
         host.buttons.clear()
         host.lastFocusedModernButton = null
         val stagingRow = a.row()
@@ -189,30 +187,6 @@ object KinoPlaybackToolbarController {
     }
 
     @JvmStatic
-    fun initButtonTooltip(host: PlaybackControls) =
-        KinoToolbarTooltipController.initButtonTooltip(host)
-
-    @JvmStatic
-    fun showButtonTooltip(host: PlaybackControls, anchor: Button?, key: String) =
-        KinoToolbarTooltipController.showButtonTooltip(host, anchor, key)
-
-    @JvmStatic
-    fun repositionActiveTooltipIfVisible(host: PlaybackControls) =
-        KinoToolbarTooltipController.repositionActiveTooltipIfVisible(host)
-
-    @JvmStatic
-    fun scheduleHideButtonTooltip(host: PlaybackControls) =
-        KinoToolbarTooltipController.scheduleHideButtonTooltip(host)
-
-    @JvmStatic
-    fun hideButtonTooltip(host: PlaybackControls, immediate: Boolean) =
-        KinoToolbarTooltipController.hideButtonTooltip(host, immediate)
-
-    @JvmStatic
-    fun refreshTooltipForCurrentFocus(host: PlaybackControls) =
-        KinoToolbarTooltipController.refreshTooltipForCurrentFocus(host)
-
-    @JvmStatic
     fun styleTvTimeline(a: MainActivity, timeline: SeekBar, focused: Boolean) {
         val u = PlayerChrome.modernUnit(a)
         val barH = max(2, (u * (if (focused) 4.2f else 2.4f)).roundToInt())
@@ -282,9 +256,6 @@ object KinoPlaybackToolbarController {
             }
         }
         pp.invalidate()
-        if (host.modernTv && host.activeTooltipButton === pp && pp.hasFocus()) {
-            showButtonTooltip(host, pp, TvPlayerToolbarOrder.KEY_PLAY_PAUSE)
-        }
     }
 
     private fun hasLinesCapability(host: PlaybackControls, live: Boolean): Boolean {
@@ -462,7 +433,6 @@ object KinoPlaybackToolbarController {
             host.timeline.id,
         )
         host.timeline.nextFocusDownId = host.lastFocusedModernButton!!.id
-        refreshTooltipForCurrentFocus(host)
     }
 
     @JvmStatic
@@ -474,9 +444,6 @@ object KinoPlaybackToolbarController {
         val fsTool = host.buttons["fullscreen-tool"]
         if (fsTool != null) {
             fsTool.text = if (mobileLandscape) "竖屏" else "全屏"
-        }
-        if (host.a.isTvDevice()) {
-            repositionActiveTooltipIfVisible(host)
         }
     }
 
@@ -682,17 +649,13 @@ object KinoPlaybackToolbarController {
                 host.lastFocusedModernButton = b
                 host.lastFocusedActionKey = key
                 host.timeline.nextFocusDownId = b.id
-                if (modernTv) {
-                    showButtonTooltip(host, b, key)
-                } else {
+                if (!modernTv) {
                     val scroller = host.classicDockScroller
                     if (scroller != null) {
                         val targetX = max(0, b.left - (scroller.width - b.width) / 2)
                         if (a.reduced) scroller.scrollTo(targetX, 0) else scroller.smoothScrollTo(targetX, 0)
                     }
                 }
-            } else if (modernTv) {
-                scheduleHideButtonTooltip(host)
             }
             if (modernTv) {
                 FocusMotion.style(
@@ -781,7 +744,6 @@ object KinoPlaybackToolbarController {
         val padH = dp(a, 4)
         b.setPadding(padH, 0, padH, 0)
         b.setOnFocusChangeListener { _, focused ->
-            if (focused) showButtonTooltip(host, b, key) else scheduleHideButtonTooltip(host)
             FocusMotion.style(
                 a,
                 b,
@@ -893,10 +855,6 @@ object KinoPlaybackToolbarController {
         refreshPlayPauseGlyph(host)
         if (classicPillTextChanged && a.isTvDevice() && !host.modernTv && a.playerChrome != null) {
             a.playerChrome!!.scheduleLayout()
-        }
-        val activeTip = host.activeTooltipButton
-        if (host.modernTv && a.isTvDevice() && activeTip != null && activeTip.hasFocus()) {
-            refreshTooltipForCurrentFocus(host)
         }
         host.danmuController.refreshDanmuBadgeIcon()
     }

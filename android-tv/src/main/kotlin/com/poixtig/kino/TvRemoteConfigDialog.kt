@@ -104,9 +104,9 @@ internal object TvRemoteConfigDialog {
             modified.set(true)
             a.ui?.post {
                 if (a.isFinishing) return@post
-                modalHandleRef.get()?.updateStatus("✓ $msg")
+                modalHandleRef.get()?.updateStatus(msg)
                 statusViewRef.get()?.let { tv ->
-                    tv.text = "✓ $msg"
+                    tv.text = msg
                     tv.setTextColor(0xFFE8ECF2.toInt())
                 }
             }
@@ -394,7 +394,7 @@ internal object TvRemoteConfigDialog {
                         .apply()
                 }
                 onStatus.accept("已恢复默认导航栏配置")
-                return okResponse("已恢复默认导航栏 ✓")
+                return okResponse("已恢复默认导航栏")
             }
             val mode = if (body.optInt("mode", if (host.useLeftDock()) 1 else 0) == 1) 1 else 0
             val config = if (body.has("items")) TvNavConfig.parseJson(body.toString()) else TvNavConfig.load(host)
@@ -410,7 +410,7 @@ internal object TvRemoteConfigDialog {
             }
             val visibleCount = TvNavConfig.visibleModules(config).size
             onStatus.accept("已同步导航栏（显示 $visibleCount 个板块）")
-            return okResponse("导航栏已保存到电视（显示 $visibleCount 个板块）✓")
+            return okResponse("导航栏已保存到电视（显示 $visibleCount 个板块）")
         }
 
         @Throws(Exception::class)
@@ -480,7 +480,7 @@ internal object TvRemoteConfigDialog {
                     val enabled = body.optBoolean("enabled", true)
                     store.setSubscriptionEnabled(subId, enabled)
                     rebuildMultiSource(store, lib, if (enabled) "已启用订阅" else "已停用订阅")
-                    okResponse(if (enabled) "已启用订阅 ✓" else "已停用订阅 ✓")
+                    okResponse(if (enabled) "已启用订阅" else "已停用订阅")
                 }
                 "setCurrent" -> {
                     val rec = store.readState().findById(subId) ?: throw Exception("未找到该订阅")
@@ -507,12 +507,12 @@ internal object TvRemoteConfigDialog {
                         System.currentTimeMillis(),
                     )
                     rebuildMultiSource(store, lib, if (updated) "已刷新订阅" else "订阅已是最新")
-                    okResponse(if (updated) "已刷新订阅 ✓" else "订阅已是最新 ✓")
+                    okResponse(if (updated) "已刷新订阅" else "订阅已是最新")
                 }
                 "delete" -> {
                     store.deleteSubscription(lib, subId)
                     rebuildMultiSource(store, lib, "已删除订阅")
-                    okResponse("已删除订阅 ✓")
+                    okResponse("已删除订阅")
                 }
                 else -> throw Exception("未知的多仓操作：$action")
             }
@@ -541,7 +541,7 @@ internal object TvRemoteConfigDialog {
                     runSyncOnUi { ok.set(SourcePicker.selectSiteProgrammatic(host, key)) }
                     if (!ok.get()) throw Exception("该线路暂不可用或不存在")
                     onStatus.accept("已切换默认线路")
-                    okResponse("已切换默认线路 ✓")
+                    okResponse("已切换默认线路")
                 }
                 "prefer" -> {
                     val key = body.optString("key", "").trim()
@@ -558,7 +558,7 @@ internal object TvRemoteConfigDialog {
                     runSyncOnUi { ok.set(SourcePicker.moveSiteProgrammatic(host, key, dir)) }
                     if (!ok.get()) throw Exception("调整顺序失败")
                     onStatus.accept("已调整片源顺序")
-                    okResponse("已更新片源顺序 ✓")
+                    okResponse("已更新片源顺序")
                 }
                 "reorder" -> {
                     val keys = extractNonBlankStrings(body.optJSONArray("keys"))
@@ -567,7 +567,7 @@ internal object TvRemoteConfigDialog {
                     runSyncOnUi { ok.set(SourceSiteManager.reorderSitesProgrammatic(host, keys)) }
                     if (!ok.get()) throw Exception("拖拽排序保存失败")
                     onStatus.accept("已保存拖拽后的片源顺序")
-                    okResponse("已保存最新片源顺序 ✓")
+                    okResponse("已保存最新片源顺序")
                 }
                 "batchGroup" -> {
                     val group = body.optString("group", "").trim()
@@ -578,7 +578,7 @@ internal object TvRemoteConfigDialog {
                     runSyncOnUi { count[0] = SourceSiteManager.batchGroupSitesProgrammatic(host, keys, group) }
                     val msg = "已将 ${count[0]} 条线路移至「$group」"
                     onStatus.accept(msg)
-                    okResponse("$msg ✓")
+                    okResponse("$msg")
                 }
                 "edit" -> {
                     val key = body.optString("key", "").trim()
@@ -594,21 +594,21 @@ internal object TvRemoteConfigDialog {
                     }
                     if (!ok.get()) throw Exception("线路名称与接口地址不能为空")
                     onStatus.accept("已修改线路「$name」")
-                    okResponse("已保存线路修改 ✓")
+                    okResponse("已保存线路修改")
                 }
                 "delete" -> {
                     val keys = extractNonBlankStrings(body.optJSONArray("keys"))
                     val count = intArrayOf(0)
                     runSyncOnUi { count[0] = SourcePicker.removeSitesProgrammatic(host, keys) }
                     onStatus.accept("已删除 ${count[0]} 条线路")
-                    okResponse("已删除 ${count[0]} 条线路 ✓")
+                    okResponse("已删除 ${count[0]} 条线路")
                 }
                 "restore" -> {
                     val id = body.optString("id", "").trim()
                     val count = intArrayOf(0)
                     runSyncOnUi { count[0] = SourcePicker.restoreSitesProgrammatic(host, id) }
                     onStatus.accept("已恢复 ${count[0]} 条线路")
-                    okResponse("已恢复 ${count[0]} 条线路 ✓")
+                    okResponse("已恢复 ${count[0]} 条线路")
                 }
                 else -> throw Exception("未知的源管理操作：$action")
             }
@@ -669,7 +669,7 @@ internal object TvRemoteConfigDialog {
                 "searchHistory" -> {
                     runSyncOnUi { host.prefs.edit().remove(Prefs.GLOBAL_SEARCH_HISTORY).apply() }
                     onStatus.accept("已清空搜索记录")
-                    okResponse("已清空全站搜索记录 ✓")
+                    okResponse("已清空全站搜索记录")
                 }
                 "resetSettings" -> {
                     runSyncOnUi {
@@ -684,7 +684,7 @@ internal object TvRemoteConfigDialog {
                         needsRecreate.set(true)
                     }
                     onStatus.accept("已恢复默认设置（关闭弹窗生效）")
-                    okResponse("已恢复默认播放与外观设置 ✓")
+                    okResponse("已恢复默认播放与外观设置")
                 }
                 else -> throw Exception("未知的清理操作：$action")
             }
@@ -797,7 +797,7 @@ internal object TvRemoteConfigDialog {
             if (body.has("cache_limit_mb") && TvCacheManager.getCacheLimitMb(host) > 0) {
                 TvCacheManager.enforceLimitNow(host)
             }
-            val msg = if (needsRecreate.get()) "全部设置已保存（界面大小将在关闭弹窗后重新载入生效）" else "全部电视设置已实时保存 ✓"
+            val msg = if (needsRecreate.get()) "全部设置已保存（界面大小将在关闭弹窗后重新载入生效）" else "全部电视设置已实时保存"
             onStatus.accept("已同步全部电视设置")
             return okResponse(msg)
         }

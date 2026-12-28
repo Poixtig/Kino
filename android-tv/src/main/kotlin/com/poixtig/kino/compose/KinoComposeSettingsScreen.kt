@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
 import com.poixtig.kino.MotionTokens
 import android.view.KeyEvent
 import android.view.View
@@ -630,7 +631,7 @@ private fun SettingsActionRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else Color(0x9914161B))
             .border(
                 width = 1.dp,
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
@@ -669,7 +670,7 @@ private fun SettingsActionRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xBF1E293B) else Color(0x99CBD5E1),
+                        color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextSecondary,
                         fontSize = 12.5.sp,
                     ),
                 )
@@ -698,14 +699,14 @@ private fun SettingsToggleRowCard(
 ) {
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "settingsSwitchThumb",
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) Color(0xFFF5F7FA) else Color(0x99121620))
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else Color(0x9914161B))
             .border(
                 width = 1.dp,
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
@@ -744,7 +745,7 @@ private fun SettingsToggleRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xBF1E293B) else Color(0x99CBD5E1),
+                        color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextSecondary,
                         fontSize = 12.5.sp,
                     ),
                 )

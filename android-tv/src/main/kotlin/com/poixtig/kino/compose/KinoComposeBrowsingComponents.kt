@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
 import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -611,6 +613,11 @@ internal fun TvComposePosterCard(
     val titleColor = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextSecondary
     val posterShape = POSTER_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
 
     Column(
         modifier = modifier
@@ -620,14 +627,17 @@ internal fun TvComposePosterCard(
                 val now = state.hasFocus
                 if (now != focused) {
                     focused = now
-                    if (now) onFocused?.invoke()
+                    if (now) {
+                        TvFocusSound.onComposeFocusMoved(soundHost)
+                        onFocused?.invoke()
+                    }
                 }
             }
-            .tvConfirmKey(enabled = true, onClick = onClick)
+            .tvConfirmKey(enabled = true, onClick = onClickWithSound)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = onClickWithSound,
             ),
     ) {
         Box(

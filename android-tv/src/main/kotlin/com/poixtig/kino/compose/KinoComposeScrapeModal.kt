@@ -328,7 +328,7 @@ private fun ScrapeModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D))
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -344,7 +344,7 @@ private fun ScrapeModalContent(
                 .fillMaxWidth(0.76f)
                 .fillMaxHeight(0.86f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -377,7 +377,7 @@ private fun ScrapeModalContent(
                 if (state.currentMatchedTitle.isNotBlank()) {
                     TvComposeFilterChip(label = "清除绑定", selected = false, onClick = onClearOverride)
                 }
-                TvComposeFilterChip(label = "✕ 关闭", selected = false, onClick = onDismiss)
+                TvComposeFilterChip(label = "关闭", selected = false, onClick = onDismiss)
             }
 
             // Search bar
@@ -550,7 +550,7 @@ private fun ScrapeCandidateRow(
                 .width(52.dp)
                 .height(74.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1B2130)),
+                .background(KinoComposeTokens.GlassLow),
         ) {
             KinoPosterImage(
                 activity = activity,

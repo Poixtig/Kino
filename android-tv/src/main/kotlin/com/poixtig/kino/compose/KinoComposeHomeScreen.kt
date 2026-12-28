@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
 import com.poixtig.kino.core.KinoNetworkDns
@@ -748,7 +749,7 @@ internal fun KinoComposeHomeScreen(
                                             val isSelected = i == safeHeroIndex
                                             val pillW by animateDpAsState(
                                                 targetValue = if (isSelected) 22.dp else 6.dp,
-                                                animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
+                                                animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
                                                 label = "heroIndicatorW",
                                             )
                                             Box(

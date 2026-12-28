@@ -268,13 +268,13 @@ private fun LiveChannelDrawerContent(
                 .background(
                     Brush.horizontalGradient(
                         listOf(
-                            Color(0xEB080A10),
-                            Color(0xD80A0D14),
-                            Color(0xB80B0E16),
+                            Color(0xF2101216),
+                            Color(0xE0111419),
+                            Color(0xC80D0F13),
                         ),
                     ),
                 )
-                .border(1.dp, Color(0x22FFFFFF))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -406,8 +406,10 @@ private fun LiveGroupPill(
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused && !selected) onSelect()
+                val now = it.isFocused
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(activity)
+                focused = now
+                if (now && !selected) onSelect()
             }
             .tvConfirmKey {
                 TvFocusSound.onConfirmKey(activity)
@@ -438,7 +440,7 @@ private fun LiveGroupPill(
         BasicText(
             text = count.toString(),
             style = TextStyle(
-                color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
                 fontSize = 11.5.sp,
             ),
             modifier = Modifier.padding(start = 6.dp),
@@ -484,8 +486,10 @@ private fun LiveChannelRow(
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .onFocusChanged {
-                focused = it.isFocused
-                if (it.isFocused) onFocused()
+                val now = it.isFocused
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(activity)
+                focused = now
+                if (now) onFocused()
             }
             .tvConfirmKey {
                 TvFocusSound.onConfirmKey(activity)
@@ -505,7 +509,7 @@ private fun LiveChannelRow(
         BasicText(
             text = indexLabel,
             style = TextStyle(
-                color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             ),
@@ -542,7 +546,7 @@ private fun LiveChannelRow(
             BasicText(
                 text = "${streamCount}源",
                 style = TextStyle(
-                    color = if (focused) Color(0xFF475569) else KinoComposeTokens.TextMuted,
+                    color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
                     fontSize = 11.sp,
                 ),
             )

@@ -94,7 +94,6 @@ internal object KinoPlaybackMoreMenu {
         a.prefs?.edit()?.putBoolean(clockKey, nextClock)?.apply()
         val chrome = a.playerChrome
         if (chrome != null) {
-            chrome.lastHudProgressKey = ""
             val player = a.player
             if (player != null && a.prepared) {
                 val rawPos = player.getCurrentPosition()

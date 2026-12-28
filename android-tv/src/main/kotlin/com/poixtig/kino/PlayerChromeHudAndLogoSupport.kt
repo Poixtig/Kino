@@ -426,104 +426,33 @@ internal object PlayerChromeHudAndLogoSupport {
         if (timeChanged) {
             c.lastWallClock = now
         }
-        if (a.isTvDevice()) {
-            val hudEnabled = prefs?.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true) ?: true
-            val showHud =
-                PlayerChrome.shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible)
-            val suppressLiveHud =
-                PlayerChrome.shouldSuppressLiveHudRedraws(true, c.hdrSurfaceActive, a.controlsVisible)
-            val topRightHud = c.tvTopRightHud
-            if (topRightHud != null) {
-                val targetVis = if (showHud) View.VISIBLE else View.GONE
-                val wasHudHidden = topRightHud.visibility != View.VISIBLE
-                if (topRightHud.visibility != targetVis) {
-                    topRightHud.visibility = targetVis
-                }
-                if (showHud) {
-                    val layer = a.playbackLayer
-                    val isTopMost =
-                        layer != null &&
-                            layer.childCount > 0 &&
-                            layer.getChildAt(layer.childCount - 1) === topRightHud
-                    if (PlayerChrome.shouldBringTopRightHudToFront(
-                            showHud, wasHudHidden, suppressLiveHud, isTopMost
-                        )
-                    ) {
-                        topRightHud.bringToFront()
-                    }
-                    val needsInitialProgress =
-                        wasHudHidden || (c.hudProgressView != null && c.hudProgressView.length() == 0)
-                    val player = a.player
-                    if (player != null && a.prepared && needsInitialProgress) {
-                        val rawPos = player.getCurrentPosition()
-                        val displayPos =
-                            a.playbackControls?.displayPosition(rawPos) ?: rawPos
-                        c.updatePlaybackHud(displayPos, player.getDuration(), c.isLiveStream)
-                    }
-                }
-            }
-            val persistentClock = c.persistentClock
-            if (showHud &&
-                persistentClock != null &&
-                PlayerChrome.shouldRefreshHudText(
-                    c.lastPersistentClockText, now, persistentClock.length() > 0
-                )
-            ) {
-                c.lastPersistentClockText = now
-                persistentClock.text = c.styledWallTime(now)
-            }
-            if (showHud && !suppressLiveHud) {
-                syncSleepHudPill(c, SystemClock.elapsedRealtime())
-            }
-            val wallClock = c.wallClock
-            if (wallClock != null) {
-                if (a.controlsVisible && hudEnabled) {
-                    if (now != c.lastWallClockText || wallClock.text.isEmpty()) {
-                        c.lastWallClockText = now
-                        wallClock.text = c.styledWallTime(now)
-                    }
-                    if (wallClock.visibility != View.VISIBLE) {
-                        wallClock.visibility = View.VISIBLE
-                    }
-                } else if (wallClock.visibility != View.GONE) {
-                    wallClock.visibility = View.GONE
-                }
-            }
-            return
+        val hudEnabled = prefs?.getBoolean(Prefs.TV_PLAYER_TOP_RIGHT_HUD, true) ?: true
+        val showHud =
+            PlayerChrome.shouldShowTvTopRightHud(true, hudEnabled, a.miniMode, a.controlsVisible)
+        val suppressLiveHud =
+            PlayerChrome.shouldSuppressLiveHudRedraws(true, c.hdrSurfaceActive, a.controlsVisible)
+        if (showHud && !suppressLiveHud) {
+            syncSleepHudPill(c, SystemClock.elapsedRealtime())
         }
-        val alwaysShow =
-            !a.miniMode && (prefs?.getBoolean(Prefs.PLAYER_ALWAYS_SHOW_CLOCK, false) ?: false)
-        c.persistentClock?.let { clock ->
-            if (timeChanged || clock.text.isEmpty()) {
-                clock.text = c.styledWallTime(now)
+        val wallClock = c.wallClock
+        if (wallClock != null) {
+            if (a.controlsVisible && hudEnabled) {
+                if (now != c.lastWallClockText || wallClock.text.isEmpty()) {
+                    c.lastWallClockText = now
+                    wallClock.text = c.styledWallTime(now)
+                }
+                if (wallClock.visibility != View.VISIBLE) {
+                    wallClock.visibility = View.VISIBLE
+                }
+            } else if (wallClock.visibility != View.GONE) {
+                wallClock.visibility = View.GONE
             }
-            clock.visibility = if (alwaysShow) View.VISIBLE else View.GONE
-        }
-        c.wallClock?.let { clock ->
-            if (timeChanged) {
-                clock.text = c.styledWallTime(now)
-            }
-            clock.visibility = if (alwaysShow) View.GONE else View.VISIBLE
         }
     }
 
     @JvmStatic
     fun syncSleepHudPill(c: PlayerChrome, elapsedMs: Long) {
-        val pill = c.sleepHudPill ?: return
         val label = PlaybackControls.SESSION_SLEEP_TIMER.formatLivePillLabel(elapsedMs)
-        if (label.isEmpty()) {
-            c.lastSleepHudText = ""
-            if (pill.visibility != View.GONE) {
-                pill.visibility = View.GONE
-            }
-            return
-        }
-        if (label != c.lastSleepHudText) {
-            c.lastSleepHudText = label
-            pill.text = label
-        }
-        if (pill.visibility != View.VISIBLE) {
-            pill.visibility = View.VISIBLE
-        }
+        c.lastSleepHudText = label
     }
 }

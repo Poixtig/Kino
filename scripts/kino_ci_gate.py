@@ -344,8 +344,8 @@ def check_tv_ux_and_stability_invariants() -> None:
             "Blu-ray CLPI CPI/EP_map coarse keyframe table parser",
         ),
         (
-            "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlayerChromeErrorAndLoadingHelper.kt",
-            "if (a.isTvDevice()) 640f else 320f",
+            "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlayerHud.kt",
+            ".widthIn(max = 608.dp)",
             "Widened 608dp TV loading speed banner preventing MB/s clipping",
         ),
         (

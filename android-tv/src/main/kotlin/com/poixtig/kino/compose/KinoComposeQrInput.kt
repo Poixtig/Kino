@@ -257,7 +257,6 @@ internal fun KinoComposeQrInputField(
                                     else -> false
                                 }
                             }
-                            .focusable()
                             .clickable(
                                 interactionSource = lockedInteraction,
                                 indication = null,

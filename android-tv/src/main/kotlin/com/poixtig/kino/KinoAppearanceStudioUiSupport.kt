@@ -191,7 +191,7 @@ internal object KinoAppearanceStudioUiSupport {
         grad.cornerRadius = a.dp(10f).toFloat()
         previewBox.background = grad
         if (selected) {
-            val badge = a.text("✓ 当前", 10.5f, 0xfff5f5f7.toInt())
+            val badge = a.text("当前", 10.5f, 0xfff5f5f7.toInt())
             badge.setTypeface(null, Typeface.BOLD)
             badge.setPadding(a.dp(8f), a.dp(2f), a.dp(8f), a.dp(2f))
             badge.background = a.bg(0xbb16161a.toInt(), 10f)

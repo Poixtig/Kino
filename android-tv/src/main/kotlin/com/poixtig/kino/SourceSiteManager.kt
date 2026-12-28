@@ -1151,7 +1151,7 @@ internal object SourceSiteManager {
             a.button("全选", "batch-select-all") {
                 for (i in checked.indices) {
                     checked[i] = true
-                    rowButtons[i]?.text = "[✓]  ${labels[i]}"
+                    rowButtons[i]?.text = "●  ${labels[i]}"
                 }
             }
         val clearAll =
@@ -1170,13 +1170,13 @@ internal object SourceSiteManager {
             val idx = i
             val itemBtn =
                 a.button(
-                    (if (checked[idx]) "[✓]  " else "[ ]  ") + labels[idx],
+                    (if (checked[idx]) "●  " else "○  ") + labels[idx],
                     "batch-option:$idx",
                     null,
                 )
             itemBtn.setOnClickListener {
                 checked[idx] = !checked[idx]
-                itemBtn.text = (if (checked[idx]) "[✓]  " else "[ ]  ") + labels[idx]
+                itemBtn.text = (if (checked[idx]) "●  " else "○  ") + labels[idx]
             }
             itemBtn.gravity = Gravity.CENTER_VERTICAL or Gravity.START
             itemBtn.setPadding(a.dp(14f), a.dp(8f), a.dp(14f), a.dp(8f))

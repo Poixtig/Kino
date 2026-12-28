@@ -223,7 +223,22 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                     followRedirects = true,
                     includeErrorBody = false,
                 )
-                resp.code == 206 || resp.code == 200
+                if (resp.code != 206 && resp.code != 200) return false
+                val ct = resp.header("Content-Type")?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                val isNonMediaText =
+                    ct.startsWith("text/html") ||
+                        ct.startsWith("text/plain") ||
+                        ct.startsWith("application/json") ||
+                        ct.startsWith("application/xml") ||
+                        ct.startsWith("text/xml")
+                if (isNonMediaText) {
+                    com.poixtig.kino.AppLog.w(
+                        "PlaybackRoute",
+                        "Direct netdisk probe rejected non-media Content-Type=$ct code=${resp.code}",
+                    )
+                    return false
+                }
+                true
             } catch (_: Throwable) {
                 false
             }

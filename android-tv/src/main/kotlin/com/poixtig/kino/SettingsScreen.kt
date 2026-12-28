@@ -790,7 +790,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 val labels = Array(specs.size) { i ->
                     val sp = specs[i]
                     val on = TvHomeSections.isVisible(a, sp.id)
-                    if (on) "✓  ${sp.title}" else "○  ${sp.title}"
+                    if (on) "●  ${sp.title}" else "${sp.title}  ·  已隐藏"
                 }
                 AppDialog.Builder(a)
                     .setTitle("首页精选栏目显示")

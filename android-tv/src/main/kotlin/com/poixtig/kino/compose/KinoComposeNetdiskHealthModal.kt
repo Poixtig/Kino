@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.view.KeyEvent
@@ -147,14 +149,14 @@ private fun NetdiskHealthModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xA6000000)),
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
                 .widthIn(min = 500.dp, max = 580.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xF5141418))
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -258,13 +260,19 @@ private fun HealthActionPill(
 ) {
     val bg = if (focused) Color(0xFFF5F7FB) else Color(0x24FFFFFF)
     val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x38FFFFFF)
-    val textColor = if (focused) Color(0xFF14161B) else Color(0xFFF5F7FB)
+    val textColor = if (focused) KinoComposeTokens.TextOnFocus else Color(0xFFF5F7FB)
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(999.dp))
+            .tvConfirmKey(onClick = onClickWithSound)
+            .clickable(onClick = onClickWithSound)
             .padding(horizontal = 20.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {

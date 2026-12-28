@@ -190,7 +190,6 @@ internal object PlaybackSkipCoordinator {
             if (returnToColdOpen) "已跳过片头$suffix · 点此返回" else "已跳过片头$suffix · 点此从头看"
         }
         pill.visibility = View.VISIBLE
-        pill.bringToFront()
         c.introSkipUndoUntilUptimeMs = SystemClock.uptimeMillis() + PlaybackControls.INTRO_SKIP_UNDO_WINDOW_MS
         a.ui?.postDelayed(c.hideIntroSkipUndoRunnable, PlaybackControls.INTRO_SKIP_UNDO_WINDOW_MS)
     }

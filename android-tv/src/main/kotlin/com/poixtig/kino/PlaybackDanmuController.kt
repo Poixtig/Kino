@@ -394,7 +394,6 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         host.skipCountdownPill?.dismissSilently()
         host.lastObservedDanmuServerSignature = danmuServerSignature(playbackDanmuConfig())
         host.dialogOpen = true
-        host.hideButtonTooltip(true)
         if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls!!)
         host.activeDialog =
             DanmuSettingsPanel.showAppDialog(
@@ -415,7 +414,6 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                 }
                 a.ui?.post {
                     if (a.playbackControls === host && !host.dialogOpen) {
-                        host.refreshTooltipForCurrentFocus()
                     }
                 }
             }

@@ -147,7 +147,8 @@ internal object KinoPlaybackHudController {
     }
 
     @JvmStatic
-    fun scheduleHide(a: MainActivity) {
+    @JvmOverloads
+    fun scheduleHide(a: MainActivity, delayMs: Long = 5000L) {
         a.hideControls?.let { a.ui.removeCallbacks(it) }
         val task = Runnable {
             if (a.prepared &&
@@ -160,6 +161,6 @@ internal object KinoPlaybackHudController {
             }
         }
         a.hideControls = task
-        a.ui.postDelayed(task, 5000L)
+        a.ui.postDelayed(task, delayMs.coerceAtLeast(200L))
     }
 }

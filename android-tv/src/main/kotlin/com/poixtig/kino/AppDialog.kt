@@ -81,7 +81,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             }
             return
         }
-        val restColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
+        val restColor = if (button.isSelected) 0xFF1E2026.toInt() else TvDesignTokens.BG_ELEVATED
         button.background = TvSurface.rounded(
             restColor,
             a.dpPx((TvTheme.RADIUS_PILL_DP).toFloat()).toFloat(),
@@ -89,7 +89,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             max(1, a.dpPx(1f)),
         )
         button.setOnFocusChangeListener { _, focused ->
-            val baseColor = if (button.isSelected) 0xFF1E222E.toInt() else TvDesignTokens.BG_ELEVATED
+            val baseColor = if (button.isSelected) 0xFF1E2026.toInt() else TvDesignTokens.BG_ELEVATED
             FocusMotion.style(
                 a,
                 button,
@@ -191,7 +191,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val padBottom = a.dpPx(16f)
         panel.setPadding(padH, padTop, padH, padBottom)
         panel.background = GradientDrawable().apply {
-            setColor(0xF20D1118.toInt())
+            setColor(0xF2101216.toInt())
             cornerRadius = a.dpPx(20f).toFloat()
             setStroke(max(1, a.dpPx(1.2f)), 0x30FFFFFF)
         }

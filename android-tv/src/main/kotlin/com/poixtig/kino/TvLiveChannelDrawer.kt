@@ -572,7 +572,7 @@ class TvLiveChannelDrawer private constructor() {
                                     a.ui.post {
                                         if (a.isFinishing || a.isDestroyed) return@post
                                         LivePreferences.setGroupCustomOrderKeys(a, label, orderedKeys)
-                                        statusView.text = "已同步手机排台 ✓"
+                                        statusView.text = "已同步手机排台"
                                         onChanged?.run()
                                     }
                                 }
@@ -587,7 +587,7 @@ class TvLiveChannelDrawer private constructor() {
                                             0,
                                             LivePreferences.ORDER_RESET,
                                         )
-                                        statusView.text = "已恢复本组默认排序 ✓"
+                                        statusView.text = "已恢复本组默认排序"
                                         onChanged?.run()
                                     }
                                 }

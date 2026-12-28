@@ -421,7 +421,7 @@ object KinoMainNavigationController {
                 if (host.controlsVisible) {
                     lastPlayerBackExitMs = 0L
                     host.showControls(false)
-                } else if (host.isLive() || host.isCast()) {
+                } else if (host.isLive() || host.isCast() || !host.prepared) {
                     lastPlayerBackExitMs = 0L
                     host.leavePlayback()
                 } else if (host.isTvDevice()) {

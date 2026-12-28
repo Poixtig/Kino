@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import androidx.compose.ui.platform.LocalContext
+import com.poixtig.kino.TvFocusSound
 import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Immutable
 import com.poixtig.kino.MotionTokens
@@ -971,7 +973,7 @@ private fun CinemaEpisodeStillCard(
         item.isCurrent -> KinoComposeTokens.StrokeSpecular
         else -> KinoComposeTokens.StrokeHairline
     }
-    val cardBg = if (focused) Color(0xFF1A1E29) else KinoComposeTokens.GlassLow
+    val cardBg = if (focused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow
     val cardShape = DETAIL_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -1029,6 +1031,11 @@ private fun CinemaEpisodeStillCard(
     val durationLabel = remember(item.episode, episodeMeta) {
         com.poixtig.kino.KinoEpisodeFocusCardTextSupport.extractDurationLabel(item.episode, episodeMeta)
     }
+    val soundHost = LocalContext.current as? KinoAppHost
+    val onClickWithSound: () -> Unit = {
+        TvFocusSound.onConfirmKey(soundHost)
+        onClick()
+    }
 
     Column(
         modifier = modifier
@@ -1045,12 +1052,16 @@ private fun CinemaEpisodeStillCard(
                 shape = cardShape,
             )
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .onFocusChanged { state -> focused = state.hasFocus }
-            .tvConfirmKey(enabled = true, onClick = onClick)
+            .onFocusChanged { state ->
+                val now = state.hasFocus
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                focused = now
+            }
+            .tvConfirmKey(enabled = true, onClick = onClickWithSound)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = onClickWithSound,
             ),
     ) {
         // 16:9 Full-Bleed Per-Episode HD Still Frame

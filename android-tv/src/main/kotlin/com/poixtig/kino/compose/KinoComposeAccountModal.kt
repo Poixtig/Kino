@@ -256,7 +256,7 @@ private fun AccountModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D)),
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -264,7 +264,7 @@ private fun AccountModalContent(
                 .fillMaxWidth(0.84f)
                 .fillMaxHeight(0.84f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -295,7 +295,7 @@ private fun AccountModalContent(
                     onClick = onOpenLanRemote,
                 )
                 TvComposeFilterChip(
-                    label = "✕ 关闭",
+                    label = "关闭",
                     selected = false,
                     forceFocusedVisual = focusZone == 0 && headerIdx == 1,
                     onClick = onDismiss,

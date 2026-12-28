@@ -332,7 +332,10 @@ object KinoMediaCodecFormatter {
         if (fullLower.isEmpty()) return false
         if (fullLower.contains("m3u8") || fullLower.contains(".mpd")) return false
         if ((host == "127.0.0.1" || host == "localhost")
-            && (fullLower.contains("/proxy") || fullLower.contains("/iso/"))
+            && (fullLower.contains("/proxy")
+                || fullLower.contains("/iso/")
+                || fullLower.contains("/rstream/")
+                || fullLower.contains("/kcache/"))
         ) {
             return true
         }

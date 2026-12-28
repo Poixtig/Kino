@@ -17,9 +17,11 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
 import java.util.zip.ZipInputStream
 import org.json.JSONObject
@@ -28,19 +30,22 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Multi-provider online subtitle search, automatic IMDb ID resolution, persistent local storage,
- * ZIP extraction, and UTF-8 normalization for Kino TV.
+ * Multi-provider streaming online subtitle search, asynchronous IMDb ID resolution,
+ * danmaku-as-subtitle filtering, persistent local storage, ZIP extraction, and UTF-8
+ * normalization for Kino TV.
  */
 object KinoOnlineSubtitleClient {
     private val SUB_SEARCH_POOL: java.util.concurrent.ExecutorService by lazy {
-        com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-sub", 4, 30L)
+        com.poixtig.kino.core.KinoExecutors.newBoundedPool("kino-sub", 8, 30L)
     }
 
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-    private const val CONNECT_TIMEOUT_MS = 5500
-    private const val READ_TIMEOUT_MS = 7000
+    private const val CONNECT_TIMEOUT_MS = 3500
+    private const val READ_TIMEOUT_MS = 4500
+    private const val STREAM_BUDGET_MS = 7000L
+    private const val PROVIDER_COOLDOWN_MS = 120_000L
     private const val MAX_SUBTITLE_BYTES = 12 * 1024 * 1024
     private const val MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 24 * 1024 * 1024
     private const val MAX_SAVED_SUB_FILES = 50
@@ -55,22 +60,75 @@ object KinoOnlineSubtitleClient {
 
     const val PROVIDER_ALL: String = "all"
     const val PROVIDER_XUNLEI: String = "迅雷"
+    const val PROVIDER_ZIMUKU: String = "字幕库"
+    const val PROVIDER_SUBHD: String = "SubHD"
+    const val PROVIDER_A4K: String = "A4k"
     const val PROVIDER_OPENSUB: String = "OpenSub"
     const val PROVIDER_SUBCAT: String = "SubtitleCat"
     const val PROVIDER_YIFY: String = "YIFY"
 
-    private val IMDB_ID_PATTERN: Pattern = Pattern.compile("tt\\d{5,12}")
+    const val STATE_SEARCHING: String = "searching"
+    const val STATE_DONE: String = "done"
+    const val STATE_EMPTY: String = "empty"
+    const val STATE_TIMEOUT: String = "timeout"
+    const val STATE_SKIPPED: String = "skipped"
+    const val STATE_COOLDOWN: String = "cooldown"
+
+    class DanmuSubtitleException(message: String) : IllegalStateException(message)
+
+    data class ProviderProgress(
+        val provider: String,
+        val state: String,
+        val count: Int = 0,
+    )
+
+    fun interface StreamListener {
+        fun onUpdate(
+            results: List<Result>,
+            progress: List<ProviderProgress>,
+            completed: Boolean,
+        )
+    }
+
+    private val providerFailStreak = ConcurrentHashMap<String, Int>()
+    private val providerCooldownUntilMs = ConcurrentHashMap<String, Long>()
+
+    private val IMDB_ID_PATTERN: Pattern = Pattern.compile("tt\d{5,12}")
     private val SUBCAT_PAGE_LINK: Pattern =
-        Pattern.compile("href=\"(subs/[^\"]+\\.html)\"[^>]*>([^<]+)<", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("href=\"(subs/[^\"]+\.html)\"[^>]*>([^<]+)<", Pattern.CASE_INSENSITIVE)
     private val SUBCAT_SRT_LINK: Pattern =
-        Pattern.compile("href=\"(/subs/[^\"]+\\.srt)\"", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("href=\"(/subs/[^\"]+\.srt)\"", Pattern.CASE_INSENSITIVE)
     private val YIFY_ROW: Pattern = Pattern.compile(
         "<span class=\"sub-lang\">([^<]+)</span>.*?href=\"(/subtitles/[^\"]+)\"[^>]*>(.*?)</a>",
         Pattern.CASE_INSENSITIVE or Pattern.DOTALL
     )
-    private val SEASON_EP_SUFFIX: Pattern = Pattern.compile("(?i)\\s+S\\d{1,2}E\\d{1,3}.*$")
+    private val ZIMUKU_DETAIL_LINK: Pattern = Pattern.compile(
+        "href=\"(/detail/\d+\.html)\"[^>]*(?:title=\"([^\"]+)\")?[^>]*>(.*?)</a>",
+        Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+    )
+    private val ZIMUKU_DL_LINK: Pattern = Pattern.compile(
+        "href=\"(https?://[^\"]*(?:zimuku|srtku|zmk|dld)[^\"]*|/dld/[^\"]+)\"",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val SUBHD_DETAIL_LINK: Pattern = Pattern.compile(
+        "href=\"(/a/[A-Za-z0-9]+)\"[^>]*>(.*?)</a>",
+        Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+    )
+    private val SUBHD_DL_LINK: Pattern = Pattern.compile(
+        "href=\"(https?://[^\"]+\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/do\d*/[^\"]+)\"",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val A4K_DETAIL_LINK: Pattern = Pattern.compile(
+        "href=\"(/subtitle/\d+)\"[^>]*>(.*?)</a>",
+        Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+    )
+    private val A4K_DL_LINK: Pattern = Pattern.compile(
+        "href=\"(https?://[^\"]+\.(?:srt|ass|ssa|vtt|zip)[^\"]*|/subtitle/\d+/download[^\"]*)\"",
+        Pattern.CASE_INSENSITIVE
+    )
+    private val SEASON_EP_SUFFIX: Pattern = Pattern.compile("(?i)\s+S\d{1,2}E\d{1,3}.*$")
     private val HTML_TAG_PATTERN: Pattern = Pattern.compile("<[^>]+>")
-    private val WHITESPACE_RUN: Pattern = Pattern.compile("\\s+")
+    private val WHITESPACE_RUN: Pattern = Pattern.compile("\s+")
 
     class ImdbHint(imdbId: String?, enTitle: String?) {
         @JvmField val imdbId: String = imdbId?.trim() ?: ""
@@ -107,6 +165,26 @@ object KinoOnlineSubtitleClient {
 
     private class ExtractedSub(val bytes: ByteArray, val ext: String)
 
+    private fun isProviderInCooldown(provider: String): Boolean {
+        val until = providerCooldownUntilMs[provider] ?: return false
+        if (System.currentTimeMillis() < until) return true
+        providerCooldownUntilMs.remove(provider)
+        return false
+    }
+
+    private fun recordProviderSuccess(provider: String) {
+        providerFailStreak.remove(provider)
+        providerCooldownUntilMs.remove(provider)
+    }
+
+    private fun recordProviderFailure(provider: String) {
+        val fails = (providerFailStreak[provider] ?: 0) + 1
+        providerFailStreak[provider] = fails
+        if (fails >= 2) {
+            providerCooldownUntilMs[provider] = System.currentTimeMillis() + PROVIDER_COOLDOWN_MS
+        }
+    }
+
     @JvmStatic
     fun buildQuickQueries(
         rawTitle: String?,
@@ -141,7 +219,7 @@ object KinoOnlineSubtitleClient {
                 "https://v3.sg.media-imdb.com/suggestion/x/" +
                     URLEncoder.encode(baseTitle, StandardCharsets.UTF_8.name()) +
                     ".json"
-            val body = httpGetString(api, 3500, 4000)
+            val body = httpGetString(api, 2200, 2500)
             if (body.isEmpty()) return ImdbHint("", "")
             val root = JSONObject(body)
             val d = root.optJSONArray("d")
@@ -167,98 +245,303 @@ object KinoOnlineSubtitleClient {
         episode: Int,
         videoDurationMs: Long
     ): List<Result> {
-        val cleanQuery = query?.trim() ?: ""
-        var resolvedImdb = imdbId?.trim() ?: ""
-        var resolvedEnTitle = ""
-
-        if ((resolvedImdb.isEmpty() || !IMDB_ID_PATTERN.matcher(resolvedImdb).matches()) &&
-            cleanQuery.isNotEmpty()
-        ) {
-            val hint = resolveImdbHint(cleanQuery)
-            if (hint.imdbId.isNotEmpty()) resolvedImdb = hint.imdbId
-            if (hint.enTitle.isNotEmpty()) resolvedEnTitle = hint.enTitle
+        var latest: List<Result> = emptyList()
+        searchStreaming(
+            query = query,
+            imdbId = imdbId,
+            season = season,
+            episode = episode,
+            videoDurationMs = videoDurationMs,
+            cancelled = AtomicBoolean(false),
+        ) { results, _, _ ->
+            latest = results
         }
-        val finalImdb = resolvedImdb
-        val finalEnTitle = resolvedEnTitle
+        return latest
+    }
 
+    /**
+     * Zero-blocking streaming search: domestic Chinese-title providers launch immediately at t=0ms
+     * without waiting for IMDb resolution, while IMDb-dependent / overseas providers run in a
+     * parallel async branch. Partial results are emitted to [listener] as each provider finishes.
+     */
+    @JvmStatic
+    fun searchStreaming(
+        query: String?,
+        imdbId: String?,
+        season: Int,
+        episode: Int,
+        videoDurationMs: Long,
+        cancelled: AtomicBoolean,
+        listener: StreamListener,
+    ) {
+        val cleanQuery = query?.trim() ?: ""
+        val initialImdb = imdbId?.trim()?.takeIf { IMDB_ID_PATTERN.matcher(it).matches() } ?: ""
+
+        val providerOrder = listOf(
+            PROVIDER_XUNLEI,
+            PROVIDER_ZIMUKU,
+            PROVIDER_SUBHD,
+            PROVIDER_A4K,
+            PROVIDER_OPENSUB,
+            PROVIDER_SUBCAT,
+            PROVIDER_YIFY,
+        )
+        val states = ConcurrentHashMap<String, ProviderProgress>()
+        for (p in providerOrder) {
+            states[p] = ProviderProgress(p, STATE_SEARCHING, 0)
+        }
         val merged = Collections.synchronizedList(ArrayList<Result>())
-        val latch = CountDownLatch(4)
-        val futures = ArrayList<Future<*>>(4)
+        val emitLock = Any()
 
-        futures.add(SUB_SEARCH_POOL.submit {
-            try {
-                if (cleanQuery.isNotEmpty()) {
-                    val xl = searchXunlei(cleanQuery, cleanQuery, season, episode, videoDurationMs)
-                    merged.addAll(xl)
-                    if (xl.size < 4 &&
-                        finalEnTitle.isNotEmpty() &&
-                        !finalEnTitle.equals(cleanQuery, ignoreCase = true)
-                    ) {
-                        merged.addAll(searchXunlei(finalEnTitle, cleanQuery, season, episode, videoDurationMs))
+        fun buildSnapshot(): List<Result> {
+            val dedup = ArrayList<Result>()
+            val seenUrls = HashSet<String>()
+            synchronized(merged) {
+                for (r in merged) {
+                    if (r.url.isEmpty()) continue
+                    if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(r.title, r.langLabel)) {
+                        continue
+                    }
+                    if (seenUrls.add(r.url)) {
+                        dedup.add(r)
                     }
                 }
-            } catch (_: Throwable) {
-            } finally {
-                latch.countDown()
             }
-        })
+            dedup.sortWith { a, b -> b.rankScore.compareTo(a.rankScore) }
+            return if (dedup.size > 100) ArrayList(dedup.subList(0, 100)) else dedup
+        }
 
-        futures.add(SUB_SEARCH_POOL.submit {
-            try {
-                if (finalImdb.isNotEmpty()) {
-                    merged.addAll(searchOpenSubV3(finalImdb, cleanQuery, season, episode, videoDurationMs))
+        fun buildProgress(): List<ProviderProgress> =
+            providerOrder.map { states[it] ?: ProviderProgress(it, STATE_EMPTY, 0) }
+
+        fun emit(completed: Boolean) {
+            if (cancelled.get()) return
+            synchronized(emitLock) {
+                if (cancelled.get()) return
+                listener.onUpdate(buildSnapshot(), buildProgress(), completed)
+            }
+        }
+
+        fun finishProvider(provider: String, items: List<Result>?, failed: Boolean) {
+            if (cancelled.get()) return
+            if (failed) {
+                recordProviderFailure(provider)
+                states[provider] = ProviderProgress(provider, STATE_TIMEOUT, 0)
+            } else {
+                recordProviderSuccess(provider)
+                val filtered = items.orEmpty().filterNot {
+                    KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(it.title, it.langLabel)
                 }
-            } catch (_: Throwable) {
-            } finally {
-                latch.countDown()
-            }
-        })
-
-        futures.add(SUB_SEARCH_POOL.submit {
-            try {
-                val q = finalEnTitle.ifEmpty { cleanQuery }
-                if (q.isNotEmpty()) {
-                    merged.addAll(searchSubtitleCat(q, cleanQuery, season, episode, videoDurationMs))
+                if (filtered.isNotEmpty()) {
+                    merged.addAll(filtered)
+                    states[provider] = ProviderProgress(provider, STATE_DONE, filtered.size)
+                } else {
+                    states[provider] = ProviderProgress(provider, STATE_EMPTY, 0)
                 }
-            } catch (_: Throwable) {
-            } finally {
-                latch.countDown()
             }
-        })
+            emit(completed = false)
+        }
 
-        futures.add(SUB_SEARCH_POOL.submit {
-            try {
-                if (finalImdb.isNotEmpty() && season <= 0 && episode <= 0) {
-                    merged.addAll(searchYify(finalImdb, cleanQuery, videoDurationMs))
+        // Emit initial "searching" state immediately so UI renders progress pills at t=0ms.
+        emit(completed = false)
+
+        val latch = CountDownLatch(5)
+        val futures = Collections.synchronizedList(ArrayList<Future<*>>(8))
+
+        fun submitDomestic(provider: String, block: () -> List<Result>) {
+            if (cleanQuery.isEmpty()) {
+                states[provider] = ProviderProgress(provider, STATE_SKIPPED, 0)
+                latch.countDown()
+                return
+            }
+            if (isProviderInCooldown(provider)) {
+                states[provider] = ProviderProgress(provider, STATE_COOLDOWN, 0)
+                latch.countDown()
+                return
+            }
+            futures.add(
+                SUB_SEARCH_POOL.submit {
+                    try {
+                        if (cancelled.get()) return@submit
+                        val list = block()
+                        finishProvider(provider, list, failed = false)
+                    } catch (_: Throwable) {
+                        finishProvider(provider, null, failed = true)
+                    } finally {
+                        latch.countDown()
+                    }
                 }
-            } catch (_: Throwable) {
-            } finally {
-                latch.countDown()
-            }
-        })
+            )
+        }
 
+        // 1-4: Launch all domestic Chinese-title providers at t=0ms (zero IMDb blocking!)
+        submitDomestic(PROVIDER_XUNLEI) {
+            searchXunlei(cleanQuery, cleanQuery, season, episode, videoDurationMs)
+        }
+        submitDomestic(PROVIDER_ZIMUKU) {
+            searchZimuku(cleanQuery, cleanQuery, season, episode, videoDurationMs)
+        }
+        submitDomestic(PROVIDER_SUBHD) {
+            searchSubhd(cleanQuery, cleanQuery, season, episode, videoDurationMs)
+        }
+        submitDomestic(PROVIDER_A4K) {
+            searchA4k(cleanQuery, cleanQuery, season, episode, videoDurationMs)
+        }
+
+        // 5: Async IMDb + overseas branch (never blocks domestic providers!)
+        futures.add(
+            SUB_SEARCH_POOL.submit {
+                try {
+                    if (cancelled.get()) return@submit
+                    var resolvedImdb = initialImdb
+                    var resolvedEnTitle = ""
+                    if (resolvedImdb.isEmpty() && cleanQuery.isNotEmpty()) {
+                        val hint = resolveImdbHint(cleanQuery)
+                        if (hint.imdbId.isNotEmpty()) resolvedImdb = hint.imdbId
+                        if (hint.enTitle.isNotEmpty()) resolvedEnTitle = hint.enTitle
+                    }
+                    if (cancelled.get()) return@submit
+
+                    val subLatch = CountDownLatch(3)
+
+                    // OpenSubtitles V3
+                    if (resolvedImdb.isEmpty()) {
+                        states[PROVIDER_OPENSUB] = ProviderProgress(PROVIDER_OPENSUB, STATE_SKIPPED, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else if (isProviderInCooldown(PROVIDER_OPENSUB)) {
+                        states[PROVIDER_OPENSUB] = ProviderProgress(PROVIDER_OPENSUB, STATE_COOLDOWN, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else {
+                        val imdbForTask = resolvedImdb
+                        futures.add(
+                            SUB_SEARCH_POOL.submit {
+                                try {
+                                    if (cancelled.get()) return@submit
+                                    val list = searchOpenSubV3(imdbForTask, cleanQuery, season, episode, videoDurationMs)
+                                    finishProvider(PROVIDER_OPENSUB, list, failed = false)
+                                } catch (_: Throwable) {
+                                    finishProvider(PROVIDER_OPENSUB, null, failed = true)
+                                } finally {
+                                    subLatch.countDown()
+                                }
+                            }
+                        )
+                    }
+
+                    // SubtitleCat
+                    val scQuery = resolvedEnTitle.ifEmpty { cleanQuery }
+                    if (scQuery.isEmpty()) {
+                        states[PROVIDER_SUBCAT] = ProviderProgress(PROVIDER_SUBCAT, STATE_SKIPPED, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else if (isProviderInCooldown(PROVIDER_SUBCAT)) {
+                        states[PROVIDER_SUBCAT] = ProviderProgress(PROVIDER_SUBCAT, STATE_COOLDOWN, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else {
+                        futures.add(
+                            SUB_SEARCH_POOL.submit {
+                                try {
+                                    if (cancelled.get()) return@submit
+                                    val list = searchSubtitleCat(scQuery, cleanQuery, season, episode, videoDurationMs)
+                                    finishProvider(PROVIDER_SUBCAT, list, failed = false)
+                                } catch (_: Throwable) {
+                                    finishProvider(PROVIDER_SUBCAT, null, failed = true)
+                                } finally {
+                                    subLatch.countDown()
+                                }
+                            }
+                        )
+                    }
+
+                    // YIFY (movie-only)
+                    if (resolvedImdb.isEmpty() || season > 0 || episode > 0) {
+                        states[PROVIDER_YIFY] = ProviderProgress(PROVIDER_YIFY, STATE_SKIPPED, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else if (isProviderInCooldown(PROVIDER_YIFY)) {
+                        states[PROVIDER_YIFY] = ProviderProgress(PROVIDER_YIFY, STATE_COOLDOWN, 0)
+                        emit(false)
+                        subLatch.countDown()
+                    } else {
+                        val imdbForTask = resolvedImdb
+                        futures.add(
+                            SUB_SEARCH_POOL.submit {
+                                try {
+                                    if (cancelled.get()) return@submit
+                                    val list = searchYify(imdbForTask, cleanQuery, videoDurationMs)
+                                    finishProvider(PROVIDER_YIFY, list, failed = false)
+                                } catch (_: Throwable) {
+                                    finishProvider(PROVIDER_YIFY, null, failed = true)
+                                } finally {
+                                    subLatch.countDown()
+                                }
+                            }
+                        )
+                    }
+
+                    // Also try English title on Xunlei if Chinese search returned sparse results
+                    if (resolvedEnTitle.isNotEmpty() &&
+                        !resolvedEnTitle.equals(cleanQuery, ignoreCase = true) &&
+                        !cancelled.get()
+                    ) {
+                        val xlCount = states[PROVIDER_XUNLEI]?.count ?: 0
+                        if (xlCount < 4) {
+                            try {
+                                val extra = searchXunlei(resolvedEnTitle, cleanQuery, season, episode, videoDurationMs)
+                                    .filterNot { KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(it.title, it.langLabel) }
+                                if (extra.isNotEmpty() && !cancelled.get()) {
+                                    merged.addAll(extra)
+                                    val cur = states[PROVIDER_XUNLEI]
+                                    states[PROVIDER_XUNLEI] = ProviderProgress(
+                                        PROVIDER_XUNLEI,
+                                        STATE_DONE,
+                                        (cur?.count ?: 0) + extra.size,
+                                    )
+                                    emit(false)
+                                }
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
+
+                    subLatch.await(4500L, TimeUnit.MILLISECONDS)
+                } catch (_: Throwable) {
+                } finally {
+                    latch.countDown()
+                }
+            }
+        )
+
+        val deadline = System.currentTimeMillis() + STREAM_BUDGET_MS
         try {
-            latch.await(7500L, TimeUnit.MILLISECONDS)
+            while (!cancelled.get()) {
+                val rem = deadline - System.currentTimeMillis()
+                if (rem <= 0L) break
+                if (latch.await(min(250L, rem), TimeUnit.MILLISECONDS)) break
+            }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
-            for (f in futures) {
-                if (!f.isDone) f.cancel(true)
-            }
-        }
-
-        val dedup = ArrayList<Result>()
-        val seenUrls = HashSet<String>()
-        synchronized(merged) {
-            for (r in merged) {
-                if (r.url.isEmpty()) continue
-                if (seenUrls.add(r.url)) {
-                    dedup.add(r)
+            synchronized(futures) {
+                for (f in futures) {
+                    if (!f.isDone) f.cancel(true)
                 }
             }
         }
-        dedup.sortWith { a, b -> b.rankScore.compareTo(a.rankScore) }
-        return if (dedup.size > 80) ArrayList(dedup.subList(0, 80)) else dedup
+
+        if (!cancelled.get()) {
+            for (p in providerOrder) {
+                val cur = states[p]
+                if (cur != null && cur.state == STATE_SEARCHING) {
+                    recordProviderFailure(p)
+                    states[p] = ProviderProgress(p, STATE_TIMEOUT, 0)
+                }
+            }
+            emit(completed = true)
+        }
     }
 
     @Throws(Exception::class)
@@ -294,11 +577,98 @@ object KinoOnlineSubtitleClient {
                     }
                 }
             }
+            if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(name, langRaw.toString())) {
+                continue
+            }
             val bucket = classifyLangBucket(name, langRaw.toString())
             val langLabel = displayLangLabel(bucket, langRaw.toString())
             val score = computeRankScore(bucket, ext, durMs, videoDurationMs, 25, name, queryHint, season, episode)
             val title = name.ifEmpty { "$query.$ext" }
             out.add(Result(title, langLabel, bucket, ext, url, PROVIDER_XUNLEI, durMs, score))
+        }
+        return out
+    }
+
+    @Throws(Exception::class)
+    private fun searchZimuku(query: String, queryHint: String, season: Int, episode: Int, videoDurationMs: Long): List<Result> {
+        val out = ArrayList<Result>()
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val mirrors = arrayOf("https://zimuku.org", "https://srtku.com")
+        var baseHost = ""
+        var html = ""
+        for (mirror in mirrors) {
+            try {
+                val body = httpGetString("$mirror/search?q=$encoded", CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, "$mirror/")
+                if (body.isNotEmpty() && body.contains("/detail/", ignoreCase = true)) {
+                    baseHost = mirror
+                    html = body
+                    break
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        if (html.isEmpty() || baseHost.isEmpty()) return out
+        val m = ZIMUKU_DETAIL_LINK.matcher(html)
+        val seen = HashSet<String>()
+        while (m.find() && out.size < 20) {
+            val rel = m.group(1)?.trim().orEmpty()
+            if (rel.isEmpty() || !seen.add(rel)) continue
+            val rawTitle = stripHtml(m.group(2)?.takeIf { it.isNotBlank() } ?: m.group(3))
+            if (rawTitle.isBlank()) continue
+            if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(rawTitle, null)) continue
+            val detailUrl = "$baseHost$rel"
+            val ext = inferFormatFromUrl(rawTitle).ifEmpty { "srt" }
+            val bucket = classifyLangBucket(rawTitle, "zh")
+            val score = computeRankScore(bucket, ext, 0L, videoDurationMs, 24, rawTitle, queryHint, season, episode)
+            out.add(Result(rawTitle, displayLangLabel(bucket, "中文"), bucket, ext, detailUrl, PROVIDER_ZIMUKU, 0L, score))
+        }
+        return out
+    }
+
+    @Throws(Exception::class)
+    private fun searchSubhd(query: String, queryHint: String, season: Int, episode: Int, videoDurationMs: Long): List<Result> {
+        val out = ArrayList<Result>()
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val baseHost = "https://subhd.tv"
+        val html = httpGetString("$baseHost/search/$encoded", CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, "$baseHost/")
+        if (html.isEmpty()) return out
+        val m = SUBHD_DETAIL_LINK.matcher(html)
+        val seen = HashSet<String>()
+        while (m.find() && out.size < 20) {
+            val rel = m.group(1)?.trim().orEmpty()
+            if (rel.isEmpty() || !seen.add(rel)) continue
+            val rawTitle = stripHtml(m.group(2))
+            if (rawTitle.length < 2) continue
+            if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(rawTitle, null)) continue
+            val detailUrl = "$baseHost$rel"
+            val ext = inferFormatFromUrl(rawTitle).ifEmpty { "srt" }
+            val bucket = classifyLangBucket(rawTitle, "zh")
+            val score = computeRankScore(bucket, ext, 0L, videoDurationMs, 22, rawTitle, queryHint, season, episode)
+            out.add(Result(rawTitle, displayLangLabel(bucket, "中文"), bucket, ext, detailUrl, PROVIDER_SUBHD, 0L, score))
+        }
+        return out
+    }
+
+    @Throws(Exception::class)
+    private fun searchA4k(query: String, queryHint: String, season: Int, episode: Int, videoDurationMs: Long): List<Result> {
+        val out = ArrayList<Result>()
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val baseHost = "https://www.a4k.net"
+        val html = httpGetString("$baseHost/search?term=$encoded", CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, "$baseHost/")
+        if (html.isEmpty()) return out
+        val m = A4K_DETAIL_LINK.matcher(html)
+        val seen = HashSet<String>()
+        while (m.find() && out.size < 20) {
+            val rel = m.group(1)?.trim().orEmpty()
+            if (rel.isEmpty() || !seen.add(rel)) continue
+            val rawTitle = stripHtml(m.group(2))
+            if (rawTitle.length < 2) continue
+            if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuFileName(rawTitle, null)) continue
+            val detailUrl = "$baseHost$rel"
+            val ext = inferFormatFromUrl(rawTitle).ifEmpty { "srt" }
+            val bucket = classifyLangBucket(rawTitle, "zh")
+            val score = computeRankScore(bucket, ext, 0L, videoDurationMs, 22, rawTitle, queryHint, season, episode)
+            out.add(Result(rawTitle, displayLangLabel(bucket, "中文"), bucket, ext, detailUrl, PROVIDER_A4K, 0L, score))
         }
         return out
     }
@@ -356,7 +726,7 @@ object KinoOnlineSubtitleClient {
 
         val m = SUBCAT_PAGE_LINK.matcher(html)
         val pages = ArrayList<Array<String>>()
-        while (m.find() && pages.size < 2) {
+        while (m.find() && pages.size < 1) {
             val rel = m.group(1)
             val title = stripHtml(m.group(2))
             if (!rel.isNullOrEmpty()) {
@@ -451,39 +821,98 @@ object KinoOnlineSubtitleClient {
         return out
     }
 
+    private fun resolveDeferredDownloadUrl(item: Result): Pair<String, String?> {
+        val url = item.url
+        val uri = try { Uri.parse(url) } catch (_: Throwable) { null }
+        val origin = if (uri != null && !uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
+            "${uri.scheme}://${uri.host}"
+        } else {
+            ""
+        }
+        return when (item.provider) {
+            PROVIDER_ZIMUKU -> {
+                if (!url.contains("/detail/")) return url to origin
+                val detailHtml = httpGetString(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, origin)
+                val m = ZIMUKU_DL_LINK.matcher(detailHtml)
+                if (m.find()) {
+                    var target = m.group(1)?.trim().orEmpty()
+                    if (target.startsWith("/")) target = "$origin$target"
+                    if (target.contains("/dld/")) {
+                        val dldHtml = httpGetString(target, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, url)
+                        val m2 = ZIMUKU_DL_LINK.matcher(dldHtml)
+                        while (m2.find()) {
+                            var dl = m2.group(1)?.trim().orEmpty()
+                            if (dl.startsWith("/")) dl = "$origin$dl"
+                            if (!dl.contains("/dld/")) return dl to target
+                        }
+                    }
+                    return target to url
+                }
+                url to origin
+            }
+            PROVIDER_SUBHD -> {
+                if (!url.contains("/a/")) return url to origin
+                val detailHtml = httpGetString(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, origin)
+                val m = SUBHD_DL_LINK.matcher(detailHtml)
+                if (m.find()) {
+                    var target = m.group(1)?.trim().orEmpty()
+                    if (target.startsWith("/")) target = "$origin$target"
+                    return target to url
+                }
+                url to origin
+            }
+            PROVIDER_A4K -> {
+                if (!url.contains("/subtitle/") || url.contains("/download")) return url to origin
+                val detailHtml = httpGetString(url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS, origin)
+                val m = A4K_DL_LINK.matcher(detailHtml)
+                if (m.find()) {
+                    var target = m.group(1)?.trim().orEmpty()
+                    if (target.startsWith("/")) target = "$origin$target"
+                    return target to url
+                }
+                url to origin
+            }
+            else -> url to null
+        }
+    }
+
     @JvmStatic
     fun classifyLangBucket(title: String?, langHint: String?): String =
         KinoOnlineSubtitleFormatSupport.classifyLangBucket(title, langHint)
 
-    private fun displayLangLabel(bucket: String, rawHint: String): String =
+    @JvmStatic
+    fun displayLangLabel(bucket: String?, rawHint: String?): String =
         KinoOnlineSubtitleFormatSupport.displayLangLabel(bucket, rawHint)
 
-    private fun computeRankScore(
-        bucket: String,
-        ext: String,
-        subDurMs: Long,
-        videoDurMs: Long,
+    @JvmStatic
+    fun computeRankScore(
+        langBucket: String?,
+        ext: String?,
+        subDurationMs: Long,
+        videoDurationMs: Long,
         providerBonus: Int,
-        candidateTitle: String? = null,
+        title: String? = null,
         queryHint: String? = null,
         season: Int = 0,
-        episode: Int = 0,
+        episode: Int = 0
     ): Int = KinoOnlineSubtitleFormatSupport.computeRankScore(
-        bucket,
+        langBucket,
         ext,
-        subDurMs,
-        videoDurMs,
+        subDurationMs,
+        videoDurationMs,
         providerBonus,
-        candidateTitle,
+        title,
         queryHint,
         season,
-        episode,
+        episode
     )
 
-    private fun isSupportedTextFormat(ext: String): Boolean =
+    @JvmStatic
+    fun isSupportedTextFormat(ext: String?): Boolean =
         KinoOnlineSubtitleFormatSupport.isSupportedTextFormat(ext)
 
-    private fun inferFormatFromUrl(urlOrName: String?): String =
+    @JvmStatic
+    fun inferFormatFromUrl(urlOrName: String?): String =
         KinoOnlineSubtitleFormatSupport.inferFormatFromUrl(urlOrName)
 
     @JvmStatic
@@ -492,7 +921,7 @@ object KinoOnlineSubtitleClient {
 
     @JvmStatic
     fun savedSubtitleDir(ctx: Context): File {
-        val dir = File(ctx.filesDir, "saved_subs")
+        val dir = File(ctx.filesDir, "saved_subtitles")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
@@ -505,7 +934,8 @@ object KinoOnlineSubtitleClient {
     @Throws(Exception::class)
     fun downloadToPersistent(ctx: Context, item: Result?): Uri {
         if (item == null || item.url.isEmpty()) throw IllegalArgumentException("字幕地址为空")
-        val raw = httpGetBytes(item.url, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS + 4000)
+        val (resolvedUrl, referer) = resolveDeferredDownloadUrl(item)
+        val raw = httpGetBytes(resolvedUrl, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS + 4000, referer)
         if (raw.isEmpty()) throw IllegalStateException("字幕内容为空")
 
         var ext = item.format
@@ -518,7 +948,11 @@ object KinoOnlineSubtitleClient {
         }
         if (ext.isEmpty() || ext == "zip") ext = "srt"
 
-        val utf8 = normalizeSubtitleToUtf8(subBytes, ext)
+        val decodedText = decodeSubtitleText(subBytes)
+        if (KinoOnlineSubtitleFormatSupport.isLikelyDanmuContent(decodedText, ext)) {
+            throw DanmuSubtitleException("该条目实际为弹幕文件，已自动拦截，请选择其他字幕")
+        }
+        val utf8 = decodedText.toByteArray(StandardCharsets.UTF_8)
         val dir = savedSubtitleDir(ctx)
         val out = File(dir, "sub_${shortHash(item.url)}.$ext")
         FileOutputStream(out).use { it.write(utf8) }
@@ -649,16 +1083,29 @@ object KinoOnlineSubtitleClient {
     }
 
     @Throws(Exception::class)
-    private fun httpGetString(urlStr: String, connectMs: Int, readMs: Int): String {
-        val b = httpGetBytes(urlStr, connectMs, readMs)
+    private fun httpGetString(
+        urlStr: String,
+        connectMs: Int,
+        readMs: Int,
+        referer: String? = null,
+    ): String {
+        val b = httpGetBytes(urlStr, connectMs, readMs, referer)
         return String(b, StandardCharsets.UTF_8)
     }
 
     @Throws(Exception::class)
-    private fun httpGetBytes(urlStr: String, connectMs: Int, readMs: Int): ByteArray {
-        val headers = LinkedHashMap<String, String>(2)
+    private fun httpGetBytes(
+        urlStr: String,
+        connectMs: Int,
+        readMs: Int,
+        referer: String? = null,
+    ): ByteArray {
+        val headers = LinkedHashMap<String, String>(4)
         headers["User-Agent"] = UA
         headers["Accept"] = "*/*"
+        if (!referer.isNullOrBlank()) {
+            headers["Referer"] = referer
+        }
         val resp = KinoHttpClient.get(
             url = urlStr,
             headers = headers,

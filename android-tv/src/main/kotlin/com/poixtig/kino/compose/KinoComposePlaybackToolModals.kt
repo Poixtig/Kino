@@ -9,8 +9,6 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -62,7 +60,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.poixtig.kino.DandanplayProvider
+import com.poixtig.kino.TvFocusSound
+import java.util.concurrent.atomic.AtomicBoolean
 import com.poixtig.kino.DanmuProvider
 import com.poixtig.kino.KinoOnlineSubtitleClient
 import com.poixtig.kino.core.KinoAppHost
@@ -192,13 +193,37 @@ internal object KinoComposePlaybackToolModals {
     ) {
         var query by remember { mutableStateOf(initialQuery) }
         var activeLang by remember { mutableStateOf(KinoOnlineSubtitleClient.LANG_ALL) }
-        var status by remember { mutableStateOf("正在检索在线字幕…") }
+        var activeProvider by remember { mutableStateOf(KinoOnlineSubtitleClient.PROVIDER_ALL) }
+        var status by remember { mutableStateOf("正在并发检索在线字幕…") }
         var loading by remember { mutableStateOf(false) }
         var downloading by remember { mutableStateOf(false) }
         val results = remember { mutableStateListOf<KinoOnlineSubtitleClient.Result>() }
+        val providerStates = remember { mutableStateListOf<KinoOnlineSubtitleClient.ProviderProgress>() }
         val scope = rememberCoroutineScope()
         var searchJob by remember { mutableStateOf<Job?>(null) }
+        var cancelToken by remember { mutableStateOf(AtomicBoolean(false)) }
         val searchBtnFocus = remember { FocusRequester() }
+
+        fun stopSearch(userStopped: Boolean) {
+            cancelToken.set(true)
+            searchJob?.cancel()
+            searchJob = null
+            if (userStopped && loading) {
+                loading = false
+                status = if (results.isEmpty()) {
+                    "已停止检索，可修改片名或点击快捷词重试"
+                } else {
+                    "已停止检索，当前已获取 ${results.size} 条字幕，可直接点击挂载"
+                }
+            }
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                cancelToken.set(true)
+                searchJob?.cancel()
+            }
+        }
 
         fun runSearch(targetQuery: String) {
             val q = targetQuery.trim()
@@ -206,24 +231,58 @@ internal object KinoComposePlaybackToolModals {
                 status = "请输入片名后再搜索"
                 return
             }
-            searchJob?.cancel()
+            stopSearch(userStopped = false)
+            val token = AtomicBoolean(false)
+            cancelToken = token
+            activeProvider = KinoOnlineSubtitleClient.PROVIDER_ALL
+            results.clear()
+            providerStates.clear()
             loading = true
-            status = "正在并发检索「$q」…"
+            status = "正在实时并发检索「$q」（出结果即可直接点击挂载）…"
             searchJob = scope.launch {
-                val found = try {
+                try {
                     KinoCoroutines.onIo {
-                        KinoOnlineSubtitleClient.search(q, imdbId, season, episode, videoDurationMs)
+                        KinoOnlineSubtitleClient.searchStreaming(
+                            query = q,
+                            imdbId = imdbId,
+                            season = season,
+                            episode = episode,
+                            videoDurationMs = videoDurationMs,
+                            cancelled = token,
+                        ) { partialResults, progress, completed ->
+                            if (token.get()) return@searchStreaming
+                            scope.launch {
+                                if (token.get()) return@launch
+                                results.clear()
+                                results.addAll(partialResults)
+                                providerStates.clear()
+                                providerStates.addAll(progress)
+                                val searchingCount = progress.count { it.state == KinoOnlineSubtitleClient.STATE_SEARCHING }
+                                if (completed) {
+                                    loading = false
+                                    status = if (partialResults.isEmpty()) {
+                                        "未找到匹配字幕，可精简片名或尝试英文片名重试"
+                                    } else {
+                                        val hitProviders = progress.count { it.count > 0 }
+                                        "检索完成：来自 $hitProviders 个源共 ${partialResults.size} 条字幕，点击直接下载挂载"
+                                    }
+                                } else {
+                                    status = if (partialResults.isEmpty()) {
+                                        "正在并发检索「$q」（$searchingCount 个字幕源检索中，可随时点停止）…"
+                                    } else {
+                                        "已找到 ${partialResults.size} 条字幕（还有 $searchingCount 个源检索中，可直接点击挂载）"
+                                    }
+                                }
+                            }
+                        }
                     }
                 } catch (_: Throwable) {
-                    emptyList()
-                }
-                loading = false
-                results.clear()
-                results.addAll(found)
-                status = if (found.isEmpty()) {
-                    "未找到匹配字幕，可精简片名重试"
-                } else {
-                    "找到 ${found.size} 条字幕，点击直接下载挂载"
+                    if (!token.get()) {
+                        loading = false
+                        if (results.isEmpty()) {
+                            status = "检索异常，请重试"
+                        }
+                    }
                 }
             }
         }
@@ -237,11 +296,20 @@ internal object KinoComposePlaybackToolModals {
             runSearch(query)
         }
 
-        val filtered = remember(results.size, activeLang) {
-            if (activeLang == KinoOnlineSubtitleClient.LANG_ALL) {
-                results.toList()
-            } else {
-                results.filter { it.langBucket == activeLang }
+        val providerCounts = remember(results.size) {
+            val map = LinkedHashMap<String, Int>()
+            for (r in results) {
+                val p = r.provider.ifBlank { "其他" }
+                map[p] = (map[p] ?: 0) + 1
+            }
+            map
+        }
+
+        val filtered = remember(results.size, activeLang, activeProvider) {
+            results.filter { item ->
+                val langOk = activeLang == KinoOnlineSubtitleClient.LANG_ALL || item.langBucket == activeLang
+                val provOk = activeProvider == KinoOnlineSubtitleClient.PROVIDER_ALL || item.provider == activeProvider
+                langOk && provOk
             }
         }
 
@@ -251,24 +319,29 @@ internal object KinoComposePlaybackToolModals {
                     .widthIn(min = 680.dp, max = 880.dp)
                     .fillMaxHeight(0.84f)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xF2121722))
+                    .background(KinoComposeTokens.LiquidGlassPanelBrush)
                     .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         BasicText(
                             text = "在线字幕搜索",
                             style = TextStyle(color = KinoComposeTokens.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold),
                         )
                         BasicText(
                             text = status,
-                            style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 12.5.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                color = if (loading) Color(0xFF8CC5FF) else Color(0xFFA7B3C8),
+                                fontSize = 12.5.sp,
+                            ),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -286,6 +359,60 @@ internal object KinoComposePlaybackToolModals {
                     }
                 }
 
+                if (providerStates.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(
+                            items = providerStates,
+                            key = { it.provider },
+                            contentType = { "sub_provider_state" },
+                        ) { ps ->
+                            val (label, bg, fg) = when (ps.state) {
+                                KinoOnlineSubtitleClient.STATE_DONE -> Triple(
+                                    "${ps.provider} · ${ps.count}",
+                                    Color(0x2A22C55E),
+                                    Color(0xFF86EFAC),
+                                )
+                                KinoOnlineSubtitleClient.STATE_SEARCHING -> Triple(
+                                    "${ps.provider} 检索中…",
+                                    Color(0x2A3B82F6),
+                                    Color(0xFF93C5FD),
+                                )
+                                KinoOnlineSubtitleClient.STATE_TIMEOUT -> Triple(
+                                    "${ps.provider} 超时",
+                                    Color(0x22EF4444),
+                                    Color(0xFFFCA5A5),
+                                )
+                                KinoOnlineSubtitleClient.STATE_COOLDOWN -> Triple(
+                                    "${ps.provider} 冷却",
+                                    Color(0x1A94A3B8),
+                                    Color(0xFF94A3B8),
+                                )
+                                KinoOnlineSubtitleClient.STATE_SKIPPED -> Triple(
+                                    "${ps.provider} 跳过",
+                                    Color(0x1A94A3B8),
+                                    Color(0xFF94A3B8),
+                                )
+                                else -> Triple(
+                                    "${ps.provider} 0条",
+                                    Color(0x1A94A3B8),
+                                    Color(0xFFCBD5E1),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(bg)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                BasicText(
+                                    text = label,
+                                    style = TextStyle(color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -298,14 +425,21 @@ internal object KinoComposePlaybackToolModals {
                         promptTitle = "在线字幕搜索片名",
                         placeholder = "输入片名或手机扫码输入",
                         registerWhenUnfocused = true,
-                        onSubmit = { if (!loading) runSearch(query) },
+                        onSubmit = { runSearch(query) },
                         modifier = Modifier.weight(1f),
                     )
                     ModalPillButton(
-                        text = if (loading) "搜索中…" else "搜索",
-                        primary = true,
+                        text = if (loading) "停止" else "搜索",
+                        primary = !loading,
+                        danger = loading,
                         modifier = Modifier.focusRequester(searchBtnFocus),
-                        onClick = { if (!loading) runSearch(query) },
+                        onClick = {
+                            if (loading) {
+                                stopSearch(userStopped = true)
+                            } else {
+                                runSearch(query)
+                            }
+                        },
                     )
                 }
 
@@ -339,15 +473,50 @@ internal object KinoComposePlaybackToolModals {
                             onClick = { activeLang = code },
                         )
                     }
+                    if (providerCounts.size > 1) {
+                        item(key = "prov_all", contentType = "sub_prov") {
+                            ModalPillButton(
+                                text = "全部源(${results.size})",
+                                selected = activeProvider == KinoOnlineSubtitleClient.PROVIDER_ALL,
+                                onClick = { activeProvider = KinoOnlineSubtitleClient.PROVIDER_ALL },
+                            )
+                        }
+                        providerCounts.entries.forEach { (prov, cnt) ->
+                            item(key = "prov_$prov", contentType = "sub_prov") {
+                                ModalPillButton(
+                                    text = "$prov($cnt)",
+                                    selected = activeProvider == prov,
+                                    onClick = { activeProvider = prov },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (filtered.isEmpty() && loading) {
+                        item(key = "sub_loading_hint", contentType = "sub_hint") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0x14FFFFFF))
+                                    .padding(horizontal = 18.dp, vertical = 22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BasicText(
+                                    text = "正在并发检索多站字幕，最快源返回后将立即显示…（可随时点击上方「停止」或切换片名）",
+                                    style = TextStyle(color = Color(0xFFB8C4D8), fontSize = 13.5.sp),
+                                )
+                            }
+                        }
+                    }
                     itemsIndexed(
                         items = filtered,
-                        key = { idx, item -> "${item.provider}_${item.title}_$idx" },
+                        key = { idx, item -> "${item.provider}_${item.url}_$idx" },
                         contentType = { _, _ -> "subtitle_item" },
                     ) { _, item ->
                         ModalListRow(
@@ -356,25 +525,34 @@ internal object KinoComposePlaybackToolModals {
                                 item.provider.takeIf { it.isNotBlank() },
                                 item.format.uppercase().takeIf { it.isNotBlank() },
                                 item.langLabel.takeIf { it.isNotBlank() },
+                                item.durationMatchBadge(videoDurationMs).takeIf { it.isNotBlank() },
                             ).joinToString(" · "),
                             onClick = {
                                 if (downloading) return@ModalListRow
                                 downloading = true
-                                status = "正在下载并挂载：${item.title}…"
+                                status = "正在下载并校验：${item.title}…"
                                 scope.launch {
+                                    var danmuBlockedMsg: String? = null
                                     val mounted = try {
                                         KinoCoroutines.onIo {
                                             val subUri = KinoOnlineSubtitleClient.downloadToPersistent(a.asActivity(), item)
                                             val mime = KinoOnlineSubtitleClient.mimeForFormat(item.format)
                                             subUri to mime
                                         }
+                                    } catch (de: KinoOnlineSubtitleClient.DanmuSubtitleException) {
+                                        danmuBlockedMsg = de.message
+                                        null
                                     } catch (_: Throwable) {
                                         null
                                     }
                                     downloading = false
                                     if (mounted != null) {
+                                        stopSearch(userStopped = false)
                                         callback?.onMounted(item, mounted.first, mounted.second, false)
                                         onDismiss()
+                                    } else if (!danmuBlockedMsg.isNullOrBlank()) {
+                                        results.remove(item)
+                                        status = danmuBlockedMsg
                                     } else {
                                         status = "字幕下载失败，请尝试其他条目"
                                     }
@@ -473,7 +651,7 @@ internal object KinoComposePlaybackToolModals {
                         .widthIn(min = 740.dp, max = 940.dp)
                         .fillMaxHeight(0.84f)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xF2121722))
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -599,6 +777,11 @@ internal object KinoComposePlaybackToolModals {
         deterministicFocus: Boolean? = null,
         onClick: () -> Unit,
     ) {
+        val soundHost = LocalContext.current as? KinoAppHost
+        val onClickWithSound: () -> Unit = {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
         var focused by remember { mutableStateOf(false) }
         val showFocused = deterministicFocus ?: (focused || forceFocusedVisual)
         val shape = RoundedCornerShape(999.dp)
@@ -634,8 +817,12 @@ internal object KinoComposePlaybackToolModals {
                 .then(
                     if (deterministicFocus == null) {
                         Modifier
-                            .onFocusChanged { focused = it.isFocused || it.hasFocus }
-                            .tvConfirmKey(onClick = onClick)
+                            .onFocusChanged {
+                                val now = it.isFocused || it.hasFocus
+                                if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
+                                focused = now
+                            }
+                            .tvConfirmKey(onClick = onClickWithSound)
                     } else {
                         Modifier
                     },
@@ -643,7 +830,7 @@ internal object KinoComposePlaybackToolModals {
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onClick,
+                    onClick = onClickWithSound,
                 )
                 .padding(horizontal = 18.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,
@@ -672,6 +859,11 @@ internal object KinoComposePlaybackToolModals {
         onFocused: (() -> Unit)? = null,
         onClick: () -> Unit,
     ) {
+        val soundHost = LocalContext.current as? KinoAppHost
+        val onClickWithSound: () -> Unit = {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
         var focused by remember { mutableStateOf(false) }
         val showFocused = deterministicFocus ?: (focused || forceFocusedVisual)
         val shape = RoundedCornerShape(14.dp)
@@ -696,10 +888,11 @@ internal object KinoComposePlaybackToolModals {
                         Modifier
                             .onFocusChanged {
                                 val now = it.isFocused || it.hasFocus
+                                if (now && !focused) TvFocusSound.onComposeFocusMoved(soundHost)
                                 focused = now
                                 if (now) onFocused?.invoke()
                             }
-                            .tvConfirmKey(onClick = onClick)
+                            .tvConfirmKey(onClick = onClickWithSound)
                     } else {
                         Modifier
                     },
@@ -707,20 +900,19 @@ internal object KinoComposePlaybackToolModals {
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onClick,
+                    onClick = onClickWithSound,
                 )
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (selected) {
-                BasicText(
-                    text = "✓",
-                    style = TextStyle(
-                        color = if (showFocused) Color(0xFF0A0B0F) else Color(0xFFF2F5FA),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (showFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.FocusFillPearl),
                 )
             }
             val cleanTitle = title.trimStart('●', '•', '✓', ' ')

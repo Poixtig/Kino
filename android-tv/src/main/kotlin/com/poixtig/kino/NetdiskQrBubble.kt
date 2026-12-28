@@ -826,7 +826,7 @@ internal object NetdiskQrBubble {
         val activity = session.activityRef.get()
         if (activity != null && !activity.isFinishing) {
             session.statusTextView?.let { tv ->
-                tv.text = "✓ 扫码成功"
+                tv.text = "扫码成功"
                 tv.setTextColor(0xFFF2F4F8.toInt())
             }
             session.successCallback?.run()

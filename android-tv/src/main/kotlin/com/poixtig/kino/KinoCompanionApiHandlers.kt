@@ -4,7 +4,6 @@ package com.poixtig.kino
 
 import android.view.KeyEvent
 import android.widget.EditText
-import android.widget.Toast
 import com.poixtig.kino.core.KinoLanServerRuntime
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -203,7 +202,7 @@ internal object KinoCompanionApiHandlers {
         a.runOnUiThread {
             if (!a.isFinishing) {
                 a.openSearch(kw)
-                Toast.makeText(a, "手机推送搜索：$kw", Toast.LENGTH_SHORT).show()
+                a.toast("手机推送搜索：$kw")
             }
         }
         return JSONObject().put("ok", true).put("message", "已推送到电视搜索：$kw")
@@ -238,10 +237,10 @@ internal object KinoCompanionApiHandlers {
             if (focused is EditText) {
                 focused.setText(text)
                 focused.setSelection(text.length)
-                Toast.makeText(a, "已同步填入电视输入框", Toast.LENGTH_SHORT).show()
+                a.toast("已同步填入电视输入框")
             } else {
                 a.openSearch(text)
-                Toast.makeText(a, "当前无焦点输入框，已转为搜索：$text", Toast.LENGTH_SHORT).show()
+                a.toast("当前无焦点输入框，已转为搜索：$text")
             }
         }
         return JSONObject().put("ok", true).put("message", "已同步发送至电视")
@@ -287,7 +286,7 @@ internal object KinoCompanionApiHandlers {
         }
         a.runOnUiThread {
             if (a.isFinishing) return@runOnUiThread
-            Toast.makeText(a, "正在加载手机推送的影视源…", Toast.LENGTH_SHORT).show()
+            a.toast("正在加载手机推送的影视源…")
             a.load(
                 "连接手机推送的影视配置源…",
                 {
@@ -296,7 +295,7 @@ internal object KinoCompanionApiHandlers {
                 },
                 { cfg ->
                     a.saveConfig(cfg, SourceController.importOrigin(url))
-                    Toast.makeText(a, "影视源已更新并生效", Toast.LENGTH_SHORT).show()
+                    a.toast("影视源已更新并生效")
                 },
             )
         }
@@ -315,7 +314,7 @@ internal object KinoCompanionApiHandlers {
         }
         a.runOnUiThread {
             if (!a.isFinishing) {
-                Toast.makeText(a, "正在导入手机推送的直播源…", Toast.LENGTH_SHORT).show()
+                a.toast("正在导入手机推送的直播源…")
                 SourceController.importLiveTextOrUrl(a, raw)
             }
         }
@@ -365,7 +364,7 @@ internal object KinoCompanionApiHandlers {
                         files.refresh()
                         a.runOnUiThread {
                             if (!a.isFinishing && !a.isDestroyed) {
-                                Toast.makeText(a, "手机本地源文件已导入并刷新", Toast.LENGTH_SHORT).show()
+                                a.toast("手机本地源文件已导入并刷新")
                             }
                         }
                     }

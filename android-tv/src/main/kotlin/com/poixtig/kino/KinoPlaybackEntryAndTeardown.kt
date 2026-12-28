@@ -236,9 +236,7 @@ internal object KinoPlaybackEntryAndTeardown {
     @JvmStatic
     fun finishSeek(a: MainActivity, commit: Boolean, releasedRemoteKey: Boolean) {
         if (!a.seekGesture.active) return
-        val settle = releasedRemoteKey && commit && a.isTvDevice() && a.player != null && a.prepared
-        if (!settle) a.playbackControls?.cancelSeekPreview()
-        val dir = a.seekGesture.direction
+        a.playbackControls?.cancelSeekPreview()
         a.seekGesture.advance(SystemClock.uptimeMillis())
         val target = a.seekGesture.target
         a.seekGesture.cancel()
@@ -251,33 +249,24 @@ internal object KinoPlaybackEntryAndTeardown {
                 PlaybackController.notifyPendingHistoryMigrationSeek(a, target)
             }
             a.player!!.seekTo(target)
-            if (settle && controls != null) {
-                controls.settleSeekPreview(target, a.seekGesture.duration)
-            }
             a.playingBookmark?.let { it.position = max(0, target) }
             PlaybackController.savePlaybackHistory(a, true)
         }
-        val light = a.seekLightCapsuleMode
-        val ser = a.seekGestureSerial
         a.seekLightCapsuleMode = false
         a.activeSeekKeyCode = 0
-        if (!light) {
-            a.playStatus?.text = a.seekStatus
-            a.playerChrome?.seekHint?.text = ""
-        }
+        a.playStatus?.text = a.seekStatus
+        a.playerChrome?.seekHint?.text = ""
         syncSeekHud(a, commit, target)
-        if (light) {
-            a.playerChrome?.let { chrome ->
-                if (commit) {
-                    chrome.showLightSeekCapsule(dir, target, ser, a.generation)
-                    chrome.scheduleLightSeekCapsuleHide(ser, a.generation, 1100L)
-                } else {
-                    chrome.hideLightSeekCapsuleNow()
-                }
+        val wasProgressOnly = a.playerChrome?.progressOnlyMode == true
+        if (wasProgressOnly) {
+            if (commit) {
+                KinoPlaybackHudController.scheduleHide(a, 1100L)
+            } else {
+                PlaybackController.showControls(a, false, false)
             }
-            return
+        } else if (commit) {
+            PlaybackController.scheduleHide(a)
         }
-        if (commit) PlaybackController.scheduleHide(a)
     }
 
     private fun syncSeekHud(a: MainActivity, commit: Boolean, target: Int) {
@@ -295,6 +284,7 @@ internal object KinoPlaybackEntryAndTeardown {
             durationMs = dur.toLong(),
             bufferedMs = displayPos.toLong(),
         )
+        a.playerChrome?.syncComposeProgressFast(displayPos, dur, "")
         a.playerChrome?.updatePlaybackHud(displayPos, dur, a.isLive())
     }
 

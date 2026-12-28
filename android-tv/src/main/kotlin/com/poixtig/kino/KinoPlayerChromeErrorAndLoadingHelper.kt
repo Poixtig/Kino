@@ -160,93 +160,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
 
     @JvmStatic
     fun syncLoadingPillPlacement(chrome: PlayerChrome, compactCorner: Boolean) {
-        val loadingPill = chrome.loadingPill ?: return
-        if (chrome.loadingPillCompactCornerMode == compactCorner) return
         chrome.loadingPillCompactCornerMode = compactCorner
-        val a = chrome.a
-        val rawLp = loadingPill.layoutParams
-        val lp =
-            if (rawLp is FrameLayout.LayoutParams) {
-                rawLp
-            } else {
-                FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)
-            }
-        if (compactCorner) {
-            // Scheme A: Top-right compact optical ring micro-pill, zero dimming
-            lp.gravity = Gravity.TOP or Gravity.END
-            lp.topMargin = a.dp(22f)
-            lp.rightMargin = a.dp(26f)
-            loadingPill.orientation = LinearLayout.HORIZONTAL
-            loadingPill.gravity = Gravity.CENTER_VERTICAL
-            loadingPill.minimumWidth = 0
-            loadingPill.setPadding(a.dp(14f), a.dp(9f), a.dp(16f), a.dp(9f))
-            loadingPill.background = chrome.chromeSurface(0xd2141418.toInt(), 20f, 0x34ffffff)
-            chrome.loadingTitleText.visibility = View.GONE
-            val compactSize = a.dp(20f)
-            chrome.loadingIndicatorSlot?.let { slot ->
-                val slotLp = LinearLayout.LayoutParams(compactSize, compactSize)
-                slotLp.topMargin = 0
-                slot.layoutParams = slotLp
-            }
-            chrome.brandLoader?.let { loader ->
-                loader.setStyle(BrandLogoLoaderView.Style.OPTICAL_RING)
-                loader.layoutParams = FrameLayout.LayoutParams(compactSize, compactSize, Gravity.CENTER)
-            }
-            chrome.loadingSpeedText?.let { spd ->
-                val spdLp = LinearLayout.LayoutParams(-2, -2)
-                spdLp.leftMargin = a.dp(9f)
-                spdLp.topMargin = 0
-                spd.layoutParams = spdLp
-            }
-        } else {
-            // Scheme B: Clean centered liquid frosted obsidian capsule (no English brand wordmark)
-            lp.gravity = Gravity.CENTER
-            lp.topMargin = 0
-            lp.rightMargin = 0
-            loadingPill.orientation = LinearLayout.VERTICAL
-            loadingPill.gravity = Gravity.CENTER_HORIZONTAL
-            loadingPill.minimumWidth = a.dp(if (a.isTvDevice()) 288f else 228f)
-            loadingPill.setPadding(a.dp(24f), a.dp(18f), a.dp(24f), a.dp(18f))
-            loadingPill.background = chrome.chromeSurface(0xd8141418.toInt(), 18f, 0x2effffff)
-            val hasTitle = chrome.loadingTitleText.text?.toString()?.trim()?.isNotEmpty() == true
-            chrome.loadingTitleText.visibility = if (hasTitle) View.VISIBLE else View.GONE
-            val barW = a.dp(if (a.isTvDevice()) 240f else 184f)
-            val barH = a.dp(if (a.isTvDevice()) 10f else 8f)
-            chrome.loadingIndicatorSlot?.let { slot ->
-                val slotLp = LinearLayout.LayoutParams(barW, barH)
-                slotLp.topMargin = if (hasTitle) a.dp(14f) else 0
-                slot.layoutParams = slotLp
-            }
-            chrome.brandLoader?.let { loader ->
-                loader.setStyle(BrandLogoLoaderView.Style.WIDESCREEN_FILAMENTS)
-                loader.layoutParams = FrameLayout.LayoutParams(barW, barH, Gravity.CENTER)
-            }
-            chrome.loadingSpeedText?.let { spd ->
-                val spdLp = LinearLayout.LayoutParams(-2, -2)
-                spdLp.leftMargin = 0
-                spdLp.topMargin = a.dp(12f)
-                spd.layoutParams = spdLp
-            }
-        }
-        loadingPill.layoutParams = lp
-    }
-
-    @JvmStatic
-    fun applyLoadingCardBounds(chrome: PlayerChrome, containerWidth: Int) {
-        val loadingText = chrome.loadingText ?: return
-        val loadingSubText = chrome.loadingSubText ?: return
-        val a = chrome.a
-        val cardMax =
-            KinoPlayerChromeSupport.resolveLoadingCardMaxWidthPx(
-                containerWidth,
-                a.dp(40f),
-                a.dp(180f),
-                a.dp(if (a.isTvDevice()) 640f else 320f),
-            )
-        val textMax = maxOf(a.dp(140f), cardMax - a.dp(32f))
-        loadingText.maxWidth = textMax
-        loadingSubText.maxWidth = textMax
-        chrome.loadingSpeedText?.maxWidth = textMax
     }
 
     @JvmStatic
@@ -288,29 +202,21 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
 
     @JvmStatic
     fun setLoadingStatus(chrome: PlayerChrome, headline: String?, subtitle: String?) {
-        val loadingText = chrome.loadingText
-        if (loadingText != null && headline != null && headline.trim().isNotEmpty()) {
-            val clamped = KinoPlayerChromeSupport.clampLoadingText(headline, 22)
-            loadingText.text = clamped
-            chrome.loadingPill?.contentDescription = clamped
+        if (headline != null && headline.trim().isNotEmpty()) {
+            chrome.loadingStatusHeadline = KinoPlayerChromeSupport.clampLoadingText(headline, 22)
         }
-        val loadingSubText = chrome.loadingSubText
-        if (loadingSubText != null && subtitle != null) {
+        if (subtitle != null) {
             val sub = KinoPlayerChromeSupport.clampLoadingText(subtitle, 34)
-            loadingSubText.text = sub
-            loadingSubText.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+            chrome.loadingSubtitleText = sub
             if (sub.isNotEmpty()) {
-                chrome.loadingTitleText.text = sub
-                if (!chrome.loadingPillCompactCornerMode) {
-                    chrome.loadingTitleText.visibility = View.VISIBLE
-                }
+                chrome.loadingHeadlineText = sub
             }
         }
     }
 
     @JvmStatic
     fun resetLoadingSpeedSession(chrome: PlayerChrome) {
-        chrome.loadingSpeedText?.text = NetworkSpeedMonitor.formatSpeedLabel(0L)
+        chrome.loadingSpeedLabelText = NetworkSpeedMonitor.formatSpeedLabel(0L)
         chrome.loadingSpeedMonitor?.resetSession()
     }
 }

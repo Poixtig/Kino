@@ -153,14 +153,14 @@ private fun QrModalContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xC804070D)),
+            .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
                 .widthIn(min = 520.dp, max = 720.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(KinoComposeTokens.BgElevated)
+                .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
                 .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -187,7 +187,7 @@ private fun QrModalContent(
                 } else {
                     BasicText(
                         text = "二维码生成中…",
-                        style = TextStyle(color = Color(0xFF1F2937), fontSize = 12.sp),
+                        style = TextStyle(color = KinoComposeTokens.TextOnFocus, fontSize = 12.sp),
                     )
                 }
             }
@@ -234,7 +234,7 @@ private fun QrModalContent(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 TvComposeFilterChip(
-                    label = "✕ 关闭",
+                    label = "关闭",
                     selected = false,
                     forceFocusedVisual = true,
                     onClick = onDismiss,

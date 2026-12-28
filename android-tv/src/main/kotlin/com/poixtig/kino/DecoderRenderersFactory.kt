@@ -68,6 +68,9 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
         DecoderSupport.configure()
         displaySupportsDolbyVision = hasDisplayDolbyVisionSupport(appContext)
         setEnableDecoderFallback(true)
+        if (Build.VERSION.SDK_INT >= 31) {
+            forceEnableMediaCodecAsynchronousQueueing()
+        }
         setExtensionRendererMode(
             if (mode == 2 ||
                 mode == 3 ||

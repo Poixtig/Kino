@@ -589,7 +589,7 @@ pub fn spawn_sliding_stream(
                 let rem = end_pos.saturating_sub(slice_start).saturating_add(1);
                 // Use a fast 1 MiB first window (first 2 MiB of every new range/seek) to cut
                 // head-of-line latency after seek, then ramp to steady_slice (2 MiB on UHD ISO).
-                let target_slice = if slice_start.saturating_sub(start_pos) < 2 * BLOCK_SIZE {
+                let target_slice = if slice_start == start_pos {
                     steady_slice.min(BLOCK_SIZE)
                 } else {
                     steady_slice
@@ -704,10 +704,12 @@ async fn await_with_hedge(
 
     // Scale hedge wait by slice size so healthy 2 MiB slices (which naturally take 1.5-2.5s
     // across 12 concurrent lanes) never trigger duplicate-request storms or CDN throttling.
-    let (min_hedge_ms, max_hedge_ms) = if head.len > (BLOCK_SIZE as usize) {
-        (2_600u64, 4_000u64)
+    let (min_hedge_ms, max_hedge_ms) = if head.len > (2 * BLOCK_SIZE as usize) {
+        (3_800u64, 6_000u64)
+    } else if head.len > (BLOCK_SIZE as usize) {
+        (2_400u64, 3_800u64)
     } else {
-        (HEDGE_TIMEOUT_MS.max(1_500), 2_500u64)
+        (HEDGE_TIMEOUT_MS.max(1_500), 2_400u64)
     };
     let hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
         let ttfb = session.last_ttfb_ms.load(Ordering::Relaxed);

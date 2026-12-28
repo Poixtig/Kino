@@ -654,12 +654,23 @@ internal fun KinoComposePlayerHudOverlay(
             )
         }
 
-        // 7. Unified Loading / Buffering Pill (always centered — never overlaps top-right clock or bottom seekbar)
+        // 7. Unified Loading / Buffering Pill:
+        //    - Initial pre-frame loading: centered adaptive title pill
+        //    - Mid-playback / seek rebuffer: compact top-right obsidian glass pill stacked cleanly below clock
+        val cornerHasTopHud = chrome.controlsVisible ||
+            (chrome.showTopRightHud && (chrome.wallClock.isNotBlank() || chrome.sleepHudLabel.isNotBlank()))
+        val spinnerModifier = if (chrome.spinnerCompactCorner) {
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = if (cornerHasTopHud) 56.dp else 20.dp, end = 28.dp)
+        } else {
+            Modifier.align(Alignment.Center)
+        }
         AnimatedVisibility(
             visible = !chrome.miniMode && chrome.showSpinner && !chrome.showError,
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(150)),
-            modifier = Modifier.align(Alignment.Center),
+            modifier = spinnerModifier,
         ) {
             ComposePlayerLoadingCard(
                 compactCorner = chrome.spinnerCompactCorner,
@@ -1468,7 +1479,7 @@ private fun ComposePlayerTimelineRow(
 
 @Composable
 private fun ComposePlayerLoadingCard(
-    @Suppress("UNUSED_PARAMETER") compactCorner: Boolean,
+    compactCorner: Boolean,
     headline: String,
     subtitle: String,
     speedText: String,
@@ -1484,47 +1495,55 @@ private fun ComposePlayerLoadingCard(
         label = "spinnerRotation",
     )
 
-    // Unified single-style Obsidian Glass Pill for both initial loading and mid-playback buffering
-    // so a larger card can never pop out or overlap with the compact buffering pill.
     val labelText = when {
         speedText.isNotBlank() -> speedText
         headline.isNotBlank() -> headline
         subtitle.isNotBlank() -> subtitle
         else -> "正在缓冲…"
     }
+    val cardShape = if (compactCorner) RoundedCornerShape(999.dp) else RoundedCornerShape(20.dp)
+    val padH = if (compactCorner) 14.dp else 20.dp
+    val padV = if (compactCorner) 8.dp else 12.dp
+    val ringSize = if (compactCorner) 14.dp else 17.dp
+    val ringStroke = if (compactCorner) 1.9.dp else 2.1.dp
+    val gap = if (compactCorner) 9.dp else 12.dp
 
     Row(
         modifier = Modifier
             .widthIn(max = 608.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(cardShape)
             .background(Color(0xF0101216))
-            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(20.dp))
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .border(1.dp, Color(0x2EFFFFFF), cardShape)
+            .padding(horizontal = padH, vertical = padV),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
-        Canvas(modifier = Modifier.size(17.dp)) {
+        Canvas(modifier = Modifier.size(ringSize)) {
             drawArc(
                 color = Color(0x2EFFFFFF),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
-                style = Stroke(width = 2.1.dp.toPx()),
+                style = Stroke(width = ringStroke.toPx()),
             )
             drawArc(
                 color = KinoComposeTokens.TextPrimary,
                 startAngle = sweepAngle,
                 sweepAngle = 110f,
                 useCenter = false,
-                style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = ringStroke.toPx(), cap = StrokeCap.Round),
             )
         }
         val labelVisualLen = labelText.sumOf { ch -> if (ch.code > 0x7F) 2 else 1 }
-        val adaptiveFontSp = when {
-            labelVisualLen <= 20 -> 15.sp
-            labelVisualLen <= 36 -> 13.5.sp
-            labelVisualLen <= 54 -> 12.5.sp
-            else -> 11.5.sp
+        val adaptiveFontSp = if (compactCorner) {
+            13.sp
+        } else {
+            when {
+                labelVisualLen <= 20 -> 15.sp
+                labelVisualLen <= 36 -> 13.5.sp
+                labelVisualLen <= 54 -> 12.5.sp
+                else -> 11.5.sp
+            }
         }
         BasicText(
             text = labelText,

@@ -311,7 +311,15 @@ impl StreamSession {
         // 4K UHD Blu-ray ISOs (>= 40 GiB or >= 40 Mbps) pay excessive HTTP 206 TTFB overhead on
         // 1 MiB slices (300-700ms per slice). Use 2 MiB slices even on 32-bit so each socket
         // ramps past TCP slow-start while keeping total off-heap in-flight bounded (~24 MiB).
-        if ultra_high_bitrate || (!self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS)) {
+        let retries = self.retries.load(Ordering::Relaxed);
+        let delivered = self.delivered_slices.load(Ordering::Relaxed);
+        let ttfb = self.last_ttfb_ms.load(Ordering::Relaxed);
+        // rclone VFS-style sequential chunk escalation: on ultra-high-bitrate streams with zero
+        // retries and steady sequential delivery, escalate to 4 MiB chunks to halve HTTP Range
+        // request rate and TTFB handshake overhead on high-latency cloud CDN nodes.
+        if ultra_high_bitrate && retries == 0 && delivered >= 8 && (!self.is_32bit || ttfb >= 220) {
+            4 * 1024 * 1024
+        } else if ultra_high_bitrate || (!self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS)) {
             2 * 1024 * 1024
         } else {
             1024 * 1024
@@ -322,34 +330,83 @@ impl StreamSession {
         if self.fallback_active.load(Ordering::Relaxed) {
             return 2;
         }
-        let slice = self.effective_slice_bytes();
+        const GIB: u64 = 1024 * 1024 * 1024;
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
-        let high_bitrate = len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS;
-        let ultra_high_bitrate = len >= ULTRA_HIGH_BITRATE_FILE_BYTES || br >= ULTRA_HIGH_BITRATE_BPS;
-        // High-bitrate Blu-ray ISOs & 4K remuxes need deep off-heap parallelism to overcome
-        // per-connection netdisk CDN speed caps and TTFB jitter, stepping back on retries.
         let retries = self.retries.load(Ordering::Relaxed);
-        let full = if slice >= 2 * 1024 * 1024 {
-            if ultra_high_bitrate {
-                if retries >= 3 { 8 } else { 12 }
-            } else if self.is_32bit {
-                8
-            } else {
-                12
-            }
-        } else if high_bitrate {
-            if retries >= 3 { 10 } else { 16 }
-        } else if self.is_32bit {
+        let delivered = self.delivered_slices.load(Ordering::Relaxed);
+
+        // 1. Smart 6-tier baseline by file size (takes higher of size tier and bitrate tier)
+        let size_lanes: usize = if len == 0 {
+            6
+        } else if len < 2 * GIB {
+            4
+        } else if len < 8 * GIB {
+            6
+        } else if len < 20 * GIB {
             8
-        } else {
+        } else if len < 40 * GIB {
+            10
+        } else if len < 60 * GIB {
             12
+        } else {
+            14
         };
-        match self.delivered_slices.load(Ordering::Relaxed) {
-            0..=1 => full.min(6),
-            2..=3 => full.min(8),
-            4..=5 => full.min(10),
-            _ => full,
+        let bitrate_lanes: usize = if br == 0 {
+            0
+        } else if br < 8_000_000 {
+            4
+        } else if br < 18_000_000 {
+            6
+        } else if br < 35_000_000 {
+            8
+        } else if br < 55_000_000 {
+            10
+        } else if br < 75_000_000 {
+            12
+        } else {
+            14
+        };
+        let base_lanes = size_lanes.max(bitrate_lanes);
+
+        // 2. Runtime closed-loop adaptation: boost on throughput deficit, save lanes on surplus,
+        //    and back off cleanly whenever upstream retries appear.
+        let adapted = if retries >= 3 {
+            (base_lanes / 2).max(4)
+        } else if retries >= 1 {
+            base_lanes.min(12)
+        } else if delivered >= 2 && br > 0 {
+            let live_bytes_per_sec = self
+                .rate_window
+                .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed));
+            let live_bps = live_bytes_per_sec.saturating_mul(8);
+            if live_bps > 0 && live_bps < br.saturating_mul(5) / 4 {
+                // Throughput below 1.25x media bitrate with zero retries -> boost +2 up to 16
+                (base_lanes + 2).min(16)
+            } else if live_bytes_per_sec >= 12 * 1024 * 1024 && live_bps >= br.saturating_mul(5) / 2 {
+                // Ample surplus (>= 2.5x bitrate and >= 12 MB/s) -> trim 2 lanes to avoid CDN throttle
+                base_lanes.saturating_sub(2).max(4)
+            } else {
+                base_lanes
+            }
+        } else {
+            base_lanes
+        };
+
+        // Bound total off-heap in-flight memory when 4 MiB sequential chunks are active.
+        let slice_bytes = self.effective_slice_bytes();
+        let mem_capped = if slice_bytes >= 4 * 1024 * 1024 {
+            adapted.min(if self.is_32bit { 10 } else { 12 })
+        } else {
+            adapted
+        };
+
+        // 3. Short cold-start ramp only on the very first 2 slices; mid-playback seeks keep
+        //    delivered >= 2 so seek recovery starts immediately at full adapted concurrency.
+        match delivered {
+            0 => mem_capped.min(8),
+            1 => mem_capped.min(12),
+            _ => mem_capped,
         }
     }
 

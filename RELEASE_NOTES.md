@@ -1,3 +1,14 @@
+## v0.2.52 (Build 263)
+
+### 加载 / 缓冲单一互斥状态机（消除重叠与闪烁）
+- **统一 `LoadingPhase` 互斥状态**：`PlayerChrome.OverlayState` 将原先分散的加载、等待首帧、播中缓冲状态收敛为单一互斥枚举（`NONE` / `INITIAL_LOADING` / `REBUFFERING`），`showSpinner`、`spinnerCompactCorner` 与 `loadingSpeedMonitor` 速率文案全部由同一状态派生，避免起播与首帧边界出现双状态打架或文案闪跳。
+- **淡出位置锁死与起播卡片 1:1 对齐**：`KinoComposePlayerHud` 在缓冲胶囊 `fadeOut` 退场期间锁定位置模式，彻底修复右上角缓冲胶囊消失前瞬间跳回屏幕中央闪一下的问题；居中首帧加载态采用与启动加载层一致的双行黑曜石卡片（片名 + 阶段/实时速率），交接过渡无跳变。
+
+### Rust 流引擎吞吐门控、AIMD 恢复与块缓存命中修复
+- **4 MiB 大分片吞吐健康门控**：`kino-stream-core`（`session.rs`）仅在实时吞吐富余（`≥ 1.25×` 码率）且无重试惩罚时升级至 `4 MiB` 大分片；一旦进入欠速窗口立即回落至 `2 MiB` 分片，解除 4 MiB 模式的并发内存封顶，让智能线路调度顺畅拉升至 `14–16` 线补足带宽。
+- **两级欠速升线与 TCP AIMD 惩罚衰减**：实时吞吐低于 `1.0×` 码率时支持 `+4` 线快速拉升（最高 16 线）；新增 `active_retry_penalty` 与 `clean_slices_streak`，每连续稳定交付 16 个分片自动衰减 1 点重试惩罚，偶发网络抖动后可自动恢复满并发，不再整片永久降速。
+- **修复 2 MiB / 4 MiB 分片环形缓存命中**：`fetcher.rs` 改为按 `1 MiB`（`BLOCK_SIZE`）粒度优先查询 `RingBlockCache` 后再推进在途拉取窗口，使超高码率流的短距离回拖与 Range 重开可 0ms 瞬时命中缓存。
+
 ## v0.2.51 (Build 262)
 
 ### 高码率流引擎智能动态线路调度与大块巡航

@@ -99,6 +99,8 @@ pub struct StreamSession {
     pub upstream_bytes: AtomicU64,
     pub last_ttfb_ms: AtomicU64,
     pub retries: AtomicU32,
+    pub active_retry_penalty: AtomicU32,
+    pub clean_slices_streak: AtomicU32,
     pub cache_hits: AtomicU32,
     pub cache_misses: AtomicU32,
     pub rate_window: RateWindow,
@@ -142,6 +144,8 @@ impl StreamSession {
             upstream_bytes: AtomicU64::new(0),
             last_ttfb_ms: AtomicU64::new(0),
             retries: AtomicU32::new(0),
+            active_retry_penalty: AtomicU32::new(0),
+            clean_slices_streak: AtomicU32::new(0),
             cache_hits: AtomicU32::new(0),
             cache_misses: AtomicU32::new(0),
             rate_window: RateWindow::new(),
@@ -301,6 +305,32 @@ impl StreamSession {
         false
     }
 
+    /// Records an upstream retry/throttle event and bumps the decaying AIMD penalty.
+    pub fn record_retry(&self) {
+        self.retries.fetch_add(1, Ordering::Relaxed);
+        self.clean_slices_streak.store(0, Ordering::Relaxed);
+        let _ = self.active_retry_penalty.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |cur| Some(cur.saturating_add(1).min(6)),
+        );
+    }
+
+    /// Records a clean slice delivery and decays AIMD retry penalty every 16 healthy slices
+    /// so transient network blips never permanently handicap a long movie.
+    pub fn record_clean_slice(&self) {
+        self.delivered_slices.fetch_add(1, Ordering::Relaxed);
+        let streak = self.clean_slices_streak.fetch_add(1, Ordering::Relaxed) + 1;
+        if streak >= 16 {
+            self.clean_slices_streak.store(0, Ordering::Relaxed);
+            let _ = self.active_retry_penalty.fetch_update(
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+                |cur| if cur > 0 { Some(cur - 1) } else { None },
+            );
+        }
+    }
+
     pub fn effective_slice_bytes(&self) -> usize {
         if self.fallback_active.load(Ordering::Relaxed) {
             return 1024 * 1024;
@@ -308,16 +338,24 @@ impl StreamSession {
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
         let ultra_high_bitrate = len >= ULTRA_HIGH_BITRATE_FILE_BYTES || br >= ULTRA_HIGH_BITRATE_BPS;
-        // 4K UHD Blu-ray ISOs (>= 40 GiB or >= 40 Mbps) pay excessive HTTP 206 TTFB overhead on
-        // 1 MiB slices (300-700ms per slice). Use 2 MiB slices even on 32-bit so each socket
-        // ramps past TCP slow-start while keeping total off-heap in-flight bounded (~24 MiB).
-        let retries = self.retries.load(Ordering::Relaxed);
+        let penalty = self.active_retry_penalty.load(Ordering::Relaxed);
         let delivered = self.delivered_slices.load(Ordering::Relaxed);
         let ttfb = self.last_ttfb_ms.load(Ordering::Relaxed);
-        // rclone VFS-style sequential chunk escalation: on ultra-high-bitrate streams with zero
-        // retries and steady sequential delivery, escalate to 4 MiB chunks to halve HTTP Range
-        // request rate and TTFB handshake overhead on high-latency cloud CDN nodes.
-        if ultra_high_bitrate && retries == 0 && delivered >= 8 && (!self.is_32bit || ttfb >= 220) {
+        // Throughput-health gate for 4 MiB sequential chunk escalation:
+        // Only escalate to 4 MiB chunks when throughput already has healthy headroom (>= 1.25x
+        // media bitrate). During a throughput deficit, stay on 2 MiB chunks so 32-bit/64-bit
+        // concurrency can scale freely up to 14-16 lanes without hitting the 4 MiB memory cap.
+        let live_bps = self
+            .rate_window
+            .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed))
+            .saturating_mul(8);
+        let throughput_healthy = br == 0 || live_bps == 0 || live_bps >= br.saturating_mul(5) / 4;
+        if ultra_high_bitrate
+            && penalty == 0
+            && delivered >= 8
+            && throughput_healthy
+            && (!self.is_32bit || ttfb >= 220)
+        {
             4 * 1024 * 1024
         } else if ultra_high_bitrate || (!self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS)) {
             2 * 1024 * 1024
@@ -333,7 +371,7 @@ impl StreamSession {
         const GIB: u64 = 1024 * 1024 * 1024;
         let len = self.content_length.load(Ordering::Relaxed).max(0) as u64;
         let br = self.bitrate_bps.load(Ordering::Relaxed);
-        let retries = self.retries.load(Ordering::Relaxed);
+        let penalty = self.active_retry_penalty.load(Ordering::Relaxed);
         let delivered = self.delivered_slices.load(Ordering::Relaxed);
 
         // 1. Smart 6-tier baseline by file size (takes higher of size tier and bitrate tier)
@@ -369,22 +407,25 @@ impl StreamSession {
         };
         let base_lanes = size_lanes.max(bitrate_lanes);
 
-        // 2. Runtime closed-loop adaptation: boost on throughput deficit, save lanes on surplus,
-        //    and back off cleanly whenever upstream retries appear.
-        let adapted = if retries >= 3 {
+        // 2. Runtime closed-loop AIMD adaptation:
+        //    - Severe deficit (< 1.0x bitrate): boost +4 up to 16 lanes
+        //    - Moderate deficit (< 1.25x bitrate): boost +2 up to 16 lanes
+        //    - Ample surplus (>= 2.5x bitrate and >= 12 MB/s): trim -2 to avoid CDN throttle
+        //    - Decaying retry penalty backs off smoothly and recovers after clean streaks
+        let adapted = if penalty >= 3 {
             (base_lanes / 2).max(4)
-        } else if retries >= 1 {
+        } else if penalty >= 1 {
             base_lanes.min(12)
         } else if delivered >= 2 && br > 0 {
             let live_bytes_per_sec = self
                 .rate_window
                 .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed));
             let live_bps = live_bytes_per_sec.saturating_mul(8);
-            if live_bps > 0 && live_bps < br.saturating_mul(5) / 4 {
-                // Throughput below 1.25x media bitrate with zero retries -> boost +2 up to 16
+            if live_bps > 0 && live_bps < br {
+                (base_lanes + 4).min(16)
+            } else if live_bps > 0 && live_bps < br.saturating_mul(5) / 4 {
                 (base_lanes + 2).min(16)
             } else if live_bytes_per_sec >= 12 * 1024 * 1024 && live_bps >= br.saturating_mul(5) / 2 {
-                // Ample surplus (>= 2.5x bitrate and >= 12 MB/s) -> trim 2 lanes to avoid CDN throttle
                 base_lanes.saturating_sub(2).max(4)
             } else {
                 base_lanes
@@ -629,5 +670,26 @@ mod tests {
         sess.invalidate_resolved_url();
         assert!(!sess.has_fresh_resolved_url());
         assert_eq!(sess.current_target().url, "https://origin.example.com/file");
+    }
+
+    #[test]
+    fn aimd_retry_penalty_decays_after_clean_streak() {
+        let sess = StreamSession::new(
+            "s2".to_string(),
+            "https://origin.example.com/uhd.iso".to_string(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            72_000_000,
+            true,
+        );
+        sess.content_length.store(86 * 1024 * 1024 * 1024, Ordering::Relaxed);
+        sess.record_retry();
+        assert_eq!(sess.active_retry_penalty.load(Ordering::Relaxed), 1);
+        for _ in 0..16 {
+            sess.record_clean_slice();
+        }
+        assert_eq!(sess.active_retry_penalty.load(Ordering::Relaxed), 0);
+        assert_eq!(sess.retries.load(Ordering::Relaxed), 1);
     }
 }

@@ -146,14 +146,40 @@ internal class PlayerChrome @JvmOverloads constructor(
             }
         }
 
+        enum class LoadingPhase {
+            NONE,
+            INITIAL_LOADING,
+            REBUFFERING,
+        }
+
+        /**
+         * Single mutually-exclusive loading/buffering state machine:
+         * - INITIAL_LOADING: pre-first-frame launch/prepare/waitingForFirstFrame (centered card)
+         * - REBUFFERING: post-first-frame mid-playback or seek buffering (compact top-right pill)
+         * - NONE: idle / suppressed by blockingLaunch, miniMode, or terminalError
+         */
+        fun resolveLoadingPhase(
+            prepared: Boolean,
+            blockingLoad: Boolean,
+            miniMode: Boolean,
+        ): LoadingPhase {
+            if (terminalError || blockingLoad || miniMode) return LoadingPhase.NONE
+            if (loading && (!prepared || waitingForFirstFrame)) return LoadingPhase.INITIAL_LOADING
+            if (buffering && prepared && !waitingForFirstFrame) return LoadingPhase.REBUFFERING
+            return LoadingPhase.NONE
+        }
+
         fun shouldShowSpinner(
             prepared: Boolean,
             blockingLoad: Boolean,
             miniMode: Boolean
-        ): Boolean {
-            if (terminalError || blockingLoad || miniMode) return false
-            return (loading && (!prepared || waitingForFirstFrame)) || (buffering && prepared)
-        }
+        ): Boolean = resolveLoadingPhase(prepared, blockingLoad, miniMode) != LoadingPhase.NONE
+
+        fun isRebufferingPhase(
+            prepared: Boolean,
+            blockingLoad: Boolean,
+            miniMode: Boolean,
+        ): Boolean = resolveLoadingPhase(prepared, blockingLoad, miniMode) == LoadingPhase.REBUFFERING
 
         fun shouldShowTvStatus(prepared: Boolean, playing: Boolean): Boolean =
             loading || buffering || terminalError || !prepared || !playing
@@ -650,21 +676,29 @@ internal class PlayerChrome @JvmOverloads constructor(
                 if (a.prepared) {
                     KinoPlaybackStageTracker.clearStage()
                 }
-                loadingSpeedLabelText = if (a.prepared && overlayState.buffering) {
-                    var bufPrefix =
-                        if (overlayState.bufferingPercent in 0 until 100) {
-                            "正在缓冲 ${overlayState.bufferingPercent}%"
-                        } else {
-                            "正在缓冲"
+                val phase = overlayState.resolveLoadingPhase(
+                    a.prepared,
+                    a.playbackLoading != null,
+                    a.miniMode,
+                )
+                loadingSpeedLabelText = when (phase) {
+                    OverlayState.LoadingPhase.REBUFFERING -> {
+                        var bufPrefix =
+                            if (overlayState.bufferingPercent in 0 until 100) {
+                                "正在缓冲 ${overlayState.bufferingPercent}%"
+                            } else {
+                                "正在缓冲"
+                            }
+                        if (KinoPlaybackStageTracker.isRateLimited()) {
+                            bufPrefix = "疑似限速 · $bufPrefix"
                         }
-                    if (KinoPlaybackStageTracker.isRateLimited()) {
-                        bufPrefix = "疑似限速 · $bufPrefix"
+                        if (speedStr.isEmpty()) bufPrefix else "$bufPrefix · $speedStr"
                     }
-                    if (speedStr.isEmpty()) bufPrefix else "$bufPrefix · $speedStr"
-                } else if (!a.prepared && stage.isNotEmpty()) {
-                    if (speedStr.isEmpty()) stage else "$stage · $speedStr"
-                } else {
-                    speedStr
+                    OverlayState.LoadingPhase.INITIAL_LOADING -> {
+                        val effectiveStage = stage.ifEmpty { loadingStatusHeadline.ifEmpty { "正在加载" } }
+                        if (speedStr.isEmpty()) effectiveStage else "$effectiveStage · $speedStr"
+                    }
+                    OverlayState.LoadingPhase.NONE -> speedStr
                 }
                 syncComposeChromeState()
             }
@@ -1580,10 +1614,13 @@ internal class PlayerChrome @JvmOverloads constructor(
             startSpecBanner.onControlsVisibilityChanged(a.controlsVisible)
         }
         syncTvScrubCapsule()
-        val showSpinner =
-            !quietStartup &&
-                overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode)
-        syncLoadingPillPlacement(a.prepared && overlayState.buffering)
+        val loadingPhase = if (quietStartup) {
+            OverlayState.LoadingPhase.NONE
+        } else {
+            overlayState.resolveLoadingPhase(a.prepared, a.playbackLoading != null, a.miniMode)
+        }
+        val showSpinner = loadingPhase != OverlayState.LoadingPhase.NONE
+        syncLoadingPillPlacement(loadingPhase == OverlayState.LoadingPhase.REBUFFERING)
         if (showSpinner) loadingSpeedMonitor.start() else loadingSpeedMonitor.stop()
         overlay.visibility = View.GONE
 
@@ -1801,9 +1838,14 @@ internal class PlayerChrome @JvmOverloads constructor(
                     dur,
                     PlayerHudPrefs.isSlimProgressEnabled(a)
                 )
-        val showSpinner =
-            !quietStartup &&
-                overlayState.shouldShowSpinner(a.prepared, a.playbackLoading != null, a.miniMode)
+        val composeLoadingPhase = if (quietStartup) {
+            OverlayState.LoadingPhase.NONE
+        } else {
+            overlayState.resolveLoadingPhase(a.prepared, a.playbackLoading != null, a.miniMode)
+        }
+        val showSpinner = composeLoadingPhase != OverlayState.LoadingPhase.NONE
+        val spinnerCompactCornerNow = composeLoadingPhase == OverlayState.LoadingPhase.REBUFFERING
+        loadingPillCompactCornerMode = spinnerCompactCornerNow
         val showMinimalPause =
             a.prepared &&
                 !a.playing &&

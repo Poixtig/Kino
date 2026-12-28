@@ -374,11 +374,11 @@ async fn fetch_slice_once(
             .store(t0.elapsed().as_millis().max(1) as u64, Ordering::Relaxed);
         let code = resp.status().as_u16();
         if code == 429 || code == 503 {
-            session.retries.fetch_add(1, Ordering::Relaxed);
+            session.record_retry();
             return None;
         }
         if code == 401 || code == 403 || code == 404 || code == 410 {
-            session.retries.fetch_add(1, Ordering::Relaxed);
+            session.record_retry();
             session.invalidate_resolved_url();
             if !used_cached_redirect && (code == 401 || code == 403 || code == 410) {
                 let _ = session.try_switch_to_fallback_on_expiry();
@@ -474,7 +474,7 @@ async fn fetch_slice_with_retry(
             }
         }
         if attempt < 3 {
-            session.retries.fetch_add(1, Ordering::Relaxed);
+            session.record_retry();
             if attempt >= 1 {
                 session.invalidate_resolved_url();
             }
@@ -601,29 +601,35 @@ pub fn spawn_sliding_stream(
                 } else {
                     target_slice
                 };
-                let slice_len = ideal.min(rem) as usize;
-                next_launch += slice_len as u64;
-
+                // Check 1 MiB ring cache at BLOCK_SIZE granularity BEFORE advancing next_launch,
+                // so 2 MiB / 4 MiB UHD streams still get instant 0ms hits on short seeks and re-reads.
                 let cached_hit = if slice_start % BLOCK_SIZE == 0 {
                     cache
                         .get(&session.sid, slice_start / BLOCK_SIZE)
-                        .filter(|b| b.len() >= slice_len)
-                        .map(|b| b.slice(0..slice_len))
+                        .map(|b| {
+                            let take = (b.len() as u64).min(rem) as usize;
+                            b.slice(0..take)
+                        })
+                        .filter(|b| !b.is_empty())
                 } else {
                     None
                 };
-                let handle = if let Some(hit) = cached_hit {
+                let (slice_len, handle) = if let Some(hit) = cached_hit {
+                    let hit_len = hit.len();
                     session.cache_hits.fetch_add(1, Ordering::Relaxed);
-                    tokio::spawn(async move { Some(hit) })
+                    (hit_len, tokio::spawn(async move { Some(hit) }))
                 } else {
+                    let req_len = ideal.min(rem) as usize;
                     session.cache_misses.fetch_add(1, Ordering::Relaxed);
                     let c = client.clone();
                     let s = session.clone();
                     let gb = global_bytes.clone();
-                    tokio::spawn(async move {
-                        fetch_slice_with_retry(c, s, gb, slice_start, slice_len).await
-                    })
+                    let h = tokio::spawn(async move {
+                        fetch_slice_with_retry(c, s, gb, slice_start, req_len).await
+                    });
+                    (req_len, h)
                 };
+                next_launch += slice_len as u64;
                 inflight.push_back(InflightSlice {
                     start: slice_start,
                     len: slice_len,
@@ -671,7 +677,7 @@ pub fn spawn_sliding_stream(
                             blk += 1;
                         }
                     }
-                    session.delivered_slices.fetch_add(1, Ordering::Relaxed);
+                    session.record_clean_slice();
                     session.rate_window.record(session.upstream_bytes.load(Ordering::Relaxed));
                     if tx.send(Ok(bytes)).await.is_err() {
                         break;

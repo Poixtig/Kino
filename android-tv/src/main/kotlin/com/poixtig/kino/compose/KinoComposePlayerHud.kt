@@ -654,12 +654,19 @@ internal fun KinoComposePlayerHudOverlay(
             )
         }
 
-        // 7. Unified Loading / Buffering Pill:
-        //    - Initial pre-frame loading: centered adaptive title pill
-        //    - Mid-playback / seek rebuffer: compact top-right obsidian glass pill stacked cleanly below clock
+        // 7. Unified Loading / Buffering Pill (single mutually-exclusive phase):
+        //    - INITIAL_LOADING (pre-first-frame): centered 2-line obsidian card (matches PlaybackLoading 1:1)
+        //    - REBUFFERING (mid-playback / seek): compact top-right obsidian glass pill below clock
+        //    Lock placement during exit fadeOut so a dismissing top-right pill never teleports to center.
+        val spinnerVisible = !chrome.miniMode && chrome.showSpinner && !chrome.showError
+        var lockedCompactCorner by remember { mutableStateOf(chrome.spinnerCompactCorner) }
+        if (spinnerVisible) {
+            lockedCompactCorner = chrome.spinnerCompactCorner
+        }
+        val effectiveCompactCorner = if (spinnerVisible) chrome.spinnerCompactCorner else lockedCompactCorner
         val cornerHasTopHud = chrome.controlsVisible ||
             (chrome.showTopRightHud && (chrome.wallClock.isNotBlank() || chrome.sleepHudLabel.isNotBlank()))
-        val spinnerModifier = if (chrome.spinnerCompactCorner) {
+        val spinnerModifier = if (effectiveCompactCorner) {
             Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = if (cornerHasTopHud) 56.dp else 20.dp, end = 28.dp)
@@ -667,13 +674,13 @@ internal fun KinoComposePlayerHudOverlay(
             Modifier.align(Alignment.Center)
         }
         AnimatedVisibility(
-            visible = !chrome.miniMode && chrome.showSpinner && !chrome.showError,
-            enter = fadeIn(tween(150)),
+            visible = spinnerVisible,
+            enter = fadeIn(tween(120)),
             exit = fadeOut(tween(150)),
             modifier = spinnerModifier,
         ) {
             ComposePlayerLoadingCard(
-                compactCorner = chrome.spinnerCompactCorner,
+                compactCorner = effectiveCompactCorner,
                 headline = chrome.loadingHeadline,
                 subtitle = chrome.loadingSubtitle,
                 speedText = chrome.loadingSpeedText,
@@ -1495,18 +1502,12 @@ private fun ComposePlayerLoadingCard(
         label = "spinnerRotation",
     )
 
-    val labelText = when {
-        speedText.isNotBlank() -> speedText
-        headline.isNotBlank() -> headline
-        subtitle.isNotBlank() -> subtitle
-        else -> "正在缓冲…"
-    }
     val cardShape = if (compactCorner) RoundedCornerShape(999.dp) else RoundedCornerShape(20.dp)
     val padH = if (compactCorner) 14.dp else 20.dp
-    val padV = if (compactCorner) 8.dp else 12.dp
-    val ringSize = if (compactCorner) 14.dp else 17.dp
-    val ringStroke = if (compactCorner) 1.9.dp else 2.1.dp
-    val gap = if (compactCorner) 9.dp else 12.dp
+    val padV = if (compactCorner) 8.dp else 13.dp
+    val ringSize = if (compactCorner) 14.dp else 20.dp
+    val ringStroke = if (compactCorner) 1.9.dp else 2.2.dp
+    val gap = if (compactCorner) 9.dp else 14.dp
 
     Row(
         modifier = Modifier
@@ -1534,28 +1535,59 @@ private fun ComposePlayerLoadingCard(
                 style = Stroke(width = ringStroke.toPx(), cap = StrokeCap.Round),
             )
         }
-        val labelVisualLen = labelText.sumOf { ch -> if (ch.code > 0x7F) 2 else 1 }
-        val adaptiveFontSp = if (compactCorner) {
-            13.sp
+        if (compactCorner) {
+            val compactText = when {
+                speedText.isNotBlank() -> speedText
+                headline.isNotBlank() -> headline
+                else -> "正在缓冲…"
+            }
+            BasicText(
+                text = compactText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xF2FFFFFF),
+                    fontFeatureSettings = "tnum",
+                ),
+            )
         } else {
-            when {
-                labelVisualLen <= 20 -> 15.sp
-                labelVisualLen <= 36 -> 13.5.sp
-                labelVisualLen <= 54 -> 12.5.sp
-                else -> 11.5.sp
+            val titleText = headline.ifBlank { subtitle }.ifBlank { "正在准备播放…" }
+            val subText = speedText.ifBlank { "正在加载播放…" }
+            val titleVisualLen = titleText.sumOf { ch -> if (ch.code > 0x7F) 2 else 1 }
+            val adaptiveTitleSp = when {
+                titleVisualLen <= 16 -> 18.sp
+                titleVisualLen <= 28 -> 16.sp
+                titleVisualLen <= 42 -> 14.5.sp
+                else -> 13.sp
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                BasicText(
+                    text = titleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        fontSize = adaptiveTitleSp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF5F7FA),
+                    ),
+                )
+                BasicText(
+                    text = subText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color(0xB8CBD5E1),
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
             }
         }
-        BasicText(
-            text = labelText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(
-                fontSize = adaptiveFontSp,
-                fontWeight = FontWeight.Medium,
-                color = Color(0xF2FFFFFF),
-                fontFeatureSettings = "tnum",
-            ),
-        )
     }
 }
 

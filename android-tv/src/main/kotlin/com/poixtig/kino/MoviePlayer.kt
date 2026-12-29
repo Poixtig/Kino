@@ -295,6 +295,7 @@ public open class MoviePlayer private constructor(
     @JvmField var unsupportedDvProfile5 = false
     @JvmField @Volatile var released = false
     @JvmField var preparation = 0
+    @Volatile private var prepareDiagSeq: Int = 0
     @JvmField @Volatile var probeScope: RequestScope? = null
     @JvmField var prepareStarted = 0L
     @JvmField var firstFrameMs = -1L
@@ -1531,14 +1532,15 @@ public open class MoviePlayer private constructor(
             }
             main.removeCallbacks(checkDvBlackScreen)
             main.postDelayed(checkDvBlackScreen, 5500L)
-            val diagTicket = ticket
+            val expectedPrep = ticket
+            val diagTicket = ++prepareDiagSeq
             KinoPrepareWatchdog.schedulePrepareDiagnostics(
                 main,
                 diagTicket,
                 activeIsoMountedUrl,
                 object : KinoPrepareWatchdog.Host {
                     override fun isStillPreparing(t: Int): Boolean =
-                        !released && preparation == t && !readySent && lastError.isEmpty()
+                        !released && preparation == expectedPrep && prepareDiagSeq == t && !readySent && lastError.isEmpty()
 
                     override fun isActiveIsoUrl(isoUrl: String): Boolean = isoUrl == activeIsoMountedUrl
 

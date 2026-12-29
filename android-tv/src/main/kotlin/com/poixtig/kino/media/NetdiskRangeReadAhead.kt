@@ -50,6 +50,7 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
     enum class KaiserProvider {
         QUARK,
         UC,
+        BAIDU,
     }
 
     data class UnwrappedKaiser(
@@ -77,7 +78,8 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
         const val QUARK_DEFAULT_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
         const val UC_DEFAULT_UA =
-            "Mozilla/5.0 (Linux; U; Android 13; zh-cn; M2004J7AC Build/UKQ1.231108.001) AppleWebKit/533.1 (KHTML, like Gecko) Mobile Safari/533.1" 
+            "Mozilla/5.0 (Linux; U; Android 13; zh-cn; M2004J7AC Build/UKQ1.231108.001) AppleWebKit/533.1 (KHTML, like Gecko) Mobile Safari/533.1"
+        const val BAIDU_DEFAULT_UA = "netdisk;P2SP;3.0.10.22" 
 
         private const val MIB = 1024L * 1024L
         private const val GIB = 1024L * MIB
@@ -168,6 +170,8 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                 if (isQuarkHost) return UnwrappedKaiser(KaiserProvider.QUARK, inner)
                 val isUcHost = host == "uc.cn" || host.endsWith(".uc.cn")
                 if (isUcHost) return UnwrappedKaiser(KaiserProvider.UC, inner)
+                val isBaiduHost = host == "baidupcs.com" || host.endsWith(".baidupcs.com") || host == "pcs.baidu.com"
+                if (isBaiduHost) return UnwrappedKaiser(KaiserProvider.BAIDU, inner)
                 null
             } catch (_: Throwable) {
                 null
@@ -206,12 +210,18 @@ class NetdiskRangeReadAhead @JvmOverloads constructor(
                     }
                 }
                 if (!hasUa) {
-                    reqHeaders["User-Agent"] =
-                        if (provider == KaiserProvider.UC) UC_DEFAULT_UA else QUARK_DEFAULT_UA
+                    reqHeaders["User-Agent"] = when (provider) {
+                        KaiserProvider.UC -> UC_DEFAULT_UA
+                        KaiserProvider.BAIDU -> BAIDU_DEFAULT_UA
+                        KaiserProvider.QUARK -> QUARK_DEFAULT_UA
+                    }
                 }
                 if (!hasReferer) {
-                    reqHeaders["Referer"] =
-                        if (provider == KaiserProvider.UC) "https://drive.uc.cn/" else "https://pan.quark.cn/"
+                    reqHeaders["Referer"] = when (provider) {
+                        KaiserProvider.UC -> "https://drive.uc.cn/"
+                        KaiserProvider.BAIDU -> "https://pan.baidu.com/"
+                        KaiserProvider.QUARK -> "https://pan.quark.cn/"
+                    }
                 }
                 reqHeaders["Range"] = "bytes=0-1"
                 val resp = com.poixtig.kino.core.KinoHttpClient.get(

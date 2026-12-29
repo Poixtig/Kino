@@ -240,7 +240,7 @@ class LocalProxy internal constructor(
         val query = if (qAt >= 0) rawTarget.substring(qAt + 1) else null
         val isActionRoute = "/action" == path && (method == "GET" || method == "POST")
         val isProxyRoute = "/proxy" == path && (method == "GET" || method == "HEAD")
-        val isHlsRoute = ("/hls" == path || "/seg" == path) && (method == "GET" || method == "HEAD")
+        val isHlsRoute = ("/hls" == path || "/seg" == path || "/s.ts" == path) && (method == "GET" || method == "HEAD")
         val isDiskCacheRoute = path.startsWith("/kcache/") && (method == "GET" || method == "HEAD")
         val isLocalContentRoute = path.startsWith("/local-content/") && (method == "GET" || method == "HEAD")
         val isLocalTvFileRoute = path.startsWith("/file/") && (method == "GET" || method == "HEAD")

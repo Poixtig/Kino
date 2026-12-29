@@ -715,16 +715,16 @@ async fn await_with_hedge(
     // Elapsed-aware head-of-line tail hedging: subtract time the slice has ALREADY spent
     // in flight behind earlier slices so stragglers never stall the entire 16-lane pipeline.
     let (min_hedge_ms, max_hedge_ms) = if head.len > (2 * BLOCK_SIZE as usize) {
-        (2_400u64, 4_200u64)
+        (1_800u64, 3_000u64)
     } else if head.len > (BLOCK_SIZE as usize) {
-        (1_200u64, 2_200u64)
+        (900u64, 1_800u64)
     } else {
-        (HEDGE_TIMEOUT_MS.min(900), 1_600u64)
+        (HEDGE_TIMEOUT_MS.min(750), 1_350u64)
     };
     let target_hedge_ms = if session.delivered_slices.load(Ordering::Relaxed) >= 2 {
         let ttfb = session.last_ttfb_ms.load(Ordering::Relaxed);
         if ttfb > 0 {
-            ttfb.saturating_mul(3).clamp(min_hedge_ms, max_hedge_ms)
+            ttfb.saturating_mul(2).clamp(min_hedge_ms, max_hedge_ms)
         } else {
             min_hedge_ms
         }

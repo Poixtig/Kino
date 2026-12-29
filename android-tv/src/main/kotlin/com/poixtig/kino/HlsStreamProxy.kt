@@ -114,7 +114,7 @@ object HlsStreamProxy {
         if (url == null || !Cms.isHttp(url)) return false
         val lower = url.lowercase(Locale.ROOT)
         if (ProxyAddress.isLoopbackHost(extractHost(url)) &&
-            (lower.contains("/hls?") || lower.contains("/seg?"))
+            (lower.contains("/hls?") || lower.contains("/seg?") || lower.contains("/s.ts?"))
         ) {
             return false
         }
@@ -330,7 +330,7 @@ object HlsStreamProxy {
                     if (!isPlaylist && !isRaw) {
                         segmentIds.add(assignedId)
                     }
-                    buildLocalUrl(if (isPlaylist) "/hls" else "/seg", session.id, assignedId, isRaw)
+                    buildLocalUrl(if (isPlaylist) "/hls" else if (isRaw) "/seg" else "/s.ts", session.id, assignedId, isRaw)
                 }
             val bodyBytes = rewritten.toByteArray(StandardCharsets.UTF_8)
             val headers =
@@ -477,9 +477,11 @@ object HlsStreamProxy {
                     if (strippedOffset > 0) "video/mp2t" else sanitizeMime(rawMime)
                 val finalLen =
                     if (upstreamLen >= 0L) maxOf(0L, upstreamLen - strippedOffset) else -1L
+                val responseCode = if (strippedOffset > 0 && code == 206) 200 else code
+                val responsePhrase = if (responseCode == 206) "Partial Content" else "OK"
 
                 val head = buildString {
-                    append("HTTP/1.1 ").append(code).append(' ').append(statusPhrase).append("\r\n")
+                    append("HTTP/1.1 ").append(responseCode).append(' ').append(responsePhrase).append("\r\n")
                     append("Connection: close\r\n")
                     append("Content-Type: ").append(responseMime).append("\r\n")
                     if (contentRange != null && strippedOffset == 0 && LocalProxy.safe(contentRange)) {

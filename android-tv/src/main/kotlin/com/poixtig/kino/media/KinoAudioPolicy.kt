@@ -32,6 +32,7 @@ object KinoAudioPolicy {
         return when (sampleMimeType.lowercase(Locale.ROOT)) {
             "audio/eac3", "audio/eac3-joc" -> 30
             "audio/ac3" -> 20
+            "audio/flac" -> 15
             "audio/mp4a-latm" -> 10
             "audio/vnd.dts" -> 5
             else -> -1

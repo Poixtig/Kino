@@ -59,6 +59,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -292,7 +294,7 @@ internal object KinoComposeSourcePickerModal {
             }
             win.decorView.post {
                 cv.isFocusable = true
-                cv.isFocusableInTouchMode = true
+                cv.isFocusableInTouchMode = false
                 cv.requestFocus()
             }
         }
@@ -347,39 +349,36 @@ private fun SourceWorkbenchContent(
     val batchBarRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
     var anyChildFocused by remember { mutableStateOf(false) }
-    var entered by remember { mutableStateOf(false) }
-    val enterProgress by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
-        label = "sourceWorkbenchEnter",
-    )
+    var gridReady by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val enterProgress = 1f
 
-    LaunchedEffect(Unit) {
-        entered = true
-    }
-
-    LaunchedEffect(rows.isNotEmpty(), activeIdx) {
-        if (!focusedOnce) {
+    // Wait for the Dialog window to actually gain window focus and the grid to finish its first
+    // layout pass before requesting Compose focus (eliminates dead initial D-pad presses).
+    LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady) {
+        if (!windowFocused) return@LaunchedEffect
+        if (!focusedOnce || !anyChildFocused) {
             if (rows.isNotEmpty()) {
                 runCatching { gridState.scrollToItem((activeIdx - 3).coerceAtLeast(0)) }
                 withFrameNanos { }
-                for (attempt in 0 until 10) {
-                    delay(if (attempt == 0) 24L else 36L)
-                    val ok = runCatching {
-                        initialRequester.requestFocus()
-                        true
-                    }.getOrDefault(false)
-                    if (ok) {
+                for (attempt in 0 until 8) {
+                    if (anyChildFocused) {
+                        focusedOnce = true
+                        break
+                    }
+                    if (attempt > 0) delay(16L)
+                    runCatching { initialRequester.requestFocus() }
+                    withFrameNanos { }
+                    if (anyChildFocused) {
                         focusedOnce = true
                         break
                     }
                 }
             }
-            if (!focusedOnce) {
-                runCatching {
-                    firstGroupRequester.requestFocus()
-                    focusedOnce = true
-                }
+            if (!anyChildFocused) {
+                runCatching { firstGroupRequester.requestFocus() }
+                withFrameNanos { }
+                if (anyChildFocused) focusedOnce = true
             }
         }
     }
@@ -396,9 +395,10 @@ private fun SourceWorkbenchContent(
                     (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
                         ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
                 ) {
-                    val recovered = runCatching { initialRequester.requestFocus(); true }.getOrDefault(false) ||
-                        runCatching { firstGroupRequester.requestFocus(); true }.getOrDefault(false)
-                    if (recovered) return@onPreviewKeyEvent true
+                    // Recover focus without swallowing the user's first directional press so
+                    // navigation responds immediately on the very first click.
+                    runCatching { initialRequester.requestFocus() }
+                        .onFailure { runCatching { firstGroupRequester.requestFocus() } }
                 }
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     if (pickingBatchGroup) {
@@ -493,7 +493,7 @@ private fun SourceWorkbenchContent(
                             trailing = count.toString(),
                             selected = activeGroup == g,
                             focusRequester = if (idx == 0) firstGroupRequester else null,
-                            onFocused = { if (activeGroup != g) onSelectGroup(g) },
+                            onFocused = { if (focusedOnce && activeGroup != g) onSelectGroup(g) },
                             onClick = { onSelectGroup(g) },
                         )
                     }
@@ -702,7 +702,9 @@ private fun SourceWorkbenchContent(
                             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { if (!gridReady) gridReady = true },
                         ) {
                             itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, _ -> "source-picker-row" }) { idx, row ->
                                 SourceWorkbenchCard(

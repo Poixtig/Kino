@@ -74,8 +74,15 @@ internal object KinoMovieTrackAndReleaseController {
                     p.subtitleListener?.text("")
                 }
                 curExo.trackSelectionParameters = builder.build()
-                if (p.activeIsoMountedUrl != null && type == C.TRACK_TYPE_AUDIO && curPosMs > 1500L) {
-                    curExo.seekTo(curPosMs)
+                if (p.activeIsoMountedUrl != null && curPosMs > 1500L) {
+                    if (type == C.TRACK_TYPE_AUDIO) {
+                        curExo.seekTo(curPosMs)
+                    } else if (type == C.TRACK_TYPE_TEXT && index >= 0) {
+                        // PGS bitmap subtitles are stateful (sparse Epoch Start PCS+PDS+ODS).
+                        // Rewind ~1.5s so the TS demuxer re-emits the active display set immediately
+                        // instead of leaving the screen blank until the next distant Epoch Start.
+                        curExo.seekTo((curPosMs - 1500L).coerceAtLeast(0L))
+                    }
                 }
                 null
             },

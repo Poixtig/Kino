@@ -405,25 +405,11 @@ impl StreamSession {
         let br = self.bitrate_bps.load(Ordering::Relaxed);
         let ultra_high_bitrate = len >= ULTRA_HIGH_BITRATE_FILE_BYTES || br >= ULTRA_HIGH_BITRATE_BPS;
         let penalty = self.active_retry_penalty.load(Ordering::Relaxed);
-        let delivered = self.delivered_slices.load(Ordering::Relaxed);
-        let ttfb = self.last_ttfb_ms.load(Ordering::Relaxed);
-        // Hysteresis-gated 4 MiB sequential chunk escalation:
-        // Require sustained surplus throughput (>= 1.25x bitrate across >= 6 consecutive slices)
-        // so transient post-HoL bursts never flap 2048K/16 <-> 4096K/10.
-        let surplus_streak = self.healthy_surplus_streak.load(Ordering::Relaxed);
-        let live_bps = self
-            .rate_window
-            .bytes_per_sec(self.upstream_bytes.load(Ordering::Relaxed))
-            .saturating_mul(8);
-        let sustained_healthy =
-            br == 0 || (live_bps >= br.saturating_mul(5) / 4 && surplus_streak >= 6);
-        if ultra_high_bitrate
-            && penalty == 0
-            && delivered >= 8
-            && sustained_healthy
-            && (!self.is_32bit || ttfb >= 220)
-        {
-            4 * 1024 * 1024
+        // rclone-style fixed chunk sizing: keep UHD/high-bitrate streams locked at 2 MiB
+        // (never escalating to 4 MiB, which triples CDN TTFB and causes 2048K<->4096K HoL stalls),
+        // dropping cleanly to 1 MiB only under sustained retry pressure.
+        if penalty >= 2 {
+            1024 * 1024
         } else if ultra_high_bitrate || (!self.is_32bit && (len >= HIGH_BITRATE_FILE_BYTES || br >= HIGH_BITRATE_BPS)) {
             2 * 1024 * 1024
         } else {
@@ -758,5 +744,24 @@ mod tests {
         }
         assert_eq!(sess.active_retry_penalty.load(Ordering::Relaxed), 0);
         assert_eq!(sess.retries.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn uhd_slice_stays_locked_at_2mib_without_4mib_flap() {
+        let sess = StreamSession::new(
+            "s3".to_string(),
+            "https://origin.example.com/uhd.iso".to_string(),
+            HashMap::new(),
+            None,
+            HashMap::new(),
+            77_566_000,
+            true,
+        );
+        sess.content_length.store(54 * 1024 * 1024 * 1024, Ordering::Relaxed);
+        sess.delivered_slices.store(24, Ordering::Relaxed);
+        sess.healthy_surplus_streak.store(12, Ordering::Relaxed);
+        sess.last_ttfb_ms.store(320, Ordering::Relaxed);
+        assert_eq!(sess.effective_slice_bytes(), 2 * 1024 * 1024);
+        assert!(sess.effective_lanes() >= 12);
     }
 }

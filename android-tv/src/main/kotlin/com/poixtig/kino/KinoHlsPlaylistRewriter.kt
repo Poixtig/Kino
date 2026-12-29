@@ -99,6 +99,114 @@ object KinoHlsPlaylistRewriter {
                 }
             }
         }
+        // Fallback for AES-128 encrypted segments or non-aligned TS payloads hidden behind
+        // fake PNG/JPEG/GIF/BMP/WebP image headers where raw 0x47 sync bytes are absent.
+        return findDisguisedImagePayloadOffset(buf, limit)
+    }
+
+    @JvmStatic
+    fun findDisguisedImagePayloadOffset(buf: ByteArray?, length: Int): Int {
+        if (buf == null || length < 16) return 0
+        val limit = min(buf.size, min(length, PROBE_LIMIT))
+        val b0 = buf[0].toInt() and 0xFF
+        val b1 = buf[1].toInt() and 0xFF
+        val b2 = buf[2].toInt() and 0xFF
+        val b3 = buf[3].toInt() and 0xFF
+
+        // PNG: 89 50 4E 47 0D 0A 1A 0A -> walk chunks to IEND tail (or oversized private chunk)
+        if (limit >= 24 && b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47 &&
+            (buf[4].toInt() and 0xFF) == 0x0D && (buf[5].toInt() and 0xFF) == 0x0A &&
+            (buf[6].toInt() and 0xFF) == 0x1A && (buf[7].toInt() and 0xFF) == 0x0A
+        ) {
+            var pos = 8
+            var privatePayloadOff = 0
+            while (pos + 12 <= limit) {
+                val chunkLen = ((buf[pos].toInt() and 0xFF) shl 24) or
+                    ((buf[pos + 1].toInt() and 0xFF) shl 16) or
+                    ((buf[pos + 2].toInt() and 0xFF) shl 8) or
+                    (buf[pos + 3].toInt() and 0xFF)
+                if (chunkLen < 0) break
+                val t0 = buf[pos + 4].toInt() and 0xFF
+                val t1 = buf[pos + 5].toInt() and 0xFF
+                val t2 = buf[pos + 6].toInt() and 0xFF
+                val t3 = buf[pos + 7].toInt() and 0xFF
+                // IEND chunk: payload starts immediately after the 4-byte CRC
+                if (t0 == 0x49 && t1 == 0x45 && t2 == 0x4E && t3 == 0x44) {
+                    val afterIend = pos + 12 + chunkLen
+                    if (afterIend in 12 until limit) return afterIend
+                    break
+                }
+                // Oversized ancillary chunk (e.g. roUd) carrying raw media payload
+                val isAncillary = (t0 and 0x20) != 0
+                if (isAncillary && chunkLen >= 32 * 1024 && privatePayloadOff == 0) {
+                    privatePayloadOff = pos + 8
+                }
+                val next = pos.toLong() + 12L + chunkLen.toLong()
+                if (next <= pos.toLong() || next > limit.toLong()) {
+                    if (privatePayloadOff > 0) return privatePayloadOff
+                    break
+                }
+                pos = next.toInt()
+            }
+            if (privatePayloadOff > 0 && privatePayloadOff < limit) return privatePayloadOff
+            return 0
+        }
+
+        // JPEG: FF D8 FF -> locate EOI (FF D9) followed by appended media bytes
+        if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) {
+            var pos = 2
+            while (pos + 1 < limit) {
+                if ((buf[pos].toInt() and 0xFF) == 0xFF && (buf[pos + 1].toInt() and 0xFF) == 0xD9) {
+                    val afterEoi = pos + 2
+                    if (afterEoi in 16 until limit && (limit - afterEoi) >= 16) {
+                        return afterEoi
+                    }
+                }
+                pos++
+            }
+            return 0
+        }
+
+        // BMP: 42 4D + little-endian 32-bit file size at offset 2
+        if (b0 == 0x42 && b1 == 0x4D && limit >= 54) {
+            val bmpSize = (buf[2].toInt() and 0xFF) or
+                ((buf[3].toInt() and 0xFF) shl 8) or
+                ((buf[4].toInt() and 0xFF) shl 16) or
+                ((buf[5].toInt() and 0xFF) shl 24)
+            if (bmpSize in 54 until limit && (limit - bmpSize) >= 16) {
+                return bmpSize
+            }
+            return 0
+        }
+
+        // WebP / RIFF: "RIFF" + le32 size + "WEBP"
+        if (limit >= 20 && b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46 &&
+            buf[8].toInt() == 0x57 && buf[9].toInt() == 0x45 &&
+            buf[10].toInt() == 0x42 && buf[11].toInt() == 0x50
+        ) {
+            val riffSize = (buf[4].toInt() and 0xFF) or
+                ((buf[5].toInt() and 0xFF) shl 8) or
+                ((buf[6].toInt() and 0xFF) shl 16) or
+                ((buf[7].toInt() and 0xFF) shl 24)
+            val total = 8L + (riffSize.toLong() and 0xFFFFFFFFL)
+            if (total in 20L until limit.toLong() && (limit.toLong() - total) >= 16L) {
+                return total.toInt()
+            }
+            return 0
+        }
+
+        // GIF87a / GIF89a: locate 0x3B trailer near the head (tiny decoy GIF <= 64 KiB)
+        if (limit >= 32 && b0 == 0x47 && b1 == 0x49 && b2 == 0x46 && b3 == 0x38 &&
+            (buf[4].toInt() == 0x37 || buf[4].toInt() == 0x39) && buf[5].toInt() == 0x61
+        ) {
+            val gifScanEnd = min(limit - 16, 64 * 1024)
+            for (i in 13 until gifScanEnd) {
+                if ((buf[i].toInt() and 0xFF) == 0x3B) {
+                    val afterGif = i + 1
+                    if ((limit - afterGif) >= 16) return afterGif
+                }
+            }
+        }
         return 0
     }
 

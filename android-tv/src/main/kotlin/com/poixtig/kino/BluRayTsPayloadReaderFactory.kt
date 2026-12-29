@@ -417,7 +417,9 @@ internal class BluRayTsPayloadReaderFactory(
                 recordPmtMapping(streamType, "SKIP(cap=$maxAudio)")
                 return null
             }
-            val baseAudio = delegate.createPayloadReader(streamType, esInfo)
+            // Guard standard AC-3/E-AC-3/DTS readers against Media3 Ac3Util syncframe OOB
+            // (androidx/media#3511) on malformed Blu-ray PES packets.
+            val baseAudio = wrapSafe(delegate.createPayloadReader(streamType, esInfo))
             if (baseAudio != null) {
                 createdAudioTracks++
             }

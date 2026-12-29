@@ -224,9 +224,11 @@ internal fun TvObsidianFocusSurface(
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     val soundHost = LocalContext.current as? KinoAppHost
-    val onClickWithSound: () -> Unit = {
-        TvFocusSound.onConfirmKey(soundHost)
-        onClick()
+    val onClickWithSound: () -> Unit = remember(soundHost, onClick) {
+        {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
     }
     var focused by remember { mutableStateOf(false) }
     val activeFocus = if (deterministicFocus != null) {
@@ -244,7 +246,7 @@ internal fun TvObsidianFocusSurface(
         activeFocus -> KinoComposeTokens.FocusRimWhite
         else -> restStroke
     }
-    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val weakGpu = remember { com.poixtig.kino.TvGlassTier.isWeakTvGpu() }
     val scaleState = animateFloatAsState(
         targetValue = if (activeFocus) focusScale else 1f,
         animationSpec = if (weakGpu) snap() else spring(dampingRatio = TvDesignTokens.TV_SPRING_DAMPING, stiffness = 460f),

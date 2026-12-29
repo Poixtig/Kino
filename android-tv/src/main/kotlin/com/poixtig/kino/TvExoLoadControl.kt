@@ -163,7 +163,15 @@ internal class TvExoLoadControl private constructor(
         val allocated = allocatedBytes()
         // Hard heap ceiling: prevent prioritizeTimeOverSize from ever inflating 4K/BD ISO
         // buffers beyond the 128-154 MiB target into 400+ MiB 32-bit OOM territory.
+        // Emergency starvation valve: if forward buffer is nearly empty (<1.5s) while
+        // back-buffer/fragmentation pins allocated == limit, trim and allow up to +8 MiB
+        // grace headroom so high-bitrate Remux streams never deadlock with loadPaused=true.
         if (limit > 0 && allocated >= limit) {
+            if (parameters.bufferedDurationUs < 1_500_000L && allocated < limit + (8 * 1024 * 1024)) {
+                trimAllocator()
+                lastShouldContinueLoading = true
+                return true
+            }
             lastShouldContinueLoading = false
             return false
         }

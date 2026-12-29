@@ -98,7 +98,96 @@ internal object KinoIsoPlanBuilder {
         val signature: String,
         val firstClipNumber: Int,
         val clipNamesSet: Set<String>,
-    )
+        val clipDurTicks: Map<String, Long>,
+        val dominantClipName: String,
+        val dominantClipSharePct: Long,
+    ) {
+        /** libbluray-style stream richness score: audio*2 + subtitles. */
+        val streamRichnessScore: Int
+            get() = info.audioStreams.size * 2 + info.pgsStreams.size
+    }
+
+    /**
+     * Computes duration-weighted overlap percentage [0..100] between two playlists' clip maps.
+     * Seamless-branching / regional title-card variants of the same movie share the bulk of their
+     * runtime (>50%-98%), whereas distinct TV episodes on the same disc share 0%.
+     */
+    private fun weightedClipOverlapPct(
+        a: RawPlaylistCandidate,
+        b: RawPlaylistCandidate,
+    ): Long {
+        if (a.clipDurTicks.isEmpty() || b.clipDurTicks.isEmpty()) return 0L
+        var totalA = 0L
+        for (v in a.clipDurTicks.values) totalA += v
+        var totalB = 0L
+        for (v in b.clipDurTicks.values) totalB += v
+        val denom = min(totalA, totalB)
+        if (denom <= 0L) return 0L
+        var shared = 0L
+        for ((clip, durA) in a.clipDurTicks) {
+            val durB = b.clipDurTicks[clip] ?: continue
+            shared += min(durA, durB)
+        }
+        return (shared * 100L) / denom
+    }
+
+    private fun isSameMovieVariant(
+        anchor: RawPlaylistCandidate,
+        other: RawPlaylistCandidate,
+    ): Boolean {
+        if (anchor.durationMs < MOVIE_DOMINANT_MIN_MS || other.durationMs < MOVIE_DOMINANT_MIN_MS) {
+            return false
+        }
+        val minDur = min(anchor.durationMs, other.durationMs)
+        val maxDur = max(anchor.durationMs, other.durationMs)
+        if (minDur <= 0L || (maxDur - minDur) * 100L > maxDur * 15L) {
+            return false
+        }
+        if (anchor.dominantClipName.isNotEmpty() &&
+            anchor.dominantClipName == other.dominantClipName &&
+            min(anchor.dominantClipSharePct, other.dominantClipSharePct) >= 25L
+        ) {
+            return true
+        }
+        if (weightedClipOverlapPct(anchor, other) >= 50L) return true
+        val inter = anchor.clipNamesSet.count { it in other.clipNamesSet }
+        val denom = max(1, min(anchor.clipNamesSet.size, other.clipNamesSet.size))
+        return inter * 100 >= denom * 50
+    }
+
+    private fun isSameMovieEditionsWeighted(
+        clusterMedianDurMs: Long,
+        cluster: List<RawPlaylistCandidate>,
+    ): Boolean {
+        if (clusterMedianDurMs < MOVIE_DOMINANT_MIN_MS || cluster.size < 2) return false
+        val anchor = cluster.maxWithOrNull(
+            compareBy<RawPlaylistCandidate> { it.streamRichnessScore }
+                .thenBy { it.totalBytes }
+                .thenBy { -it.mplsNumber }
+        ) ?: return false
+        val matched = cluster.count { it.mplsName != anchor.mplsName && isSameMovieVariant(anchor, it) }
+        val peers = cluster.size - 1
+        if (matched * 100 >= peers * 60) return true
+        // Screen Pass / multi-region obfuscation: >= 4 near-identical duration playlists sharing
+        // at least one substantive clip (>= 5 min) across the cluster.
+        if (cluster.size >= 4) {
+            val durs = cluster.map { it.durationMs }
+            val minD = durs.minOrNull() ?: 0L
+            val maxD = durs.maxOrNull() ?: 0L
+            if (minD > 0L && (maxD - minD) * 100L <= maxD * 3L) {
+                val clipFreq = HashMap<String, Int>()
+                for (c in cluster) {
+                    for ((clip, ticks) in c.clipDurTicks) {
+                        if (ticks >= 5L * 60L * 45_000L) {
+                            clipFreq[clip] = (clipFreq[clip] ?: 0) + 1
+                        }
+                    }
+                }
+                if (clipFreq.values.any { it >= 2 }) return true
+            }
+        }
+        return false
+    }
 
     internal fun parseIso(reader: IsoReader, requestedPlaylistId: String? = null): MountPlan? {
         val fs = tryMountUdf(reader) ?: tryMountIso9660(reader) ?: return null
@@ -164,6 +253,22 @@ internal object KinoIsoPlanBuilder {
             val sig = info.clips.joinToString("|") { c ->
                 "${c.name}:${c.inTime45k / 45_000L}-${c.outTime45k / 45_000L}"
             }
+            val clipDurTicks = LinkedHashMap<String, Long>(info.clips.size)
+            var totalTicks = 0L
+            for (c in info.clips) {
+                val d = max(0L, c.outTime45k - c.inTime45k)
+                clipDurTicks[c.name] = (clipDurTicks[c.name] ?: 0L) + d
+                totalTicks += d
+            }
+            var domName = ""
+            var domTicks = 0L
+            for ((cn, ct) in clipDurTicks) {
+                if (ct > domTicks) {
+                    domTicks = ct
+                    domName = cn
+                }
+            }
+            val domSharePct = if (totalTicks > 0L) (domTicks * 100L) / totalTicks else 0L
             rawCandidates.add(
                 RawPlaylistCandidate(
                     mplsName = mplsName,
@@ -174,6 +279,9 @@ internal object KinoIsoPlanBuilder {
                     signature = sig,
                     firstClipNumber = parseLeadingDigits(info.clips.first().name),
                     clipNamesSet = info.clips.map { it.name }.toHashSet(),
+                    clipDurTicks = clipDurTicks,
+                    dominantClipName = domName,
+                    dominantClipSharePct = domSharePct,
                 )
             )
         }
@@ -192,7 +300,8 @@ internal object KinoIsoPlanBuilder {
         val duplicateCandidates = ArrayList<RawPlaylistCandidate>()
         for (group in bySignature.values) {
             group.sortWith(
-                compareByDescending<RawPlaylistCandidate> { it.info.audioStreams.size + it.info.pgsStreams.size }
+                compareByDescending<RawPlaylistCandidate> { it.streamRichnessScore }
+                    .thenBy { it.info.clips.size }
                     .thenBy { it.mplsNumber }
                     .thenBy { it.mplsName }
             )
@@ -307,7 +416,7 @@ internal object KinoIsoPlanBuilder {
             val isSameMovieEditions = isSameMovieEditionsCluster(
                 clusterMedianDur,
                 bestCluster.map { it.clipNamesSet },
-            )
+            ) || isSameMovieEditionsWeighted(clusterMedianDur, bestCluster)
             if (hasDominantMovieOutside || isSameMovieEditions) {
                 bestCluster = emptyList()
             }
@@ -352,14 +461,15 @@ internal object KinoIsoPlanBuilder {
             val orderedFeatures = nonPlayAll.sortedWith(
                 compareByDescending<RawPlaylistCandidate> { it.durationMs >= MOVIE_DOMINANT_MIN_MS }
                     .thenByDescending { it.durationMs / 60_000L } // 1-minute buckets so track/byte richness breaks ties
-                    .thenByDescending { it.info.audioStreams.size + it.info.pgsStreams.size }
+                    .thenByDescending { it.streamRichnessScore }
                     .thenByDescending { it.totalBytes }
+                    .thenBy { it.info.clips.size }
                     .thenByDescending { it.durationMs }
                     .thenBy { it.mplsNumber }
             )
             val primaryDur = orderedFeatures.firstOrNull()?.durationMs ?: 0L
             val isMovieDisc = primaryDur >= MOVIE_DOMINANT_MIN_MS
-            val substantialFeatures = if (isMovieDisc) {
+            val rawSubstantialFeatures = if (isMovieDisc) {
                 // On a movie disc, only peer editions (>= 75% of primary movie duration) belong in Main Feature;
                 // 20..55m documentaries and making-of clips are strictly classified into Extras.
                 orderedFeatures.filter {
@@ -372,7 +482,31 @@ internal object KinoIsoPlanBuilder {
                 }.ifEmpty { orderedFeatures.take(1) }
             }
 
+            // Collapse duplicate seamless-branching / Screen-Pass variants of the same movie into
+            // the single highest-scoring primary feature, tucking redundant clones into Extras.
+            val collapsedMovieBranches = ArrayList<RawPlaylistCandidate>()
+            val substantialFeatures = if (isMovieDisc && rawSubstantialFeatures.size >= 2) {
+                val kept = ArrayList<RawPlaylistCandidate>(rawSubstantialFeatures.size)
+                for (cand in rawSubstantialFeatures) {
+                    val isNearClone = kept.any { anchor ->
+                        val durDiffMs = kotlin.math.abs(anchor.durationMs - cand.durationMs)
+                        val sameApproxLength = durDiffMs <= 30_000L ||
+                            (anchor.durationMs > 0L && durDiffMs * 100L <= anchor.durationMs * 2L)
+                        isSameMovieVariant(anchor, cand) && sameApproxLength
+                    }
+                    if (isNearClone) {
+                        collapsedMovieBranches.add(cand)
+                    } else {
+                        kept.add(cand)
+                    }
+                }
+                kept.ifEmpty { rawSubstantialFeatures.take(1) }
+            } else {
+                rawSubstantialFeatures
+            }
+
             val featureIds = substantialFeatures.map { it.mplsName }.toHashSet()
+            val collapsedBranchIds = collapsedMovieBranches.map { it.mplsName }.toHashSet()
             hasMultipleEpisodes = substantialFeatures.size >= 2
             featureCount = substantialFeatures.size
             if (substantialFeatures.size == 1) {
@@ -445,7 +579,10 @@ internal object KinoIsoPlanBuilder {
             for (p in substantive.filter { it.mplsName in playAllSet }.sortedByDescending { it.durationMs }) {
                 items.add(toPlaylistItem(p, "全碟连播 (Play All)", IsoPlaylistRole.PLAY_ALL))
             }
-            for (r in orderedFeatures.filter { it.mplsName !in featureIds }) {
+            for (b in collapsedMovieBranches) {
+                items.add(toPlaylistItem(b, "其他版本 · 同片分支", IsoPlaylistRole.EXTRA))
+            }
+            for (r in orderedFeatures.filter { it.mplsName !in featureIds && it.mplsName !in collapsedBranchIds }) {
                 val extraLabel = if (r.durationMs >= LONG_EXTRA_DOC_MIN_MS) "花絮 · 纪录片" else "花絮 · 短片"
                 items.add(toPlaylistItem(r, extraLabel, IsoPlaylistRole.EXTRA))
             }

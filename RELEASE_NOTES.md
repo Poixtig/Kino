@@ -1,41 +1,19 @@
-## v0.2.54 (Build 265)
+## v0.2.55 (Build 266)
 
-### 播放起播加速与格式错误快速熔断
-- **禁用无效 `ytdl` 子进程探测**：`MpvPlayer` 在 libmpv 初始化阶段显式设置 `ytdl=no`，彻底消除 Android TV 上 `ytdl_hook` 反复尝试调用 `youtube-dl` 带来的起播延迟与异常日志。
-- **损坏流格式错误快速熔断**：`eventEndFile` 新增格式错误熔断器，在检测到重定向后紧跟格式错误（`-17 / -16 / -13`）或起播前连续格式异常时立即清空播放列表并终止重试，将损坏 HLS 源数十秒的死循环压缩至 2 秒内快速失败。
-- **Surface 就绪门闩防解码抢跑**：ISO 与常规播放的 `loadfile` 路径均加入 `pendingSurfaceLoad` 门闩（`setSurface` 挂载后即时放行，附带 `280ms` 兜底定时），避免硬解初始化时出现 `Both surface and native_window are NULL` 竞态。
+### 蓝光原盘播放稳定、去重与字幕体验升级
+- **修复原盘标准音轨 `ArrayIndexOutOfBoundsException` 崩溃**：`BluRayTsPayloadReaderFactory` 为 AC3 等标准音轨补齐 `wrapSafe(...)` 异常隔离封装，彻底消除播放中途 `code=2000` 意外中断。
+- **同片多分支原盘智能折叠去重**：`KinoIsoPlanBuilder` 新增分段加权重合度（`weightedClipOverlapPct`）与同片分支识别逻辑，将时长和分段完全一致的多分支克隆列表自动折叠进「其他版本 · 同片分支」，主选集仅保留流配置最丰富的正片版本。
+- **原盘 PGS 字幕切换即时生效与 PID 严格对齐**：切换蓝光内嵌 PGS 字幕时自动执行 `-1500ms` 微回退刷新时间轴，消除切换后短暂空白无响应；`KinoMovieTrackFormatter` 优先按 MPLS 声明 PID 严格匹配并将未登记轨道标注为「扩展轨」；起播 2.5 秒内展示「正在解析内嵌字幕」提示。
+- **UHD 分片锁定与尾延迟对冲收紧**：`kino-stream-core`（`session.rs`、`fetcher.rs`）移除 4 MiB 反复升档抖动，UHD 稳态锁定 `2 MiB` 分片并将尾延迟对冲收紧至 `2× TTFB`（`900–1800ms`），提升高码率原盘抗抖动能力。
+- **ISO 8 秒音轨精简防看门狗误杀**：`MoviePlayer` 为每次 `startExoPrepare` 分配独立 `prepareDiagSeq`，防止 8 秒自动精简重连时被旧的 10 秒 Pre-PMT Watchdog 误杀强切 MPV。
 
-### 全局 TV UI/UX 质感与可读性重构（Apple HIG + Liquid Glass 规范）
-- **WCAG 对比度提升与材质分层**：`TvDesignTokens` 与 `KinoComposeTheme` 提亮次要/三级文案对比度（三级文案达 `6.06:1`，次要文案达 `11.39:1`）；严格区分静态内容层（不透明深色表面 `#13161E` / `#1A1E29`）与悬浮控制层（Liquid Glass 仅保留给导航、播放器 HUD 与弹窗），并将默认描边收敛至克制的 11% 细线。
-- **全局 10-foot 字号底线与 4 级同心圆角收敛**：统一升级 22 个 Compose 页面中全部 44 处低于 `12sp` 的字号至 `12sp` 可读底线，补齐 6 级等宽数字排版样式；将 43 处零散圆角收敛为 4 级同心圆角体系（`6 / 12 / 16 / 24dp` 及 `999dp` 胶囊）。
-- **设置页去噪与焦点动效统一**：`KinoComposeSettingsScreen` 移除静息态多余边框与玻璃叠加噪音，清除硬编码色值；`TvObsidianFocusSurface` 焦点弹簧参数统一对齐至 `dampingRatio = 0.82f`、`stiffness = 460f`。
+### 直连播放、伪装 HLS 与云盘线路修复
+- **恢复扩展源 OkHttp ABI 兼容与快速熔断**：`android-tv/dependencies.json` 将 OkHttp 回调至 `5.3.2`，恢复第三方扩展源 `Dns` 二进制兼容；`CspEngine` 新增 `AbstractMethodError` / `NoSuchMethodError` / `IllegalStateException` / HTTP 5xx 快速熔断，避免失效源拖慢搜索与片库加载。
+- **伪装图片头 HLS 分片全面兼容与协议合规**：`KinoHlsPlaylistRewriter` 支持剥离 PNG / JPEG / BMP / WebP / GIF 伪装头；`LocalProxy` 与 `HlsStreamProxy` 新增 `/s.ts` 路由，并在去头后的 `206` 响应自动规范降级为 `HTTP/1.1 200 OK`，解决直连 HLS 打不开或解析卡死问题。
+- **百度网盘 `/kaiser` 直连解包接管**：`NetdiskRangeReadAhead` 与 `PlaybackController` 新增百度网盘直链探活与解包，支持接入多车道并行拉流引擎，显著缩短起播首帧耗时。
+- **高码率 Remux 零缓冲死锁与 32 位 FLAC 降级**：下调 `DEMANDING_BITRATE_BPS` 至 `20 Mbps` 并在 `TvExoLoadControl` 增加前向缓冲饥饿逃生阀（`<1.5s` 时释放并放行加载），消除 `bufMs=0 + loadPaused=true` 卡死；`KinoAudioPolicy` 为 `audio/flac` 增加 32 位兼容权重，使 TrueHD 可在保持原语言前提下优先切换至轻量 FLAC。
 
-## v0.2.53 (Build 264)
-
-### 高码率原盘抗卡顿与队头阻塞专项优化
-- **已耗时感知队头对冲（消除 5 秒锯齿断流）**：`kino-stream-core`（`fetcher.rs`）为每个在途分片记录 `started_at`，`await_with_hedge` 自动扣除分片已在队列中等待的耗时，并将 `2 MiB` 分片对冲阈值收紧至 `1.2–2.2s`（`1 MiB` `0.9–1.6s`、`4 MiB` `2.4–4.2s`），防止单条慢尾连接把整条 16 线并发流水线堵死。
-- **加厚 Rust 堆外预读水库**：扩大 `fetcher.rs` 与 `iso_stream.rs` 堆外预读通道容量（32 位 `24/16` 槽约 `64–80 MiB`，64 位 `36/24` 槽约 `96–120 MiB`），在不增加 Java 堆压力的前提下趁网速富余提前囤货，拉长高码率原盘的抗波动缓冲窗口。
-- **4 MiB 升档迟滞防抖与持续欠速 CDN 节点轮换**：`session.rs` 要求连续 6 个分片保持 `≥ 1.25×` 码率富余才升级 `4 MiB`，彻底消除瞬时爆发速率导致的 `10 线 ↔ 16 线` 抖动；连续 10 个分片低于 `0.85×` 码率时自动失效一次 302 缓存（60 秒冷却），尝试切离被限速的单边缘节点。
-- **收紧重缓冲恢复等待上限**：`KinoMovieBufferingAndDecoderMonitor` 将原盘 `AdaptiveRebuffer` 恢复垫片上限由 `9.5s` 调整为 `4.0s / 5.5s`，配合更厚的堆外预读显著缩短偶发欠速时的等待时间。
-
-## v0.2.52 (Build 263)
-
-### 加载 / 缓冲单一互斥状态机（消除重叠与闪烁）
-- **统一 `LoadingPhase` 互斥状态**：`PlayerChrome.OverlayState` 将原先分散的加载、等待首帧、播中缓冲状态收敛为单一互斥枚举（`NONE` / `INITIAL_LOADING` / `REBUFFERING`），`showSpinner`、`spinnerCompactCorner` 与 `loadingSpeedMonitor` 速率文案全部由同一状态派生，避免起播与首帧边界出现双状态打架或文案闪跳。
-- **淡出位置锁死与起播卡片 1:1 对齐**：`KinoComposePlayerHud` 在缓冲胶囊 `fadeOut` 退场期间锁定位置模式，彻底修复右上角缓冲胶囊消失前瞬间跳回屏幕中央闪一下的问题；居中首帧加载态采用与启动加载层一致的双行黑曜石卡片（片名 + 阶段/实时速率），交接过渡无跳变。
-
-### Rust 流引擎吞吐门控、AIMD 恢复与块缓存命中修复
-- **4 MiB 大分片吞吐健康门控**：`kino-stream-core`（`session.rs`）仅在实时吞吐富余（`≥ 1.25×` 码率）且无重试惩罚时升级至 `4 MiB` 大分片；一旦进入欠速窗口立即回落至 `2 MiB` 分片，解除 4 MiB 模式的并发内存封顶，让智能线路调度顺畅拉升至 `14–16` 线补足带宽。
-- **两级欠速升线与 TCP AIMD 惩罚衰减**：实时吞吐低于 `1.0×` 码率时支持 `+4` 线快速拉升（最高 16 线）；新增 `active_retry_penalty` 与 `clean_slices_streak`，每连续稳定交付 16 个分片自动衰减 1 点重试惩罚，偶发网络抖动后可自动恢复满并发，不再整片永久降速。
-- **修复 2 MiB / 4 MiB 分片环形缓存命中**：`fetcher.rs` 改为按 `1 MiB`（`BLOCK_SIZE`）粒度优先查询 `RingBlockCache` 后再推进在途拉取窗口，使超高码率流的短距离回拖与 Range 重开可 0ms 瞬时命中缓存。
-
-## v0.2.51 (Build 262)
-
-### 高码率流引擎智能动态线路调度与大块巡航
-- **按片源大小与码率 6 档智能分配线路**：`kino-stream-core`（`session.rs`）升级 `effective_lanes()` 为 6 档基础并发策略（`<2 GiB` 4 线、`2–8 GiB` 6 线、`8–20 GiB` 8 线、`20–40 GiB` 10 线、`40–60 GiB` 12 线、`≥60 GiB / ≥75 Mbps` 14 线，取文件大小与平均码率较高档），小文件轻量秒开防风控，大原盘按需拉满吞吐。
-- **播放中实时吞吐闭环加减线与 Seek 免慢启动**：0 重试且实测速率低于片源码率 `1.25×` 时自动 `+2` 线（最高 16 线）突破单连接限速；速率富余达到 `2.5×` 且 `≥12 MB/s` 时自动 `-2` 线节能避限流；遇重试平滑退避；慢启动爬坡收窄至首次冷起播前 2 片，播放中拖拽 Seek 直接满并发起跑。
-- **顺序流 4 MiB 动态块倍增与三档队头对冲**：参考成熟云盘流媒体大块并发实践，超高码率顺序巡航（0 重试、已交付 ≥8 片且高延迟节点或 64 位设备）自动将稳态分片升档至 `4 MiB`（首片保持 `1 MiB` 极速出首字节），将高 TTFB 握手损耗与 HTTP Range 请求频次减半，并严格限制堆外在途内存上限；`fetcher.rs` 对冲阈值同步按 `1 / 2 / 4 MiB` 三档精细缩放。
-
-### 播放内核与界面体验优化
-- **Media3 异步 MediaCodec 排队加速**：`DecoderRenderersFactory` 在 Android 12+（API 31+）设备上启用 `forceEnableMediaCodecAsynchronousQueueing()`，将视频硬解送帧卸载至独立异步线程，减轻高码率 4K HEVC 与多声道软解并发时的主播放线程争用。
-- **播中缓冲胶囊移至右上角**：`KinoComposePlayerHud` 区分开播前与播中缓冲——初次黑屏加载仍保持画面正中自适应片名加载框，播放中或拖拽产生的缓冲提示移至右上角紧凑黑曜石液态玻璃胶囊（`999dp` 全圆角），在显示右上角时钟或展开控制栏时自动退让至时钟正下方，避免遮挡画面主体与字幕。
+### 首页流畅度、片库切换源与批量筛选交互重构
+- **片库切换源首帧即亮、首按即动**：`KinoComposeSourcePickerModal` 移除外层 `isFocusableInTouchMode = true` 抢焦与首帧淡入遮蔽，结合窗口获焦与网格首帧布局就绪回调自动锁定当前源，并取消方向键首次吞事件，彻底消除打开后前两三下按键无反应。
+- **首页滚动与重组性能专项优化**：`KinoHomeStateController` 增加观看历史签名缓存并取消无条件 `refreshSerial` 全树重组；`KinoComposeHomeScreen` 在滚动离开首屏后跳过全屏 Hero 大图绘制以消除 GPU 过度绘制；记忆化海报卡与焦点芯片回调及 GPU 档位判断。
+- **片库单行顶栏与独立批量筛选浮层**：切分类不再自动展开多排筛选条，按 1 下「下」键直达海报墙；新增黑曜石玻璃 `KinoLibraryFilterOverlay`（点击「筛选」或按遥控器菜单键呼出），支持多维条件零刷新勾选后一次性应用，并在顶栏直接展示已选条件摘要与一键清空。

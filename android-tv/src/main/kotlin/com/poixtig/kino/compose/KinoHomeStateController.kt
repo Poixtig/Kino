@@ -26,8 +26,11 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
     val uiState: StateFlow<KinoComposeHomeUiState> = _uiState.asStateFlow()
 
     private var serial: Int = 0
+    private var lastSiteNameForSerial: String = ""
     private var restoreSerial: Int = 0
     private var filtersExpandedInCompose: Boolean = false
+    private var cachedHistorySig: String = ""
+    private var cachedHistoryCards: List<ComposeHomeHistoryCard> = emptyList()
 
     @Volatile
     private var lastFocusedKey: String = "hero-cta"
@@ -90,17 +93,20 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
                         refreshState()
                     }
                 } else {
+                    filtersExpandedInCompose = false
                     host.choose(catId, true)
-                    filtersExpandedInCompose = host.filterDefinitions().any { it.remote && it.choices.size > 1 }
                     refreshState()
                 }
                 onKeepFocus(fKey)
             },
             onToggleSubCategories = {
-                rememberFocusKey("lib-filter-btn", force = true)
-                filtersExpandedInCompose = !filtersExpandedInCompose
+                val nextExpanded = !filtersExpandedInCompose
+                filtersExpandedInCompose = nextExpanded
                 refreshState()
-                onKeepFocus("lib-filter-btn")
+                if (!nextExpanded) {
+                    rememberFocusKey("lib-filter-btn", force = true)
+                    onKeepFocus("lib-filter-btn")
+                }
             },
             onSelectFilterChoice = { filterKey, choiceValue ->
                 val fKey = "flt-$filterKey-$choiceValue"
@@ -117,8 +123,33 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
                 }
                 onKeepFocus(fKey)
             },
+            onApplyFilterSelections = { draft ->
+                filtersExpandedInCompose = false
+                val st = host.state
+                if (st != null) {
+                    val normalized = LinkedHashMap<String, String>()
+                    for ((k, v) in draft) {
+                        if (k.isNotBlank() && v.isNotBlank()) {
+                            normalized[k] = v
+                        }
+                    }
+                    val changed = st.selectedFilters != normalized
+                    if (changed) {
+                        st.selectedFilters.clear()
+                        st.selectedFilters.putAll(normalized)
+                        if (normalized.isEmpty()) {
+                            st.activeFilterNote = ""
+                        }
+                        host.applyFilters()
+                    }
+                    refreshState()
+                }
+                rememberFocusKey("lib-filter-btn", force = true)
+                onKeepFocus("lib-filter-btn")
+            },
             onClearFilters = {
-                rememberFocusKey("lib-filter-clear", force = true)
+                filtersExpandedInCompose = false
+                rememberFocusKey("lib-filter-btn", force = true)
                 val st = host.state
                 if (st != null && st.selectedFilters.isNotEmpty()) {
                     st.selectedFilters.clear()
@@ -171,28 +202,39 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
             } catch (_: Throwable) {
                 emptyList()
             }
-            val selected = KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(
-                allHistory,
-                a.privateMode,
-                12,
-            )
-            selected.map { entry ->
-                val progress = if (entry.duration > 0) {
-                    (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    -1f
-                }
-                val rawHistTitle = entry.title ?: ""
-                val cleanHistTitle = com.poixtig.kino.TvTitleNormalizer.cleanDisplayTitle(rawHistTitle)?.trim().orEmpty().ifEmpty { rawHistTitle }
-                ComposeHomeHistoryCard(
-                    entry = entry,
-                    title = cleanHistTitle,
-                    posterUrl = entry.poster ?: "",
-                    badge = formatHistoryBadge(entry),
-                    progressFraction = progress,
+            val head = allHistory.firstOrNull()
+            val histSig = "${allHistory.size}|${head?.id.orEmpty()}|${head?.position ?: 0}|${head?.episode.orEmpty()}|${head?.updated ?: 0L}"
+            if (histSig == cachedHistorySig) {
+                cachedHistoryCards
+            } else {
+                val selected = KinoHomeCuratedLayoutAndMetaSupport.selectCuratedRecentHistory(
+                    allHistory,
+                    a.privateMode,
+                    12,
                 )
+                val built = selected.map { entry ->
+                    val progress = if (entry.duration > 0) {
+                        (entry.position.toFloat() / entry.duration.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        -1f
+                    }
+                    val rawHistTitle = entry.title ?: ""
+                    val cleanHistTitle = com.poixtig.kino.TvTitleNormalizer.cleanDisplayTitle(rawHistTitle)?.trim().orEmpty().ifEmpty { rawHistTitle }
+                    ComposeHomeHistoryCard(
+                        entry = entry,
+                        title = cleanHistTitle,
+                        posterUrl = entry.poster ?: "",
+                        badge = formatHistoryBadge(entry),
+                        progressFraction = progress,
+                    )
+                }
+                cachedHistorySig = histSig
+                cachedHistoryCards = built
+                built
             }
         } else {
+            cachedHistorySig = ""
+            cachedHistoryCards = emptyList()
             emptyList()
         }
 
@@ -263,6 +305,11 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
         val errorText = host.composeErrorDetail.trim()
         val statusMsg = host.composeStatusMessage.trim()
         val hasMore = st != null && st.ready && st.page < st.pages
+        val formattedSiteName = SourceDisplayName.format(a, host.site.name)
+        if (formattedSiteName != lastSiteNameForSerial) {
+            lastSiteNameForSerial = formattedSiteName
+            serial++
+        }
 
         _uiState.value = KinoComposeHomeUiState(
             privateMode = a.privateMode,
@@ -270,7 +317,7 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
             continueWatching = historyCards,
             hotDramas = if (!a.privateMode) catalog?.hotDramas ?: emptyList() else emptyList(),
             mergedShelves = mergedShelves,
-            siteName = SourceDisplayName.format(a, host.site.name),
+            siteName = formattedSiteName,
             categories = catTabs,
             activeCategoryId = st?.category ?: "",
             filterGroups = filterGroups,
@@ -290,7 +337,7 @@ internal class KinoHomeStateController(private val host: HomeScreen) {
             leftInsetDp = leftInset,
             rightInsetDp = rightInset,
             leftDockActive = leftDock,
-            refreshSerial = ++serial,
+            refreshSerial = serial,
             lastFocusedKey = lastFocusedKey,
             restoreFocusSerial = restoreSerial,
         )

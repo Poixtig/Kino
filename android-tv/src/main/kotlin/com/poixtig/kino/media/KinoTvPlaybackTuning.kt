@@ -14,7 +14,7 @@ object KinoTvPlaybackTuning {
     private const val MIB = 1024L * 1024L
     private const val UHD_MIN_WIDTH = 3840
     private const val UHD_MIN_HEIGHT = 2160
-    private const val DEMANDING_BITRATE_BPS = 32_000_000
+    private const val DEMANDING_BITRATE_BPS = 20_000_000
     private const val FAST_START_RESERVE_US = 800_000L
     private const val REBUFFER_RESERVE_US = 3_000_000L
     private const val DEFAULT_VOD_CAP_MIB = 128L

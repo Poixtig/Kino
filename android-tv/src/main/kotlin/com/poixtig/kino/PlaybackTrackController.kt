@@ -45,10 +45,16 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         }
         labels.add("导入字幕文件…（本集）")
         var menuTitle = "字幕（本剧记忆）"
-        if (a.player is MoviePlayer && rawTracks.size <= 1) {
+        val mp = a.player as? MoviePlayer
+        if (mp != null && rawTracks.size <= 1) {
+            val posMs = runCatching { mp.getCurrentPosition().toLong() }.getOrDefault(0L)
             menuTitle =
                 if (rawTracks.isEmpty()) {
-                    "字幕（本源无内嵌字幕 · 可在线搜索）"
+                    if (posMs < 2500L) {
+                        "字幕（正在解析内嵌字幕 · 可在线搜索）"
+                    } else {
+                        "字幕（本源无内嵌字幕 · 可在线搜索）"
+                    }
                 } else {
                     "字幕（本源仅内嵌 1 条 · 可在线搜索）"
                 }

@@ -36,12 +36,15 @@ internal object KinoMovieTrackFormatter {
                 val trackOrd = out.size
                 val f = group.getTrackFormat(i)
                 var meta: KinoIsoEngine.IsoStreamMeta? = null
+                var orphanIsoPid = false
                 val fid = f.id
+                val hasExplicitPids = isoMeta.any { it.pid > 0 }
+                var parsedPid = -1
                 if (isoMeta.isNotEmpty() && fid != null) {
                     try {
                         val idPart =
                             (if (fid.contains("/")) fid.substring(fid.lastIndexOf('/') + 1) else fid).trim()
-                        val parsedPid =
+                        parsedPid =
                             if (idPart.startsWith("0x", ignoreCase = true)) {
                                 idPart.substring(2).toInt(16)
                             } else {
@@ -56,8 +59,14 @@ internal object KinoMovieTrackFormatter {
                     } catch (_: NumberFormatException) {
                     }
                 }
-                if (meta == null && trackOrd < isoMeta.size) {
-                    meta = isoMeta[trackOrd]
+                if (meta == null) {
+                    if (hasExplicitPids && parsedPid > 0 && type == C.TRACK_TYPE_TEXT) {
+                        // PID is present in M2TS PMT but absent from this MPLS STN_table:
+                        // do not misassign another subtitle track's language by ordinal index.
+                        orphanIsoPid = true
+                    } else if (trackOrd < isoMeta.size) {
+                        meta = isoMeta[trackOrd]
+                    }
                 }
                 val rawLbl = f.label?.trim().orEmpty()
                 var langName = MoviePlayer.readableLanguage(f.language)
@@ -159,6 +168,9 @@ internal object KinoMovieTrackFormatter {
                             meta != null && meta.codecName.isNotEmpty() -> meta.codecName
                             else -> ""
                         }
+                    if (orphanIsoPid && !label.contains("扩展轨")) {
+                        label += " · 扩展轨"
+                    }
                     if (subTag.isNotEmpty() && !label.contains(subTag) && !label.contains("PGS")) {
                         label += " · $subTag"
                     }

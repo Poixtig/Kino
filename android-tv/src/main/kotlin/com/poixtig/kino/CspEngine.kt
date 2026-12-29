@@ -698,6 +698,9 @@ class CspEngine @Throws(Exception::class) constructor(
                     cur is NullPointerException ||
                     cur is NoClassDefFoundError ||
                     cur is ClassNotFoundException ||
+                    cur is AbstractMethodError ||
+                    cur is NoSuchMethodError ||
+                    cur is IllegalStateException ||
                     cur is UnsatisfiedLinkError
                 ) {
                     return true
@@ -705,7 +708,10 @@ class CspEngine @Throws(Exception::class) constructor(
                 val msg = cur.message.orEmpty()
                 if (msg.contains("HTTP 403", ignoreCase = true) ||
                     (msg.contains("403") && msg.contains("鉴权")) ||
-                    msg.contains("HTTP 401", ignoreCase = true)
+                    msg.contains("HTTP 401", ignoreCase = true) ||
+                    msg.contains("HTTP 500", ignoreCase = true) ||
+                    msg.contains("HTTP 502", ignoreCase = true) ||
+                    msg.contains("HTTP 503", ignoreCase = true)
                 ) {
                     return true
                 }

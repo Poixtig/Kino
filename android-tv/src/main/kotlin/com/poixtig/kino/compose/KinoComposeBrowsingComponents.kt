@@ -599,7 +599,7 @@ internal fun TvComposePosterCard(
     onFocused: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val weakGpu = remember { com.poixtig.kino.TvGlassTier.isWeakTvGpu() }
     val cardScaleState = animateFloatAsState(
         targetValue = if (focused) 1.045f else 1f,
         animationSpec = if (weakGpu) {
@@ -614,9 +614,11 @@ internal fun TvComposePosterCard(
     val posterShape = POSTER_CARD_SHAPE
     val interactionSource = remember { MutableInteractionSource() }
     val soundHost = LocalContext.current as? KinoAppHost
-    val onClickWithSound: () -> Unit = {
-        TvFocusSound.onConfirmKey(soundHost)
-        onClick()
+    val onClickWithSound: () -> Unit = remember(soundHost, onClick) {
+        {
+            TvFocusSound.onConfirmKey(soundHost)
+            onClick()
+        }
     }
 
     Column(
@@ -657,8 +659,8 @@ internal fun TvComposePosterCard(
                     shape = posterShape,
                 ),
         ) {
-            val decodeW = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) 220 else 300
-            val decodeH = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) 320 else 438
+            val decodeW = if (weakGpu) 220 else 300
+            val decodeH = if (weakGpu) 320 else 438
             KinoPosterImage(
                 activity = activity,
                 url = posterUrl,

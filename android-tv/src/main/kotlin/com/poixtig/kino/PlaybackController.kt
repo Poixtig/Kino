@@ -838,8 +838,11 @@ object PlaybackController {
                         if (cacheMb > 0 || isIsoMedia) {
                             val unwrapped = NetdiskRangeReadAhead.unwrapKaiserUrl(rawPlayUrl)
                             if (unwrapped != null) {
-                                val isUcProvider =
-                                    unwrapped.provider == NetdiskRangeReadAhead.KaiserProvider.UC
+                                val providerLabel = when (unwrapped.provider) {
+                                    NetdiskRangeReadAhead.KaiserProvider.UC -> "UC"
+                                    NetdiskRangeReadAhead.KaiserProvider.BAIDU -> "Baidu"
+                                    NetdiskRangeReadAhead.KaiserProvider.QUARK -> "Quark"
+                                }
                                 val probeHeaders = LinkedHashMap<String, String>(mediaHeaders)
                                 var hasCookie = false
                                 var hasUa = false
@@ -862,37 +865,56 @@ object PlaybackController {
                                         hk.equals("referer", ignoreCase = true) -> hasReferer = true
                                     }
                                 }
-                                if (isUcProvider) {
-                                    if (!hasUa) probeHeaders["User-Agent"] = TvUcTvOpenApi.TV_UA
-                                    if (!hasReferer) {
-                                        probeHeaders["Referer"] = "https://drive.uc.cn/"
-                                    }
-                                    if (!hasCookie) {
-                                        val ucCookie =
-                                            NetdiskCookieSync.readVaultCredential(a, "uc")
-                                        if (!ucCookie.isNullOrBlank()) {
-                                            probeHeaders["Cookie"] = ucCookie.trim()
+                                when (unwrapped.provider) {
+                                    NetdiskRangeReadAhead.KaiserProvider.UC -> {
+                                        if (!hasUa) probeHeaders["User-Agent"] = TvUcTvOpenApi.TV_UA
+                                        if (!hasReferer) {
+                                            probeHeaders["Referer"] = "https://drive.uc.cn/"
+                                        }
+                                        if (!hasCookie) {
+                                            val ucCookie =
+                                                NetdiskCookieSync.readVaultCredential(a, "uc")
+                                            if (!ucCookie.isNullOrBlank()) {
+                                                probeHeaders["Cookie"] = ucCookie.trim()
+                                            }
                                         }
                                     }
-                                } else {
-                                    if (!hasQuarkUa) {
-                                        if (uaKey != null) probeHeaders.remove(uaKey)
-                                        probeHeaders["User-Agent"] =
-                                            NetdiskRangeReadAhead.QUARK_DEFAULT_UA
+                                    NetdiskRangeReadAhead.KaiserProvider.BAIDU -> {
+                                        if (!hasUa) {
+                                            probeHeaders["User-Agent"] =
+                                                NetdiskRangeReadAhead.BAIDU_DEFAULT_UA
+                                        }
+                                        if (!hasReferer) {
+                                            probeHeaders["Referer"] = "https://pan.baidu.com/"
+                                        }
+                                        if (!hasCookie) {
+                                            val baiduCookie =
+                                                NetdiskCookieSync.readVaultCredential(a, "baidu")
+                                            if (!baiduCookie.isNullOrBlank()) {
+                                                probeHeaders["Cookie"] = baiduCookie.trim()
+                                            }
+                                        }
                                     }
-                                    if (!hasReferer) {
-                                        probeHeaders["Referer"] = "https://pan.quark.cn/"
-                                    }
-                                    if (!hasCookie) {
-                                        val quarkCookie =
-                                            NetdiskCookieSync.readVaultCredential(a, "quark")
-                                        if (!quarkCookie.isNullOrBlank()) {
-                                            probeHeaders["Cookie"] = quarkCookie.trim()
+                                    NetdiskRangeReadAhead.KaiserProvider.QUARK -> {
+                                        if (!hasQuarkUa) {
+                                            if (uaKey != null) probeHeaders.remove(uaKey)
+                                            probeHeaders["User-Agent"] =
+                                                NetdiskRangeReadAhead.QUARK_DEFAULT_UA
+                                        }
+                                        if (!hasReferer) {
+                                            probeHeaders["Referer"] = "https://pan.quark.cn/"
+                                        }
+                                        if (!hasCookie) {
+                                            val quarkCookie =
+                                                NetdiskCookieSync.readVaultCredential(a, "quark")
+                                            if (!quarkCookie.isNullOrBlank()) {
+                                                probeHeaders["Cookie"] = quarkCookie.trim()
+                                            }
                                         }
                                     }
                                 }
                                 val isQuarkSvip =
-                                    !isUcProvider &&
+                                    unwrapped.provider == NetdiskRangeReadAhead.KaiserProvider.QUARK &&
                                         NetdiskRangeReadAhead.isQuarkHighSpeedToken(unwrapped.url)
                                 val fastUnwrap = !isIsoMedia && isQuarkSvip
                                 if (fastUnwrap ||
@@ -914,14 +936,14 @@ object PlaybackController {
                                     }
                                     AppLog.i(
                                         "PlaybackRoute",
-                                        "Unwrapped ${if (isUcProvider) "UC" else "Quark"}" +
+                                        "Unwrapped $providerLabel" +
                                             "${if (isIsoMedia) " kaiser -> iso (svip=" else " kaiser -> kcache (svip="}" +
                                             "$isQuarkSvip${if (fastUnwrap) ", fast)" else ")"}",
                                     )
                                 } else {
                                     AppLog.i(
                                         "PlaybackRoute",
-                                        "${if (isUcProvider) "UC" else "Quark"} kaiser direct probe declined; keeping kaiser proxy",
+                                        "$providerLabel kaiser direct probe declined; keeping kaiser proxy",
                                     )
                                 }
                             } else if (NetdiskRangeReadAhead.isLocalThreadProxyUrl(rawPlayUrl)) {

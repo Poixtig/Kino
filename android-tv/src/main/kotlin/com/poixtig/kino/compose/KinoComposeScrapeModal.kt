@@ -343,9 +343,9 @@ private fun ScrapeModalContent(
             modifier = Modifier
                 .fillMaxWidth(0.76f)
                 .fillMaxHeight(0.86f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
+                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -549,7 +549,7 @@ private fun ScrapeCandidateRow(
             modifier = Modifier
                 .width(52.dp)
                 .height(74.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                 .background(KinoComposeTokens.GlassLow),
         ) {
             KinoPosterImage(
@@ -576,14 +576,14 @@ private fun ScrapeCandidateRow(
                 text = metaText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(color = Color(0xFF9FB0C8), fontSize = 12.2.sp),
+                style = TextStyle(color = Color(0xFF9FB0C8), fontSize = 12.5.sp),
             )
             if (cand.synopsis.isNotBlank()) {
                 BasicText(
                     text = cand.synopsis,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = Color(0xBBCBD5E1), fontSize = 11.8.sp),
+                    style = TextStyle(color = Color(0xBBCBD5E1), fontSize = 12.sp),
                 )
             }
         }

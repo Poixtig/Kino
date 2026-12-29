@@ -369,9 +369,9 @@ private fun AllSourceSearchModalContent(
             modifier = Modifier
                 .fillMaxWidth(0.90f)
                 .fillMaxHeight(0.86f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
+                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -481,7 +481,7 @@ private fun AllSourceSearchModalContent(
 
             BasicText(
                 text = "↑↓←→ 选择结果  ·  确认键直达该源详情  ·  返回键关闭弹窗",
-                style = TextStyle(color = KinoComposeTokens.TextTertiary, fontSize = 11.5.sp),
+                style = TextStyle(color = KinoComposeTokens.TextTertiary, fontSize = 12.sp),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
@@ -533,7 +533,7 @@ private fun AllSourceResultCard(
             modifier = Modifier
                 .width(54.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                 .background(KinoComposeTokens.GlassLow),
         ) {
             KinoPosterImage(
@@ -564,7 +564,7 @@ private fun AllSourceResultCard(
                     text = card.metaLine,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 11.5.sp),
+                    style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 12.sp),
                 )
             }
             BasicText(
@@ -573,7 +573,7 @@ private fun AllSourceResultCard(
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     color = Color(0xFFE2E8F0),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             )

@@ -155,9 +155,9 @@ private fun NetdiskHealthModalContent(
         Column(
             modifier = Modifier
                 .widthIn(min = 500.dp, max = 580.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(22.dp))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

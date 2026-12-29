@@ -88,18 +88,65 @@ internal object KinoComposeTokens {
             Color(TvDesignTokens.GLASS_BALANCED_ELEV_BOTTOM),
         ),
     )
+    // Apple HIG Liquid Glass two-layer discipline:
+    // Content layer uses calm opaque/solid surfaces; Liquid Glass is reserved for floating controls/nav/HUD/modals.
+    val ContentSurfaceRest = Color(0xFF13161E)
+    val ContentSurfaceElevated = Color(0xFF1A1E29)
+    val ContentSeparator = Color(0x1AFFFFFF)
+
     val LiquidGlassBorderBrush: Brush = Brush.verticalGradient(
         listOf(
-            Color(0x6EFFFFFF),
-            Color(0x28FFFFFF),
-            Color(0x16FFFFFF),
+            Color(0x52FFFFFF),
+            Color(0x1EFFFFFF),
+            Color(0x0EFFFFFF),
         ),
     )
-    val LiquidGlassButtonRest = Color(0x26FFFFFF)
-    val LiquidGlassButtonPrimary = Color(0x3DFFFFFF)
+    val LiquidGlassButtonRest = Color(0x24FFFFFF)
+    val LiquidGlassButtonPrimary = Color(0x38FFFFFF)
+
+    // Four-tier concentric corner radii (8dp spatial rhythm)
+    val RadiusBadge: Dp = 6.dp
+    val RadiusControl: Dp = 12.dp
+    val RadiusCard: Dp = 16.dp
+    val RadiusModal: Dp = 24.dp
+    val RadiusPill: Dp = 999.dp
+
+    // Six-tier 10-foot TV typography scale (minimum 12sp accessibility floor, tabular numerals)
+    val ScreenTitleStyle = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.Bold,
+        color = TextPrimary,
+        fontFeatureSettings = "tnum",
+    )
+
+    val SectionTitleStyle = TextStyle(
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TextPrimary,
+        fontFeatureSettings = "tnum",
+    )
+
+    val BodyPrimaryStyle = TextStyle(
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Normal,
+        color = TextPrimary,
+        fontFeatureSettings = "tnum",
+    )
+
+    val LabelControlStyle = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TextPrimary,
+        fontFeatureSettings = "tnum",
+    )
 
     val TabularTitle = TextStyle(
         fontSize = 20.sp,
+        lineHeight = 26.sp,
         fontWeight = FontWeight.Bold,
         color = TextPrimary,
         fontFeatureSettings = "tnum",
@@ -107,6 +154,15 @@ internal object KinoComposeTokens {
 
     val TabularCaption = TextStyle(
         fontSize = 12.5.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TextSecondary,
+        fontFeatureSettings = "tnum",
+    )
+
+    val BadgeMicroStyle = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
         color = TextSecondary,
         fontFeatureSettings = "tnum",
@@ -155,7 +211,7 @@ internal fun TvObsidianFocusSurface(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
     enabled: Boolean = true,
-    cornerRadius: Dp = 14.dp,
+    cornerRadius: Dp = KinoComposeTokens.RadiusControl,
     restColor: Color = KinoComposeTokens.GlassLow,
     restStroke: Color = KinoComposeTokens.StrokeHairline,
     invertOnFocus: Boolean = true,
@@ -191,7 +247,7 @@ internal fun TvObsidianFocusSurface(
     val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
     val scaleState = animateFloatAsState(
         targetValue = if (activeFocus) focusScale else 1f,
-        animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.78f, stiffness = 420f),
+        animationSpec = if (weakGpu) snap() else spring(dampingRatio = TvDesignTokens.TV_SPRING_DAMPING, stiffness = 460f),
         label = "surfaceScale",
     )
     val borderWidth = if (activeFocus && !invertOnFocus) 2.dp else 1.dp

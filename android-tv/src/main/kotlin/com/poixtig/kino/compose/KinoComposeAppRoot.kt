@@ -302,9 +302,9 @@ private fun ComposeAlertModalContent(
         Column(
             modifier = Modifier
                 .widthIn(min = 420.dp, max = 560.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(22.dp))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 26.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

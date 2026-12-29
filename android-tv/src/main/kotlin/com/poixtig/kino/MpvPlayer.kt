@@ -130,6 +130,10 @@ class MpvPlayer private constructor(
     @Volatile private var mpvLastError = ""
     @Volatile private var lastEndFileReason = -1
     @Volatile private var lastEndFileError = 0
+    @Volatile private var consecutiveFormatErrors = 0
+    @Volatile private var sawRedirectEndFile = false
+    @Volatile private var formatErrorCircuitTripped = false
+    @Volatile private var pendingSurfaceLoad: (() -> Unit)? = null
     @Volatile private var pausedForCache = false
     @Volatile private var cacheBufferingState = -1
     private val bufferingNotifyLock = Any()
@@ -292,6 +296,33 @@ class MpvPlayer private constructor(
                     "END_FILE reason=${endFileReasonName(reason)}($reason) error=$error" +
                         " prepared=$prepared eof=$eofReached vo=$currentVo hwdec=$hwdecCurrent",
                 )
+                if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_REDIRECT) {
+                    sawRedirectEndFile = true
+                    return
+                }
+                if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR &&
+                    (error == -17 || error == -16 || error == -13)
+                ) {
+                    val count = ++consecutiveFormatErrors
+                    val shouldTrip =
+                        (!prepared && (count >= 2 || sawRedirectEndFile)) ||
+                            (prepared && !firstFrameRendered && count >= 3)
+                    if (shouldTrip && !formatErrorCircuitTripped) {
+                        formatErrorCircuitTripped = true
+                        AppLog.w(
+                            "MpvPlayer",
+                            "Fail-fast format error circuit tripped (count=$count redirect=$sawRedirectEndFile err=$error); aborting playlist loop",
+                        )
+                        LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
+                            val instance = mpv
+                            if (!mpvReleased && instance != null) {
+                                runCatching { instance.command(arrayOf("playlist-clear")) }
+                                runCatching { instance.command(arrayOf("stop")) }
+                            }
+                        }
+                        mpvMain.post { handleEndFile(forceFormatFailure = true) }
+                    }
+                }
             }
 
             override fun event(eventId: Int) {
@@ -472,6 +503,7 @@ class MpvPlayer private constructor(
                     },
                 )
                 engine.setOptionString("network-timeout", "20")
+                engine.setOptionString("ytdl", "no")
                 engine.setOptionString(
                     "stream-lavf-o",
                     "reconnect=1,reconnect_streamed=1,reconnect_delay_max=4",
@@ -667,6 +699,9 @@ class MpvPlayer private constructor(
         val engine = mpv
         if (mpvReleased || !initialized || engine == null) return
         fileLoaded = true
+        consecutiveFormatErrors = 0
+        sawRedirectEndFile = false
+        formatErrorCircuitTripped = false
         prepared = true
         if (mpvPrepareStarted > 0 && fileLoadedMs < 0) {
             fileLoadedMs = max(0L, SystemClock.elapsedRealtime() - mpvPrepareStarted)
@@ -727,9 +762,9 @@ class MpvPlayer private constructor(
         refreshTrackSnapshot()
     }
 
-    private fun handleEndFile() {
+    private fun handleEndFile(forceFormatFailure: Boolean = false) {
         if (mpvReleased) return
-        if (prepared) {
+        if (prepared && !forceFormatFailure) {
             if (eofReached) {
                 mpvCompletionListener?.onCompletion(this@MpvPlayer)
             }
@@ -843,6 +878,10 @@ class MpvPlayer private constructor(
                 engine.attachSurface(surface)
                 surfaceAttached = true
                 engine.setPropertyString("vo", configuredVo)
+                pendingSurfaceLoad?.let { pending ->
+                    pendingSurfaceLoad = null
+                    pending()
+                }
             } else if (surfaceAttached) {
                 engine.setPropertyString("vo", "null")
                 engine.detachSurface()
@@ -1056,50 +1095,87 @@ class MpvPlayer private constructor(
                     }
                     val finalPath =
                         if (!mountedFinal.isNullOrEmpty()) mountedFinal else resolveMpvTarget(sourceUri)
-                    LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
-                        val instance = mpv
-                        if (mpvReleased || instance == null || requestedSeekSerial != isoTicket) {
-                            if (!mountedFinal.isNullOrEmpty()) {
-                                BlurayIsoProxy.abort(mountedFinal)
+                    val dispatchIsoLoad = {
+                        LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
+                            val instance = mpv
+                            if (mpvReleased || instance == null || requestedSeekSerial != isoTicket) {
+                                if (!mountedFinal.isNullOrEmpty()) {
+                                    BlurayIsoProxy.abort(mountedFinal)
+                                }
+                                return@enqueueCommand
                             }
-                            return@enqueueCommand
+                            try {
+                                instance.setPropertyString("deinterlace", "auto")
+                                instance.setPropertyString("http-header-fields", "")
+                                instance.command(arrayOf("loadfile", finalPath, "replace"))
+                            } catch (cmdErr: Throwable) {
+                                AppLog.w("MpvPlayer", "ISO loadfile failed: ${cmdErr.message}", null)
+                            }
                         }
-                        try {
-                            instance.setPropertyString("deinterlace", "auto")
-                            instance.setPropertyString("http-header-fields", "")
-                            instance.command(arrayOf("loadfile", finalPath, "replace"))
-                        } catch (cmdErr: Throwable) {
-                            AppLog.w("MpvPlayer", "ISO loadfile failed: ${cmdErr.message}", null)
+                    }
+                    mpvMain.post {
+                        if (mpvReleased || requestedSeekSerial != isoTicket) return@post
+                        if (surfaceAttached) {
+                            dispatchIsoLoad()
+                        } else {
+                            pendingSurfaceLoad = dispatchIsoLoad
+                            mpvMain.postDelayed({
+                                if (!mpvReleased && requestedSeekSerial == isoTicket) {
+                                    pendingSurfaceLoad?.let { pending ->
+                                        pendingSurfaceLoad = null
+                                        pending()
+                                    }
+                                }
+                            }, 280L)
                         }
                     }
                 }
                 return@onMain null
             }
 
+            consecutiveFormatErrors = 0
+            sawRedirectEndFile = false
+            formatErrorCircuitTripped = false
+            pendingSurfaceLoad = null
             val targetPath = resolveMpvTarget(sourceUri)
             val loadTicket = requestedSeekSerial
             val liveDeinterlace = isLive && prefs.getBoolean(Prefs.LIVE_DEINTERLACE_1080I, true)
-            LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
-                val instance = mpv
-                if (mpvReleased || instance == null || requestedSeekSerial != loadTicket) {
-                    return@enqueueCommand
-                }
-                try {
-                    instance.setPropertyString("deinterlace", if (liveDeinterlace) "yes" else "auto")
-                    instance.setPropertyString(
-                        "demuxer-readahead-secs",
-                        if (isLive) "4" else if (is64BitProcess()) "20" else "8",
-                    )
-                    var effectiveTarget = targetPath
-                    if (!isLive && NetdiskRangeReadAhead.isLocalThreadProxyUrl(targetPath)) {
-                        effectiveTarget =
-                            NetdiskRangeReadAhead.resolveAdaptiveProxyUrl(targetPath, sourceHeaders)
+            val dispatchLoad = {
+                LIFECYCLE.enqueueCommand(lifecycleGen, mpvCmdExecutor) {
+                    val instance = mpv
+                    if (mpvReleased || instance == null || requestedSeekSerial != loadTicket) {
+                        return@enqueueCommand
                     }
-                    instance.setPropertyString("cache-pause-wait", if (isLive) "0.5" else "1")
-                    instance.command(arrayOf("loadfile", effectiveTarget, "replace"))
-                } catch (cmdErr: Throwable) {
-                    AppLog.w("MpvPlayer", "Async loadfile failed: ${cmdErr.message}", null)
+                    try {
+                        instance.setPropertyString("deinterlace", if (liveDeinterlace) "yes" else "auto")
+                        instance.setPropertyString(
+                            "demuxer-readahead-secs",
+                            if (isLive) "4" else if (is64BitProcess()) "20" else "8",
+                        )
+                        var effectiveTarget = targetPath
+                        if (!isLive && NetdiskRangeReadAhead.isLocalThreadProxyUrl(targetPath)) {
+                            effectiveTarget =
+                                NetdiskRangeReadAhead.resolveAdaptiveProxyUrl(targetPath, sourceHeaders)
+                        }
+                        instance.setPropertyString("cache-pause-wait", if (isLive) "0.5" else "1")
+                        instance.command(arrayOf("loadfile", effectiveTarget, "replace"))
+                    } catch (cmdErr: Throwable) {
+                        AppLog.w("MpvPlayer", "Async loadfile failed: ${cmdErr.message}", null)
+                    }
                 }
+            }
+            if (surfaceAttached) {
+                dispatchLoad()
+            } else {
+                pendingSurfaceLoad = dispatchLoad
+                mpvMain.postDelayed({
+                    if (!mpvReleased && requestedSeekSerial == loadTicket) {
+                        pendingSurfaceLoad?.let { pending ->
+                            pendingSurfaceLoad = null
+                            pending()
+                        }
+                    }
+                }, 280L)
             }
             null
         }

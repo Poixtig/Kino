@@ -898,7 +898,7 @@ internal fun KinoComposeDetailScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             style = TextStyle(
-                                                fontSize = 10.5.sp,
+                                                fontSize = 12.sp,
                                                 color = KinoComposeTokens.TextMuted,
                                             ),
                                         )
@@ -1106,7 +1106,7 @@ private fun CinemaEpisodeStillCard(
                     text = item.episodeBadge,
                     maxLines = 1,
                     style = TextStyle(
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = KinoComposeTokens.FocusFillPearl,
                         fontFeatureSettings = "tnum",
@@ -1127,7 +1127,7 @@ private fun CinemaEpisodeStillCard(
                     BasicText(
                         text = item.badge,
                         style = TextStyle(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (item.isCurrent) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextSecondary,
                         ),
@@ -1142,7 +1142,7 @@ private fun CinemaEpisodeStillCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 7.dp, bottom = bottomBadgePad)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                         .background(Color(0xD408090D))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
@@ -1150,7 +1150,7 @@ private fun CinemaEpisodeStillCard(
                         text = sizeLabel,
                         maxLines = 1,
                         style = TextStyle(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KinoComposeTokens.FocusFillPearl,
                             fontFeatureSettings = "tnum",
@@ -1165,7 +1165,7 @@ private fun CinemaEpisodeStillCard(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 7.dp, bottom = bottomBadgePad)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                         .background(Color(0xD408090D))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
@@ -1173,7 +1173,7 @@ private fun CinemaEpisodeStillCard(
                         text = durationLabel,
                         maxLines = 1,
                         style = TextStyle(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KinoComposeTokens.FocusFillPearl,
                             fontFeatureSettings = "tnum",
@@ -1229,7 +1229,7 @@ private fun CinemaEpisodeStillCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         lineHeight = 15.sp,
                         color = KinoComposeTokens.TextMuted,
                     ),

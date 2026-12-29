@@ -61,7 +61,7 @@ import com.poixtig.kino.core.KinoAppHost
 import kotlinx.coroutines.delay
 
 private val QrInputShape = RoundedCornerShape(12.dp)
-private val QrBtnShape = RoundedCornerShape(11.dp)
+private val QrBtnShape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
 
 /**
  * Reusable TV-friendly Compose text input with:
@@ -285,7 +285,7 @@ internal fun KinoComposeQrInputField(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                fontSize = 10.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = KinoComposeTokens.CinemaGold,
                             ),

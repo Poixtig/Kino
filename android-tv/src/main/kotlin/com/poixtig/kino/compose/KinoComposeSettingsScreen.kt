@@ -428,9 +428,9 @@ private fun SettingsSplitPaneContent(
             modifier = Modifier
                 .width(238.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(Color(0xCC0D1118))
-                .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(22.dp))
+                .border(1.dp, KinoComposeTokens.ContentSeparator, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 14.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -630,12 +630,12 @@ private fun SettingsActionRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) KinoComposeTokens.FocusFillPearl else Color(0x9914161B))
+            .clip(RoundedCornerShape(KinoComposeTokens.RadiusCard))
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.ContentSurfaceRest)
             .border(
                 width = 1.dp,
-                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
-                shape = RoundedCornerShape(16.dp),
+                color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
+                shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -659,7 +659,7 @@ private fun SettingsActionRowCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = if (focused) Color(0xFF0A0B0F) else Color(0xFFF2F5FA),
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -680,7 +680,7 @@ private fun SettingsActionRowCard(
         BasicText(
             text = "›",
             style = TextStyle(
-                color = if (focused) Color(0xFF0A0B0F) else Color(0x70CBD5E1),
+                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextTertiary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.SemiBold,
             ),
@@ -705,12 +705,12 @@ private fun SettingsToggleRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) KinoComposeTokens.FocusFillPearl else Color(0x9914161B))
+            .clip(RoundedCornerShape(KinoComposeTokens.RadiusCard))
+            .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.ContentSurfaceRest)
             .border(
                 width = 1.dp,
-                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF),
-                shape = RoundedCornerShape(16.dp),
+                color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
+                shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -734,7 +734,7 @@ private fun SettingsToggleRowCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = if (focused) Color(0xFF0A0B0F) else Color(0xFFF2F5FA),
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),

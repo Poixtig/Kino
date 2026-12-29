@@ -79,7 +79,7 @@ import kotlinx.coroutines.delay
 private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
 private val POSTER_BADGE_SHAPE = RoundedCornerShape(6.dp)
 private val POSTER_PROGRESS_SHAPE = RoundedCornerShape(2.dp)
-private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(5.dp)
+private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusBadge)
 private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, Color(0xD808090D)))
 
 /**
@@ -567,7 +567,7 @@ internal fun KinoComposeOfficialSpecBadge(
                 text = displayToken,
                 maxLines = 1,
                 style = TextStyle(
-                    fontSize = 10.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KinoComposeTokens.TextPrimary,
                     fontFeatureSettings = "tnum",
@@ -690,7 +690,7 @@ internal fun TvComposePosterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color(0xFFE6ECF7),
                             fontFeatureSettings = "tnum",
@@ -714,7 +714,7 @@ internal fun TvComposePosterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            fontSize = 10.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KinoComposeTokens.FocusFillPearl,
                             fontFeatureSettings = "tnum",
@@ -741,7 +741,7 @@ internal fun TvComposePosterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = KinoComposeTokens.TextSecondary,
                             fontFeatureSettings = "tnum",
@@ -790,7 +790,7 @@ internal fun TvComposePosterCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Normal,
                     color = KinoComposeTokens.TextMuted,
                     fontFeatureSettings = "tnum",
@@ -861,7 +861,7 @@ internal fun TvComposeFilterChip(
                     text = countText,
                     maxLines = 1,
                     style = TextStyle(
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
                         fontFeatureSettings = "tnum",

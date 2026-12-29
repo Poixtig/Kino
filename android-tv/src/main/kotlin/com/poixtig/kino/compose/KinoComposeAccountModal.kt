@@ -263,9 +263,9 @@ private fun AccountModalContent(
             modifier = Modifier
                 .fillMaxWidth(0.84f)
                 .fillMaxHeight(0.84f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(22.dp))
+                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -394,7 +394,7 @@ private fun AccountDriveCard(
                     text = if (loggedIn) "已登录" else "未登录",
                     style = TextStyle(
                         color = if (loggedIn) Color(0xFF86EFAC) else KinoComposeTokens.TextTertiary,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )

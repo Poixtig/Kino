@@ -300,9 +300,9 @@ internal object KinoComposeSourcePickerModal {
     }
 }
 
-private val WorkbenchModalShape = RoundedCornerShape(22.dp)
+private val WorkbenchModalShape = RoundedCornerShape(KinoComposeTokens.RadiusModal)
 private val SidebarPanelShape = RoundedCornerShape(16.dp)
-private val SidebarItemShape = RoundedCornerShape(10.dp)
+private val SidebarItemShape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
 private val SourceCardShape = RoundedCornerShape(12.dp)
 private val ModePillShape = RoundedCornerShape(999.dp)
 private val BatchBarShape = RoundedCornerShape(12.dp)
@@ -468,7 +468,7 @@ private fun SourceWorkbenchContent(
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
                             color = KinoComposeTokens.TextSecondary,
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             fontFeatureSettings = "tnum",
                         ),
                     )
@@ -567,7 +567,7 @@ private fun SourceWorkbenchContent(
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
                                 color = if (batchMode) Color(0xFFE2E8F0) else KinoComposeTokens.TextSecondary,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                             ),
                         )
                     }
@@ -668,7 +668,7 @@ private fun SourceWorkbenchContent(
                                         text = "归入分组：",
                                         style = TextStyle(
                                             color = KinoComposeTokens.CinemaGold,
-                                            fontSize = 11.5.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         ),
                                     )
@@ -778,7 +778,7 @@ private fun SidebarNavItem(
             text = trailing,
             maxLines = 1,
             style = TextStyle(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFeatureSettings = "tnum",
                 color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextMuted,
@@ -811,7 +811,7 @@ private fun SidebarMiniAction(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
                 color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
             ),
@@ -925,7 +925,7 @@ private fun SourceWorkbenchCard(
                 Box(
                     modifier = Modifier
                         .size(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                         .background(
                             when {
                                 checked && focused -> KinoComposeTokens.TextOnFocus
@@ -936,7 +936,7 @@ private fun SourceWorkbenchCard(
                         .border(
                             1.2.dp,
                             if (focused) KinoComposeTokens.TextOnFocus else if (checked) Color(0xFFEAEFF7) else KinoComposeTokens.StrokeSpecular,
-                            RoundedCornerShape(4.dp),
+                            RoundedCornerShape(KinoComposeTokens.RadiusBadge),
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -974,7 +974,7 @@ private fun SourceWorkbenchCard(
                     maxLines = 1,
                     style = TextStyle(
                         color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.CinemaGold,
-                        fontSize = 10.5.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                 )
@@ -986,7 +986,7 @@ private fun SourceWorkbenchCard(
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 color = if (focused) KinoComposeTokens.TextOnFocus.copy(alpha = 0.72f) else KinoComposeTokens.TextMuted,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
             ),
         )
     }

@@ -365,7 +365,7 @@ internal fun KinoComposeLiveScreen(
                                 BasicText(
                                     text = "${grp.channelCount}",
                                     style = TextStyle(
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
                                         fontFeatureSettings = "tnum",
@@ -436,7 +436,7 @@ internal fun KinoComposeLiveScreen(
                                         BasicText(
                                             text = item.numberLabel,
                                             style = TextStyle(
-                                                fontSize = 11.5.sp,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
                                                 fontFeatureSettings = "tnum",
@@ -446,7 +446,7 @@ internal fun KinoComposeLiveScreen(
                                             BasicText(
                                                 text = "${item.streamCount} 线路",
                                                 style = TextStyle(
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
                                                     fontFeatureSettings = "tnum",
                                                 ),

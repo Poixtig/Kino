@@ -406,7 +406,7 @@ internal object KinoComposePlaybackToolModals {
                             ) {
                                 BasicText(
                                     text = label,
-                                    style = TextStyle(color = fg, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                                    style = TextStyle(color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium),
                                 )
                             }
                         }

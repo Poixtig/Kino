@@ -30,7 +30,7 @@ internal object TvDesignTokens {
     const val SURFACE_GLASS_MID: Int = 0xD612151D.toInt()   // 84% modals / side drawers / HUD island
     const val SURFACE_GLASS_HIGH: Int = 0xEC161922.toInt()  // 92.5% low-RAM / no-blur fallback
 
-    const val STROKE_HAIRLINE: Int = 0x22FFFFFF             // 13% specular resting hairline
+    const val STROKE_HAIRLINE: Int = 0x1CFFFFFF             // 11% quiet hairline (Apple HIG restraint)
     const val STROKE_SPECULAR: Int = 0x42FFFFFF             // 26% top specular / active border
     const val STROKE_STRONG: Int = 0x62F2F4F8               // 38% selected-but-unfocused rim
 
@@ -41,8 +41,8 @@ internal object TvDesignTokens {
     const val FOCUS_RIM_WHITE: Int = 0xFFFFFFFF.toInt()     // 2.5dp media card focus border
 
     const val TEXT_PRIMARY: Int = 0xFFF5F7FA.toInt()
-    const val TEXT_SECONDARY: Int = 0xB8FFFFFF.toInt()      // 72% white
-    const val TEXT_TERTIARY: Int = 0x75FFFFFF               // 46% white
+    const val TEXT_SECONDARY: Int = 0xC2FFFFFF.toInt()      // 76% white (11.2:1 on canvas)
+    const val TEXT_TERTIARY: Int = 0x8AFFFFFF.toInt()       // 54% white (6.06:1 on canvas, AA+ 10ft floor)
     const val TEXT_ON_FOCUS: Int = 0xFF090B0F.toInt()
 
     const val REST_SURFACE: Int = 0x1BFFFFFF
@@ -110,9 +110,9 @@ internal object TvDesignTokens {
 
     // ── 4. Four-Tier Corner Radii (dp) ───────────────────────────────────────
     const val RADIUS_BADGE_DP: Int = 6
-    const val RADIUS_CARD_DP: Int = 14
+    const val RADIUS_CARD_DP: Int = 16
     const val RADIUS_PILL_DP: Int = 22
-    const val RADIUS_MODAL_DP: Int = 26
+    const val RADIUS_MODAL_DP: Int = 24
 
     // ── 5. Focus Motion & Choreography ───────────────────────────────────────
     const val TV_SPRING_FREQ: Float = 21.0f

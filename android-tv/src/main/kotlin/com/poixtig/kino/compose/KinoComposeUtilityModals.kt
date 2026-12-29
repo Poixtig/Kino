@@ -228,9 +228,9 @@ internal object KinoComposeUtilityModals {
                 Column(
                     modifier = Modifier
                         .widthIn(min = if (wide) 720.dp else 540.dp, max = if (wide) 860.dp else 680.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -268,7 +268,7 @@ internal object KinoComposeUtilityModals {
                                     text = footerTip,
                                     style = TextStyle(
                                         color = Color(0xFF94A3B8),
-                                        fontSize = 11.5.sp,
+                                        fontSize = 12.sp,
                                         textAlign = TextAlign.Center,
                                     ),
                                     modifier = Modifier.widthIn(max = 210.dp),
@@ -290,9 +290,9 @@ internal object KinoComposeUtilityModals {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusControl))
                                         .background(Color(0x24000000))
-                                        .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(10.dp))
+                                        .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusControl))
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                 ) {
                                     BasicText(
@@ -427,9 +427,9 @@ internal object KinoComposeUtilityModals {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -546,9 +546,9 @@ internal object KinoComposeUtilityModals {
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 840.dp)
                         .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

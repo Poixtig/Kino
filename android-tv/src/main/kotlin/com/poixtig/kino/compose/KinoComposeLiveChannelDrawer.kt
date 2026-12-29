@@ -441,7 +441,7 @@ private fun LiveGroupPill(
             text = count.toString(),
             style = TextStyle(
                 color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
-                fontSize = 11.5.sp,
+                fontSize = 12.sp,
             ),
             modifier = Modifier.padding(start = 6.dp),
         )
@@ -547,7 +547,7 @@ private fun LiveChannelRow(
                 text = "${streamCount}源",
                 style = TextStyle(
                     color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 ),
             )
         }
@@ -613,7 +613,7 @@ private fun LiveEpgDetailPane(
         Spacer(modifier = Modifier.height(4.dp))
         BasicText(
             text = "正在播出",
-            style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         )
         BasicText(
             text = nowProg?.title?.ifEmpty { "暂无节目单信息" } ?: "暂无节目单信息",
@@ -624,7 +624,7 @@ private fun LiveEpgDetailPane(
         if (nowProg != null) {
             BasicText(
                 text = nowProg.timeRangeLabel(),
-                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 11.5.sp),
+                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 12.sp),
             )
             Box(
                 modifier = Modifier
@@ -646,7 +646,7 @@ private fun LiveEpgDetailPane(
             Spacer(modifier = Modifier.height(2.dp))
             BasicText(
                 text = "稍后播出 · ${nextProg.timeRangeLabel()}",
-                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 11.5.sp),
+                style = TextStyle(color = KinoComposeTokens.TextMuted, fontSize = 12.sp),
             )
             BasicText(
                 text = nextProg.title,

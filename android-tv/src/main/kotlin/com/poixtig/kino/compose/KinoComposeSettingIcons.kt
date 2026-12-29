@@ -261,7 +261,7 @@ internal fun KinoSettingIconTile(
     iconSize: Dp = 18.dp,
     onLightFocus: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
     val bgColor = when {
         onLightFocus && focused -> glyph.tint.copy(alpha = 0.18f)
         focused -> glyph.tint.copy(alpha = 0.24f)

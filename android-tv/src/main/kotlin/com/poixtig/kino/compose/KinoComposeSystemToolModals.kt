@@ -346,9 +346,9 @@ internal object KinoComposeSystemToolModals {
                 Column(
                     modifier = Modifier
                         .width(420.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(22.dp))
+                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),

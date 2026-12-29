@@ -321,7 +321,7 @@ internal fun KinoComposeSearchScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = KinoComposeTokens.CinemaGold,
                             ),
@@ -449,7 +449,7 @@ internal fun KinoComposeSearchScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            fontSize = 11.5.sp,
+                            fontSize = 12.sp,
                             color = KinoComposeTokens.TextMuted,
                         ),
                     )
@@ -487,7 +487,7 @@ internal fun KinoComposeSearchScreen(
                                     BasicText(
                                         text = syl,
                                         style = TextStyle(
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                             color = when {
                                                 focused -> KinoComposeTokens.TextOnFocus
@@ -505,7 +505,7 @@ internal fun KinoComposeSearchScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 color = KinoComposeTokens.TextMuted,
                             ),
                         )
@@ -1003,7 +1003,7 @@ private fun HotSearchRankCard(
     }
 }
 
-private val T9CellShape = RoundedCornerShape(13.dp)
+private val T9CellShape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
 
 @Composable
 private fun SearchT9KeypadCell(
@@ -1071,7 +1071,7 @@ private fun SearchT9KeypadCell(
             BasicText(
                 text = letters,
                 style = TextStyle(
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.6.sp,
                     color = if (focused) Color(0xCC0C1018) else KinoComposeTokens.TextSecondary,
@@ -1081,7 +1081,7 @@ private fun SearchT9KeypadCell(
     }
 }
 
-private val KeypadCellShape = RoundedCornerShape(9.dp)
+private val KeypadCellShape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
 
 @Composable
 private fun SearchKeypadCell(

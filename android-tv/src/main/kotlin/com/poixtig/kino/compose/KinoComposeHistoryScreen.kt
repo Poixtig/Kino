@@ -90,9 +90,9 @@ private val HISTORY_BG_BRUSH = Brush.verticalGradient(
     listOf(Color(0xFF0C0E12), Color(0xFF07080B)),
 )
 private val HISTORY_CARD_SHAPE = RoundedCornerShape(14.dp)
-private val HISTORY_POSTER_SHAPE = RoundedCornerShape(10.dp)
+private val HISTORY_POSTER_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusControl)
 private val HISTORY_PILL_SHAPE = RoundedCornerShape(999.dp)
-private val HISTORY_SHEET_SHAPE = RoundedCornerShape(22.dp)
+private val HISTORY_SHEET_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusModal)
 
 internal object KinoComposeHistoryScreen {
 
@@ -714,7 +714,7 @@ internal object KinoComposeHistoryScreen {
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     color = Color(0xFF9AA6BA),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                 ),
             )
         }

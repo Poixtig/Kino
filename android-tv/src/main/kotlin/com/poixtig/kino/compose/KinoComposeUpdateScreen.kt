@@ -325,7 +325,7 @@ internal fun KinoComposeUpdateScreen(
                             BasicText(
                                 text = state.notesCountBadge,
                                 style = TextStyle(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = KinoComposeTokens.TextSecondary,
                                     fontFeatureSettings = "tnum",

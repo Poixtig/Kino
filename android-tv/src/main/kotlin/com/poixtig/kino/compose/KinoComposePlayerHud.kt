@@ -388,7 +388,7 @@ internal fun KinoComposePlayerHudOverlay(
                             BasicText(
                                 text = chrome.sleepHudLabel,
                                 style = TextStyle(
-                                    fontSize = 11.5.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = Color(0xE0F1F5F9),
                                     fontFeatureSettings = "tnum",
@@ -493,9 +493,9 @@ internal fun KinoComposePlayerHudOverlay(
                 if (!chrome.progressOnlyMode && chrome.toolbarItems.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                             .background(Color(0xBA0B0F17))
-                            .border(0.8.dp, Color(0x26FFFFFF), RoundedCornerShape(22.dp))
+                            .border(0.8.dp, Color(0x26FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                     ) {
                         LazyRow(

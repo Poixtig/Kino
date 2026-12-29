@@ -1,3 +1,15 @@
+## v0.2.54 (Build 265)
+
+### 播放起播加速与格式错误快速熔断
+- **禁用无效 `ytdl` 子进程探测**：`MpvPlayer` 在 libmpv 初始化阶段显式设置 `ytdl=no`，彻底消除 Android TV 上 `ytdl_hook` 反复尝试调用 `youtube-dl` 带来的起播延迟与异常日志。
+- **损坏流格式错误快速熔断**：`eventEndFile` 新增格式错误熔断器，在检测到重定向后紧跟格式错误（`-17 / -16 / -13`）或起播前连续格式异常时立即清空播放列表并终止重试，将损坏 HLS 源数十秒的死循环压缩至 2 秒内快速失败。
+- **Surface 就绪门闩防解码抢跑**：ISO 与常规播放的 `loadfile` 路径均加入 `pendingSurfaceLoad` 门闩（`setSurface` 挂载后即时放行，附带 `280ms` 兜底定时），避免硬解初始化时出现 `Both surface and native_window are NULL` 竞态。
+
+### 全局 TV UI/UX 质感与可读性重构（Apple HIG + Liquid Glass 规范）
+- **WCAG 对比度提升与材质分层**：`TvDesignTokens` 与 `KinoComposeTheme` 提亮次要/三级文案对比度（三级文案达 `6.06:1`，次要文案达 `11.39:1`）；严格区分静态内容层（不透明深色表面 `#13161E` / `#1A1E29`）与悬浮控制层（Liquid Glass 仅保留给导航、播放器 HUD 与弹窗），并将默认描边收敛至克制的 11% 细线。
+- **全局 10-foot 字号底线与 4 级同心圆角收敛**：统一升级 22 个 Compose 页面中全部 44 处低于 `12sp` 的字号至 `12sp` 可读底线，补齐 6 级等宽数字排版样式；将 43 处零散圆角收敛为 4 级同心圆角体系（`6 / 12 / 16 / 24dp` 及 `999dp` 胶囊）。
+- **设置页去噪与焦点动效统一**：`KinoComposeSettingsScreen` 移除静息态多余边框与玻璃叠加噪音，清除硬编码色值；`TvObsidianFocusSurface` 焦点弹簧参数统一对齐至 `dampingRatio = 0.82f`、`stiffness = 460f`。
+
 ## v0.2.53 (Build 264)
 
 ### 高码率原盘抗卡顿与队头阻塞专项优化

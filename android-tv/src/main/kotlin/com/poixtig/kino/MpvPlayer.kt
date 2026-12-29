@@ -306,7 +306,7 @@ class MpvPlayer private constructor(
                     val count = ++consecutiveFormatErrors
                     val shouldTrip =
                         (!prepared && (count >= 2 || sawRedirectEndFile)) ||
-                            (prepared && !firstFrameRendered && count >= 3)
+                            (prepared && mpvFirstFrameMs <= 0L && count >= 3)
                     if (shouldTrip && !formatErrorCircuitTripped) {
                         formatErrorCircuitTripped = true
                         AppLog.w(

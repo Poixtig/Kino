@@ -469,7 +469,7 @@ private fun DrawerTabPill(
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(KinoComposeTokens.RadiusControl))
             .onFocusChanged { st ->
                 val now = st.isFocused
-                if (now && !focused) TvFocusSound.onFocusMove(host)
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
             .focusable()
@@ -526,7 +526,7 @@ private fun DrawerGroupChip(
             )
             .onFocusChanged { st ->
                 val now = st.isFocused
-                if (now && !focused) TvFocusSound.onFocusMove(host)
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
             .focusable()
@@ -607,7 +607,7 @@ private fun DrawerRowItem(
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(KinoComposeTokens.RadiusControl))
             .onFocusChanged { st ->
                 val now = st.isFocused
-                if (now && !focused) TvFocusSound.onFocusMove(host)
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
             .focusable()

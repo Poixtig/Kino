@@ -96,7 +96,7 @@ internal fun KinoComposeUpdateScreen(
             .onFocusChanged { anyFocused.value = it.hasFocus }
             .kinoModalFocusRecovery(isAnyChildFocused = { anyFocused.value }) {
                 runCatching { inputModeManager.requestInputMode(InputMode.Keyboard) }
-                runCatching { primaryFocusRequester.requestFocus() }
+                runCatching { primaryFocusRequester.requestFocus(); true }.getOrDefault(false)
             }
             .padding(horizontal = 56.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,

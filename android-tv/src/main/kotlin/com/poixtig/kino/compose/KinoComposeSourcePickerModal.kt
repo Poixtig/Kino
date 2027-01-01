@@ -514,11 +514,13 @@ private fun SourceWorkbenchContent(
             .onFocusChanged { anyChildFocused = it.hasFocus }
             .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                 if (trashMode && removedSites.isNotEmpty()) {
-                    runCatching { firstTrashRequester.requestFocus() }
-                        .onFailure { runCatching { firstGroupRequester.requestFocus() } }
+                    runCatching { firstTrashRequester.requestFocus(); true }.getOrElse {
+                        runCatching { firstGroupRequester.requestFocus(); true }.getOrDefault(false)
+                    }
                 } else {
-                    runCatching { initialRequester.requestFocus() }
-                        .onFailure { runCatching { firstGroupRequester.requestFocus() } }
+                    runCatching { initialRequester.requestFocus(); true }.getOrElse {
+                        runCatching { firstGroupRequester.requestFocus(); true }.getOrDefault(false)
+                    }
                 }
             }
             .onPreviewKeyEvent { ev ->

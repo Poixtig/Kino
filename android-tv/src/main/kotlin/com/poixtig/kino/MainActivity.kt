@@ -200,7 +200,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     override fun chooseLiveStream() = LiveController.chooseLiveStream(this)
 
     override fun showLiveOrderQrDialog(groupName: String, channels: List<LiveCatalog.Channel>, onUpdated: () -> Unit) =
-        TvLiveChannelDrawer.showOrderQrDialog(this, groupName, channels, Runnable { onUpdated() })
+        TvLiveChannelDrawer.showOrderQrDialog(this, groupName, channels, channels, Runnable { onUpdated() })
 
     // ── KinoLibraryHost & KinoSourceHost contracts ───────────────────────────
     override val currentConfig: Cms.Config? get() = config

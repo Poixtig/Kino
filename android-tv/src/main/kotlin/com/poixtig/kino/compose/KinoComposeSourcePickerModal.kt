@@ -320,22 +320,22 @@ internal object KinoComposeSourcePickerModal {
                     }
                 },
                 onOpenClean = {
-                    val beforeActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                    val beforeActiveKey = snapState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                     a.showSourceCleanDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
                         reloadSnapshotInPlace()
-                        val afterActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                        val afterActiveKey = snapState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                         if (beforeActiveKey.isNotEmpty() && afterActiveKey != beforeActiveKey) {
                             a.refreshActiveScreen()
                         }
                     }
                 },
                 onOpenVerify = {
-                    val beforeActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                    val beforeActiveKey = snapState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                     a.showSourceVerifyDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
                         reloadSnapshotInPlace()
-                        val afterActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                        val afterActiveKey = snapState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                         if (beforeActiveKey.isNotEmpty() && afterActiveKey != beforeActiveKey) {
                             a.refreshActiveScreen()
                         }

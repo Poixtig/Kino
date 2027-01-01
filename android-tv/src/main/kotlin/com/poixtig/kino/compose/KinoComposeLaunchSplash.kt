@@ -7,19 +7,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,31 +31,38 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.poixtig.kino.core.KinoAppHost
 import kotlinx.coroutines.delay
 import java.util.WeakHashMap
 
 /**
- * Cold-start Android TV launch splash implementing Cinema Beam Reveal (方案 1 · 影院光束点亮):
+ * Cold-start Android TV launch splash implementing adaptive Light Cone Beam Reveal (02 · 柔光层次光锥):
  * - Runs on `android.R.id.content` in parallel while HomeScreen loads data & first-screen posters.
  * - Pure Compose [Canvas] + [graphicsLayer] (zero `saveLayer`, zero bitmap decode, 60fps on weak TV GPUs).
- * - Dismisses smoothly once both the 1.4s reveal finishes AND Home content signals readiness
- *   (with a 2.6s safety ceiling so slow/offline cold starts never stall).
+ * - Matches `@color/window_background` (`#0E0F11`) to eliminate cold-start frame flash.
+ * - Adaptive pacing driven by actual Home load speed:
+ *   - Instant ready (<8% progress): dismisses immediately in 140ms without forcing a reveal.
+ *   - Mid-reveal ready (8%..92%): smoothly accelerates remaining beam projection to finish in 80–160ms,
+ *     then exits in 140ms so entry is both fast and visually complete.
+ *   - Slow/cold load (>92%): plays full 960ms cinema cadence, exits immediately once ready, capped at 1.8s.
  */
 internal object KinoComposeLaunchSplash {
 
-    private const val ANIM_DURATION_MS = 1400
-    private const val FADE_OUT_MS = 360
-    private const val MAX_WAIT_READY_MS = 1200L
+    private const val ANIM_DURATION_MS = 960
+    private const val CATCHUP_MIN_MS = 80
+    private const val CATCHUP_MAX_MS = 160
+    private const val FADE_OUT_MS = 140
+    private const val SAFETY_CEILING_MS = 1800L
 
     private val BG_OBSIDIAN = Color(0xFF0E0F11)
-    private val KINO_RED = Color(0xFFD8391F)
-    private val KINO_CREAM = Color(0xFFF4F1E5)
-    private val KINO_SLATE = Color(0xFF2B343D)
+    private val LENS_BRIGHT = Color(0xFFFF5A47)
+    private val LENS_DEEP = Color(0xFFD92E20)
+    private val CONE_BRIGHT = Color(0xFFF2F4F8)
+    private val CONE_MID = Color(0xFFE6EBF3)
+    private val CONE_EDGE = Color(0xFFCED7E6)
+
+    private val CINEMA_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
     private class SplashSession(
         val view: View,
@@ -67,6 +70,7 @@ internal object KinoComposeLaunchSplash {
     )
 
     private val activeSessions = WeakHashMap<Activity, SplashSession>()
+
     fun showIfNeeded(activity: KinoAppHost) {
         if (!activity.isHostAlive()) return
         val act = activity.asActivity()
@@ -77,7 +81,7 @@ internal object KinoComposeLaunchSplash {
         try {
             val cv = KinoComposeHostBridge.createComposeView(act) {
                 val contentReady by readyState
-                CinemaBeamSplashContent(
+                LightConeBeamSplashContent(
                     contentReady = contentReady,
                     onFinished = {
                         dismissImmediate(act)
@@ -99,10 +103,12 @@ internal object KinoComposeLaunchSplash {
         } catch (_: Throwable) {
         }
     }
+
     fun markContentReady(activity: KinoAppHost) {
         val session = activeSessions[activity.asActivity()] ?: return
         session.contentReadyState.value = true
     }
+
     fun dismissImmediate(activity: Activity) {
         val session = activeSessions.remove(activity) ?: return
         try {
@@ -112,14 +118,13 @@ internal object KinoComposeLaunchSplash {
     }
 
     @Composable
-    private fun CinemaBeamSplashContent(
+    private fun LightConeBeamSplashContent(
         contentReady: Boolean,
         onFinished: () -> Unit,
     ) {
         val progress = remember { Animatable(0f) }
         val exitAlpha = remember { Animatable(1f) }
         val exitScale = remember { Animatable(1f) }
-        val animDone = remember { mutableStateOf(false) }
         val dismissing = remember { mutableStateOf(false) }
 
         LaunchedEffect(Unit) {
@@ -127,17 +132,29 @@ internal object KinoComposeLaunchSplash {
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = ANIM_DURATION_MS, easing = LinearEasing),
             )
-            animDone.value = true
-            // Safety ceiling: if network/home is slow or empty, dismiss anyway after MAX_WAIT_READY_MS
-            delay(MAX_WAIT_READY_MS)
+        }
+
+        // Safety ceiling: if network/home is slow or empty, never stall on splash
+        LaunchedEffect(Unit) {
+            delay(SAFETY_CEILING_MS)
             if (!dismissing.value) {
                 dismissing.value = true
             }
         }
 
-        LaunchedEffect(animDone.value, contentReady) {
-            if (animDone.value && contentReady && !dismissing.value) {
-                delay(120L)
+        // Adaptive pacing: follow actual Home load speed
+        LaunchedEffect(contentReady) {
+            if (contentReady && !dismissing.value) {
+                val current = progress.value
+                if (current in 0.08f..0.92f) {
+                    val catchupMs = ((1f - current) * CATCHUP_MAX_MS.toFloat())
+                        .toInt()
+                        .coerceIn(CATCHUP_MIN_MS, CATCHUP_MAX_MS)
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = catchupMs, easing = CINEMA_EASE),
+                    )
+                }
                 dismissing.value = true
             }
         }
@@ -145,8 +162,8 @@ internal object KinoComposeLaunchSplash {
         LaunchedEffect(dismissing.value) {
             if (dismissing.value) {
                 exitScale.animateTo(
-                    targetValue = 1.03f,
-                    animationSpec = tween(durationMillis = FADE_OUT_MS, easing = FastOutSlowInEasing),
+                    targetValue = 1.02f,
+                    animationSpec = tween(durationMillis = FADE_OUT_MS, easing = FastOutLinearInEasing),
                 )
             }
         }
@@ -155,13 +172,13 @@ internal object KinoComposeLaunchSplash {
             if (dismissing.value) {
                 exitAlpha.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = FADE_OUT_MS, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = FADE_OUT_MS, easing = FastOutLinearInEasing),
                 )
                 onFinished()
             }
         }
 
-        val paths = remember { buildKinoLogoPaths() }
+        val conePath = remember { buildLightConePath() }
 
         Box(
             modifier = Modifier
@@ -174,181 +191,124 @@ internal object KinoComposeLaunchSplash {
                 .background(BG_OBSIDIAN),
             contentAlignment = Alignment.Center,
         ) {
-            // Soft ambient cinema glow behind the projector logo (pure radial gradient, zero saveLayer)
-            Canvas(modifier = Modifier.size(420.dp)) {
+            // Subtle theater ambient glow behind the projector lens & beam (single radial gradient, zero saveLayer)
+            Canvas(modifier = Modifier.size(460.dp)) {
                 val t = progress.value
                 val glowAlpha = when {
-                    t < 0.14f -> 0f
-                    t < 0.55f -> easeOutCubic((t - 0.14f) / 0.41f) * 0.92f
-                    else -> 0.92f - ((t - 0.55f) / 0.45f) * 0.18f
+                    t < 0.12f -> 0f
+                    t < 0.62f -> CINEMA_EASE.transform((t - 0.12f) / 0.50f) * 0.90f
+                    else -> 0.90f - ((t - 0.62f) / 0.38f) * 0.14f
                 }
                 if (glowAlpha > 0.005f) {
+                    val glowCenter = Offset(size.width * 0.44f, size.height * 0.50f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            0.0f to KINO_RED.copy(alpha = 0.22f * glowAlpha),
-                            0.42f to KINO_CREAM.copy(alpha = 0.06f * glowAlpha),
+                            0.0f to LENS_DEEP.copy(alpha = 0.18f * glowAlpha),
+                            0.38f to CONE_BRIGHT.copy(alpha = 0.055f * glowAlpha),
                             1.0f to Color.Transparent,
-                            center = center,
-                            radius = size.minDimension * 0.5f,
+                            center = glowCenter,
+                            radius = size.minDimension * 0.48f,
                         ),
-                        radius = size.minDimension * 0.5f,
-                        center = center,
+                        radius = size.minDimension * 0.48f,
+                        center = glowCenter,
                     )
                 }
             }
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                // Exact 3-layer Kino projector logo animated in Canvas draw phase
-                Canvas(modifier = Modifier.size(196.dp)) {
-                    drawCinemaBeamLogo(progress.value, paths)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // KINO wordmark fades in & rises gently during 0.44..0.80
-                BasicText(
-                    text = "K I N O",
-                    style = TextStyle(
-                        color = KINO_CREAM,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 6.sp,
-                    ),
-                    modifier = Modifier.graphicsLayer {
-                        val t = progress.value
-                        val w = ((t - 0.44f) / 0.36f).coerceIn(0f, 1f)
-                        val eased = easeOutCubic(w)
-                        alpha = eased
-                        translationY = (1f - eased) * 14f
-                    },
-                )
+            // Pure Light Cone Beam mark (no text, optically centered in 100x100 viewport)
+            Canvas(modifier = Modifier.size(220.dp)) {
+                drawLightConeBeamLogo(progress.value, conePath)
             }
         }
     }
 
-    private class KinoLogoPaths(
-        val reel: Path,
-        val body: Path,
-        val rearViewfinder: Path,
-        val frontHood: Path,
-        val beam: Path,
-    )
-
-    private fun buildKinoLogoPaths(): KinoLogoPaths {
-        fun poly(vararg pts: Float): Path = Path().apply {
-            moveTo(pts[0], pts[1])
-            var i = 2
-            while (i + 1 < pts.size) {
-                lineTo(pts[i], pts[i + 1])
-                i += 2
-            }
-            close()
-        }
-        return KinoLogoPaths(
-            reel = poly(
-                281f, 121f, 334f, 135f, 360f, 184f, 344f, 234f,
-                295f, 258f, 242f, 244f, 222f, 196f, 238f, 144f,
-            ),
-            body = poly(144f, 255f, 349f, 252f, 349f, 380f, 147f, 380f),
-            rearViewfinder = poly(115f, 274f, 146f, 282f, 146f, 320f, 115f, 326f),
-            frontHood = poly(347f, 278f, 398f, 262f, 398f, 358f, 347f, 338f),
-            beam = poly(
-                149f, 141f, 348f, 282f, 266f, 283f, 265f, 319f,
-                333f, 390f, 249f, 390f, 119f, 170f,
-            ),
-        )
+    /**
+     * Exact G2-continuous cubic-Bezier Light Cone silhouette in 100x100 normalized space:
+     * M 41 42.6 L 71.8 26.8 C 75.2 25.1 79 27.6 79 31.4 V 68.6
+     * C 79 72.4 75.2 74.9 71.8 73.2 L 41 57.4 C 39.1 56.4 38 54.5 38 52.4
+     * V 47.6 C 38 45.5 39.1 43.6 41 42.6 Z
+     */
+    private fun buildLightConePath(): Path = Path().apply {
+        moveTo(41f, 42.6f)
+        lineTo(71.8f, 26.8f)
+        cubicTo(75.2f, 25.1f, 79f, 27.6f, 79f, 31.4f)
+        lineTo(79f, 68.6f)
+        cubicTo(79f, 72.4f, 75.2f, 74.9f, 71.8f, 73.2f)
+        lineTo(41f, 57.4f)
+        cubicTo(39.1f, 56.4f, 38f, 54.5f, 38f, 52.4f)
+        lineTo(38f, 47.6f)
+        cubicTo(38f, 45.5f, 39.1f, 43.6f, 41f, 42.6f)
+        close()
     }
 
-    private fun DrawScope.drawCinemaBeamLogo(t: Float, paths: KinoLogoPaths) {
-        val sx = size.width / 512f
-        val sy = size.height / 512f
-        val orbPivot = Offset(135f, 156f)
+    private fun DrawScope.drawLightConeBeamLogo(t: Float, conePath: Path) {
+        val sx = size.width / 100f
+        val sy = size.height / 100f
+        val lensCenter = Offset(24f, 50f)
+        val conePivot = Offset(38f, 50f)
 
         withTransform({ scale(sx, sy, Offset.Zero) }) {
-            // 1. Dark slate projector silhouette (0.28..0.68)
-            val projPhase = ((t - 0.28f) / 0.40f).coerceIn(0f, 1f)
-            if (projPhase > 0.005f) {
-                val pe = easeOutCubic(projPhase)
-                val dx = (1f - pe) * -8f
-                val dy = (1f - pe) * -6f
-                val pScale = 0.96f + pe * 0.04f
-                withTransform({
-                    translate(dx, dy)
-                    scale(pScale, pScale, Offset(265f, 260f))
-                }) {
-                    val col = KINO_SLATE.copy(alpha = pe)
-                    drawPath(paths.reel, color = col)
-                    drawPath(paths.body, color = col)
-                    drawPath(paths.rearViewfinder, color = col)
-                    drawPath(paths.frontHood, color = col)
-                }
-            }
-
-            // 2. Warm ivory-cream notched projector light beam (0.16..0.72)
-            if (t >= 0.16f) {
-                val beamAlpha = ((t - 0.16f) / 0.08f).coerceIn(0f, 1f)
-                val beamScale = when {
-                    t < 0.58f -> {
-                        val p = easeOutQuint((t - 0.16f) / 0.42f)
-                        0.06f + p * 0.955f
-                    }
-                    t < 0.72f -> {
-                        val p = (t - 0.58f) / 0.14f
-                        1.015f - p * 0.015f
-                    }
-                    else -> 1f
-                }
-                withTransform({ scale(beamScale, beamScale, orbPivot) }) {
-                    drawPath(paths.beam, color = KINO_CREAM.copy(alpha = beamAlpha))
-                }
-            }
-
-            // 3. Vermilion orb expanding focus ring (0.00..0.55)
-            if (t in 0.02f..0.58f) {
-                val ringP = ((t - 0.02f) / 0.53f).coerceIn(0f, 1f)
-                val ringAlpha = if (ringP < 0.34f) {
-                    (ringP / 0.34f) * 0.65f
-                } else {
-                    (1f - (ringP - 0.34f) / 0.66f) * 0.65f
-                }
-                val ringScale = 0.8f + easeOutCubic(ringP) * 1.8f
-                if (ringAlpha > 0.01f) {
-                    drawCircle(
-                        color = KINO_RED.copy(alpha = ringAlpha),
-                        radius = 22.5f * ringScale,
-                        center = orbPivot,
-                        style = Stroke(width = 2.5f),
+            // 1. Expanding projector light cone (0.18..0.76) with left-bright -> right-soft gradient
+            if (t >= 0.18f) {
+                val p = ((t - 0.18f) / 0.58f).coerceIn(0f, 1f)
+                val eased = CINEMA_EASE.transform(p)
+                val coneAlpha = ((t - 0.18f) / 0.14f).coerceIn(0f, 1f)
+                val scaleX = 0.08f + eased * 0.92f
+                val scaleY = 0.68f + eased * 0.32f
+                withTransform({ scale(scaleX, scaleY, conePivot) }) {
+                    drawPath(
+                        path = conePath,
+                        brush = Brush.linearGradient(
+                            0.0f to CONE_BRIGHT.copy(alpha = coneAlpha),
+                            0.65f to CONE_MID.copy(alpha = 0.92f * coneAlpha),
+                            1.0f to CONE_EDGE.copy(alpha = 0.72f * coneAlpha),
+                            start = Offset(38f, 50f),
+                            end = Offset(79f, 50f),
+                        ),
                     )
                 }
             }
 
-            // 4. Vermilion red aperture orb (0.00..0.30)
-            val orbAlpha = (t / 0.18f).coerceIn(0f, 1f)
-            val orbScale = when {
-                t < 0.18f -> 0.35f + easeOutCubic(t / 0.18f) * 0.79f
-                t < 0.30f -> 1.14f - easeOutCubic((t - 0.18f) / 0.12f) * 0.14f
-                else -> 1f
+            // 2. Subtle aperture focus ring pulse around crimson lens (0.04..0.56)
+            if (t in 0.04f..0.56f) {
+                val ringP = ((t - 0.04f) / 0.52f).coerceIn(0f, 1f)
+                val ringAlpha = if (ringP < 0.30f) {
+                    (ringP / 0.30f) * 0.52f
+                } else {
+                    (1f - (ringP - 0.30f) / 0.70f) * 0.52f
+                }
+                val ringRadius = 8.2f * (0.95f + CINEMA_EASE.transform(ringP) * 1.45f)
+                if (ringAlpha > 0.008f) {
+                    drawCircle(
+                        color = LENS_BRIGHT.copy(alpha = ringAlpha),
+                        radius = ringRadius,
+                        center = lensCenter,
+                        style = Stroke(width = 1.15f),
+                    )
+                }
             }
-            if (orbAlpha > 0.005f) {
+
+            // 3. Crimson projector lens dot ignition (0.00..0.34)
+            val dotP = (t / 0.34f).coerceIn(0f, 1f)
+            val dotEased = CINEMA_EASE.transform(dotP)
+            val dotAlpha = (t / 0.16f).coerceIn(0f, 1f)
+            val dotRadius = 8.2f * (0.45f + dotEased * 0.55f)
+            if (dotAlpha > 0.005f) {
+                val highlightCenter = Offset(
+                    lensCenter.x - dotRadius * 0.24f,
+                    lensCenter.y - dotRadius * 0.30f,
+                )
                 drawCircle(
-                    color = KINO_RED.copy(alpha = orbAlpha),
-                    radius = 22.5f * orbScale,
-                    center = orbPivot,
+                    brush = Brush.radialGradient(
+                        0.0f to LENS_BRIGHT.copy(alpha = dotAlpha),
+                        1.0f to LENS_DEEP.copy(alpha = dotAlpha),
+                        center = highlightCenter,
+                        radius = dotRadius * 1.35f,
+                    ),
+                    radius = dotRadius,
+                    center = lensCenter,
                 )
             }
         }
-    }
-
-    private fun easeOutCubic(x: Float): Float {
-        val inv = 1f - x.coerceIn(0f, 1f)
-        return 1f - inv * inv * inv
-    }
-
-    private fun easeOutQuint(x: Float): Float {
-        val inv = 1f - x.coerceIn(0f, 1f)
-        return 1f - inv * inv * inv * inv * inv
     }
 }

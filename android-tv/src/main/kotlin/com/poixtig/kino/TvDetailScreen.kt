@@ -171,6 +171,7 @@ internal class TvDetailScreen(
     @JvmField var scrapeRevision: Int = 0
     @JvmField var composeHistoryCaption: String = ""
     @JvmField var composeStatusCaption: String = ""
+    @JvmField var composePreSearchCaption: String = ""
     private var lastOverrideBackdrop: String = ""
 
     @JvmField var site: Cms.Site = site
@@ -194,6 +195,7 @@ internal class TvDetailScreen(
     @JvmField var resolvedTmdb: Double = 0.0
     @JvmField var resolvedPopcorn: Int = -1
     @JvmField var resolvedMetacritic: Int = -1
+    @JvmField var resolvedContentRating: String = ""
     @JvmField var currentBookmark: WatchHistory.Entry? = null
 
     private val sourceCandidates: MutableList<TvDetailHost.SourceCandidate> = ArrayList()
@@ -1225,6 +1227,7 @@ internal class TvDetailScreen(
         resolvedRt = -1
         resolvedPopcorn = -1
         resolvedMetacritic = -1
+        resolvedContentRating = ""
         if (ov != null && ov.doubanScore >= 2.0) {
             resolvedDouban = ov.doubanScore
         }
@@ -1297,6 +1300,11 @@ internal class TvDetailScreen(
 
     fun setPreSearchStatus(message: String?) {
         val text = message?.trim().orEmpty()
+        composePreSearchCaption = text
+        if (composeBridge.isMounted()) {
+            composeBridge.requestSync(immediate = false)
+            return
+        }
         tier1StatusView.text = text
         tier1StatusView.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -1327,9 +1335,8 @@ internal class TvDetailScreen(
             }
         }
         workbenchState.setSources(keys, activeIdx)
-        refreshTier1Rail()
         wireWorkbenchFocusLinks()
-        composeBridge.sync()
+        composeBridge.requestSync(immediate = false)
     }
 
     private fun refreshTier1Rail() {
@@ -1459,14 +1466,15 @@ internal class TvDetailScreen(
     }
 
     private fun setSourceRequestStatus(message: String?, finished: Boolean) {
-        setLoadingStatus(message)
         val action = sourceHero(site, video, play.isEnabled && !heroRetriesSource, finished)
-        if (action == SourceHero.PLAY) return
-        heroRetriesSource = action == SourceHero.RETRY
-        play.isEnabled = heroRetriesSource
-        play.text = action.label
-        DetailScreen.styleHeroPlayButton(host, play, play.hasFocus())
-        wireWorkbenchFocusLinks()
+        if (action != SourceHero.PLAY) {
+            heroRetriesSource = action == SourceHero.RETRY
+            play.isEnabled = heroRetriesSource
+            play.text = action.label
+            DetailScreen.styleHeroPlayButton(host, play, play.hasFocus())
+            wireWorkbenchFocusLinks()
+        }
+        setLoadingStatus(message)
     }
 
     fun setLoadingStatus(message: String?) {

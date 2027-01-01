@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,11 +77,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
  * Pure Jetpack Compose translucent 3-column Live TV Channel Drawer replacing
  * [TvLiveChannelDrawer] View inflation on Android TV without interrupting live playback.
  */
+private val LIVE_DRAWER_SCRIM = Color(0x4204060A)
+private val LIVE_DRAWER_PANEL_SHAPE = RoundedCornerShape(26.dp)
 private val LIVE_DRAWER_PANEL_BRUSH: Brush = Brush.horizontalGradient(
     listOf(
-        Color(0xF2101216),
-        Color(0xE0111419),
-        Color(0xC80D0F13),
+        Color(0xBD101216),
+        Color(0xA8111419),
+        Color(0x980D0F13),
     ),
 )
 
@@ -168,6 +171,7 @@ internal object KinoComposeLiveChannelDrawer {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.window?.let { w ->
             w.decorView.tag = "tv-live-channel-drawer"
             w.setWindowAnimations(0)
@@ -240,6 +244,7 @@ private fun LiveChannelDrawerContent(
     val initialChannelFocus = remember(safeGroupIdx, playingIdxInGroup) { FocusRequester() }
 
     var anyChildFocused by remember { mutableStateOf(false) }
+    KinoEnsureTvKeyboardModeOnWindowFocus()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(safeGroupIdx, channels.size, windowFocused) {
         if (!windowFocused) return@LaunchedEffect
@@ -256,6 +261,7 @@ private fun LiveChannelDrawerContent(
             .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                 runCatching { initialChannelFocus.requestFocus(); true }.getOrDefault(false)
             }
+            .background(LIVE_DRAWER_SCRIM)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -275,10 +281,12 @@ private fun LiveChannelDrawerContent(
     ) {
         Row(
             modifier = Modifier
+                .padding(top = 18.dp, bottom = 18.dp, start = 18.dp)
                 .fillMaxHeight()
                 .width(740.dp)
+                .clip(LIVE_DRAWER_PANEL_SHAPE)
                 .background(LIVE_DRAWER_PANEL_BRUSH)
-                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, androidx.compose.ui.graphics.RectangleShape)
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, LIVE_DRAWER_PANEL_SHAPE)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -419,6 +427,7 @@ private fun LiveGroupPill(
                 TvFocusSound.onConfirmKey(activity)
                 onSelect()
             }
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -499,6 +508,7 @@ private fun LiveChannelRow(
                 TvFocusSound.onConfirmKey(activity)
                 onClick()
             }
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

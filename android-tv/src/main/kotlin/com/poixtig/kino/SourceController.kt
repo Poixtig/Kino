@@ -530,6 +530,11 @@ internal object SourceController {
         val detailContext = TvSearchContext(a.config, a.privateMode, a.engineEpoch)
         val key = "$epoch:${site.key.length}:${site.key}$id"
         val timing = DetailRequest()
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val deadlineRef = arrayOfNulls<com.poixtig.kino.core.KinoSearchAggregator.DeadlineHandle>(1)
+        val requestRef = arrayOfNulls<Future<*>>(1)
+        val detailTimeoutMs = KinoSiteHealthTracker.recommendedTimeoutMs(site.key, 12_000L)
+            .coerceIn(5_000L, 14_000L)
         val request: Future<*> = RequestScope.submit(a.details) {
             try {
                 timing.dispatched = SystemClock.elapsedRealtime()
@@ -587,6 +592,8 @@ internal object SourceController {
                         writeDetailDiskCache(a, site, id, raw)
                     }
                 }
+                deadlineRef[0]?.cancel()
+                if (!settled.compareAndSet(false, true)) return@submit
                 a.ui.post {
                     if (a.isFinishing || a.isDestroyed || ticket != a.generation ||
                         !detailContext.matches(a.config, a.privateMode, a.engineEpoch)
@@ -599,7 +606,9 @@ internal object SourceController {
                     }
                 }
             } catch (error: Throwable) {
-                if (Thread.currentThread().isInterrupted) return@submit
+                deadlineRef[0]?.cancel()
+                if (Thread.currentThread().isInterrupted && settled.get()) return@submit
+                if (!settled.compareAndSet(false, true)) return@submit
                 KinoSiteHealthTracker.recordFailure(site.key, error.message)
                 a.ui.post {
                     if (a.isFinishing || a.isDestroyed || ticket != a.generation ||
@@ -623,6 +632,25 @@ internal object SourceController {
                         a.body
                     }
                     a.addButton(target, a.button("重试", "primary") { a.refresh() })
+                }
+            }
+        }
+        requestRef[0] = request
+        deadlineRef[0] = com.poixtig.kino.core.KinoSearchAggregator.scheduleDeadline(detailTimeoutMs) {
+            if (!settled.compareAndSet(false, true)) return@scheduleDeadline
+            requestRef[0]?.cancel(true)
+            KinoSiteHealthTracker.recordFailure(site.key, "detail-timeout")
+            val timeoutErr = java.net.SocketTimeoutException("片源详情加载超时")
+            a.ui.post {
+                if (a.isFinishing || a.isDestroyed || ticket != a.generation ||
+                    !detailContext.matches(a.config, a.privateMode, a.engineEpoch)
+                ) return@post
+                if (onError != null) {
+                    try {
+                        onError.accept(timeoutErr)
+                        return@post
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }

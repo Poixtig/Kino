@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -212,6 +213,7 @@ internal object KinoComposeAccountModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAccountDialog(dlg)
             focusToken?.restore()
@@ -266,7 +268,7 @@ private fun AccountModalContent(
                 .fillMaxHeight(0.84f)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -365,6 +367,11 @@ private fun AccountDriveCard(
                 },
                 shape = RoundedCornerShape(16.dp),
             )
+            .tvConfirmKey {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
+            }
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

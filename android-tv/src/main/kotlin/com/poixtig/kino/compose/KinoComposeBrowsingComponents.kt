@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +79,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
-private val POSTER_BADGE_SHAPE = RoundedCornerShape(6.dp)
+private val POSTER_BADGE_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusBadge)
 private val POSTER_PROGRESS_SHAPE = RoundedCornerShape(2.dp)
 private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusBadge)
 private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, KinoComposeTokens.ScrimHudDense))
@@ -643,6 +644,7 @@ internal fun TvComposePosterCard(
                 }
             }
             .tvConfirmKey(enabled = true, onClick = onClickWithSound)
+            .focusable(interactionSource = interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

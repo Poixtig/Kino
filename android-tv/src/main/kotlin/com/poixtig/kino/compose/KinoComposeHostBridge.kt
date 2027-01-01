@@ -189,6 +189,41 @@ internal object KinoComposeHostBridge {
         attachOwnersToView(dialog.window?.decorView, owner)
         attachOwnersToView(composeView, owner)
     }
+
+    /**
+     * SSOT Dialog-Compose focus binder (matching the proven Playback Tool Modal contract):
+     * hands Android View focus directly to the inner AndroidComposeView (`getChildAt(0)`) on
+     * attach, show, and window-focus-gain so D-Pad focus lands on Press 0 without stalling on the
+     * outer ComposeView wrapper.
+     */
+    fun bindDialogFocus(activity: Activity, dialog: android.app.Dialog, composeView: ComposeView) {
+        composeView.isFocusable = false
+        composeView.isFocusableInTouchMode = false
+        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        attachToDialog(activity, dialog, composeView)
+        fun requestInnerFocus() {
+            if (!dialog.isShowing) return
+            composeView.post {
+                if (dialog.isShowing) {
+                    composeView.getChildAt(0)?.requestFocus()
+                }
+            }
+        }
+        val tvDlg = dialog as? com.poixtig.kino.TvRemoteDialog
+        if (tvDlg != null) {
+            val prev = tvDlg.onWindowFocusGained
+            tvDlg.onWindowFocusGained = {
+                prev?.invoke()
+                requestInnerFocus()
+            }
+        }
+        composeView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                requestInnerFocus()
+            }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
+    }
     fun createComposeView(
         host: KinoAppHost,
         content: @Composable () -> Unit,
@@ -210,7 +245,10 @@ internal object KinoComposeHostBridge {
             )
             attachOwnersToView(this, owner)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-            setContent(content)
+            setContent {
+                KinoEnsureTvKeyboardModeOnWindowFocus()
+                content()
+            }
         }
     }
 }

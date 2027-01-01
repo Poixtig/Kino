@@ -231,6 +231,20 @@ object KinoConfigUnwrapper {
                     }
                 }
             }
+            if (!changed && trimmed.regionMatches(0, "base64://", 0, 9, ignoreCase = true)) {
+                try {
+                    val sub = trimmed.substring(9).toByteArray(US_ASCII)
+                    val decoded = decodeBase64Range(sub, 0, sub.size)
+                    if (decoded != current
+                        && (looksLikeConfigPayload(decoded)
+                            || decoded.trim().replace(WHITESPACE_REGEX, "").startsWith("2423"))
+                    ) {
+                        current = decoded
+                        changed = true
+                    }
+                } catch (_: Exception) {
+                }
+            }
             if (!changed
                 && (trimmed.startsWith("eyJ")
                     || (trimmed.length >= 32 && !trimmed.contains(" ")))

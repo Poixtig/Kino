@@ -27,7 +27,10 @@ import java.util.concurrent.TimeUnit
  * to the TV display [Surface] using an FP16 merged matrix, rational PQ EOTF (without `pow()`), and
  * single-`sqrt` BT.1886 gamma curve.
  */
-internal class DvProfile5GlToneMapSurface private constructor(displaySurface: Surface) :
+internal class DvProfile5GlToneMapSurface private constructor(
+    displaySurface: Surface,
+    onReady: ((DvProfile5GlToneMapSurface?) -> Unit)? = null,
+) :
     SurfaceTexture.OnFrameAvailableListener {
 
     private val glThread: HandlerThread
@@ -60,21 +63,49 @@ internal class DvProfile5GlToneMapSurface private constructor(displaySurface: Su
         glThread.start()
         glHandler = Handler(glThread.looper)
 
-        val latch = CountDownLatch(1)
-        glHandler.post {
-            try {
-                initGl(displaySurface)
-            } catch (err: Exception) {
-                AppLog.w("DvToneMap", "GL setup error: ${err.message}", null)
-                destroyGl()
-            } finally {
-                latch.countDown()
+        if (onReady != null) {
+            val posted = glHandler.post {
+                if (released) {
+                    destroyGl()
+                    glThread.quitSafely()
+                    onReady(null)
+                    return@post
+                }
+                try {
+                    initGl(displaySurface)
+                } catch (err: Exception) {
+                    AppLog.w("DvToneMap", "GL setup error: ${err.message}", null)
+                    destroyGl()
+                }
+                val input = inputSurface
+                if (!released && input != null && input.isValid) {
+                    onReady(this)
+                } else {
+                    release()
+                    onReady(null)
+                }
             }
-        }
-        try {
-            latch.await(1500L, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
+            if (!posted) {
+                release()
+                onReady(null)
+            }
+        } else {
+            val latch = CountDownLatch(1)
+            glHandler.post {
+                try {
+                    initGl(displaySurface)
+                } catch (err: Exception) {
+                    AppLog.w("DvToneMap", "GL setup error: ${err.message}", null)
+                    destroyGl()
+                } finally {
+                    latch.countDown()
+                }
+            }
+            try {
+                latch.await(1500L, TimeUnit.MILLISECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
@@ -200,20 +231,22 @@ internal class DvProfile5GlToneMapSurface private constructor(displaySurface: Su
     fun release() {
         if (released) return
         released = true
-        val latch = CountDownLatch(1)
-        try {
+        val posted = try {
             glHandler.post {
                 destroyGl()
-                latch.countDown()
+                try {
+                    glThread.quitSafely()
+                } catch (_: Exception) {
+                }
             }
-            latch.await(500L, TimeUnit.MILLISECONDS)
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
         } catch (_: Exception) {
+            false
         }
-        try {
-            glThread.quitSafely()
-        } catch (_: Exception) {
+        if (!posted) {
+            try {
+                glThread.quitSafely()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -323,6 +356,23 @@ internal class DvProfile5GlToneMapSurface private constructor(displaySurface: Su
             -1f, 1f, 0f, 1f,
             1f, 1f, 1f, 1f
         )
+
+        @JvmStatic
+        fun createAsync(
+            displaySurface: Surface?,
+            onReady: (DvProfile5GlToneMapSurface?) -> Unit,
+        ) {
+            if (displaySurface == null || !displaySurface.isValid) {
+                onReady(null)
+                return
+            }
+            try {
+                DvProfile5GlToneMapSurface(displaySurface, onReady)
+            } catch (err: Exception) {
+                AppLog.w("DvToneMap", "createAsync failed: ${err.message}", null)
+                onReady(null)
+            }
+        }
 
         @JvmStatic
         fun create(displaySurface: Surface?): DvProfile5GlToneMapSurface? {

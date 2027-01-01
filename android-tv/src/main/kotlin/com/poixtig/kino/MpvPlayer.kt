@@ -121,6 +121,11 @@ class MpvPlayer private constructor(
     @Volatile private var audioCodec = ""
     @Volatile private var autoAudioGen = -1
     @Volatile private var autoAudioCount = 0
+    @Volatile private var expectedOriginalAudioLanguages: List<String> = emptyList()
+
+    fun setExpectedOriginalAudioLanguages(langs: List<String>) {
+        expectedOriginalAudioLanguages = langs
+    }
     @Volatile private var autoSubGen = -1
     @Volatile private var autoSubCount = 0
     @Volatile private var userOverrodeAudio = false
@@ -1716,6 +1721,7 @@ class MpvPlayer private constructor(
                     audioTracks,
                     mpvActiveIsoMountedUrl,
                     prefMode,
+                    expectedOriginalAudioLanguages,
                 )
             if (bestAid > 0) {
                 val aidStr = bestAid.toString()

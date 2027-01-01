@@ -84,6 +84,11 @@ object CmsTlsAndCookieSupport {
                 val next = source[i + 1]
                 if (next == '/' || next == '*') return true
             }
+            if (ch == '#') {
+                var k = i - 1
+                while (k >= 0 && (source[k] == ' ' || source[k] == '\t' || source[k] == '\r')) k--
+                if (k < 0 || source[k] == '\n') return true
+            }
             if (ch == ',') {
                 var j = i + 1
                 while (j < len && Character.isWhitespace(source[j])) j++
@@ -144,6 +149,16 @@ object CmsTlsAndCookieSupport {
                 clean.append('\n')
                 i++
                 continue
+            }
+            if (ch == '#') {
+                var k = i - 1
+                while (k >= 0 && (source[k] == ' ' || source[k] == '\t' || source[k] == '\r')) k--
+                if (k < 0 || source[k] == '\n') {
+                    while (i < len && source[i] != '\n') i++
+                    clean.append('\n')
+                    i++
+                    continue
+                }
             }
             if (ch == '/' && i + 1 < len && source[i + 1] == '*') {
                 i += 2

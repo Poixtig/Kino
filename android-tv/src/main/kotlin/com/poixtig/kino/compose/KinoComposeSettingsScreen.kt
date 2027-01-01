@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +103,12 @@ internal object KinoComposeSettingsScreen {
         is ComposeSettingRow.Section -> null
     }
 
+    private fun rowTitleOf(row: ComposeSettingRow): String? = when (row) {
+        is ComposeSettingRow.Action -> row.title
+        is ComposeSettingRow.Toggle -> row.title
+        is ComposeSettingRow.Section -> null
+    }
+
     private fun actionableIndices(rows: List<ComposeSettingRow>): List<Int> =
         rows.indices.filter { rows[it] !is ComposeSettingRow.Section }
 
@@ -156,6 +163,8 @@ internal object KinoComposeSettingsScreen {
         val initialRows = collectRows(initCat)
         val rowsState = mutableStateOf(initialRows)
         val lastRowKeyPerCat = HashMap<Int, String>()
+        val lastRowTitlePerCat = HashMap<Int, String>()
+        val lastRowIdxPerCat = HashMap<Int, Int>()
 
         val initialTargetIdx = if (targetRowTag.isNullOrBlank()) {
             -1
@@ -168,7 +177,10 @@ internal object KinoComposeSettingsScreen {
             if (initialTargetIdx >= 0) initialTargetIdx else (initialActionable.firstOrNull() ?: -1),
         )
         if (activeRightIdxState.intValue in initialRows.indices) {
-            rowKeyOf(initialRows[activeRightIdxState.intValue])?.let { lastRowKeyPerCat[initCat] = it }
+            val initRow = initialRows[activeRightIdxState.intValue]
+            rowKeyOf(initRow)?.takeIf { it.isNotBlank() }?.let { lastRowKeyPerCat[initCat] = it }
+            rowTitleOf(initRow)?.takeIf { it.isNotBlank() }?.let { lastRowTitlePerCat[initCat] = it }
+            lastRowIdxPerCat[initCat] = activeRightIdxState.intValue
         }
 
         fun resolveRightIndex(catIdx: Int, rows: List<ComposeSettingRow>): Int {
@@ -179,12 +191,24 @@ internal object KinoComposeSettingsScreen {
                 val found = rows.indexOfFirst { rowKeyOf(it) == savedKey }
                 if (found >= 0) return found
             }
+            val savedTitle = lastRowTitlePerCat[catIdx]
+            if (!savedTitle.isNullOrBlank()) {
+                val foundByTitle = rows.indexOfFirst { rowTitleOf(it) == savedTitle }
+                if (foundByTitle >= 0) return foundByTitle
+            }
+            val savedIdx = lastRowIdxPerCat[catIdx]
+            if (savedIdx != null) {
+                return acts.minByOrNull { kotlin.math.abs(it - savedIdx) } ?: acts.first()
+            }
             return acts.first()
         }
 
         fun rememberActiveRightKey(catIdx: Int, rows: List<ComposeSettingRow>, idx: Int) {
             if (idx in rows.indices) {
-                rowKeyOf(rows[idx])?.let { lastRowKeyPerCat[catIdx] = it }
+                val r = rows[idx]
+                rowKeyOf(r)?.takeIf { it.isNotBlank() }?.let { lastRowKeyPerCat[catIdx] = it }
+                rowTitleOf(r)?.takeIf { it.isNotBlank() }?.let { lastRowTitlePerCat[catIdx] = it }
+                lastRowIdxPerCat[catIdx] = idx
             }
         }
 
@@ -226,7 +250,7 @@ internal object KinoComposeSettingsScreen {
                     row.onClick()
                     a.uiHandler.postDelayed({
                         val act = a.asActivity()
-                        if (!act.isFinishing && !act.isDestroyed) {
+                        if (!act.isFinishing && !act.isDestroyed && act.hasWindowFocus()) {
                             refreshCurrentCategory()
                         }
                     }, 180L)
@@ -388,6 +412,7 @@ private fun SettingsSplitPaneContent(
     onInvokeRow: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
+    KinoEnsureTvKeyboardModeOnWindowFocus()
     val categories = TvSettingsRegistry.CATEGORIES
     val listState = rememberLazyListState()
 
@@ -422,7 +447,7 @@ private fun SettingsSplitPaneContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
-            .padding(horizontal = 42.dp, vertical = 28.dp),
+            .padding(horizontal = 48.dp, vertical = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
     ) {
         // Left category rail (tvOS 26 Frosted Obsidian Glass Rail)
@@ -431,8 +456,8 @@ private fun SettingsSplitPaneContent(
                 .width(238.dp)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .background(Color(0xCC0D1118))
-                .border(1.dp, KinoComposeTokens.ContentSeparator, RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                .background(Color(0xB80D1118))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 14.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -502,6 +527,19 @@ private fun SettingsSplitPaneContent(
                     ),
                 )
             }
+            val stableRowKeys = remember(rows) {
+                val seen = HashMap<String, Int>(rows.size)
+                rows.map { item ->
+                    val base = when (item) {
+                        is ComposeSettingRow.Section -> "sec-${item.title}"
+                        is ComposeSettingRow.Action -> "act-${item.key}"
+                        is ComposeSettingRow.Toggle -> "tog-${item.key}"
+                    }
+                    val count = (seen[base] ?: 0) + 1
+                    seen[base] = count
+                    if (count == 1) base else "$base#$count"
+                }
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp, start = 4.dp, end = 6.dp),
@@ -510,13 +548,7 @@ private fun SettingsSplitPaneContent(
             ) {
                 itemsIndexed(
                     items = rows,
-                    key = { idx, item ->
-                        when (item) {
-                            is ComposeSettingRow.Section -> "sec-${item.title}-$idx"
-                            is ComposeSettingRow.Action -> "act-${item.key}-$idx"
-                            is ComposeSettingRow.Toggle -> "tog-${item.key}-$idx"
-                        }
-                    },
+                    key = { idx, _ -> stableRowKeys[idx] },
                     contentType = { _, item ->
                         when (item) {
                             is ComposeSettingRow.Section -> "setting-section"
@@ -585,6 +617,11 @@ private fun SettingsSidebarItem(
                     else -> Color.Transparent
                 },
             )
+            .tvConfirmKey {
+                TvFocusSound.onConfirmKey(activity)
+                onClick()
+            }
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -639,6 +676,8 @@ private fun SettingsActionRowCard(
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
+            .tvConfirmKey(onClick = onClick)
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -714,6 +753,8 @@ private fun SettingsToggleRowCard(
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
+            .tvConfirmKey(onClick = onToggle)
+            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

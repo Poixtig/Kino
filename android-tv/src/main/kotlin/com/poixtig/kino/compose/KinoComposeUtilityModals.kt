@@ -105,6 +105,7 @@ internal object KinoComposeUtilityModals {
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dlg.setContentView(composeView)
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, composeView)
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "utility-tool-compose")
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)

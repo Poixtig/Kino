@@ -125,6 +125,8 @@ internal object KinoDetailMetadataEnricher {
                             val locked = effectiveOv?.copy() ?: SeriesScrapeStore.OverrideRecord()
                             locked.metadataSource = "tmdb"
                             locked.subjectId = artTmdbId
+                            if (art.originalLanguage.isNotEmpty()) locked.originalLanguage = art.originalLanguage
+                            if (art.contentRating.isNotEmpty()) locked.contentRating = art.contentRating
                             val bestTitle = art.localizedWebLogoTitle.trim().ifEmpty { cleanT }
                             if (locked.matchedTitle.isEmpty() && bestTitle.isNotEmpty()) {
                                 locked.matchedTitle = bestTitle
@@ -154,6 +156,42 @@ internal object KinoDetailMetadataEnricher {
                             SeriesScrapeStore.save(host, siteK, vidId, mdbTitle, locked)
                         }
                     }
+                } else if (hasTmdbKey && hasExplicitTmdb && effectiveOv != null &&
+                    (effectiveOv.contentRating.isEmpty() || effectiveOv.originalLanguage.isEmpty())
+                ) {
+                    val primaryType = if (mdbIsTv) "tv" else "movie"
+                    val fallbackType = if (mdbIsTv) "movie" else "tv"
+                    val backfilled =
+                        TvTmdbArtworkClient.fetchArtworkByTmdbId(
+                            host,
+                            primaryType,
+                            effectiveOv.subjectId,
+                            mdbTitle,
+                            targetSeason
+                        ) ?: TvTmdbArtworkClient.fetchArtworkByTmdbId(
+                            host,
+                            fallbackType,
+                            effectiveOv.subjectId,
+                            mdbTitle,
+                            targetSeason
+                        )
+                    if (backfilled != null) {
+                        screen.resolvedTmdbArtwork = backfilled
+                        var mutated = false
+                        val updated = effectiveOv.copy()
+                        if (updated.contentRating.isEmpty() && backfilled.contentRating.isNotEmpty()) {
+                            updated.contentRating = backfilled.contentRating
+                            mutated = true
+                        }
+                        if (updated.originalLanguage.isEmpty() && backfilled.originalLanguage.isNotEmpty()) {
+                            updated.originalLanguage = backfilled.originalLanguage
+                            mutated = true
+                        }
+                        if (mutated) {
+                            effectiveOv = updated
+                            SeriesScrapeStore.save(host, siteK, vidId, mdbTitle, updated)
+                        }
+                    }
                 }
                 val mdb = if (hasMdbKey) {
                     TvMdbListClient.fetchRatings(
@@ -171,8 +209,11 @@ internal object KinoDetailMetadataEnricher {
                 val finalSeasonTmdb = seasonTmdbScoreSnap
                 val hasSeasonUpdates = finalSeasonYear.isNotEmpty() || finalSeasonTmdb >= 1.0
                 val hasArtworkSync = screen.resolvedTmdbArtwork != null
+                val hasContentRating =
+                    (mdb != null && mdb.certification.isNotEmpty()) ||
+                        !effectiveOv?.contentRating.isNullOrEmpty()
                 val hasAnyUpdate =
-                    (mdb != null && mdb.hasAnyScore()) || hasSeasonUpdates || hasArtworkSync
+                    (mdb != null && mdb.hasAnyScore()) || hasSeasonUpdates || hasArtworkSync || hasContentRating
                 host.ui.post {
                     if (screen.mdbEnrichTicket == enrichKey) {
                         screen.mdbEnrichInFlight = false
@@ -202,6 +243,16 @@ internal object KinoDetailMetadataEnricher {
                         if (mdb.rtTomato in 1..100) screen.resolvedRt = mdb.rtTomato
                         if (mdb.rtPopcorn in 1..100) screen.resolvedPopcorn = mdb.rtPopcorn
                         if (mdb.metacritic in 1..100) screen.resolvedMetacritic = mdb.metacritic
+                        if (screen.resolvedContentRating.isEmpty() && mdb.certification.isNotEmpty()) {
+                            screen.resolvedContentRating = mdb.certification
+                        }
+                    }
+                    val artCert = screen.resolvedTmdbArtwork?.contentRating?.trim().orEmpty()
+                    if (artCert.isNotEmpty()) {
+                        screen.resolvedContentRating = artCert
+                    } else if (screen.resolvedContentRating.isEmpty()) {
+                        val ovCert = effectiveOv?.contentRating?.trim().orEmpty()
+                        if (ovCert.isNotEmpty()) screen.resolvedContentRating = ovCert
                     }
                     if (finalSeasonTmdb >= 1.0) {
                         screen.resolvedTmdb = finalSeasonTmdb

@@ -159,8 +159,14 @@ internal object TvTmdbHttpSupport {
                     latch.countDown()
                 }
             })
+            val awaitTimeoutMs = (connectMs.toLong() + readMs.toLong() + 5_000L).coerceAtLeast(10_000L)
             try {
-                latch.await()
+                if (!latch.await(awaitTimeoutMs, TimeUnit.MILLISECONDS)) {
+                    callRef.cancel()
+                    return TvTmdbArtworkClient.ApiJsonResponse(
+                        0, null, true, TvTmdbArtworkClient.isCallerCancelled(callerScope)
+                    )
+                }
             } catch (_: InterruptedException) {
                 callRef.cancel()
                 Thread.currentThread().interrupt()

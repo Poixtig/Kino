@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -265,6 +266,7 @@ internal object KinoComposeAppRoot {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        KinoComposeHostBridge.bindDialogFocus(activity.asActivity(), dlg, cv)
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setWindowAnimations(0)
@@ -381,6 +383,7 @@ private fun DeterministicModalPill(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, border, RoundedCornerShape(999.dp))
             .tvConfirmKey(onClick = onClick)
+            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,

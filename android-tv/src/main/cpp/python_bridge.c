@@ -23,10 +23,15 @@ static char *jbytes_to_cstr(JNIEnv *env, jbyteArray arr, jsize *out_len) {
         return empty;
     }
     jsize len = (*env)->GetArrayLength(env, arr);
+    if (len < 0) len = 0;
     char *buf = (char *)malloc((size_t)len + 1);
     if (!buf) return NULL;
     if (len > 0) {
         (*env)->GetByteArrayRegion(env, arr, 0, len, (jbyte *)buf);
+        if ((*env)->ExceptionCheck(env)) {
+            free(buf);
+            return NULL;
+        }
     }
     buf[len] = '\0';
     if (out_len) *out_len = len;
@@ -39,6 +44,9 @@ static jbyteArray cstr_to_jbytes(JNIEnv *env, const char *data, Py_ssize_t len) 
     jbyteArray arr = (*env)->NewByteArray(env, (jsize)len);
     if (arr && len > 0) {
         (*env)->SetByteArrayRegion(env, arr, 0, (jsize)len, (const jbyte *)data);
+        if ((*env)->ExceptionCheck(env)) {
+            return NULL;
+        }
     }
     return arr;
 }
@@ -181,7 +189,20 @@ Java_com_poixtig_kino_NativePythonEngine_nativeInit(
     char *c_runner = jbytes_to_cstr(env, runnerDir, NULL);
     char *c_cacert = jbytes_to_cstr(env, cacertPath, NULL);
 
-    if (c_cacert && c_cacert[0]) {
+    if (!c_home || !c_stdlib || !c_dynload || !c_site || !c_runner || !c_cacert) {
+        free(c_home);
+        free(c_stdlib);
+        free(c_dynload);
+        free(c_site);
+        free(c_runner);
+        free(c_cacert);
+        pthread_mutex_unlock(&g_init_lock);
+        return (*env)->ExceptionCheck(env)
+                ? NULL
+                : error_json_jbytes(env, "Failed to decode Python init paths", "");
+    }
+
+    if (c_cacert[0]) {
         setenv("SSL_CERT_FILE", c_cacert, 1);
         setenv("REQUESTS_CA_BUNDLE", c_cacert, 1);
     }

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,8 +90,8 @@ private data class HistoryCardUiModel(
 private val HISTORY_BG_BRUSH = Brush.verticalGradient(
     listOf(Color(0xFF0C0E12), Color(0xFF07080B)),
 )
-private val HISTORY_CARD_SHAPE = RoundedCornerShape(14.dp)
-private val HISTORY_POSTER_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusControl)
+private val HISTORY_CARD_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusCard)
+private val HISTORY_POSTER_SHAPE = RoundedCornerShape(12.dp)
 private val HISTORY_PILL_SHAPE = RoundedCornerShape(999.dp)
 private val HISTORY_SHEET_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusModal)
 
@@ -181,6 +182,7 @@ internal object KinoComposeHistoryScreen {
                 )
             }
         }
+        KinoEnsureTvKeyboardModeOnWindowFocus()
         var favRefreshTick by remember { mutableIntStateOf(0) }
         val favEntries = remember(favRefreshTick, activeTab) {
             runCatching { Favorites.read(a.hostPrefs.getString(Prefs.FAVORITES, "")) }.getOrDefault(emptyList())
@@ -653,6 +655,7 @@ internal object KinoComposeHistoryScreen {
                     }
                 }
                 .tvConfirmKey(onClick = onClickWithSound)
+                .focusable()
                 .clickable(onClick = onClickWithSound)
                 .padding(6.dp),
         ) {
@@ -755,6 +758,7 @@ internal object KinoComposeHistoryScreen {
                     focused = now
                 }
                 .tvConfirmKey(onClick = onClickWithSound)
+                .focusable()
                 .clickable(onClick = onClickWithSound)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,

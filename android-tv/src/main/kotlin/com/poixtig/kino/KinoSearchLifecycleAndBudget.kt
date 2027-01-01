@@ -164,6 +164,7 @@ object KinoSearchLifecycleAndBudget {
 
     @JvmStatic
     fun updateResultHeader(screen: GlobalSearchScreen) {
+        if (screen.composeBridge.isMounted()) return
         val headerTitle = screen.tvHeaderTitle
         val headerMeta = screen.tvHeaderMeta
         if (headerTitle == null || headerMeta == null) return

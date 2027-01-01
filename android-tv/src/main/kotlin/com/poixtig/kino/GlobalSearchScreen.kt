@@ -1044,7 +1044,9 @@ class GlobalSearchScreen(
         syncTvPinyinBarVisibility()
         if (resetCandidates) candidatePage = 0
         renderCandidates()
-        updateTitleSuggestions()
+        if (!composeBridge.isMounted()) {
+            updateTitleSuggestions()
+        }
         scheduleSearch()
     }
 
@@ -1123,7 +1125,6 @@ class GlobalSearchScreen(
         tvHeaderTitle?.text = "正在搜索「$query」"
         if (composeBridge.isMounted()) {
             composeBridge.requestSync(immediate = true)
-            return
         }
         val searchTask = Runnable {
             pendingSearch = null
@@ -1134,7 +1135,7 @@ class GlobalSearchScreen(
             }
         }
         pendingSearch = searchTask
-        a.ui.postDelayed(searchTask, if (a.isTvDevice()) 380L else 650L)
+        a.ui.postDelayed(searchTask, if (a.isTvDevice()) 420L else 650L)
     }
 
     @JvmOverloads

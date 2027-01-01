@@ -160,6 +160,7 @@ internal object KinoComposeDeviceHealthModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAppDialog(dlg)
             focusToken?.restore()
@@ -327,22 +328,28 @@ internal object KinoComposeDeviceHealthModal {
                                 )
                             }
                         } else {
-                            HardwareSpecsBlock(profile)
-                            CodecCapabilitiesRow(profile)
-                            BasicText(
-                                text = "片源与插件适配",
-                                modifier = Modifier.padding(top = 6.dp),
-                                style = TextStyle(
-                                    color = KinoComposeTokens.TextPrimary,
-                                    fontSize = 16.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                            )
                             LazyColumn(
                                 modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(bottom = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(bottom = 6.dp),
                             ) {
+                                item(key = "hw-specs", contentType = "hw-specs") {
+                                    HardwareSpecsBlock(profile)
+                                }
+                                item(key = "codec-badges", contentType = "codec-badges") {
+                                    CodecCapabilitiesRow(profile)
+                                }
+                                item(key = "plugin-fit-header", contentType = "section-header") {
+                                    BasicText(
+                                        text = "片源与插件适配",
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        style = TextStyle(
+                                            color = KinoComposeTokens.TextPrimary,
+                                            fontSize = 15.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        ),
+                                    )
+                                }
                                 items(
                                     items = preset?.pluginAdvice.orEmpty(),
                                     key = { it.category },
@@ -670,6 +677,7 @@ internal object KinoComposeDeviceHealthModal {
                 .let { mod -> if (focused) mod.border(2.dp, KinoComposeTokens.FocusRimWhite, RowShape) else mod }
                 .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(enabled = true, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -728,6 +736,7 @@ internal object KinoComposeDeviceHealthModal {
                 .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
                 .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(enabled = enabled, onClick = onClick)
+                .focusable(enabled = enabled, interactionSource = interactionSource)
                 .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,

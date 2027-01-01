@@ -61,7 +61,7 @@ internal object TmdbArtwork {
             }
             editor.putString(KEY, SecureStorage.encrypt(value))
         }
-        if (!editor.commit()) throw IOException("无法保存海报设置")
+        editor.apply()
         retryAfter = 0L
         synchronized(cache) {
             cache.clear()

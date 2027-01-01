@@ -13,6 +13,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -125,25 +126,12 @@ internal object KinoComposePlaybackToolModals {
                 TvDialogFocusCoordinator.safeDismiss(dlg)
             }
         }
-        composeView.isFocusable = false
-        composeView.isFocusableInTouchMode = false
-        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
-        KinoComposeHostBridge.attachToDialog(a.asActivity(), dlg, composeView)
         dlg.setContentView(composeView)
-        dlg.onWindowFocusGained = {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-            }
-        }
-        dlg.setOnShowListener {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-            }
-        }
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, composeView)
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "playback-tool-compose")
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
@@ -836,6 +824,7 @@ internal object KinoComposePlaybackToolModals {
                                 focused = now
                             }
                             .tvConfirmKey(onClick = onClickWithSound)
+                            .focusable()
                     } else {
                         Modifier
                     },
@@ -906,6 +895,7 @@ internal object KinoComposePlaybackToolModals {
                                 if (now) onFocused?.invoke()
                             }
                             .tvConfirmKey(onClick = onClickWithSound)
+                            .focusable()
                     } else {
                         Modifier
                     },

@@ -102,25 +102,12 @@ internal object KinoComposeSystemToolModals {
                 TvDialogFocusCoordinator.safeDismiss(dlg)
             }
         }
-        composeView.isFocusable = false
-        composeView.isFocusableInTouchMode = false
-        composeView.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         composeView.layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
         dlg.setContentView(composeView)
-        KinoComposeHostBridge.attachToDialog(a.asActivity(), dlg, composeView)
-        dlg.onWindowFocusGained = {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-            }
-        }
-        dlg.setOnShowListener {
-            composeView.post {
-                composeView.getChildAt(0)?.requestFocus()
-            }
-        }
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, composeView)
         onDialogCreated?.invoke(dlg)
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "system-tool-compose")
         dlg.setOnDismissListener {

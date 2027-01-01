@@ -132,10 +132,12 @@ internal object KinoMpvTrackAndBadgeSupport {
      * selected track is already optimal.
      */
     @JvmStatic
+    @JvmOverloads
     fun selectPreferredAudioTrackId(
         audioTracks: List<JSONObject>,
         activeIsoMountedUrl: String?,
         prefMode: Int,
+        expectedOriginalLanguages: List<String> = emptyList(),
     ): Int {
         if (audioTracks.size <= 1) return -1
         val isoAudio = KinoIsoEngine.getAudioMetadata(activeIsoMountedUrl)
@@ -157,38 +159,50 @@ internal object KinoMpvTrackAndBadgeSupport {
             if (lang.isEmpty() && meta != null) lang = meta.languageCode.lowercase(Locale.ROOT)
             val role = meta?.role?.lowercase(Locale.ROOT) ?: ""
 
-            var score = 0
             val isAdOrComm = visualImpaired ||
                 KinoSubtitleTrackPolicy.isCommentaryOrAdTrack(title) ||
                 title.contains("narrat") ||
                 role.isNotEmpty()
-            if (isAdOrComm) score -= 800
-            if (ch >= 6) score += 60 else if (ch >= 2) score += 20
-            if (codec.contains("truehd") || codec.contains("dts") || codec.contains("flac") || codec.contains("pcm")) {
-                score += 45
-            } else if (codec.contains("eac3") || codec.contains("ac3")) {
-                score += 20
+            var score = if (prefMode == SubtitlePreferenceStore.AUDIO_PREF_SMART) {
+                KinoOriginalAudioPolicy.scoreAudioTrackForSmartMode(
+                    index = i,
+                    langCode = lang,
+                    titleOrLabel = title,
+                    codec = codec,
+                    channels = ch,
+                    isCommentaryOrAd = isAdOrComm,
+                    expectedOriginalLanguages = expectedOriginalLanguages,
+                )
+            } else {
+                var s = 0
+                if (isAdOrComm) s -= 800
+                if (ch >= 6) s += 60 else if (ch >= 2) s += 20
+                if (codec.contains("truehd") || codec.contains("dts") || codec.contains("flac") || codec.contains("pcm")) {
+                    s += 45
+                } else if (codec.contains("eac3") || codec.contains("ac3")) {
+                    s += 20
+                }
+                val isChinese = lang.startsWith("zh") ||
+                    lang.startsWith("chi") ||
+                    lang.startsWith("zho") ||
+                    lang.startsWith("cmn") ||
+                    lang.startsWith("yue") ||
+                    title.contains("国语") ||
+                    title.contains("國語") ||
+                    title.contains("普通话") ||
+                    title.contains("华语") ||
+                    title.contains("華語") ||
+                    title.contains("粤语") ||
+                    title.contains("粵語") ||
+                    title.contains("台配") ||
+                    title.contains("港配") ||
+                    title.contains("中文") ||
+                    title.contains("mandarin") ||
+                    title.contains("cantonese")
+                if (prefMode == 1 && isChinese) s += 120
+                if (prefMode == 2 && i == 0 && !isAdOrComm) s += 80
+                s - i * 2
             }
-            val isChinese = lang.startsWith("zh") ||
-                lang.startsWith("chi") ||
-                lang.startsWith("zho") ||
-                lang.startsWith("cmn") ||
-                lang.startsWith("yue") ||
-                title.contains("国语") ||
-                title.contains("國語") ||
-                title.contains("普通话") ||
-                title.contains("华语") ||
-                title.contains("華語") ||
-                title.contains("粤语") ||
-                title.contains("粵語") ||
-                title.contains("台配") ||
-                title.contains("港配") ||
-                title.contains("中文") ||
-                title.contains("mandarin") ||
-                title.contains("cantonese")
-            if (prefMode == 1 && isChinese) score += 120
-            if (prefMode == 2 && i == 0 && !isAdOrComm) score += 80
-            score -= i * 2
             if (score > bestScore) {
                 bestScore = score
                 bestAid = id

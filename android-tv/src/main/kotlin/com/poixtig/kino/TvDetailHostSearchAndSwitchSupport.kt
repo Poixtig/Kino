@@ -342,12 +342,7 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES
                 },
             )
-        val initialBatchCount =
-            if (bindFirstPlayable) {
-                orderedSites.size
-            } else {
-                min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
-            }
+        val initialBatchCount = min(TvDetailHost.INLINE_PRE_SEARCH_MAX_SOURCES, orderedSites.size)
         val firstBatch = orderedSites.subList(0, initialBatchCount)
         val overflowBatch = orderedSites.subList(initialBatchCount, orderedSites.size)
 

@@ -37,6 +37,8 @@ object TvTmdbArtworkClient {
     private val RX_IMDB_TT: Pattern = Pattern.compile("(?i)tt\\d{7,9}")
     private val RX_DIGITS_ONLY: Pattern = Pattern.compile("\\d+")
     private val RX_YEAR_4: Pattern = Pattern.compile("\\d{4}")
+    private val RATING_REGION_PRIORITY = arrayOf("US", "HK", "TW", "GB", "SG", "CA", "AU", "DE", "JP", "KR", "FR")
+    private val RATING_WS_PAT: Pattern = Pattern.compile("\\s+")
 
     const val PREF_FILE = "tv_tmdb_artwork"
     const val KEY_API_KEY = "tmdb_api_key"
@@ -105,7 +107,9 @@ object TvTmdbArtworkClient {
         seasonEpisodeCount: Int = 0,
         seasonPosterUrl: String? = "",
         seasonSpans: List<SeasonSpan>? = Collections.emptyList(),
-        overview: String? = ""
+        overview: String? = "",
+        originalLanguage: String? = "",
+        contentRating: String? = ""
     ) {
         @JvmField val tmdbId: String = tmdbId ?: ""
         @JvmField val mediaType: String = mediaType ?: ""
@@ -123,6 +127,8 @@ object TvTmdbArtworkClient {
             if (seasonSpans == null) Collections.emptyList()
             else Collections.unmodifiableList(ArrayList(seasonSpans))
         @JvmField val overview: String = overview?.trim() ?: ""
+        @JvmField val originalLanguage: String = safeIso(originalLanguage)
+        @JvmField val contentRating: String = sanitizeContentRating(contentRating)
 
         fun hasBackdrop(): Boolean = backdropUrl.isNotEmpty()
 
@@ -148,7 +154,8 @@ object TvTmdbArtworkClient {
                 seasonEpisodeCount,
                 seasonPosterUrl,
                 seasonSpans,
-                overview
+                overview,
+                originalLanguage
             )
     }
 
@@ -355,6 +362,22 @@ object TvTmdbArtworkClient {
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
         ) {
             SEASON_EP_TITLES_CACHE.trimToSize(32)
+        }
+    }
+
+    @JvmStatic
+    fun peekCachedOriginalLanguage(tmdbId: String?): String {
+        val id = tmdbId?.trim().orEmpty()
+        if (id.isEmpty()) return ""
+        return try {
+            for (art in ARTWORK_CACHE.snapshot().values) {
+                if (art != null && art.tmdbId == id && art.originalLanguage.isNotEmpty()) {
+                    return art.originalLanguage
+                }
+            }
+            ""
+        } catch (_: Throwable) {
+            ""
         }
     }
 
@@ -802,9 +825,10 @@ object TvTmdbArtworkClient {
         val imageBase = if (cleanImageBase.isEmpty()) DEFAULT_IMAGE_BASE else cleanImageBase
         val bearer = isBearerToken(apiKey)
         return try {
+            val ratingAppend = if ("movie" == cleanType) "release_dates" else "content_ratings"
             val detailUrl =
                 "$apiBase/3/$cleanType/$cleanId" +
-                    "?language=zh-CN&append_to_response=images,translations" +
+                    "?language=zh-CN&append_to_response=images,translations,$ratingAppend" +
                     "&include_image_language=zh,en,null,cn,ja" +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
             val detailRes = httpGetApiJsonDetailed(detailUrl, if (bearer) apiKey else "", 2400, 3200)
@@ -1476,11 +1500,12 @@ object TvTmdbArtworkClient {
             }
             val mediaType = best[0]
             val tmdbId = best[1]
+            val ratingAppend = if ("movie" == mediaType) "release_dates" else "content_ratings"
             val detailUrl =
                 "$apiBase/3/$mediaType/$tmdbId" +
                     // The detail language also filters appended images. Keep Chinese and
                     // English artwork plus the untagged, usually textless, backdrops.
-                    "?language=zh-CN&append_to_response=images,translations" +
+                    "?language=zh-CN&append_to_response=images,translations,$ratingAppend" +
                     "&include_image_language=zh,en,null,cn" +
                     (if (best[3].isEmpty()) "" else ",${best[3]}") +
                     if (bearer) "" else "&api_key=${URLEncoder.encode(apiKey, "UTF-8")}"
@@ -1865,11 +1890,87 @@ object TvTmdbArtworkClient {
                 seasonEpisodeCount,
                 seasonPosterUrl,
                 seasonSpans,
-                root.optString("overview", "").trim()
+                root.optString("overview", "").trim(),
+                safeIso(root.optString("original_language", "")),
+                extractContentRating(root, mediaType)
             )
         } catch (_: Exception) {
             null
         }
+    }
+
+    @JvmStatic
+    fun sanitizeContentRating(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val clean = RATING_WS_PAT.matcher(raw.trim()).replaceAll(" ")
+        if (clean.isEmpty() || clean.length > 14) return ""
+        val low = clean.lowercase(Locale.ROOT)
+        if (low == "null" || low == "n/a" || low == "nr" || low == "not rated" ||
+            low == "unrated" || low == "0" || low == "none" || low == "-"
+        ) {
+            return ""
+        }
+        return clean
+    }
+
+    @JvmStatic
+    fun extractContentRating(root: JSONObject?, mediaType: String?): String {
+        if (root == null) return ""
+        val byRegion = LinkedHashMap<String, String>()
+        if ("movie".equals(mediaType, ignoreCase = true)) {
+            val results = root.optJSONObject("release_dates")?.optJSONArray("results")
+            if (results != null) {
+                for (i in 0 until results.length()) {
+                    val countryObj = results.optJSONObject(i) ?: continue
+                    val iso = countryObj.optString("iso_3166_1", "").trim().uppercase(Locale.ROOT)
+                    if (iso.isEmpty()) continue
+                    val rels = countryObj.optJSONArray("release_dates") ?: continue
+                    var bestCert = ""
+                    var bestRank = Int.MAX_VALUE
+                    for (j in 0 until rels.length()) {
+                        val rel = rels.optJSONObject(j) ?: continue
+                        val cert = sanitizeContentRating(rel.optString("certification", ""))
+                        if (cert.isEmpty()) continue
+                        val t = rel.optInt("type", 99)
+                        val rank = when (t) {
+                            3 -> 0 // Theatrical
+                            4 -> 1 // Digital
+                            5 -> 2 // Physical
+                            6 -> 3 // TV
+                            2 -> 4 // Theatrical (limited)
+                            else -> 5
+                        }
+                        if (rank < bestRank) {
+                            bestRank = rank
+                            bestCert = cert
+                        }
+                    }
+                    if (bestCert.isNotEmpty() && !byRegion.containsKey(iso)) {
+                        byRegion[iso] = bestCert
+                    }
+                }
+            }
+        } else {
+            val results = root.optJSONObject("content_ratings")?.optJSONArray("results")
+            if (results != null) {
+                for (i in 0 until results.length()) {
+                    val entry = results.optJSONObject(i) ?: continue
+                    val iso = entry.optString("iso_3166_1", "").trim().uppercase(Locale.ROOT)
+                    val cert = sanitizeContentRating(entry.optString("rating", ""))
+                    if (iso.isNotEmpty() && cert.isNotEmpty() && !byRegion.containsKey(iso)) {
+                        byRegion[iso] = cert
+                    }
+                }
+            }
+        }
+        for (region in RATING_REGION_PRIORITY) {
+            val hit = byRegion[region]
+            if (!hit.isNullOrEmpty()) return hit
+        }
+        for (v in byRegion.values) {
+            if (v.isNotEmpty()) return v
+        }
+        return ""
     }
 
     private fun titleValue(`object`: JSONObject?, field: String): String =

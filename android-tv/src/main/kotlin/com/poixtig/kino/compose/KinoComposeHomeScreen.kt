@@ -190,6 +190,7 @@ internal fun KinoComposeHomeScreen(
     state: KinoComposeHomeUiState,
     actions: KinoComposeHomeActions,
 ) {
+    KinoEnsureTvKeyboardModeOnWindowFocus()
     val listState = rememberLazyListState()
     val focusRegistry = remember { HashMap<String, FocusRequester>() }
     fun requesterFor(key: String): FocusRequester =
@@ -582,7 +583,15 @@ internal fun KinoComposeHomeScreen(
                         Key.Menu -> {
                             navTracker.upTapCount = 0
                             navTracker.downTapCount = 0
-                            if ((inLibraryHeader || inLibraryGrid) && state.showFilterToggle && !state.subCategoriesExpanded) {
+                            if ((inLibraryHeader || inLibraryGrid) && state.showFilterToggle) {
+                                actions.onToggleSubCategories()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        Key.Back, Key.Escape -> {
+                            if (state.subCategoriesExpanded) {
                                 actions.onToggleSubCategories()
                                 true
                             } else {
@@ -1040,15 +1049,16 @@ internal fun KinoComposeHomeScreen(
                                         else g.choices.firstOrNull { it.value == g.selectedValue }?.label
                                     }.take(2).joinToString(" · ")
                                 }
+                                val arrow = if (state.subCategoriesExpanded) "▴" else "▾"
                                 val filterLabel = when {
                                     activeSummary.isNotBlank() && state.activeFilterCount > 2 ->
-                                        "筛选 · $activeSummary +${state.activeFilterCount - 2} ▾"
+                                        "筛选 · $activeSummary +${state.activeFilterCount - 2} $arrow"
                                     activeSummary.isNotBlank() ->
-                                        "筛选 · $activeSummary ▾"
+                                        "筛选 · $activeSummary $arrow"
                                     state.activeFilterCount > 0 ->
-                                        "筛选 · ${state.activeFilterCount} ▾"
+                                        "筛选 · ${state.activeFilterCount} $arrow"
                                     else ->
-                                        "筛选 ▾"
+                                        "筛选 $arrow"
                                 }
                                 TvComposeFilterChip(
                                     label = filterLabel,
@@ -1104,7 +1114,74 @@ internal fun KinoComposeHomeScreen(
                         }
                     }
 
-                    // Multi-dimension filter sheet renders as a dedicated zero-reflow overlay below
+                    // Inline instant-apply filter drawer directly below the category strip:
+                    // pressing OK on any chip applies immediately with zero modal or confirm button.
+                    if (state.subCategoriesExpanded && state.filterGroups.isNotEmpty()) {
+                        LaunchedEffect(state.subCategoriesExpanded, state.activeCategoryId) {
+                            val firstGroup = state.filterGroups.firstOrNull() ?: return@LaunchedEffect
+                            val targetChoice = firstGroup.choices.firstOrNull { it.value == firstGroup.selectedValue }
+                                ?: firstGroup.choices.firstOrNull()
+                                ?: return@LaunchedEffect
+                            val targetKey = "flt-${firstGroup.key}-${targetChoice.value}"
+                            focusRegistry[targetKey]?.requestFocusFrameSynced(maxFrames = 4)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = leftPad, end = rightPad, top = 4.dp, bottom = 2.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(KinoComposeTokens.GlassLow)
+                                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            state.filterGroups.forEach { group ->
+                                val currentVal = group.selectedValue
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    BasicText(
+                                        text = group.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (currentVal.isNotBlank()) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextMuted,
+                                        ),
+                                        modifier = Modifier.width(52.dp),
+                                    )
+                                    LazyRow(
+                                        modifier = Modifier.weight(1f).focusRestorer(),
+                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        itemsIndexed(
+                                            items = group.choices,
+                                            key = { idx, ch -> "inline-flt-${group.key}-${ch.value}-$idx" },
+                                            contentType = { _, _ -> "inline_filter_chip" },
+                                        ) { _, ch ->
+                                            val fKey = "flt-${group.key}-${ch.value}"
+                                            val isSel = currentVal == ch.value
+                                            TvComposeFilterChip(
+                                                label = ch.label,
+                                                selected = isSel,
+                                                focusRequester = requesterFor(fKey),
+                                                onFocused = { notifyFocus(fKey) },
+                                                onClick = {
+                                                    val nextVal = if (isSel && ch.value.isNotBlank()) "" else ch.value
+                                                    actions.onSelectFilterChoice(group.key, nextVal)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1268,191 +1345,6 @@ internal fun KinoComposeHomeScreen(
         }
         }
 
-        if (state.subCategoriesExpanded && state.filterGroups.isNotEmpty()) {
-            KinoLibraryFilterOverlay(
-                siteName = state.siteName,
-                filterGroups = state.filterGroups,
-                onApply = { draft -> actions.onApplyFilterSelections(draft) },
-                onClear = { actions.onClearFilters() },
-                onDismiss = { actions.onToggleSubCategories() },
-            )
-        }
-    }
-}
-
-@Composable
-private fun KinoLibraryFilterOverlay(
-    siteName: String,
-    filterGroups: List<ComposeHomeFilterGroup>,
-    onApply: (Map<String, String>) -> Unit,
-    onClear: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var draftSelections by remember(filterGroups) {
-        mutableStateOf(
-            buildMap {
-                for (g in filterGroups) {
-                    if (g.selectedValue.isNotBlank()) put(g.key, g.selectedValue)
-                }
-            },
-        )
-    }
-    val firstChipRequester = remember { FocusRequester() }
-    val applyBtnRequester = remember { FocusRequester() }
-    val draftCount = draftSelections.values.count { it.isNotBlank() }
-
-    LaunchedEffect(filterGroups.isNotEmpty()) {
-        val ok = firstChipRequester.requestFocusFrameSynced(maxFrames = 4)
-        if (!ok) {
-            applyBtnRequester.requestFocusFrameSynced(maxFrames = 3)
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.84f))
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape || ev.key == Key.Menu)) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(
-                        text = if (siteName.isNotBlank()) "筛选 · $siteName" else "片库筛选",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(
-                            color = KinoComposeTokens.TextPrimary,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                    )
-                    BasicText(
-                        text = if (draftCount > 0) "已选 $draftCount 项条件，按「应用筛选」一次性刷新片库" else "可先勾选多个条件，再按「应用筛选」一次生效",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(
-                            color = KinoComposeTokens.TextSecondary,
-                            fontSize = 12.5.sp,
-                        ),
-                    )
-                }
-                if (draftCount > 0) {
-                    TvComposeFilterChip(
-                        label = "重置",
-                        selected = false,
-                        onClick = {
-                            draftSelections = emptyMap()
-                        },
-                    )
-                }
-                TvComposeFilterChip(
-                    label = if (draftCount > 0) "应用筛选 ($draftCount)" else "应用筛选",
-                    selected = true,
-                    focusRequester = applyBtnRequester,
-                    onClick = {
-                        if (draftSelections.isEmpty()) {
-                            onClear()
-                        } else {
-                            onApply(draftSelections)
-                        }
-                    },
-                )
-                TvComposeFilterChip(
-                    label = "取消",
-                    selected = false,
-                    onClick = onDismiss,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(KinoComposeTokens.StrokeHairline),
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(320.dp)
-                    .focusRestorer(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                itemsIndexed(
-                    items = filterGroups,
-                    key = { _, g -> "modal-grp-${g.key}" },
-                    contentType = { _, _ -> "filter_modal_group" },
-                ) { groupIdx, group ->
-                    val currentVal = draftSelections[group.key].orEmpty()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        BasicText(
-                            text = group.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (currentVal.isNotBlank()) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextMuted,
-                            ),
-                            modifier = Modifier.width(56.dp),
-                        )
-                        LazyRow(
-                            modifier = Modifier.weight(1f).focusRestorer(),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            itemsIndexed(
-                                items = group.choices,
-                                key = { idx, ch -> "modal-flt-${group.key}-${ch.value}-$idx" },
-                                contentType = { _, _ -> "filter_modal_chip" },
-                            ) { choiceIdx, ch ->
-                                val isSel = currentVal == ch.value
-                                TvComposeFilterChip(
-                                    label = ch.label,
-                                    selected = isSel,
-                                    focusRequester = if (groupIdx == 0 && choiceIdx == 0) firstChipRequester else null,
-                                    onClick = {
-                                        val next = LinkedHashMap(draftSelections)
-                                        if (ch.value.isBlank() || isSel) {
-                                            next.remove(group.key)
-                                        } else {
-                                            next[group.key] = ch.value
-                                        }
-                                        draftSelections = next
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

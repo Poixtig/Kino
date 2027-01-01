@@ -253,7 +253,12 @@ internal object SubtitlePreferenceStore {
      * @return track index to select, or `-1` to keep the player's current selection.
      */
     @JvmStatic
-    fun pickBestAudioTrack(trackLabels: List<String>?, audioPrefMode: Int): Int {
+    @JvmOverloads
+    fun pickBestAudioTrack(
+        trackLabels: List<String>?,
+        audioPrefMode: Int,
+        expectedOriginalLanguages: List<String> = emptyList(),
+    ): Int {
         if (trackLabels.isNullOrEmpty()) return -1
         val n = trackLabels.size
         var selectedIdx = -1
@@ -290,8 +295,14 @@ internal object SubtitlePreferenceStore {
         }
 
         // AUDIO_PREF_SMART:
-        // Prefer the movie's original/primary language track (never force Chinese dub on foreign
-        // or Cantonese titles), while strictly avoiding commentary / Audio Description tracks.
+        // Use KinoOriginalAudioPolicy (TMDB original_language + region metadata + ISO-639-1/2B/2T
+        // normalization) so foreign films never default to an English/Chinese dub or commentary track.
+        val smartIdx = KinoOriginalAudioPolicy.pickBestSmartAudioIndex(
+            trackLabels = trackLabels,
+            expectedOriginalLanguages = expectedOriginalLanguages,
+            selectedIdx = selectedIdx,
+        )
+        if (smartIdx >= 0) return smartIdx
         if (selectedIdx < 0 || selectedUnwanted) {
             val clean = findFirstCleanAudio(trackLabels)
             return if (clean != selectedIdx) clean else -1

@@ -240,6 +240,7 @@ internal object KinoComposeOpsToolModals {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAppDialog(dlg)
             focusToken?.restore()
@@ -293,6 +294,7 @@ internal object KinoComposeOpsToolModals {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAppDialog(dlg)
             focusToken?.restore()
@@ -826,6 +828,8 @@ internal object KinoComposeOpsToolModals {
                 .background(bg)
                 .border(if (focused) 1.5.dp else 1.dp, border, PillShape)
                 .onFocusChanged { focused = it.isFocused }
+                .tvConfirmKey(onClick = onClick)
+                .focusable()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -904,6 +908,7 @@ internal object KinoComposeOpsToolModals {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAppDialog(dlg)
             focusToken?.restore()
@@ -1041,6 +1046,11 @@ internal object KinoComposeOpsToolModals {
                                 .background(rowBg)
                                 .border(if (focused) 1.5.dp else 1.dp, rowBorder, rowShape)
                                 .onFocusChanged { focused = it.isFocused }
+                                .tvConfirmKey {
+                                        onSoundConfirm()
+                                        onRowClick(index)
+                                }
+                                .focusable()
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -1102,6 +1112,11 @@ internal object KinoComposeOpsToolModals {
                                 shape = pillShape,
                             )
                             .onFocusChanged { closeFocused = it.isFocused }
+                            .tvConfirmKey {
+                                    onSoundConfirm()
+                                    onClose()
+                            }
+                            .focusable()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

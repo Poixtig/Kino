@@ -236,9 +236,14 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             for (i in labels.indices) {
                 val index = i
                 val checked = i == spec.selected
-                val cleanLabel = labels[i].orEmpty().trimStart('●', '•', '✓', ' ')
+                val rawLabel = labels[i].orEmpty()
+                val displayLabel = if (spec.selected >= 0) {
+                    (if (checked) "●  " else "") + rawLabel.trimStart('●', '•', '✓', ' ')
+                } else {
+                    rawLabel
+                }
                 val item = a.makeHostButton(
-                    (if (checked) "●  " else "") + cleanLabel,
+                    displayLabel,
                     "dialog-option:$i"
                 ) {
                     dismiss()
@@ -604,15 +609,26 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                     }
                 }
             } else {
+                val effectiveBodyCapH = if (labels != null && !spec.wrapChoices && contentScrollable) {
+                    val rowPitch = max(1, a.dpPx(58f))
+                    val headerH = a.dpPx(8f) + if (messageView != null) {
+                        messageView.measuredHeight + a.dpPx(10f)
+                    } else 0
+                    val availRows = max(rowPitch * 2, bodyCapH - headerH)
+                    val wholeRows = max(2, availRows / rowPitch)
+                    min(bodyCapH, headerH + wholeRows * rowPitch)
+                } else {
+                    bodyCapH
+                }
                 panel.addView(
                     clip,
                     LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        min(bodyCapH, max(a.dpPx(24f), content.measuredHeight))
+                        min(effectiveBodyCapH, max(a.dpPx(24f), content.measuredHeight))
                     )
                 )
                 content.addOnLayoutChangeListener { _, _, t, _, b, _, _, _, _ ->
-                    val desired = min(bodyCapH, max(a.dpPx(24f), b - t))
+                    val desired = min(effectiveBodyCapH, max(a.dpPx(24f), b - t))
                     val clp = clip.layoutParams
                     if (clp != null && clp.height != desired) {
                         clp.height = desired

@@ -353,7 +353,27 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         ) {
             return
         }
-        val autoAudio = SubtitlePreferenceStore.pickBestAudioTrack(labels, prefMode)
+        val video = host.video
+        val ov = try {
+            SeriesScrapeStore.load(a, site.key, video?.id ?: "", video?.title ?: "")
+        } catch (_: Throwable) {
+            null
+        }
+        val tmdbId = when {
+            ov != null && "tmdb".equals(ov.metadataSource, ignoreCase = true) && ov.subjectId.isNotBlank() -> ov.subjectId
+            video != null && video.tmdbSeriesId.isNotBlank() -> video.tmdbSeriesId
+            else -> ""
+        }
+        val cachedTmdbOrigLang = TvTmdbArtworkClient.peekCachedOriginalLanguage(tmdbId)
+        val expectedOrigLangs = KinoOriginalAudioPolicy.resolveExpectedOriginalLanguages(
+            video = video,
+            overrideRecord = ov,
+            tmdbOriginalLanguage = cachedTmdbOrigLang,
+        )
+        if (player is MpvPlayer) {
+            player.setExpectedOriginalAudioLanguages(expectedOrigLangs)
+        }
+        val autoAudio = SubtitlePreferenceStore.pickBestAudioTrack(labels, prefMode, expectedOrigLangs)
         if (autoAudio >= 0) {
             val current = labels[autoAudio]
             if (current == null || !current.trim().startsWith("✓")) {

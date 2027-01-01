@@ -464,8 +464,24 @@ class CspEngine @Throws(Exception::class) constructor(
                             signatureUnsupported = true
                         }
                     }
+                    val canRetryThreeArg =
+                        raw == null &&
+                            lastError != null &&
+                            lastError !is IOException &&
+                            !isCancellationSearchError(lastError, RequestScope.current()) &&
+                            try {
+                                spider.javaClass.getMethod(
+                                    "searchContent",
+                                    String::class.java,
+                                    Boolean::class.javaPrimitiveType,
+                                    String::class.java,
+                                ).declaringClass != Spider::class.java
+                            } catch (_: Throwable) {
+                                false
+                            }
                     if (((signatureUnsupported || raw == null) && lastError == null)
                         || signatureUnsupported
+                        || canRetryThreeArg
                     ) {
                         try {
                             val alt = spider.searchContent(keyword, false, "1")

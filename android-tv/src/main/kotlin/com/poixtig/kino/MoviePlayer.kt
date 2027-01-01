@@ -255,6 +255,7 @@ public open class MoviePlayer private constructor(
     @JvmField internal var loadControl: TvExoLoadControl? = null
     @JvmField internal var activeRenderers: DecoderRenderersFactory? = null
     @JvmField internal var dvToneMapSurface: DvProfile5GlToneMapSurface? = null
+    private var dvToneMapPendingSurface: Surface? = null
     private var audioEffects: TvAudioEffectProcessor? = null
     @JvmField var uri: Uri? = null
     @JvmField var headers: Map<String, String> = Collections.emptyMap()
@@ -907,16 +908,37 @@ public open class MoviePlayer private constructor(
             return displaySurface
         }
         if (activeRenderers?.dvProfile5GlFallbackActive == true) {
-            if (dvToneMapSurface == null) {
-                dvToneMapSurface = DvProfile5GlToneMapSurface.create(displaySurface)
+            val existing = dvToneMapSurface?.getInputSurface()
+            if (existing != null && existing.isValid) return existing
+            if (dvToneMapSurface == null && dvToneMapPendingSurface !== displaySurface) {
+                dvToneMapPendingSurface = displaySurface
+                DvProfile5GlToneMapSurface.createAsync(displaySurface) { pipe ->
+                    main.post {
+                        if (dvToneMapPendingSurface === displaySurface) {
+                            dvToneMapPendingSurface = null
+                        }
+                        val input = pipe?.getInputSurface()
+                        if (!released &&
+                            currentSurface === displaySurface &&
+                            activeRenderers?.dvProfile5GlFallbackActive == true &&
+                            dvToneMapSurface == null &&
+                            input != null &&
+                            input.isValid
+                        ) {
+                            dvToneMapSurface = pipe
+                            exo?.setVideoSurface(input)
+                        } else {
+                            pipe?.release()
+                        }
+                    }
+                }
             }
-            val input = dvToneMapSurface?.getInputSurface()
-            if (input != null) return input
         }
         return displaySurface
     }
 
     fun releaseDvToneMapSurface() {
+        dvToneMapPendingSurface = null
         val pipe = dvToneMapSurface
         dvToneMapSurface = null
         pipe?.release()

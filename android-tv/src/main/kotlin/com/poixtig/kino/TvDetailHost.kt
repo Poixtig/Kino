@@ -142,7 +142,7 @@ object TvDetailHost {
     @JvmStatic
     fun trimMemory(level: Int) {
         val severe =
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         if (severe) {
@@ -1708,7 +1708,29 @@ object TvDetailHost {
                     )
                     return@Done
                 }
-                ui.setSourceFailure("该来源没有返回可播放线路，可在下方片源轨切换其他片源")
+                val altCand = sessionRef[0]?.snapshot(site.key)?.firstOrNull {
+                    it.site.key != site.key && it.hasIdentity()
+                }
+                if (altCand != null && sessionRef[0] != null) {
+                    TvDetailHostSearchAndSwitchSupport.switchToSourceCandidateInPlace(
+                        a,
+                        ui,
+                        screen,
+                        valid,
+                        requireNotNull(sessionRef[0]),
+                        altCand,
+                        activeSite,
+                        activeVideo,
+                        activeBookmark,
+                        activeSourceRequestSerial,
+                        query,
+                        false,
+                        { focusReadyPlayIfAtEntry(a, screen, ui) },
+                        { ui.setSourceFailure("该来源没有返回可播放线路，可在下方片源轨切换其他片源") },
+                    )
+                } else {
+                    ui.setSourceFailure("该来源没有返回可播放线路，可在下方片源轨切换其他片源")
+                }
             } else {
                 ui.setLoadingStatus("")
                 bindSeasonPopupDiscovery(a, site, resolved, ui)
@@ -1784,7 +1806,29 @@ object TvDetailHost {
                 )
                 return@Done
             }
-            ui.setSourceFailure(a.message(error))
+            val altCand = sessionRef[0]?.snapshot(site.key)?.firstOrNull {
+                it.site.key != site.key && it.hasIdentity()
+            }
+            if (altCand != null && sessionRef[0] != null) {
+                TvDetailHostSearchAndSwitchSupport.switchToSourceCandidateInPlace(
+                    a,
+                    ui,
+                    screen,
+                    valid,
+                    requireNotNull(sessionRef[0]),
+                    altCand,
+                    activeSite,
+                    activeVideo,
+                    activeBookmark,
+                    activeSourceRequestSerial,
+                    query,
+                    false,
+                    { focusReadyPlayIfAtEntry(a, screen, ui) },
+                    { ui.setSourceFailure(a.message(error)) },
+                )
+            } else {
+                ui.setSourceFailure(a.message(error))
+            }
         }
 
         if (ready != null) {

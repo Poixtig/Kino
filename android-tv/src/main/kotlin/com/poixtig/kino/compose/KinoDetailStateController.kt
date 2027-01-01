@@ -232,6 +232,8 @@ internal class KinoDetailStateController(
                 selected = c.site.key == host.site.key,
                 isPrimary = primary,
                 episodeCount = c.episodeCount(),
+                loading = c.detailLoading,
+                ready = com.poixtig.kino.Cms.hasReadyLines(c.effectiveVideo()),
             )
         }
 
@@ -336,6 +338,9 @@ internal class KinoDetailStateController(
             eyebrow = siteEyebrow,
             backdropUrl = backdrop,
             factLine = factLine,
+            contentRating = host.resolvedContentRating.trim()
+                .ifEmpty { autoTmdb?.contentRating?.trim().orEmpty() }
+                .ifEmpty { storedOverride?.contentRating?.trim().orEmpty() },
             ratings = ratings,
             specBadgeTokens = specBadges,
             synopsis = pickPreferredChineseSynopsis(
@@ -346,6 +351,7 @@ internal class KinoDetailStateController(
             ),
             historyCaption = host.composeHistoryCaption.trim(),
             statusCaption = host.composeStatusCaption.trim(),
+            preSearchCaption = host.composePreSearchCaption.trim(),
             playLabel = getPlayLabel(),
             playEnabled = isPlayEnabled(),
             isFavorite = isFavoriteState(),

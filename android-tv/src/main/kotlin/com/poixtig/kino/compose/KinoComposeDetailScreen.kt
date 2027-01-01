@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +103,8 @@ internal data class ComposeDetailSourceItem(
     val selected: Boolean,
     val isPrimary: Boolean = false,
     val episodeCount: Int = 0,
+    val loading: Boolean = false,
+    val ready: Boolean = false,
 )
 
 @Immutable
@@ -146,11 +149,13 @@ internal data class KinoComposeDetailUiState(
     val eyebrow: String = "",
     val backdropUrl: String = "",
     val factLine: String = "",
+    val contentRating: String = "",
     val ratings: List<ComposeRatingItem> = emptyList(),
     val specBadgeTokens: List<String> = emptyList(),
     val synopsis: String = "",
     val historyCaption: String = "",
     val statusCaption: String = "",
+    val preSearchCaption: String = "",
     val playLabel: String = "立即播放",
     val playEnabled: Boolean = true,
     val isFavorite: Boolean = false,
@@ -260,6 +265,7 @@ internal fun KinoComposeDetailScreen(
     var lastActionTarget by remember(state.site?.key, state.video?.id) { mutableStateOf("play") }
     var initialFocusGranted by remember(state.site?.key, state.video?.id) { mutableStateOf(false) }
 
+    KinoEnsureTvKeyboardModeOnWindowFocus()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(state.site?.key, state.video?.id, windowFocused) {
         if (!windowFocused) return@LaunchedEffect
@@ -388,8 +394,9 @@ internal fun KinoComposeDetailScreen(
     }
 
     // Compute LazyColumn index of the Episode section so clicking "选集列表" jumps directly down
-    val episodeSectionIndex = remember(state.sources.size, state.lines.size) {
-        1 + (if (state.sources.size > 1) 1 else 0) + (if (state.lines.isNotEmpty()) 1 else 0)
+    val showSourcesSection = state.sources.size > 1 || (state.sources.isNotEmpty() && state.preSearchCaption.isNotBlank())
+    val episodeSectionIndex = remember(showSourcesSection, state.lines.size) {
+        1 + (if (showSourcesSection) 1 else 0) + (if (state.lines.isNotEmpty()) 1 else 0)
     }
 
     val jumpDirectlyToEpisodes: () -> Unit = {
@@ -484,8 +491,8 @@ internal fun KinoComposeDetailScreen(
                         modifier = Modifier.fillMaxWidth(0.64f),
                     )
 
-                    // Row 1: Typographic Fact Line + Official Media-Spec Badges (4K / HDR / Dolby / DTS / 5.1)
-                    if (state.factLine.isNotBlank() || state.specBadgeTokens.isNotEmpty()) {
+                    // Row 1: Typographic Fact Line + Content Rating Pill + Official Media-Spec Badges
+                    if (state.factLine.isNotBlank() || state.contentRating.isNotBlank() || state.specBadgeTokens.isNotEmpty()) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -502,6 +509,28 @@ internal fun KinoComposeDetailScreen(
                                         fontFeatureSettings = "tnum",
                                     ),
                                 )
+                            }
+                            if (state.contentRating.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
+                                        .background(KinoComposeTokens.GlassLow)
+                                        .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusBadge))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BasicText(
+                                        text = state.contentRating,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.5.sp,
+                                            color = KinoComposeTokens.SurfacePearlSoft,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    )
+                                }
                             }
                             state.specBadgeTokens.forEach { token ->
                                 KinoComposeOfficialSpecBadge(
@@ -683,7 +712,7 @@ internal fun KinoComposeDetailScreen(
             }
 
             // Tier 1: Source Candidates (compact inline preview + Pull-out Source Basket when > 4 sources)
-            if (state.sources.size > 1) {
+            if (showSourcesSection) {
                 item(key = "detail-tier1-sources") {
                     val inlineSources = remember(state.sources) {
                         if (state.sources.size <= 6) {
@@ -706,7 +735,12 @@ internal fun KinoComposeDetailScreen(
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        DetailSectionLabel(title = "可用来源", count = "${state.sources.size}")
+                        val sourceCountLabel = if (state.preSearchCaption.isNotBlank()) {
+                            "${state.sources.size} · ${state.preSearchCaption}"
+                        } else {
+                            "${state.sources.size}"
+                        }
+                        DetailSectionLabel(title = "可用来源", count = sourceCountLabel)
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -725,9 +759,15 @@ internal fun KinoComposeDetailScreen(
                             }
                             inlineSources.forEach { src ->
                                 val displayLabel = if (src.isPrimary) "★ ${src.label}" else src.label
+                                val chipBadge = when {
+                                    src.loading -> "加载中…"
+                                    src.badge.isNotBlank() -> src.badge
+                                    src.episodeCount > 0 -> "${src.episodeCount}集"
+                                    else -> ""
+                                }
                                 TvComposeFilterChip(
                                     label = displayLabel,
-                                    countText = src.badge,
+                                    countText = chipBadge,
                                     selected = src.selected,
                                     onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectSource(src.index) },
@@ -1118,6 +1158,7 @@ private fun CinemaEpisodeStillCard(
                 focused = now
             }
             .tvConfirmKey(enabled = true, onClick = onClickWithSound)
+            .focusable(interactionSource = interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1158,7 +1199,7 @@ private fun CinemaEpisodeStillCard(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                     .background(KinoComposeTokens.BgCanvas.copy(alpha = 0.82f))
                     .padding(horizontal = 7.dp, vertical = 2.5.dp),
             ) {
@@ -1180,7 +1221,7 @@ private fun CinemaEpisodeStillCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
                         .background(KinoComposeTokens.ScrimHudDense)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
@@ -1502,6 +1543,8 @@ private fun DetailSourceBasketOverlay(
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .onFocusChanged { cardFocused = it.isFocused }
+                                .tvConfirmKey { onSelectSource(src.index) }
+                                .focusable()
                                 .clickable { onSelectSource(src.index) }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                         ) {
@@ -1549,6 +1592,8 @@ private fun DetailSourceBasketOverlay(
                                     shape = RoundedCornerShape(14.dp),
                                 )
                                 .onFocusChanged { starFocused = it.isFocused }
+                                .tvConfirmKey { onTogglePrimary(src.index) }
+                                .focusable()
                                 .clickable { onTogglePrimary(src.index) }
                                 .padding(horizontal = 12.dp, vertical = 14.dp),
                             contentAlignment = Alignment.Center,

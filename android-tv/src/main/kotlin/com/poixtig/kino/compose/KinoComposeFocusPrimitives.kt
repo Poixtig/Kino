@@ -11,17 +11,35 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalInputModeManager
 
 /**
  * Frame-synchronized focus request replacing fixed-ms `delay()` guesses.
  * Waits for Compose layout/attachment via [withFrameNanos] and stops as soon
  * as focus is granted.
  */
+internal fun InputModeManager.ensureTvKeyboardMode() {
+    runCatching { requestInputMode(InputMode.Keyboard) }
+}
+
+@Composable
+internal fun KinoEnsureTvKeyboardModeOnWindowFocus() {
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inputModeManager = LocalInputModeManager.current
+    LaunchedEffect(windowFocused) {
+        if (windowFocused) {
+            inputModeManager.ensureTvKeyboardMode()
+        }
+    }
+}
+
 internal suspend fun FocusRequester.requestFocusFrameSynced(
     maxFrames: Int = 6,
     isFocused: (() -> Boolean)? = null,
@@ -71,8 +89,10 @@ internal fun KinoWindowFocusedInitialFocus(
     fallbackRequester: (() -> FocusRequester?)? = null,
 ) {
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inputModeManager = LocalInputModeManager.current
     LaunchedEffect(*keys, windowFocused) {
         if (!windowFocused) return@LaunchedEffect
+        inputModeManager.ensureTvKeyboardMode()
         if (isAnyChildFocused()) {
             onFocused()
             return@LaunchedEffect

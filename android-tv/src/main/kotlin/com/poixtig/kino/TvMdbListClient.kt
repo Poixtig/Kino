@@ -30,13 +30,14 @@ internal object TvMdbListClient {
     private const val NEGATIVE_TTL_MS = 5L * 60L * 1000L
     private const val MAX_BODY_BYTES = 512 * 1024
 
-    internal class RatingsResult(
+    internal class RatingsResult @JvmOverloads constructor(
         @JvmField val imdb: Double,
         @JvmField val tmdb: Double,
         @JvmField val rtTomato: Int,
         @JvmField val rtPopcorn: Int,
         @JvmField val metacritic: Int,
-        @JvmField val fetchedAtMs: Long
+        @JvmField val fetchedAtMs: Long,
+        @JvmField val certification: String = ""
     ) {
         fun hasAnyScore(): Boolean =
             imdb >= 1.0 ||

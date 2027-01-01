@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -106,7 +107,7 @@ internal object KinoComposeTokens {
     val StatusEmeraldSoft = Color(0xCC34D399)
     val TextWhite95 = Color(0xF2FFFFFF)
     val TextWhite80 = Color(0xCCFFFFFF)
-    val TextWhite70 = Color(0x70FFFFFF)
+    val TextWhite70 = Color(0xB3FFFFFF)
     val TextCoolSecondary = Color(0xFFB7C2D4)
     val SurfacePearlSoft = Color(0xF2F5F7FA)
     val SurfaceChipActive = Color(0x30FFFFFF)
@@ -121,18 +122,18 @@ internal object KinoComposeTokens {
     val BorderSoft = Color(0x2AFFFFFF)
     val BorderHairlineStrong = Color(0x22FFFFFF)
     val ScrimDeep = Color(0xC205070C)
-    val ScrimHudDense = Color(0xD808090D)
-    val ScrimHud = Color(0xD408090D)
+    val ScrimHudDense = Color(0xB808090D)
+    val ScrimHud = Color(0xAD08090D)
     val ScrimOverlay = Color(0xC808090D)
 
     val PanelBrush: Brush = Brush.verticalGradient(listOf(PanelTop, PanelBottom))
 
     // Apple TV Liquid Glass translucent surfaces & specular rim
-    val LiquidGlassScrim = Color(0xB805070A)
+    val LiquidGlassScrim = Color(0x8A05070A)
     val LiquidGlassPanelBrush: Brush = Brush.verticalGradient(
         listOf(
-            Color(0xFA16181D),
-            Color(0xFA0D0F13),
+            Color(0xD616181D),
+            Color(0xDE0D0F13),
         ),
     )
     val LiquidGlassNavBrush: Brush = Brush.verticalGradient(
@@ -158,10 +159,10 @@ internal object KinoComposeTokens {
     val LiquidGlassButtonPrimary = Color(0x38FFFFFF)
 
     // Four-tier concentric corner radii (8dp spatial rhythm)
-    val RadiusBadge: Dp = 6.dp
-    val RadiusControl: Dp = 12.dp
+    val RadiusBadge: Dp = 8.dp
+    val RadiusControl: Dp = 14.dp
     val RadiusCard: Dp = 16.dp
-    val RadiusModal: Dp = 24.dp
+    val RadiusModal: Dp = 26.dp
     val RadiusPill: Dp = 999.dp
 
     // Six-tier 10-foot TV typography scale (minimum 12sp accessibility floor, tabular numerals)
@@ -330,6 +331,7 @@ internal fun TvObsidianFocusSurface(
             }
         }
         .tvConfirmKey(enabled = enabled, onClick = onClickWithSound)
+        .focusable(enabled = enabled, interactionSource = interactionSource)
         .clickable(
             enabled = enabled,
             interactionSource = interactionSource,

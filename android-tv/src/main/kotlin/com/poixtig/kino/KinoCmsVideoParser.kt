@@ -87,15 +87,15 @@ object KinoCmsVideoParser {
             }
             return result
         }
-        val o = JSONObject(json ?: "{}")
-        val a = o.optJSONArray("class")
+        val o = parseJsonObjectTolerant(json)
+        val a = o.optJSONArray("class") ?: o.optJSONObject("data")?.optJSONArray("class")
         val result = ArrayList<Cms.Category>()
         if (a != null) {
             for (i in 0 until a.length()) {
                 val j = a.optJSONObject(i) ?: continue
                 val c = Cms.Category()
-                c.id = Cms.optSafeString(j, "type_id", "").trim()
-                val cname = Cms.optSafeString(j, "type_name", "")
+                c.id = Cms.optSafeString(j, "type_id", Cms.optSafeString(j, "id", "")).trim()
+                val cname = Cms.optSafeString(j, "type_name", Cms.optSafeString(j, "name", "")).trim()
                 c.name = if (cname.isEmpty()) c.id else cname
                 if (c.id.isNotEmpty()) result.add(c)
             }
@@ -367,6 +367,8 @@ object KinoCmsVideoParser {
         v.title = if (vTitle.isEmpty()) "未命名影片" else vTitle
         parseExplicitAliases(j, v.aliases)
         v.poster = Cms.optSafeString(j, "vod_pic", "")
+            .ifEmpty { Cms.optSafeString(j, "vod_pic_thumb", "") }
+            .ifEmpty { Cms.optSafeString(j, "pic", "") }
         v.remarks = Cms.optSafeString(j, "vod_remarks", "")
         val action = j.opt("action")
         v.action =
@@ -394,9 +396,12 @@ object KinoCmsVideoParser {
         val rawDbId =
             Cms.optSafeString(j, "vod_douban_id", Cms.optSafeString(j, "douban_id", "")).trim()
         v.doubanId = if (DOUBAN_ID_REGEX.matches(rawDbId)) rawDbId else ""
+        val rawContent = Cms.optSafeString(j, "vod_content", "")
+            .ifEmpty { Cms.optSafeString(j, "vod_blurb", "") }
+            .ifEmpty { Cms.optSafeString(j, "des", "") }
         v.description =
             HTML_TAG_PATTERN
-                .matcher(Cms.optSafeString(j, "vod_content", ""))
+                .matcher(rawContent)
                 .replaceAll(" ")
                 .replace("&nbsp;", " ")
                 .trim()
@@ -416,6 +421,7 @@ object KinoCmsVideoParser {
         }
         val rawFrom = Cms.optSafeString(j, "vod_play_from", "")
         val rawUrl = Cms.optSafeString(j, "vod_play_url", "")
+            .ifEmpty { Cms.optSafeString(j, "vod_url", "") }
         v.hasPendingLinkNotice = pendingLinkNotice(rawFrom)
         if (rawUrl.isNotEmpty()) {
             parsePlayLines(
@@ -510,19 +516,56 @@ object KinoCmsVideoParser {
             }
             return l
         }
-        var o = JSONObject(json ?: "{}")
-        if (!o.has("list") && o.optJSONObject("data") != null) {
-            o = o.getJSONObject("data")
+        val rootObj = parseJsonObjectTolerant(json)
+        var o = rootObj
+        val dataObj = rootObj.optJSONObject("data")
+        if (!rootObj.has("list") && dataObj != null) {
+            o = dataObj
         }
         val l = Cms.Listing()
-        l.page = maxOf(1, o.optInt("page", 1))
-        l.pageCount = maxOf(l.page, o.optInt("pagecount", l.page))
-        val a = o.optJSONArray("list") ?: throw IOException("来源没有返回 JSON list")
+        l.page = maxOf(1, Json.integer(o, "page", 1))
+        var pc = Json.integer(o, "pagecount", 0)
+        if (pc <= 0) {
+            val total = Json.integer(o, "total", 0)
+            val limit = Json.integer(o, "limit", 0)
+            if (total > 0 && limit > 0) {
+                pc = (total + limit - 1) / limit
+            }
+        }
+        l.pageCount = maxOf(l.page, if (pc > 0) pc else l.page)
+        val a = o.optJSONArray("list")
+            ?: rootObj.optJSONArray("data")
+            ?: o.optJSONArray("vod")
+        if (a == null) {
+            val isExplicitEmpty =
+                o.has("list") ||
+                    Json.integer(rootObj, "total", -1) == 0 ||
+                    Json.integer(o, "total", -1) == 0 ||
+                    Json.integer(rootObj, "code", 0) in setOf(1, 200) ||
+                    rootObj.has("class")
+            if (isExplicitEmpty) return l
+            throw IOException("来源没有返回 JSON list")
+        }
         if (a.length() > 500) throw IOException("单页超过 500 项限制")
         for (i in 0 until a.length()) {
             val j = a.optJSONObject(i)
             if (j != null) l.videos.add(video(j))
         }
         return l
+    }
+
+    @Throws(Exception::class)
+    private fun parseJsonObjectTolerant(raw: String?): JSONObject {
+        val text = (raw ?: "{}").trim().removePrefix("\uFEFF").trim()
+        if (text.isEmpty()) return JSONObject()
+        return try {
+            JSONObject(text)
+        } catch (_: Exception) {
+            val cleaned = Cms.withoutComments(text).trim()
+            val first = cleaned.indexOf('{')
+            val last = cleaned.lastIndexOf('}')
+            val candidate = if (first >= 0 && last > first) cleaned.substring(first, last + 1) else cleaned
+            JSONObject(candidate)
+        }
     }
 }

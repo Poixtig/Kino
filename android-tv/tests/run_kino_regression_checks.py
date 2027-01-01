@@ -1552,6 +1552,168 @@ def main() -> int:
     passed += 1
     print("PASS v0.2.59 Detail far-left source basket chip, basket KeyUp/focus/height hardening & Alert/QR viewport cap")
 
+    # v0.2.60 batch 1: DeviceHealth unified left scroll, bindDialogFocus SSOT across all Compose modals,
+    # Settings focus preservation, AppDialog whole-row snap, SourcePicker in-place verify/clean, Smart Original Audio Engine
+    _dh = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDeviceHealthModal.kt").read_text(encoding="utf-8")
+    assert 'item(key = "hw-specs"' in _dh and 'item(key = "plugin-fit-header"' in _dh, "DeviceHealth left pane must use unified LazyColumn so plugin advice is never crushed"
+    _hb = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHostBridge.kt").read_text(encoding="utf-8")
+    assert "fun bindDialogFocus(" in _hb, "KinoComposeHostBridge must provide SSOT bindDialogFocus"
+    for _mod in [
+        "KinoComposeSourcePickerModal.kt",
+        "KinoComposeUtilityModals.kt",
+        "KinoComposeDeviceHealthModal.kt",
+        "KinoComposeCloudSyncModal.kt",
+        "KinoComposeOpsToolModals.kt",
+        "KinoComposeDialogInputs.kt",
+        "KinoComposeNetdiskHealthModal.kt",
+        "KinoComposeAccountModal.kt",
+        "KinoComposeSourceToolsModal.kt",
+        "KinoComposeQrModal.kt",
+        "KinoComposeAllSourceSearchModal.kt",
+        "KinoComposeAppRoot.kt",
+        "KinoComposeLiveChannelDrawer.kt",
+        "KinoComposePlaybackDrawer.kt",
+        "KinoComposeScrapeModal.kt",
+    ]:
+        _ms = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _mod).read_text(encoding="utf-8")
+        assert "bindDialogFocus(" in _ms, f"{_mod} must bind dialog focus via KinoComposeHostBridge.bindDialogFocus"
+    _set_c = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSettingsScreen.kt").read_text(encoding="utf-8")
+    assert "lastRowTitlePerCat" in _set_c and "lastRowIdxPerCat" in _set_c and "act.hasWindowFocus()" in _set_c, "SettingsScreen must preserve row focus by key/title/index across L2 dialogs"
+    _ad = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/AppDialog.kt").read_text(encoding="utf-8")
+    assert "effectiveBodyCapH" in _ad and "spec.selected >= 0" in _ad, "AppDialog must preserve setItems markers and snap scrollable choice height to whole rows"
+    _sp = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt").read_text(encoding="utf-8")
+    assert "beforeActiveKey" in _sp and "reloadSnapshotInPlace()" in _sp, "SourcePicker verify/clean must refresh in-place without kicking underlying screen to top"
+    _oa = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoOriginalAudioPolicy.kt").read_text(encoding="utf-8")
+    assert "resolveExpectedOriginalLanguages(" in _oa and "pickBestSmartAudioIndex(" in _oa and '"ger" to "de"' in _oa, "KinoOriginalAudioPolicy must map TMDB/area & ISO-639-2B/2T"
+    _ptc = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/PlaybackTrackController.kt").read_text(encoding="utf-8")
+    assert "KinoOriginalAudioPolicy.resolveExpectedOriginalLanguages(" in _ptc, "PlaybackTrackController must pass expected original languages to smart audio selector"
+    _mpv_s = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMpvTrackAndBadgeSupport.kt").read_text(encoding="utf-8")
+    assert "KinoOriginalAudioPolicy.scoreAudioTrackForSmartMode(" in _mpv_s, "MPV track selector must use KinoOriginalAudioPolicy in smart mode"
+    passed += 1
+    print("PASS v0.2.60 DeviceHealth scroll, Compose bindDialogFocus SSOT, Settings focus lock, AppDialog row snap, SourcePicker verify in-place & Smart Original Audio Engine")
+
+    # v0.2.60 batch 2: Inline instant-apply library filters, end-to-end content rating pipeline,
+    # and FongMi/TVBox multi-source parsing compatibility
+    _hs = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHomeScreen.kt").read_text(encoding="utf-8")
+    assert "KinoLibraryFilterOverlay" not in _hs, "Library filter must expand inline below categories without modal overlay"
+    assert 'inline-flt-${group.key}' in _hs and "actions.onSelectFilterChoice(group.key, nextVal)" in _hs, "Inline filter chips must apply immediately on OK click"
+    _tmdb = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvTmdbArtworkClient.kt").read_text(encoding="utf-8")
+    assert "release_dates" in _tmdb and "content_ratings" in _tmdb and "fun extractContentRating(" in _tmdb, "TMDB client must request and extract release_dates/content_ratings"
+    _mdb = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMdbListMatchAndParseSupport.kt").read_text(encoding="utf-8")
+    assert 'optString("certification"' in _mdb, "MDBList parser must extract certification fallback"
+    _det = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailScreen.kt").read_text(encoding="utf-8")
+    assert "state.contentRating.isNotBlank()" in _det, "Detail hero must render contentRating certification pill"
+    _unw = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoConfigUnwrapper.kt").read_text(encoding="utf-8")
+    assert '"base64://"' in _unw, "KinoConfigUnwrapper must support base64:// config payloads"
+    _cms = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/Cms.kt").read_text(encoding="utf-8")
+    assert 'optJSONObject("data")?.optJSONArray("sites")' in _cms and 's.api.startsWith("csp_", ignoreCase = true)' in _cms, "Cms must support data.sites wrapper and type=3 auto-inference"
+    _vp = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoCmsVideoParser.kt").read_text(encoding="utf-8")
+    assert "fun parseJsonObjectTolerant(" in _vp and 'optJSONArray("data")' in _vp, "KinoCmsVideoParser must parse JSON tolerantly and support data[] / empty list"
+    _csp = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/CspEngine.kt").read_text(encoding="utf-8")
+    assert "canRetryThreeArg" in _csp, "CspEngine must fallback to 3-arg searchContent when 2-arg throws runtime error"
+    passed += 1
+    print("PASS v0.2.60 batch 2: Inline instant-apply library filters, TMDB/MDBList contentRating & multi-source parsing compatibility")
+
+    # v0.2.60 batch 3: Pure monochrome Kinema 24 brand & Adaptive Icon, weak-GPU guarded 640ms Glide splash,
+    # 100% Compose bindDialogFocus SSOT (SystemTool + PlaybackTool), QrModal verticalScroll & companion branding
+    _spl = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLaunchSplash.kt").read_text(encoding="utf-8")
+    assert "KinemaGlideSplashContent" in _spl and "TvGlassTier.isWeakTvGpu()" in _spl and "coroutineScope" in _spl, "LaunchSplash must use KinemaGlideSplashContent with weak-GPU gate and atomic exit"
+    assert (ROOT / "android-tv/src/main/res/mipmap-anydpi-v26/kino_tv_launcher.xml").is_file(), "Android TV adaptive icon XML must exist"
+    for _mod in ("KinoComposeSystemToolModals.kt", "KinoComposePlaybackToolModals.kt"):
+        _ms = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _mod).read_text(encoding="utf-8")
+        assert "bindDialogFocus(" in _ms and "attachToDialog(" not in _ms, f"{_mod} must use bindDialogFocus SSOT without raw attachToDialog"
+    _qr = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeQrModal.kt").read_text(encoding="utf-8")
+    assert "verticalScroll(rememberScrollState())" in _qr, "KinoComposeQrModal must protect right-side text/button column with verticalScroll"
+    _comp = (ROOT / "android-tv/src/main/assets/companion.html").read_text(encoding="utf-8")
+    assert 'rel="icon"' in _comp and "Kino 全局伴侣" in _comp, "companion.html must embed monochrome Kinema 24 favicon and header mark"
+    passed += 1
+    print("PASS v0.2.60 batch 3: Monochrome Kinema 24 brand/adaptive icon, weak-GPU 640ms splash, 100% bindDialogFocus & QrModal scroll")
+
+    # v0.2.60 batch 4: TV TouchMode invisible-focus root-cause fix (ensureTvKeyboardMode + explicit .focusable()
+    # across SourcePicker and sibling Compose TV modals/screens + bindDialogFocus post-setContentView ordering)
+    _fp = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeFocusPrimitives.kt").read_text(encoding="utf-8")
+    assert "fun InputModeManager.ensureTvKeyboardMode()" in _fp and "InputMode.Keyboard" in _fp, "KinoComposeFocusPrimitives must enforce InputMode.Keyboard on window focus"
+    _sp4 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt").read_text(encoding="utf-8")
+    assert "ensureTvKeyboardMode()" in _sp4 and _sp4.count(".focusable(") >= 5, "SourcePickerModal must enforce Keyboard mode and explicit .focusable() on all 5 interactive components"
+    assert _sp4.index("dlg.setContentView(") < _sp4.index("KinoComposeHostBridge.bindDialogFocus("), "SourcePickerModal must bindDialogFocus after setContentView"
+    assert "isFocused = { initialCardFocused }" in _sp4, "SourcePickerModal initial focus must verify leaf card focus strictly"
+    for _sib in (
+        "KinoComposeTheme.kt",
+        "KinoComposeBrowsingComponents.kt",
+        "KinoComposeAllSourceSearchModal.kt",
+        "KinoComposeScrapeModal.kt",
+        "KinoComposeLiveChannelDrawer.kt",
+        "KinoComposeQrInput.kt",
+        "KinoComposeDetailScreen.kt",
+        "KinoComposeSettingsScreen.kt",
+        "KinoComposeDeviceHealthModal.kt",
+        "KinoComposeHistoryScreen.kt",
+        "KinoComposeSearchScreen.kt",
+        "KinoComposeTopNavBar.kt",
+    ):
+        _st = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _sib).read_text(encoding="utf-8")
+        assert ".focusable(" in _st or ".focusable()" in _st, f"{_sib} must declare explicit .focusable() on TV interactive items"
+        assert "asActivity(," not in _st, f"{_sib} must not have malformed asActivity(, call"
+    passed += 1
+    _pd = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
+    assert "PLAYBACK_DRAWER_PANEL_SHAPE = RoundedCornerShape(26.dp)" in _pd and "RectangleShape" not in _pd, "PlaybackDrawer must use rounded floating Liquid Glass panel instead of sharp RectangleShape"
+    assert "Color(0x9C0D0F14)" in _pd and "ensureTvKeyboardMode()" in _pd and _pd.count(".tvConfirmKey") >= 4, "PlaybackDrawer must use translucent Liquid Glass fill, Keyboard mode, and tvConfirmKey before focusable"
+    print("PASS v0.2.60 batch 4: TV TouchMode invisible-focus fix (InputMode.Keyboard + explicit .focusable() across SourcePicker & sibling Compose TV modals/screens)")
+
+    # v0.2.60 batch 5: Apple HIG 5-Lens Global UI/UX Polish (WCAG AA TextWhite70 contrast fix,
+    # translucent Liquid Glass modal/HUD/live-drawer surfaces, concentric 8/14/16/26dp radii,
+    # 48dp TV overscan safe-area on Settings, and global KinoEnsureTvKeyboardModeOnWindowFocus)
+    _th = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeTheme.kt").read_text(encoding="utf-8")
+    assert "TextWhite70 = Color(0xB3FFFFFF)" in _th, "TextWhite70 must meet WCAG AA (>=4.5:1) contrast"
+    assert "RadiusBadge: Dp = 8.dp" in _th and "RadiusControl: Dp = 14.dp" in _th and "RadiusModal: Dp = 26.dp" in _th, "Concentric radius tokens must be 8/14/16/26dp"
+    assert "Color(0xD616181D)" in _th and "LiquidGlassScrim = Color(0x8A05070A)" in _th, "LiquidGlassPanelBrush & Scrim must stay genuinely translucent"
+    _lcd = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLiveChannelDrawer.kt").read_text(encoding="utf-8")
+    assert "LIVE_DRAWER_PANEL_SHAPE = RoundedCornerShape(26.dp)" in _lcd and "RectangleShape" not in _lcd, "LiveChannelDrawer must match PlaybackDrawer floating 26dp Liquid Glass panel"
+    _set5 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSettingsScreen.kt").read_text(encoding="utf-8")
+    assert "padding(horizontal = 48.dp, vertical = 28.dp)" in _set5 and "KinoEnsureTvKeyboardModeOnWindowFocus()" in _set5, "SettingsScreen must honor 48dp TV overscan safe zone and keyboard mode"
+    for _scr in ("KinoComposeHomeScreen.kt", "KinoComposeHistoryScreen.kt", "KinoComposeDetailScreen.kt"):
+        _st5 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _scr).read_text(encoding="utf-8")
+        assert "KinoEnsureTvKeyboardModeOnWindowFocus()" in _st5, f"{_scr} must enforce TV keyboard mode on window focus"
+    passed += 1
+    print("PASS v0.2.60 batch 5: Apple HIG 5-Lens Global UI/UX Polish (WCAG AA contrast, translucent Liquid Glass, concentric radii & 48dp safe zone)")
+
+    # v0.2.60 batch 6: Full L2/L3/L4 modal hardening (HostBridge SSOT KinoEnsureTvKeyboardModeOnWindowFocus,
+    # 100% bindDialogFocus AFTER setContentView ordering across all Compose dialogs, and explicit .focusable()
+    # on DialogInputs, OpsToolModals, PlaybackToolModals, SourceToolsModal & AccountModal)
+    _hb = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHostBridge.kt").read_text(encoding="utf-8")
+    assert "KinoEnsureTvKeyboardModeOnWindowFocus()" in _hb, "KinoComposeHostBridge.createComposeView must enforce TV keyboard mode globally"
+    for _cf in sorted((ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose").glob("*.kt")):
+        _clines = _cf.read_text(encoding="utf-8").splitlines()
+        for _ci, _cln in enumerate(_clines):
+            if "bindDialogFocus(" in _cln and _cf.name != "KinoComposeHostBridge.kt":
+                _next5 = "\n".join(_clines[_ci+1:min(len(_clines), _ci+6)])
+                assert "setContentView(" not in _next5, f"{_cf.name}:{_ci+1} must call bindDialogFocus AFTER setContentView"
+    for _l23 in ("KinoComposeDialogInputs.kt", "KinoComposeOpsToolModals.kt", "KinoComposePlaybackToolModals.kt", "KinoComposeSourceToolsModal.kt", "KinoComposeAccountModal.kt"):
+        _lt = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _l23).read_text(encoding="utf-8")
+        assert ".focusable(" in _lt or ".focusable()" in _lt, f"{_l23} must declare explicit .focusable() on L2/L3/L4 interactive controls"
+    passed += 1
+    print("PASS v0.2.60 batch 6: Full L2/L3/L4 modal hardening (HostBridge global KeyboardMode, 100% post-setContentView bindDialogFocus & explicit .focusable())")
+
+    # v0.2.60 batch 7: Search keyboard & zero-jank ranking + Detail source-loading timeout, coalesced sync & auto-fallback
+    _ss7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchScreen.kt").read_text(encoding="utf-8")
+    assert "enum class SearchKeypadLayout" in _ss7 and "TV_QWERTY_ROWS" in _ss7, "SearchScreen must support 3-layout keypad (T9 / A-Z / QWERTY)"
+    assert "mapHardwareLetterKey(" in _ss7 and "KinoEnsureTvKeyboardModeOnWindowFocus()" in _ss7, "SearchScreen must support hardware A-Z input and keyboard mode"
+    assert "key = { _, item -> item.stableKey }" in _ss7, "SearchScreen LazyVerticalGrid must use stable content key without index"
+    _sb7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchBridge.kt").read_text(encoding="utf-8")
+    assert "KinoCoroutines.launchDefault" in _sb7 and "lastKbSig" in _sb7, "SearchBridge must offload ranking to Dispatchers.Default and cache keyboard signature"
+    _sl7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSearchLifecycleAndBudget.kt").read_text(encoding="utf-8")
+    assert "if (screen.composeBridge.isMounted()) return" in _sl7, "updateResultHeader must skip legacy main-thread ranking when Compose is mounted"
+    _sc7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/SourceController.kt").read_text(encoding="utf-8")
+    assert "detailTimeoutMs" in _sc7 and "detail-timeout" in _sc7, "SourceController.loadDetail must enforce bounded adaptive timeout"
+    _db7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailBridge.kt").read_text(encoding="utf-8")
+    assert "fun requestSync(immediate: Boolean = false)" in _db7, "DetailBridge must coalesce rapid background source candidate bursts"
+    _ds7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvDetailScreen.kt").read_text(encoding="utf-8")
+    assert "composePreSearchCaption = text" in _ds7, "TvDetailScreen.setPreSearchStatus must propagate preSearchCaption to Compose"
+    _dcs7 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailScreen.kt").read_text(encoding="utf-8")
+    assert "state.preSearchCaption" in _dcs7 and "src.loading" in _dcs7, "DetailScreen must render live preSearchCaption and per-source loading state"
+    passed += 1
+    print("PASS v0.2.60 batch 7: Search 3-layout keyboard & background ranking + Detail bounded loadDetail timeout, coalesced sync & auto-fallback")
+
     print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
     return 0
 

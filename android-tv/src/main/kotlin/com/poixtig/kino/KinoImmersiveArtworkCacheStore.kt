@@ -256,7 +256,7 @@ internal object KinoImmersiveArtworkCacheStore {
         // RUNNING_MODERATE(5) < RUNNING_LOW(10) < RUNNING_CRITICAL(15)
         // < UI_HIDDEN(20) < BACKGROUND(40) < MODERATE(60) < COMPLETE(80).
         val severe =
-            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         if (severe) {

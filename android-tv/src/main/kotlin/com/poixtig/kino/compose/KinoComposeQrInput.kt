@@ -411,6 +411,7 @@ private fun QrInlineButton(
             )
             .onFocusChanged { focused = it.isFocused }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,

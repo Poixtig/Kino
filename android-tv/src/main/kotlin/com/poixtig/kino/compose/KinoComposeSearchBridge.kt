@@ -38,6 +38,15 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
     private var lastSyncMs: Long = 0L
     private var pendingSync: Runnable? = null
     private var trendingJob: kotlinx.coroutines.Job? = null
+    private var rankingJob: kotlinx.coroutines.Job? = null
+    private var lastKbSig: String = ""
+    private var cachedSuggestQuery: String = ""
+    private var cachedT9Syllables: List<String> = emptyList()
+    private var cachedCandidates: List<PinyinKeyboardModel.Candidate> = emptyList()
+    private var lastRankSig: String = ""
+    private var cachedCards: List<ComposeSearchResultCard> = emptyList()
+    private var cachedCanLoadMore: Boolean = false
+    private var cachedLoadMoreLabel: String = "展开更多结果"
     private var batchDepth: Int = 0
     private var batchSyncRequested: Boolean = false
     private var batchSyncImmediate: Boolean = false
@@ -79,6 +88,8 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
         pendingResumeFocus = null
         trendingJob?.cancel()
         trendingJob = null
+        rankingJob?.cancel()
+        rankingJob = null
     }
 
     fun mountIfTv() {
@@ -364,56 +375,111 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             }
         }
 
-        val ranked = if (host.submitted.isNotBlank()) {
-            KinoSearchResultsController.collectRankedHitsForFilter(host, host.activeFilter)
-        } else {
-            emptyList()
-        }
-        val visibleLimit = host.shownLimit.coerceAtLeast(24)
-        val cards = ArrayList<ComposeSearchResultCard>(minOf(ranked.size, visibleLimit))
-        for (i in 0 until minOf(ranked.size, visibleLimit)) {
-            val hit = ranked[i]
-            val site = hit.site ?: continue
-            val video = hit.video ?: continue
-            cards.add(
-                ComposeSearchResultCard(
-                    stableKey = hit.stableKey(),
-                    site = site,
-                    video = video,
-                    sourceLabel = SourceDisplayName.format(a, site.name),
-                ),
-            )
+        val kbCommitted = kb?.committed().orEmpty()
+        val kbComp = kb?.composition().orEmpty()
+        val kbMode = kb?.mode() ?: PinyinKeyboardModel.Mode.PINYIN
+        val kbSelectedSyl = kb?.selectedT9Syllable().orEmpty()
+        val kbSig = "$kbCommitted|$kbComp|${kbMode.ordinal}|$kbSelectedSyl"
+        if (kbSig != lastKbSig) {
+            lastKbSig = kbSig
+            cachedSuggestQuery = kb?.effectiveSuggestQuery().orEmpty()
+            cachedT9Syllables = kb?.t9Syllables() ?: emptyList()
+            cachedCandidates = kb?.candidates() ?: emptyList()
         }
 
-        val canLoadMore = ranked.size > visibleLimit
-        val moreLabel = if (canLoadMore) "展开更多结果（剩余 ${ranked.size - visibleLimit} 条）" else "展开更多结果"
+        val submittedNow = host.submitted
+        val activeFilterNow = host.activeFilter
+        val exactNow = host.exactMatchMode
+        val visibleLimit = host.shownLimit.coerceAtLeast(24)
         val hintText = host.resultHint?.text?.toString().orEmpty()
         val savedGroup = host.activeSearchGroup.trim()
         val groupLabel = savedGroup.ifBlank { "全部分组" }
 
+        if (submittedNow.isBlank() || host.results.isEmpty()) {
+            rankingJob?.cancel()
+            rankingJob = null
+            lastRankSig = ""
+            cachedCards = emptyList()
+            cachedCanLoadMore = false
+            cachedLoadMoreLabel = "展开更多结果"
+        } else {
+            val rankSig = "${host.searchSerial}|${host.searchSourceArrivals}|${host.results.size}|$activeFilterNow|$exactNow|$visibleLimit"
+            if (rankSig != lastRankSig) {
+                lastRankSig = rankSig
+                val serialSnap = host.searchSerial
+                val sourceSnap = ArrayList(host.results.values)
+                rankingJob?.cancel()
+                rankingJob = com.poixtig.kino.core.KinoCoroutines.launchDefault {
+                    val rawHits = com.poixtig.kino.TvSearchMatcher.sourceHits(sourceSnap, activeFilterNow)
+                    val rankedHits = com.poixtig.kino.TvSearchMatcher.filterAndRankHits(rawHits, submittedNow, exactNow)
+                    val hits = if (activeFilterNow.isEmpty()) {
+                        com.poixtig.kino.TvSearchMatcher.aggregateMasterHits(rankedHits, submittedNow, exactNow)
+                    } else {
+                        rankedHits
+                    }
+                    val seenKeys = HashSet<String>(minOf(hits.size, visibleLimit) * 2 + 1)
+                    val nextCards = ArrayList<ComposeSearchResultCard>(minOf(hits.size, visibleLimit))
+                    for (i in 0 until hits.size) {
+                        if (nextCards.size >= visibleLimit) break
+                        val hit = hits[i]
+                        val site = hit.site ?: continue
+                        val video = hit.video ?: continue
+                        val sk = hit.stableKey()
+                        if (!seenKeys.add(sk)) continue
+                        nextCards.add(
+                            ComposeSearchResultCard(
+                                stableKey = sk,
+                                site = site,
+                                video = video,
+                                sourceLabel = SourceDisplayName.format(a, site.name),
+                            ),
+                        )
+                    }
+                    val nextCanMore = hits.size > visibleLimit
+                    val nextMoreLabel = if (nextCanMore) {
+                        "展开更多结果（剩余 ${hits.size - visibleLimit} 条）"
+                    } else {
+                        "展开更多结果"
+                    }
+                    com.poixtig.kino.core.KinoCoroutines.onMain {
+                        if (a.isFinishing || a.isDestroyed || !isMounted()) return@onMain
+                        if (host.searchSerial != serialSnap || lastRankSig != rankSig) return@onMain
+                        cachedCards = nextCards
+                        cachedCanLoadMore = nextCanMore
+                        cachedLoadMoreLabel = nextMoreLabel
+                        _uiState.value = _uiState.value.copy(
+                            items = nextCards,
+                            canLoadMore = nextCanMore,
+                            loadMoreLabel = nextMoreLabel,
+                        )
+                    }
+                }
+            }
+        }
+
         _uiState.value = KinoComposeSearchUiState(
             query = kb?.query().orEmpty(),
-            suggestQuery = kb?.effectiveSuggestQuery().orEmpty(),
-            committed = kb?.committed().orEmpty(),
-            composition = kb?.composition().orEmpty(),
-            inputMode = kb?.mode() ?: PinyinKeyboardModel.Mode.PINYIN,
-            t9Syllables = kb?.t9Syllables() ?: emptyList(),
-            selectedT9Syllable = kb?.selectedT9Syllable().orEmpty(),
-            submitted = host.submitted,
-            exactMatch = host.exactMatchMode,
+            suggestQuery = cachedSuggestQuery,
+            committed = kbCommitted,
+            composition = kbComp,
+            inputMode = kbMode,
+            t9Syllables = cachedT9Syllables,
+            selectedT9Syllable = kbSelectedSyl,
+            submitted = submittedNow,
+            exactMatch = exactNow,
             groupLabel = groupLabel,
-            searching = host.submitted.isNotBlank() && host.finished < host.sourceCount,
+            searching = submittedNow.isNotBlank() && host.finished < host.sourceCount,
             finishedSources = host.finished,
             totalSources = host.sourceCount,
             totalHits = totalHits,
-            candidates = kb?.candidates() ?: emptyList(),
+            candidates = cachedCandidates,
             recentQueries = cachedRecent,
             trendingQueries = cachedTrending,
             filters = filterTabs,
-            activeFilterKey = host.activeFilter,
-            items = cards,
-            canLoadMore = canLoadMore,
-            loadMoreLabel = moreLabel,
+            activeFilterKey = activeFilterNow,
+            items = cachedCards,
+            canLoadMore = cachedCanLoadMore,
+            loadMoreLabel = cachedLoadMoreLabel,
             statusHint = hintText,
             hasFailedSources = failedSources,
         )

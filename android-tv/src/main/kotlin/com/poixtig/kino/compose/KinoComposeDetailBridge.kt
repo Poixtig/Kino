@@ -69,6 +69,8 @@ internal class KinoComposeDetailBridge(
     private val windowFocusTick = MutableStateFlow(0)
     private var syncBatchDepth: Int = 0
     private var syncPendingInBatch: Boolean = false
+    private var lastSyncMs: Long = 0L
+    private var pendingCoalescedSync: Runnable? = null
 
     fun isMounted(): Boolean {
         val cv = composeView ?: return false
@@ -139,12 +141,43 @@ internal class KinoComposeDetailBridge(
         }
     }
 
-    fun sync() {
+    fun requestSync(immediate: Boolean = false) {
         if (syncBatchDepth > 0) {
             syncPendingInBatch = true
             return
         }
-        if (composeView == null) return
-        stateController.refreshState()
+        val cv = composeView ?: return
+        if (immediate) {
+            pendingCoalescedSync?.let { cv.removeCallbacks(it) }
+            pendingCoalescedSync = null
+            lastSyncMs = android.os.SystemClock.uptimeMillis()
+            stateController.refreshState()
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val elapsed = now - lastSyncMs
+        if (elapsed >= 100L) {
+            pendingCoalescedSync?.let { cv.removeCallbacks(it) }
+            pendingCoalescedSync = null
+            lastSyncMs = now
+            stateController.refreshState()
+            return
+        }
+        if (pendingCoalescedSync != null) return
+        val delayMs = (100L - elapsed).coerceIn(32L, 100L)
+        val task = Runnable {
+            pendingCoalescedSync = null
+            val act = host.host.asActivity()
+            if (!act.isFinishing && !act.isDestroyed && composeView != null) {
+                lastSyncMs = android.os.SystemClock.uptimeMillis()
+                stateController.refreshState()
+            }
+        }
+        pendingCoalescedSync = task
+        cv.postDelayed(task, delayMs)
+    }
+
+    fun sync() {
+        requestSync(immediate = true)
     }
 }

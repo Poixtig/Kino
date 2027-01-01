@@ -28,6 +28,8 @@ object SeriesScrapeStore {
         @JvmField var matchedTitle: String = ""
         @JvmField var metadataSource: String = ""
         @JvmField var subjectId: String = ""
+        @JvmField var originalLanguage: String = ""
+        @JvmField var contentRating: String = ""
         @JvmField var posterUrl: String = ""
         @JvmField var backdropUrl: String = ""
         @JvmField var logoUrl: String = ""
@@ -76,6 +78,8 @@ object SeriesScrapeStore {
                 dst.matchedTitle = matchedTitle
                 dst.metadataSource = metadataSource
                 dst.subjectId = subjectId
+                dst.originalLanguage = originalLanguage
+                dst.contentRating = contentRating
                 dst.posterUrl = posterUrl
                 dst.backdropUrl = backdropUrl
                 dst.logoUrl = logoUrl
@@ -108,6 +112,8 @@ object SeriesScrapeStore {
                 if (matchedTitle.isNotEmpty()) put("matchedTitle", matchedTitle)
                 if (metadataSource.isNotEmpty()) put("metadataSource", metadataSource)
                 if (subjectId.isNotEmpty()) put("subjectId", subjectId)
+                if (originalLanguage.isNotEmpty()) put("originalLanguage", originalLanguage)
+                if (contentRating.isNotEmpty()) put("contentRating", contentRating)
                 if (posterUrl.isNotEmpty()) put("posterUrl", posterUrl)
                 if (backdropUrl.isNotEmpty()) put("backdropUrl", backdropUrl)
                 if (logoUrl.isNotEmpty()) put("catalogTitleLogoUrl", logoUrl)
@@ -157,6 +163,8 @@ object SeriesScrapeStore {
                     matchedTitle = optStr(obj, "matchedTitle", "")
                     metadataSource = optStr(obj, "metadataSource", "")
                     subjectId = optStr(obj, "subjectId", "")
+                    originalLanguage = optStr(obj, "originalLanguage", "")
+                    contentRating = optStr(obj, "contentRating", "")
                     posterUrl = optStr(obj, "posterUrl", "")
                     backdropUrl = optStr(obj, "backdropUrl", "")
                     logoUrl = optStr(obj, "catalogTitleLogoUrl", "")

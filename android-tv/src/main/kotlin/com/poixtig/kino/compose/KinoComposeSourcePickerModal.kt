@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,8 +60,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -318,17 +320,25 @@ internal object KinoComposeSourcePickerModal {
                     }
                 },
                 onOpenClean = {
-                    TvDialogFocusCoordinator.safeDismiss(dlg)
+                    val beforeActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                     a.showSourceCleanDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
-                        a.refreshActiveScreen()
+                        reloadSnapshotInPlace()
+                        val afterActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                        if (beforeActiveKey.isNotEmpty() && afterActiveKey != beforeActiveKey) {
+                            a.refreshActiveScreen()
+                        }
                     }
                 },
                 onOpenVerify = {
-                    TvDialogFocusCoordinator.safeDismiss(dlg)
+                    val beforeActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
                     a.showSourceVerifyDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
-                        a.refreshActiveScreen()
+                        reloadSnapshotInPlace()
+                        val afterActiveKey = snapshotState.value.allRows.firstOrNull { it.current }?.key.orEmpty()
+                        if (beforeActiveKey.isNotEmpty() && afterActiveKey != beforeActiveKey) {
+                            a.refreshActiveScreen()
+                        }
                     }
                 },
                 onOpenImport = {
@@ -425,6 +435,7 @@ internal object KinoComposeSourcePickerModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveSourceDialog(dlg)
             focusToken?.restore()
@@ -515,32 +526,43 @@ private fun SourceWorkbenchContent(
     var anyChildFocused by remember { mutableStateOf(false) }
     var gridReady by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val inputModeManager = LocalInputModeManager.current
     val enterProgress = 1f
 
-    // Wait for the Dialog window to gain focus and the grid to lay out, then land focus
-    // directly on the active source card so the very first Left/Right press moves immediately.
+    // Force TV keyboard input mode and land focus strictly on the active source card leaf
+    // (never settling for unhighlighted container focus) so Press 0 shows a clear focus pill.
     LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady, trashMode) {
         if (!windowFocused) return@LaunchedEffect
+        inputModeManager.ensureTvKeyboardMode()
         if (trashMode) {
             if (removedSites.isNotEmpty()) {
-                firstTrashRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
+                firstTrashRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })
             } else {
-                firstGroupRequester.requestFocusFrameSynced(maxFrames = 4, isFocused = { anyChildFocused })
+                firstGroupRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
             return@LaunchedEffect
         }
-        if (!focusedOnce) {
+        if (!focusedOnce || !anyChildFocused) {
             if (rows.isNotEmpty()) {
-                gridState.kinoSnapToItem((activeIdx - 3).coerceAtLeast(0))
-                val landed = initialRequester.requestFocusFrameSynced(
+                if (!focusedOnce) {
+                    gridState.kinoSnapToItem((activeIdx - 3).coerceAtLeast(0))
+                }
+                var landed = initialRequester.requestFocusFrameSynced(
                     maxFrames = 8,
-                    isFocused = { initialCardFocused || anyChildFocused },
+                    isFocused = { initialCardFocused },
                 )
-                if (landed || initialCardFocused || anyChildFocused) {
+                if (!landed && !initialCardFocused) {
+                    gridState.kinoSnapToItem(activeIdx.coerceAtLeast(0))
+                    landed = initialRequester.requestFocusFrameSynced(
+                        maxFrames = 6,
+                        isFocused = { initialCardFocused },
+                    )
+                }
+                if (landed || initialCardFocused) {
                     focusedOnce = true
                 }
             }
-            if (!focusedOnce && !anyChildFocused) {
+            if (!focusedOnce && !initialCardFocused) {
                 val grpLanded = firstGroupRequester.requestFocusFrameSynced(
                     maxFrames = 6,
                     isFocused = { anyChildFocused },
@@ -570,7 +592,7 @@ private fun SourceWorkbenchContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.82f * enterProgress))
+            .background(KinoComposeTokens.LiquidGlassScrim)
             .onFocusChanged { anyChildFocused = it.hasFocus }
             .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                 if (trashMode && removedSites.isNotEmpty()) {
@@ -1003,7 +1025,7 @@ private fun SourceWorkbenchContent(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRestorer()
-                                .onGloballyPositioned { if (!gridReady) gridReady = true },
+                                .onPlaced { if (!gridReady) gridReady = true },
                         ) {
                             itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, _ -> "source-picker-row" }) { idx, row ->
                                 val compatBadge = compatByKey[row.key]
@@ -1063,6 +1085,7 @@ private fun SidebarNavItem(
                 if (it.hasFocus) onFocused()
             }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1107,6 +1130,7 @@ private fun SidebarMiniAction(
             .border(1.dp, if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline, SidebarItemShape)
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1152,6 +1176,7 @@ private fun CompactModePill(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1225,6 +1250,7 @@ private fun SourceWorkbenchCard(
                 if (it.hasFocus) onFocused()
             }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -1381,6 +1407,7 @@ private fun TrashSourceCard(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
+            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),

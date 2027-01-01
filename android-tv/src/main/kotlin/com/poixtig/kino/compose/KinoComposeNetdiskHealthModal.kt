@@ -13,6 +13,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -123,6 +124,7 @@ internal object KinoComposeNetdiskHealthModal {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.window?.let { w ->
             w.decorView.tag = "app-dialog"
             w.setWindowAnimations(0)
@@ -164,7 +166,7 @@ private fun NetdiskHealthModalContent(
                 .heightIn(max = maxModalHeight)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -280,6 +282,7 @@ private fun HealthActionPill(
             .background(bg)
             .border(if (focused) 1.5.dp else 1.dp, border, RoundedCornerShape(999.dp))
             .tvConfirmKey(onClick = onClickWithSound)
+            .focusable()
             .clickable(onClick = onClickWithSound)
             .padding(horizontal = 20.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,

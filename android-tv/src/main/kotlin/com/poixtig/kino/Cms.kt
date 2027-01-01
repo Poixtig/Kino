@@ -394,6 +394,7 @@ object Cms {
         @JvmField var tvmazeSeriesId: String = ""
         @JvmField var imdbSeriesId: String = ""
         @JvmField var tvdbSeriesId: String = ""
+        @JvmField var originalLanguage: String = ""
         @JvmField val aliases: MutableList<String> = ArrayList()
         @JvmField val lines: MutableList<Line> = ArrayList()
         @JvmField var hasPendingLinkNotice: Boolean = false
@@ -1123,6 +1124,9 @@ object Cms {
             arrayInput = false
         }
         var sites = root.optJSONArray("sites")
+        if (sites == null || sites.length() == 0) {
+            sites = root.optJSONObject("data")?.optJSONArray("sites")
+        }
         if ((sites == null || sites.length() == 0) &&
             root.has("api") &&
             optSafeString(root, "api", "").trim().isNotEmpty()
@@ -1284,8 +1288,15 @@ object Cms {
                 } else {
                     ""
                 }
-            if (s.type == -1 && isHttp(s.api) && s.jar.isEmpty() && !isScriptOrJarApi(s.api)) {
-                s.type = if (hasXmlInUrlPath(s.api)) 0 else 1
+            if (s.type == -1) {
+                if (s.api.startsWith("csp_", ignoreCase = true) ||
+                    s.jar.isNotEmpty() ||
+                    isScriptOrJarApi(s.api)
+                ) {
+                    s.type = 3
+                } else if (isHttp(s.api)) {
+                    s.type = if (hasXmlInUrlPath(s.api)) 0 else 1
+                }
             }
             // This is the same source row. Only its merged parser fallback and new origin can
             // change these fields; the merger does not alter headers, UA or the searchable flag.
@@ -1360,7 +1371,25 @@ object Cms {
     private fun resolveConfigExt(ext: Any?, origin: String?): Any? {
         if (origin.isNullOrEmpty()) return ext
         if (ext is String) {
-            if (ext.startsWith("./") || ext.startsWith("../")) return resolve(origin, ext)
+            val trimmed = ext.trim()
+            if (trimmed.startsWith("./") || trimmed.startsWith("../")) return resolve(origin, trimmed)
+            if (trimmed.startsWith("{") && trimmed.endsWith("}") &&
+                (trimmed.contains("\"./") || trimmed.contains("\"../"))
+            ) {
+                try {
+                    val obj = JSONObject(trimmed)
+                    var mutated = false
+                    for (field in EXT_PATH_FIELDS) {
+                        val path = optSafeString(obj, field, "").trim()
+                        if (path.startsWith("./") || path.startsWith("../")) {
+                            obj.put(field, resolve(origin, path))
+                            mutated = true
+                        }
+                    }
+                    if (mutated) return obj.toString()
+                } catch (_: Exception) {
+                }
+            }
         } else if (ext is JSONObject) {
             for (field in EXT_PATH_FIELDS) {
                 val path = optSafeString(ext, field, "").trim()

@@ -26,7 +26,7 @@ object KinoMemoryGuardian {
             KinoEpgRuntime.clearCaches()
             KinoIsoEngine.trimIdleCaches()
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             NetdiskResolveCache.clear()
             KinoNetworkDns.clear()
             KinoCmsHttpClient.clearCaches()

@@ -110,6 +110,7 @@ internal object KinoComposeCloudSyncModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener { focusToken?.restore() }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "cloud-sync-compose")
         TvDialogFocusCoordinator.safeShow(dlg)

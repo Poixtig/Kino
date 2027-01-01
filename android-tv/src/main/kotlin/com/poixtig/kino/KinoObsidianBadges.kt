@@ -233,8 +233,11 @@ internal object KinoObsidianBadges {
         runCatching { CACHE.evictAll() }
     }
 
-    private val CACHE = object : LruCache<String, Bitmap>(160) {
-        override fun sizeOf(key: String, value: Bitmap): Int = 1
+    private const val CACHE_MAX_BYTES: Int = 4 * 1024 * 1024
+
+    private val CACHE = object : LruCache<String, Bitmap>(CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            maxOf(1, value.allocationByteCount)
     }
 
     private val TF_PRIMARY: Typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)

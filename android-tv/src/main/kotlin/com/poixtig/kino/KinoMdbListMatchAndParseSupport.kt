@@ -168,6 +168,7 @@ internal object KinoMdbListMatchAndParseSupport {
                 }
             }
         }
-        return RatingsResult(imdb, tmdb, rtTomato, rtPopcorn, metacritic, now)
+        val cert = TvTmdbArtworkClient.sanitizeContentRating(root.optString("certification", ""))
+        return RatingsResult(imdb, tmdb, rtTomato, rtPopcorn, metacritic, now, cert)
     }
 }

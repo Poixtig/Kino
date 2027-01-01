@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -354,13 +355,17 @@ internal fun KinoComposeLocalDriveScreen(
         }
 
         if (state.driveLabels.size > 1) {
+            val distinctDriveLabels = remember(state.driveLabels) { state.driveLabels.distinct() }
+            val driveItemCounts = remember(state.items) {
+                state.items.groupingBy { it.driveLabel }.eachCount()
+            }
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRestorer(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "drive-all") {
+                item(key = "drive-all", contentType = "drive-filter-chip") {
                     TvComposeFilterChip(
                         label = "全部存储",
                         selected = state.selectedDrive.isBlank(),
@@ -368,15 +373,15 @@ internal fun KinoComposeLocalDriveScreen(
                         onClick = { onSelectDrive("") },
                     )
                 }
-                itemsIndexed(
-                    items = state.driveLabels,
-                    key = { idx, label -> "drive:$label:$idx" },
-                    contentType = { _, _ -> "drive-filter-chip" },
-                ) { _, label ->
+                items(
+                    items = distinctDriveLabels,
+                    key = { label -> "drive:$label" },
+                    contentType = { "drive-filter-chip" },
+                ) { label ->
                     TvComposeFilterChip(
                         label = label,
                         selected = state.selectedDrive == label,
-                        countText = "${state.items.count { it.driveLabel == label }}",
+                        countText = "${driveItemCounts[label] ?: 0}",
                         onClick = { onSelectDrive(label) },
                     )
                 }

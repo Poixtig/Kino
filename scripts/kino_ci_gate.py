@@ -826,6 +826,33 @@ def check_kotlin_zero_bang_and_tv_font_floor() -> None:
                             fail("TV_FONT_FLOOR", f"{rel}:{idx}: fontSize {m.group(1)}.sp < 12.sp TV accessibility floor")
 
 
+
+def check_compose_dialog_focus_and_brand_sync() -> None:
+    """Ratchet: ban raw attachToDialog() outside HostBridge and guard monochrome Kinema 24 assets + weak-GPU splash gate."""
+    compose_dir = os.path.join(ROOT, "android-tv/src/main/kotlin/com/poixtig/kino/compose")
+    for fn in sorted(os.listdir(compose_dir)):
+        if not fn.endswith(".kt") or fn == "KinoComposeHostBridge.kt":
+            continue
+        p = os.path.join(compose_dir, fn)
+        txt = open(p, "r", encoding="utf-8", errors="ignore").read()
+        if "attachToDialog(" in txt:
+            fail("COMPOSE_BIND_DIALOG_FOCUS", f"compose/{fn} must use KinoComposeHostBridge.bindDialogFocus() instead of raw attachToDialog()")
+
+    required_brand = (
+        "android-tv/src/main/res/mipmap-anydpi-v26/kino_tv_launcher.xml",
+        "android-tv/src/main/res/drawable-xxxhdpi/kino_tv_foreground.png",
+        "android-tv/src/main/res/drawable-xxxhdpi/kino_tv_banner.png",
+        "android-tv/src/main/res/drawable-nodpi/logo_mark.png",
+    )
+    for rel in required_brand:
+        if not os.path.isfile(os.path.join(ROOT, rel)):
+            fail("KINO_BRAND_MONOCHROME_SYNC", f"Missing required brand asset: {rel}")
+
+    splash = open(os.path.join(compose_dir, "KinoComposeLaunchSplash.kt"), "r", encoding="utf-8", errors="ignore").read()
+    if "TvGlassTier.isWeakTvGpu()" not in splash or "KinemaGlideSplashContent" not in splash:
+        fail("KINO_BRAND_MONOCHROME_SYNC", "KinoComposeLaunchSplash.kt must keep KinemaGlideSplashContent and TvGlassTier.isWeakTvGpu() gate")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -850,6 +877,7 @@ def main() -> int:
     check_compose_no_pure_white_glare()
     check_no_mobile_shell_legacy()
     check_kotlin_zero_bang_and_tv_font_floor()
+    check_compose_dialog_focus_and_brand_sync()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

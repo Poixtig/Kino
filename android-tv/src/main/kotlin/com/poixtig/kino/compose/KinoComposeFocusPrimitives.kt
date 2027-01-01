@@ -41,7 +41,7 @@ internal suspend fun FocusRequester.requestFocusFrameSynced(maxFrames: Int = 5):
  */
 internal fun Modifier.kinoModalFocusRecovery(
     isAnyChildFocused: () -> Boolean,
-    onRecover: () -> Boolean,
+    onRecover: () -> Any?,
 ): Modifier = onPreviewKeyEvent { ev ->
     if (ev.type == KeyEventType.KeyDown && !isAnyChildFocused() &&
         (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||

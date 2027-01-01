@@ -1374,7 +1374,6 @@ private fun DetailSourceBasketOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.78f))
-            .focusGroup()
             .onFocusChanged { anyChildFocused = it.hasFocus }
             .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                 val ok = runCatching { activeFocusRequester.requestFocus(); true }.getOrDefault(false)

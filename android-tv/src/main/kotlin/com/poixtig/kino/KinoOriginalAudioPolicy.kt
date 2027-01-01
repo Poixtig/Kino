@@ -122,8 +122,8 @@ object KinoOriginalAudioPolicy {
 
     private val WORD_SPLIT_REGEX = Regex("[^a-z0-9]+")
     private val AREA_SPLIT_REGEX = Regex("[/,，、·|;；\\s]+")
-    private val DUB_WORD_REGEX = DUB_WORD_REGEX
-    private val ORIG_WORD_REGEX = ORIG_WORD_REGEX
+    private val DUB_WORD_REGEX = Regex("(?<![a-z0-9])(dub|dubbed|dubbing)(?![a-z0-9])")
+    private val ORIG_WORD_REGEX = Regex("(?<![a-z0-9])(orig|original)(?![a-z0-9])")
 
     @JvmStatic
     fun normalizeLanguageCode(raw: String?): String {

@@ -262,9 +262,8 @@ object KinoMainNavigationController {
                     host.homeDock?.syncScrollYImmediate(s.scroll)
                 }
             }
-            val rootView = host.root
             var target: View? =
-                if (s.focus == null) null else rootView?.findViewWithTag(s.focus)
+                if (s.focus == null) null else rootView.findViewWithTag(s.focus)
             if (target != null &&
                 (!target.isShown ||
                     !target.isFocusable ||

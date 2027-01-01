@@ -1205,7 +1205,6 @@ internal object ImmersiveMetadataScraper {
         KinoImmersiveFactAndCastSupport.formatOfficialFactLine(v, official)
 
     @JvmStatic
-    @JvmStatic
     fun peekOfficialEpisodeCount(v: Cms.Video?): Int {
         if (v == null) return 0
         val rawCleanTitle = normalizeTitleForBackdrop(v.title)

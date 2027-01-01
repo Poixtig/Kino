@@ -443,8 +443,8 @@ object KinoSearchKeyboardController {
         val comp = host.composition
         if (comp != null) {
             if (!showCand && !host.imeActive && !host.imeDraft.composing()) {
+                val activeKb = host.keyboard
                 comp.text =
-                    val activeKb = host.keyboard
                     if (a.privateMode && activeKb != null) {
                         modeLabel(host, activeKb.mode())
                     } else {

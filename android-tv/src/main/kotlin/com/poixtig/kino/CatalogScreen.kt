@@ -556,7 +556,7 @@ internal object CatalogScreen {
             androidx.compose.runtime.mutableStateOf(
                 "$reason，正在从其他 ${candidates.size} 个片源自动匹配《$title》…",
             )
-        val cancelFallback = {
+        val cancelFallback: () -> Unit = {
             cancelled.set(true)
             a.historyFallbackInFlight = false
             coordRef[0]?.close()

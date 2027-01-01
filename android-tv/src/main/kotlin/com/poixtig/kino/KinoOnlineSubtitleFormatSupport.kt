@@ -401,28 +401,19 @@ internal object KinoOnlineSubtitleFormatSupport {
             val m = ASS_CUE_PATTERN.matcher(text)
             val sb = StringBuffer()
             while (m.find()) {
-                val t1 =
-                    maxOf(
-                        0L,
-                        (m.group(2)!!.toLong() * 3600L +
-                            m.group(3)!!.toLong() * 60L +
-                            m.group(4)!!.toLong()) * 1000L +
-                            m.group(5)!!.toLong() * 10L +
-                            delayMs,
-                    )
-                val t2 =
-                    maxOf(
-                        0L,
-                        (m.group(7)!!.toLong() * 3600L +
-                            m.group(8)!!.toLong() * 60L +
-                            m.group(9)!!.toLong()) * 1000L +
-                            m.group(10)!!.toLong() * 10L +
-                            delayMs,
-                    )
-                val rep =
-                    Matcher.quoteReplacement(
-                        m.group(1)!! + formatAssTime(t1) + m.group(6)!! + formatAssTime(t2)
-                    )
+                val g1 = m.group(1) ?: continue
+                val h1 = m.group(2)?.toLongOrNull() ?: continue
+                val m1 = m.group(3)?.toLongOrNull() ?: continue
+                val s1 = m.group(4)?.toLongOrNull() ?: continue
+                val cs1 = m.group(5)?.toLongOrNull() ?: continue
+                val g6 = m.group(6) ?: continue
+                val h2 = m.group(7)?.toLongOrNull() ?: continue
+                val m2 = m.group(8)?.toLongOrNull() ?: continue
+                val s2 = m.group(9)?.toLongOrNull() ?: continue
+                val cs2 = m.group(10)?.toLongOrNull() ?: continue
+                val t1 = maxOf(0L, (h1 * 3600L + m1 * 60L + s1) * 1000L + cs1 * 10L + delayMs)
+                val t2 = maxOf(0L, (h2 * 3600L + m2 * 60L + s2) * 1000L + cs2 * 10L + delayMs)
+                val rep = Matcher.quoteReplacement(g1 + formatAssTime(t1) + g6 + formatAssTime(t2))
                 m.appendReplacement(sb, rep)
             }
             m.appendTail(sb)
@@ -431,29 +422,24 @@ internal object KinoOnlineSubtitleFormatSupport {
         val m = SRT_VTT_CUE_PATTERN.matcher(text)
         val sb = StringBuffer()
         while (m.find()) {
-            val t1 =
-                maxOf(
-                    0L,
-                    (m.group(1)!!.toLong() * 3600L +
-                        m.group(2)!!.toLong() * 60L +
-                        m.group(3)!!.toLong()) * 1000L +
-                        m.group(5)!!.toLong() +
-                        delayMs,
-                )
-            val t2 =
-                maxOf(
-                    0L,
-                    (m.group(7)!!.toLong() * 3600L +
-                        m.group(8)!!.toLong() * 60L +
-                        m.group(9)!!.toLong()) * 1000L +
-                        m.group(11)!!.toLong() +
-                        delayMs,
-                )
+            val h1 = m.group(1)?.toLongOrNull() ?: continue
+            val m1 = m.group(2)?.toLongOrNull() ?: continue
+            val s1 = m.group(3)?.toLongOrNull() ?: continue
+            val sep1 = m.group(4) ?: continue
+            val ms1 = m.group(5)?.toLongOrNull() ?: continue
+            val sepMid = m.group(6) ?: continue
+            val h2 = m.group(7)?.toLongOrNull() ?: continue
+            val m2 = m.group(8)?.toLongOrNull() ?: continue
+            val s2 = m.group(9)?.toLongOrNull() ?: continue
+            val sep2 = m.group(10) ?: continue
+            val ms2 = m.group(11)?.toLongOrNull() ?: continue
+            val t1 = maxOf(0L, (h1 * 3600L + m1 * 60L + s1) * 1000L + ms1 + delayMs)
+            val t2 = maxOf(0L, (h2 * 3600L + m2 * 60L + s2) * 1000L + ms2 + delayMs)
             val rep =
                 Matcher.quoteReplacement(
-                    formatSrtTime(t1, m.group(4)!!) +
-                        m.group(6)!! +
-                        formatSrtTime(t2, m.group(10)!!)
+                    formatSrtTime(t1, sep1) +
+                        sepMid +
+                        formatSrtTime(t2, sep2)
                 )
             m.appendReplacement(sb, rep)
         }

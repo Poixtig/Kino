@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.core
 
+import java.util.Locale
 import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -27,7 +28,7 @@ object KinoCmsHttpClient {
     @JvmStatic
     fun resolveHostCached(host: String?): List<InetAddress> {
         if (host.isNullOrBlank()) return emptyList()
-        val key = host.trim().lowercase()
+        val key = host.trim().lowercase(Locale.ROOT)
         val now = SystemClock.elapsedRealtime()
         val blockedUntil = negativeDnsCache[key]
         if (blockedUntil != null && now < blockedUntil) {

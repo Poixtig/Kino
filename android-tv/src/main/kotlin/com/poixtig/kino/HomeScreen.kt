@@ -244,7 +244,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 deferredFocusWork = null
                 val scan = viewportPostersDeferred
                 viewportPostersDeferred = false
-                if (!active() || a.current == null || a.current!!.retainedHome !== this@HomeScreen) {
+                if (!active() || a.current?.retainedHome !== this@HomeScreen) {
                     return
                 }
                 val sy = a.scroll?.scrollY ?: 0
@@ -304,8 +304,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 val refreshCurated = Runnable {
                     if (!active() ||
                         curatedTicket != ticket ||
-                        a.current == null ||
-                        !a.current!!.home ||
+                        a.current?.home != true ||
                         hasModalDialogOpen()
                     ) {
                         return@Runnable
@@ -317,8 +316,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                                     if (!active() ||
                                         curatedTicket != ticket ||
                                         fresh == null ||
-                                        a.current == null ||
-                                        !a.current!!.home ||
+                                        a.current?.home != true ||
                                         hasModalDialogOpen()
                                     ) {
                                         return
@@ -371,7 +369,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         SourcePicker.prewarmForHomeIdle(a)
 
         val explicitSelection =
-            a.current != null && site.key == a.current!!.explicitlySelectedHomeSite
+            site.key == a.current?.explicitlySelectedHomeSite
         a.current?.explicitlySelectedHomeSite = null
         val deferred =
             !showSourceLibrary || deferPluginLibrary(!a.privateMode, explicitSelection, site)
@@ -406,10 +404,11 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         if (snapshot == null) {
             status?.visibility = View.GONE
             filterToggle?.visibility = View.GONE
-            if (a.current != null && a.current!!.focus == null) {
+            val curScreen = a.current
+            if (curScreen != null && curScreen.focus == null) {
                 val initial = firstVisibleCuratedFocusTarget()
                 if (initial?.tag != null) {
-                    a.current!!.focus = initial.tag.toString()
+                    curScreen.focus = initial.tag.toString()
                     restoreFocus()
                 }
             }
@@ -442,9 +441,9 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     }
 
     fun hasModalDialogOpen(): Boolean {
-        return (a.sourceDialog != null && a.sourceDialog!!.isShowing) ||
-            (a.appDialog != null && a.appDialog!!.isShowing) ||
-            (a.accountDialog != null && a.accountDialog!!.isShowing)
+        return a.sourceDialog?.isShowing == true ||
+            a.appDialog?.isShowing == true ||
+            a.accountDialog?.isShowing == true
     }
 
     fun viewTopInScrollContent(target: View?): Int {
@@ -752,11 +751,10 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                         )
                     ) {
                         alignSwitchAnchorIfActive(true)
-                    } else if (source != null &&
-                        source!!.isShown &&
+                    } else if (source?.isShown == true &&
                         (anchor == null || !anchor.userMovedFocus)
                     ) {
-                        source!!.requestFocus()
+                        source?.requestFocus()
                     }
                 }
             }
@@ -847,13 +845,13 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 anchor.canApplyFocus(ticket, sourceSwitchSerial, site.key, hasModalDialogOpen())
         if (switchAnchorActive) {
             a.current?.focus = "source-switcher"
-        } else if (first && a.current != null && a.current!!.focus == null) {
+        } else if (first && a.current != null && a.current?.focus == null) {
             var initial = firstVisibleCuratedFocusTarget()
             if (initial == null) {
                 initial = if (historyCards.isNotEmpty()) historyCards[0] else selectedTab()
             }
             if (initial?.tag != null) {
-                a.current!!.focus = initial.tag.toString()
+                a.current?.focus = initial.tag.toString()
                 restoreFocus()
             }
         }
@@ -938,8 +936,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         }
         val category = selectedTab() ?: return false
         if (!category.isShown || !category.requestFocus()) return false
-        if (a.current != null && category.tag != null) {
-            a.current!!.focus = category.tag.toString()
+        if (category.tag != null) {
+            a.current?.focus = category.tag.toString()
         }
         a.smoothHomeScroll(0)
         category.requestRectangleOnScreen(Rect(0, 0, category.width, category.height), true)
@@ -950,7 +948,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         if (!active() || a.root == null || a.scroll == null) return false
         val focus = a.currentFocus
         val tag = focus?.tag?.toString() ?: ""
-        val scrolledDown = a.scroll!!.scrollY > a.dp(48f)
+        val scrolledDown = (a.scroll?.scrollY ?: 0) > a.dp(48f)
         val inLowerShelf =
             tag.startsWith("home-history") ||
                 tag.startsWith("home-shelf-") ||
@@ -962,8 +960,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         if (target === focus && !scrolledDown) return false
         a.smoothHomeScroll(0)
         if (target.isShown && target.requestFocus()) {
-            if (a.current != null && target.tag != null) {
-                a.current!!.focus = target.tag.toString()
+            if (target.tag != null) {
+                a.current?.focus = target.tag.toString()
             }
         }
         return true
@@ -972,7 +970,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
     fun isFocusAboveLibrary(): Boolean {
         if (!active() || a.root == null) return false
         val focus = a.currentFocus ?: return false
-        if (a.homeDock != null && a.homeDock!!.topMode && a.homeDock!!.contains(focus)) return true
+        if (a.homeDock?.let { it.topMode && it.contains(focus) } == true) return true
         val tag = focus.tag?.toString() ?: ""
         return tag.startsWith("home-curated-") ||
             tag.startsWith("home-history") ||
@@ -990,8 +988,8 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         if (target == null || !target.isShown || !target.isFocusable) target = libraryAction
         if (target == null || !target.isShown || !target.isFocusable) return false
         if (!target.requestFocus()) return false
-        if (a.current != null && target.tag != null) {
-            a.current!!.focus = target.tag.toString()
+        if (target.tag != null) {
+            a.current?.focus = target.tag.toString()
         }
         var hostTop = 0
         var cursor: View? = libHost
@@ -999,9 +997,10 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             hostTop += cursor.top
             cursor = cursor.parent as? View
         }
+        val dock = a.homeDock
         val topInset =
-            if (a.homeDock != null && !a.homeDock!!.tvLeft && a.homeDock!!.topMode) {
-                a.homeDock!!.topSafeInsetPx()
+            if (dock != null && !dock.tvLeft && dock.topMode) {
+                dock.topSafeInsetPx()
             } else {
                 a.dp(16f)
             }
@@ -1023,13 +1022,13 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         var target = selectedTab()
         if (target == null || !target.isShown) target = libraryAction
         if (target != null && target.isShown && target.requestFocus()) {
-            if (a.current != null && target.tag != null) {
-                a.current!!.focus = target.tag.toString()
+            if (target.tag != null) {
+                a.current?.focus = target.tag.toString()
             }
             return true
         }
-        if (a.homeDock != null && a.homeDock!!.topMode) {
-            a.homeDock!!.focusFromMenuKey()
+        if (a.homeDock?.topMode == true) {
+            a.homeDock?.focusFromMenuKey()
             return true
         }
         return scrolled
@@ -1041,7 +1040,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         val focus = a.currentFocus
         val tagObj = focus?.tag ?: return false
         val tag = tagObj.toString()
-        val scrolled = a.scroll != null && a.scroll!!.scrollY > 0
+        val scrolled = (a.scroll?.scrollY ?: 0) > 0
         var pastFirstRow = false
         if (tag.startsWith("home-video:")) {
             val idx = tag.substring("home-video:".length).toIntOrNull()
@@ -1169,9 +1168,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
         if (user && !composeBridge.isMounted()) {
             val tab = selectedTab()
             if (tab != null) {
-                if (a.current != null) {
-                    a.current!!.focus = tab.tag.toString()
-                }
+                a.current?.focus = tab.tag.toString()
                 if (!tab.hasFocus()) {
                     (a.scroll as? TvScrollView)?.suppressNextReveal = true
                     tab.requestFocus()
@@ -1448,7 +1445,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
                 return@post
             }
             val saved =
-                if (current.focus == null) null else a.root!!.findViewWithTag<View>(current.focus)
+                if (current.focus == null) null else a.root?.findViewWithTag<View>(current.focus)
             val now = a.currentFocus
             if (saved != null &&
                 saved.isShown &&
@@ -1457,7 +1454,7 @@ internal class HomeScreen(@JvmField val a: MainActivity, @JvmField var site: Cms
             ) {
                 saved.requestFocus()
                 a.autoFocus = saved
-                a.scroll!!.scrollTo(0, current.scroll)
+                a.scroll?.scrollTo(0, current.scroll)
                 syncBackdropScrollState(current.scroll)
                 ambient?.setScrollReveal(
                     HomeAmbient.computeScrollReveal(current.scroll, curatedHeroHeightPx),

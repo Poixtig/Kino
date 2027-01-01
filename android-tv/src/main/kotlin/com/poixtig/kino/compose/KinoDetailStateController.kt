@@ -65,6 +65,22 @@ internal class KinoDetailStateController(
                 val list = getCandidates()
                 list.getOrNull(idx)?.let { onSelectCandidate(it) }
             },
+            onTogglePrimarySource = { idx ->
+                val list = getCandidates()
+                val target = list.getOrNull(idx)
+                if (target != null) {
+                    val nowPrimary = com.poixtig.kino.SourcePreferences.togglePrimary(host.host, target.site)
+                    val label = SourceDisplayName.format(host.host, target.site.name)
+                    host.host.toast(
+                        if (nowPrimary) {
+                            "已将「$label」设为优先主源（热门将最先匹配）"
+                        } else {
+                            "已取消「$label」的优先主源"
+                        },
+                    )
+                    refreshState()
+                }
+            },
             onSelectLine = { lineIdx ->
                 onSelectLine(lineIdx)
                 refreshState()
@@ -89,19 +105,19 @@ internal class KinoDetailStateController(
         val siteKey = host.site.key ?: ""
         val videoId = v.id ?: ""
         val rawTitle = v.title ?: ""
-        val storedOverride = try {
+        val storedOverride = (try {
             SeriesScrapeStore.load(a, siteKey, videoId, rawTitle, v.year)
         } catch (_: Throwable) {
             null
-        }
+        }) ?: host.lockedScrapeOverride
 
         val hasManualOverride = storedOverride != null
         val autoTmdb = if (!hasManualOverride) host.resolvedTmdbArtwork else null
         val tmdbBackdrop = (autoTmdb ?: host.resolvedTmdbArtwork)?.let { art ->
             art.backdropUrl.trim().ifEmpty { art.seasonPosterUrl.trim() }
         }.orEmpty()
-        val backdrop = if (hasManualOverride) {
-            storedOverride!!.backdropUrl.trim()
+        val backdrop = if (storedOverride != null) {
+            storedOverride.backdropUrl.trim()
                 .ifEmpty { tmdbBackdrop }
                 .ifEmpty { storedOverride.posterUrl.trim() }
                 .ifEmpty { v.backdrop.trim() }
@@ -119,8 +135,8 @@ internal class KinoDetailStateController(
         val year = storedOverride?.year?.trim().orEmpty()
             .ifEmpty { getHeaderYear().trim() }
             .ifEmpty { v.year.orEmpty() }
-        val logoUrl = if (hasManualOverride) {
-            storedOverride!!.logoUrl.trim()
+        val logoUrl = if (storedOverride != null) {
+            storedOverride.logoUrl.trim()
                 .ifEmpty {
                     if (storedOverride.matchedTitle.isNotBlank()) {
                         TvClearLogoResolver.peekCachedLogoUrl(a, storedOverride.matchedTitle.trim(), year).orEmpty()
@@ -208,11 +224,14 @@ internal class KinoDetailStateController(
         val srcItems = candidates.mapIndexed { idx, c ->
             val name = SourceDisplayName.format(a, c.site.name)
             val badge = c.qualityTag.ifBlank { c.deliveryTag }
+            val primary = com.poixtig.kino.SourcePreferences.isPrimary(a, c.site)
             ComposeDetailSourceItem(
                 index = idx,
                 label = name,
                 badge = badge,
                 selected = c.site.key == host.site.key,
+                isPrimary = primary,
+                episodeCount = c.episodeCount(),
             )
         }
 

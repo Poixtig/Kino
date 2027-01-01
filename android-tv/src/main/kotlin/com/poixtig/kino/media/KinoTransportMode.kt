@@ -73,7 +73,9 @@ object KinoTransportMode {
         @Synchronized
         fun sample(nowMs: Long, totalBytes: Long) {
             samples.addLast(nowMs to totalBytes)
-            while (samples.size > 2 && nowMs - samples.peekFirst()!!.first > windowMs) {
+            while (samples.size > 2) {
+                val firstSample = samples.peekFirst() ?: break
+                if (nowMs - firstSample.first <= windowMs) break
                 samples.removeFirst()
             }
         }

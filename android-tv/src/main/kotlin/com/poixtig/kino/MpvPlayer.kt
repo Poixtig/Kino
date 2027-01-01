@@ -77,7 +77,9 @@ class MpvPlayer private constructor(
     private var surfaceAttached = false
     @Volatile private var attachedSurface: Surface? = null
     @Volatile private var attachedSurfaceId = 0
-    private var focusHeld = false
+    private val audioFocus by lazy(LazyThreadSafetyMode.NONE) {
+        TvAudioFocusHelper(audio, focusChange)
+    }
     private var repeatOne = false
     private var wantPlay = false
     @Volatile private var pendingPause: Boolean? = null
@@ -1186,15 +1188,7 @@ class MpvPlayer private constructor(
         onMain {
             checkState()
             wantPlay = true
-            val mgr = audio
-            if (mgr != null && !focusHeld) {
-                focusHeld =
-                    mgr.requestAudioFocus(
-                        focusChange,
-                        AudioManager.STREAM_MUSIC,
-                        AudioManager.AUDIOFOCUS_GAIN,
-                    ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            }
+            audioFocus.request()
             queuePauseProperty(false)
             notifyPlayIntent(true)
             null
@@ -1401,6 +1395,22 @@ class MpvPlayer private constructor(
 
     override fun getAudioSessionId(): Int = 0
 
+    @Volatile private var currentSubtitleDelayMs: Long = 0L
+
+    fun getSubtitleDelayMs(): Long = currentSubtitleDelayMs
+
+    fun setSubtitleDelayMs(delayMs: Long) {
+        val clamped = delayMs.coerceIn(-10000L, 10000L)
+        currentSubtitleDelayMs = clamped
+        onMain {
+            val engine = mpv
+            if (!mpvReleased && initialized && engine != null) {
+                engine.setPropertyDouble("sub-delay", clamped / 1000.0)
+            }
+            null
+        }
+    }
+
     fun applyLoudnessBoost(boostDb: Int) {
         onMain {
             val engine = mpv
@@ -1533,9 +1543,10 @@ class MpvPlayer private constructor(
             checkState()
             val engine = mpv
             if (subtitle != null && engine != null) {
+                val subPath = subtitle.path
                 val subArg =
-                    if ("file" == subtitle.scheme && subtitle.path != null) {
-                        subtitle.path!!
+                    if ("file" == subtitle.scheme && subPath != null) {
+                        subPath
                     } else {
                         subtitle.toString()
                     }
@@ -1821,11 +1832,7 @@ class MpvPlayer private constructor(
         prepared = false
         pendingPause = null
         mpvMain.removeCallbacksAndMessages(null)
-        val mgr = audio
-        if (mgr != null && focusHeld) {
-            mgr.abandonAudioFocus(focusChange)
-            focusHeld = false
-        }
+        audioFocus.abandon()
         val wasInitialized = initialized
         val hadSurface = surfaceAttached
         val isoUrlToAbort = mpvActiveIsoMountedUrl

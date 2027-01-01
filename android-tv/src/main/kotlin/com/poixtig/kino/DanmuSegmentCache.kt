@@ -895,7 +895,7 @@ class DanmuSegmentCache @JvmOverloads constructor(
                     val duration = if (mode == 4 || mode == 5) PINNED_DURATION_MS else scrollDurationMs
                     if (age > duration) continue
                     if (isTrackedOrDropped(item.id)) continue
-                    if (hasEntryFilter && entryBlockFilter!!.isBlocked(item.text)) {
+                    if (hasEntryFilter && entryBlockFilter?.isBlocked(item.text) == true) {
                         recordDropped(item.id)
                         continue
                     }

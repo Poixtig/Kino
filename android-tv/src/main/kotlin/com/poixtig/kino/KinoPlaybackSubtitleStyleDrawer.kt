@@ -39,7 +39,7 @@ internal object KinoPlaybackSubtitleStyleDrawer {
                         selected = isCur,
                     ) {
                         onSelect.accept(idx)
-                        if (dlg.isShowing) dlg.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dlg)
                     }
                     container.addView(
                         btn,

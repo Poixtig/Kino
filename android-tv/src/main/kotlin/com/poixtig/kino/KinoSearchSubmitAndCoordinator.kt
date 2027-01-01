@@ -126,9 +126,10 @@ internal object KinoSearchSubmitAndCoordinator {
         screen.refreshGroupScopeButton(allAvailable)
         val groupSites = GlobalSearchScreen.filterSitesByGroup(allAvailable, screen.activeSearchGroup)
         val checker = a.tvSourceCheck
+        val activeConfig = a.config
         val sources =
-            if (isTv && checker != null) {
-                checker.included(a.config!!, groupSites, TvSourceCheck.skipped(a.prefs))
+            if (isTv && checker != null && activeConfig != null) {
+                checker.included(activeConfig, groupSites, TvSourceCheck.skipped(a.prefs))
             } else {
                 groupSites
             }
@@ -231,10 +232,11 @@ internal object KinoSearchSubmitAndCoordinator {
                 screen.activeFilter
             }
         val checker = a.tvSourceCheck
+        val curConfig = a.config
         val baseDispatchOrder =
-            if (tvDevice && checker != null) {
+            if (tvDevice && checker != null && curConfig != null) {
                 checker.prioritizeSearch(
-                    a.config!!,
+                    curConfig,
                     a.privateMode,
                     a.engineEpoch,
                     sources,

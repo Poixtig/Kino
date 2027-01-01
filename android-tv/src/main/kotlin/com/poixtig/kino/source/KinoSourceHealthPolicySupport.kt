@@ -23,13 +23,14 @@ internal object KinoSourceHealthPolicySupport {
         includeUnsupported: Boolean,
     ): List<String> {
         val keys = ArrayList<String>()
-        if (a == null || a.config == null || a.config!!.sites == null) return keys
+        val cfg = a?.config
+        val sites = cfg?.sites ?: return keys
         val hasVerifyData = snap.items.isNotEmpty() && snap.checked > 0
         val selected = LinkedHashSet<String>()
         if (hasVerifyData) {
             val byKey = LinkedHashMap<String, TvSourceHealthTools.VerifyItem>()
             for (it in snap.items) byKey[it.key] = it
-            for (s in a.config!!.sites) {
+            for (s in sites) {
                 if (s == null) continue
                 val vi = byKey[s.key] ?: continue
                 if (TvSourceHealthTools.STATUS_FAIL == vi.status ||
@@ -40,9 +41,9 @@ internal object KinoSourceHealthPolicySupport {
                 }
             }
         } else {
-            for (s in a.config!!.sites) {
+            for (s in sites) {
                 if (s == null) continue
-                if (!SourceController.available(a, a.config, s)) {
+                if (!SourceController.available(a, cfg, s)) {
                     selected.add(s.key)
                 }
             }

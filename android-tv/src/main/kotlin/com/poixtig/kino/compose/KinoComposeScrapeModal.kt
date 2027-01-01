@@ -69,8 +69,8 @@ import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvSeriesScrapeDialog
 import com.poixtig.kino.TvSeriesScraper
-import kotlinx.coroutines.delay
 import java.util.Locale
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class ComposeScrapeUiState(
@@ -176,6 +176,8 @@ internal object KinoComposeScrapeModal {
                             }
                         },
                     )
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                     emptyList()
                 }
@@ -210,7 +212,7 @@ internal object KinoComposeScrapeModal {
                 },
                 onClearSeasonFilter = { executeSearch(uiState.value.query, 0) },
                 onSelectCandidate = { cand ->
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onApplyCandidate(cand, record, uiState.value.seasonFilter)
                 },
                 onClearOverride = {
@@ -219,14 +221,14 @@ internal object KinoComposeScrapeModal {
                     TvEpisodeMetadata.clearCache()
                     clearComposeEpisodeMetaCache()
                     a.showToast("已清除手动刮削绑定")
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onUpdated?.run()
                 },
                 onOpenAdvancedTools = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onOpenAdvancedTools()
                 },
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         cv.isFocusable = false
@@ -247,7 +249,7 @@ internal object KinoComposeScrapeModal {
             focusToken?.restore()
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "series-scrape-modal")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -300,28 +302,18 @@ private fun ScrapeModalContent(
         }
     }
 
-    LaunchedEffect(Unit) {
-        delay(90L)
-        try {
-            searchBtnRequester.requestFocus()
-        } catch (_: Throwable) {
-        }
-        delay(120L)
-        if (!fieldFocused && !focusedOnce && !userEdited) {
-            try {
-                searchBtnRequester.requestFocus()
-            } catch (_: Throwable) {
-            }
-        }
-    }
+    var anyChildFocused by remember { mutableStateOf(false) }
+
+    KinoWindowFocusedInitialFocus(
+        filtered.isNotEmpty(),
+        isAnyChildFocused = { anyChildFocused || fieldFocused || userEdited },
+        targetRequester = { if (filtered.isNotEmpty()) firstCandRequester else searchBtnRequester },
+        fallbackRequester = { searchBtnRequester },
+    )
     LaunchedEffect(filtered.isNotEmpty()) {
         if (filtered.isNotEmpty() && !focusedOnce && !fieldFocused && !userEdited) {
             focusedOnce = true
-            delay(40L)
-            try {
-                firstCandRequester.requestFocus()
-            } catch (_: Throwable) {
-            }
+            firstCandRequester.requestFocusFrameSynced(maxFrames = 4)
         }
     }
 
@@ -329,6 +321,11 @@ private fun ScrapeModalContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.LiquidGlassScrim)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val target = if (filtered.isNotEmpty()) firstCandRequester else searchBtnRequester
+                runCatching { target.requestFocus(); true }.getOrDefault(false)
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -455,7 +452,7 @@ private fun ScrapeModalContent(
                     LazyColumn(
                         contentPadding = PaddingValues(vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().focusRestorer(),
                     ) {
                         itemsIndexed(filtered, key = { idx, c -> "${c.source}:${c.subjectId}:$idx" }, contentType = { _, _ -> "scrape-candidate-row" }) { idx, cand ->
                             ScrapeCandidateRow(

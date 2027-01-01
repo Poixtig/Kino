@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,6 +72,7 @@ import com.poixtig.kino.PinyinKeyboardModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class ComposeSearchFilterTab(
@@ -206,9 +208,7 @@ internal fun KinoComposeSearchScreen(
     var useT9Keypad by remember { mutableStateOf(true) }
 
     LaunchedEffect(useT9Keypad) {
-        delay(if (!initialFocused) 30L else 20L)
-        runCatching {
-            firstKeyRequester.requestFocus()
+        if (firstKeyRequester.requestFocusFrameSynced(maxFrames = 4)) {
             initialFocused = true
         }
     }
@@ -232,9 +232,9 @@ internal fun KinoComposeSearchScreen(
     } else {
         0f
     }
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = progressTarget,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "searchProgress",
     )
 
@@ -649,13 +649,15 @@ internal fun KinoComposeSearchScreen(
                             .fillMaxWidth()
                             .height(3.dp)
                             .clip(ProgressTrackShape)
-                            .background(Color(0x28FFFFFF)),
+                            .background(KinoComposeTokens.SurfaceChipSelected),
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(animatedProgress)
-                                .fillMaxHeight()
-                                .clip(ProgressTrackShape)
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    scaleX = animatedProgressState.value.coerceIn(0f, 1f)
+                                }
                                 .background(KinoComposeTokens.FocusFillPearl),
                         )
                     }
@@ -695,7 +697,7 @@ internal fun KinoComposeSearchScreen(
             // Source Filter Pills (when results exist)
             if (state.filters.isNotEmpty() && state.submitted.isNotBlank()) {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRestorer(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -853,7 +855,7 @@ internal fun KinoComposeSearchScreen(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().focusRestorer(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp, start = 2.dp, end = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1035,12 +1037,12 @@ private fun SearchT9KeypadCell(
             }
             .clip(T9CellShape)
             .background(
-                if (focused) KinoComposeTokens.FocusFillPearl else Color(0x22FFFFFF),
+                if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.BorderHairlineStrong,
                 T9CellShape,
             )
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x30FFFFFF),
+                color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.SurfaceChipActive,
                 shape = T9CellShape,
             )
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }

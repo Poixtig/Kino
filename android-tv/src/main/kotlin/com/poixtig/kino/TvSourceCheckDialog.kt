@@ -550,13 +550,13 @@ internal class TvSourceCheckDialog private constructor(
             val dlg = dialog
             if (!current() || dlg == null || !dlg.isShowing) {
                 stop()
-                if (dlg != null && dlg.isShowing) dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
                 return
             }
             drain()
             if (finished == total) {
                 stop()
-                dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
                 if (pass.isEmpty()) menu()
                 else finishFullPass(pass)
                 return

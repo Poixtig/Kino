@@ -318,4 +318,28 @@ internal object TvDialogFocusCoordinator {
 
     private fun isRestorableView(view: View?): Boolean =
         view != null && isAttached(view) && isVisible(view) && view.isFocusable && isEnabled(view)
+
+    @JvmStatic
+    fun safeShow(dialog: Dialog?): Boolean {
+        if (dialog == null) return false
+        return try {
+            dialog.show()
+            true
+        } catch (t: Throwable) {
+            AppLog.w("TvDialog", "Dialog.show failed safely", t)
+            false
+        }
+    }
+
+    @JvmStatic
+    fun safeDismiss(dialog: Dialog?) {
+        if (dialog == null) return
+        try {
+            if (dialog.isShowing) {
+                dialog.dismiss()
+            }
+        } catch (t: Throwable) {
+            AppLog.w("TvDialog", "Dialog.dismiss failed safely", t)
+        }
+    }
 }

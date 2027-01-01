@@ -73,7 +73,7 @@ import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvSearchContext
 import com.poixtig.kino.TvSearchMatcher
-import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class ComposeAllSourceFilterTab(
@@ -274,7 +274,7 @@ internal object KinoComposeAllSourceSearchModal {
                 onPickResult = { site, video ->
                     closed = true
                     coordinator?.close()
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     callback?.onSelected(site, video)
                 },
                 onRetryFailed = {
@@ -291,7 +291,7 @@ internal object KinoComposeAllSourceSearchModal {
                         startSearch(retryList)
                     }
                 },
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -304,7 +304,7 @@ internal object KinoComposeAllSourceSearchModal {
             focusToken?.restore()
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "detail-all-source-search")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -332,22 +332,18 @@ private fun AllSourceSearchModalContent(
     val closeRequester = remember { FocusRequester() }
     val firstCardRequester = remember { FocusRequester() }
     var autoFocusedCard by remember { mutableStateOf(false) }
+    var anyChildFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        delay(40L)
-        try {
-            closeRequester.requestFocus()
-        } catch (_: Throwable) {
-        }
-    }
+    KinoWindowFocusedInitialFocus(
+        state.cards.isNotEmpty(),
+        isAnyChildFocused = { anyChildFocused },
+        targetRequester = { if (state.cards.isNotEmpty()) firstCardRequester else closeRequester },
+        fallbackRequester = { closeRequester },
+    )
     LaunchedEffect(state.cards.isNotEmpty()) {
         if (state.cards.isNotEmpty() && !autoFocusedCard) {
             autoFocusedCard = true
-            delay(32L)
-            try {
-                firstCardRequester.requestFocus()
-            } catch (_: Throwable) {
-            }
+            firstCardRequester.requestFocusFrameSynced(maxFrames = 4)
         }
     }
 
@@ -355,6 +351,11 @@ private fun AllSourceSearchModalContent(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.LiquidGlassScrim)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val target = if (state.cards.isNotEmpty()) firstCardRequester else closeRequester
+                runCatching { target.requestFocus(); true }.getOrDefault(false)
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -426,6 +427,7 @@ private fun AllSourceSearchModalContent(
             // Source filter capsules
             if (state.filterTabs.isNotEmpty()) {
                 LazyRow(
+                    modifier = Modifier.focusRestorer(),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -462,7 +464,7 @@ private fun AllSourceSearchModalContent(
                         contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().focusRestorer(),
                     ) {
                         itemsIndexed(state.cards, key = { idx, c -> "${c.stableKey}-$idx" }, contentType = { _, _ -> "allsrc-card" }) { idx, card ->
                             AllSourceResultCard(
@@ -572,7 +574,7 @@ private fun AllSourceResultCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color(0xFFE2E8F0),
+                    color = KinoComposeTokens.TextIce,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 ),

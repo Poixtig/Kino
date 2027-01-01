@@ -83,7 +83,7 @@ internal object AccountPanelDriveRoutingSupport {
             .wrapChoices()
             .setTitle("${drive.providerName} · 操作选项")
             .setItems(options) { d, idx ->
-                d.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(d)
                 if (idx !in options.indices) return@setItems
                 val picked = options[idx]
                 when {
@@ -243,7 +243,7 @@ internal object AccountPanelDriveRoutingSupport {
             .wrapChoices()
             .setTitle("切换当前绑定的配置中心")
             .setSingleChoiceItems(labels, checked) { d, idx ->
-                d.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(d)
                 if (idx !in centers.indices) return@setSingleChoiceItems
                 val picked = centers[idx]
                 NetdiskQrBubble.dismissActive(false)

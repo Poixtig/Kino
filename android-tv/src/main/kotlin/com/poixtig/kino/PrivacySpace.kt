@@ -24,12 +24,12 @@ internal object PrivacySpace {
     @JvmStatic
     fun cancelPrompt(owner: MainActivity?) {
         val pending = pendingDialog
-        if (pending != null && pendingOwner === owner) pending.dismiss()
+        if (pending != null && pendingOwner === owner) TvDialogFocusCoordinator.safeDismiss(pending)
     }
 
     @JvmStatic
     fun openTv(a: MainActivity) {
-        if (!a.foreground || a.switchingPrivacy || a.isFinishing || dialogOpen) return
+        if (!a.foreground || a.switchingPrivacy || a.isFinishing || a.isDestroyed || dialogOpen) return
         if (a.privateMode) switchSpace(a, false) else prompt(a)
     }
 
@@ -64,7 +64,7 @@ internal object PrivacySpace {
                 onPinSubmitted = { value, confirmValue, onResult ->
                     if (tvContext != null && !tvContext.matches(a.config, a.privateMode, a.engineEpoch)) {
                         onResult(false, "上下文已变更")
-                        composeDlg?.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(composeDlg)
                         return@showPrivacyPin
                     }
                     if (System.currentTimeMillis() < lock.getLong("retry_at", 0L)) {
@@ -93,12 +93,12 @@ internal object PrivacySpace {
                                 }
                                 a.ui.post {
                                     if (tvContext != null && !tvContext.matches(a.config, a.privateMode, a.engineEpoch)) {
-                                        composeDlg?.dismiss()
+                                        TvDialogFocusCoordinator.safeDismiss(composeDlg)
                                         return@post
                                     }
                                     if (a.isFinishing || a.isDestroyed || composeDlg?.isShowing != true) return@post
                                     if (!a.foreground) {
-                                        composeDlg?.dismiss()
+                                        TvDialogFocusCoordinator.safeDismiss(composeDlg)
                                         return@post
                                     }
                                     if (!accepted) {
@@ -157,7 +157,7 @@ internal object PrivacySpace {
             val session = a.phoneConfig
             if (session != null) {
                 session.close()
-                session.dialog?.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(session.dialog)
             }
         }
         a.cancelPageRequests()

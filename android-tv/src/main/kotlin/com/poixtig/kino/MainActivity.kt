@@ -87,9 +87,9 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     override val hostScrollView: ScrollView? get() = scroll
     override val hostBodyView: LinearLayout? get() = body
     override val isInHiddenFullscreenPlayback: Boolean
-        get() = current != null && current!!.player && !miniMode && !controlsVisible
+        get() = current?.player == true && !miniMode && !controlsVisible
     override val isFullscreenVideoActive: Boolean
-        get() = current != null && current!!.player && !miniMode && player != null
+        get() = current?.player == true && !miniMode && player != null
     override val isSwitchingPrivacy: Boolean
         get() = switchingPrivacy
     override fun handleQuickExitKey(event: KeyEvent?): Boolean = handleQuickExit(event)
@@ -135,7 +135,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
     override fun attachPlaybackSubmenuDialog(dlg: Dialog): Boolean {
         val owner = playbackControls ?: return false
-        owner.activeDialog?.dismiss()
+        TvDialogFocusCoordinator.safeDismiss(owner.activeDialog)
         owner.activeDialog = dlg
         owner.dialogOpen = true
         hideControls?.let { ui.removeCallbacks(it) }
@@ -287,9 +287,14 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
     override fun showLegacySavedConfigsDialog() = KinoSourcePickerDepotDialogs.showLegacySavedConfigs(this)
 
-    override fun showRestoreRemovedSourcesDialog() {
-        config?.let { cfg -> SourceSiteManager.showRestoreRemovedDialog(this, cfg) }
-    }
+    override fun listRemovedSources(): List<Pair<String, String>> =
+        SourcePicker.listRemovedSitesProgrammatic(this).mapNotNull { arr ->
+            val id = arr.getOrNull(0)?.trim().orEmpty()
+            if (id.isEmpty()) null else Pair(id, arr.getOrNull(1)?.trim().orEmpty().ifEmpty { id })
+        }
+
+    override fun restoreRemovedSource(siteIdOrNullForAll: String?): Int =
+        SourcePicker.restoreSitesProgrammatic(this, siteIdOrNullForAll)
 
     override fun registerActiveSourceDialog(dlg: Dialog) { sourceDialog = dlg }
 
@@ -328,7 +333,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
                     ui.postDelayed(this, 4000)
                     return
                 }
-                if (current != null && current!!.home && appDialog == null) {
+                if (current?.home == true && appDialog == null) {
                     val updates = UpdateManager.get(this@MainActivity)
                     updates.automatic()
                     if (updates.consumeNotice()) toast("发现新版，可在设置 → 软件更新查看")
@@ -572,8 +577,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
                 if (!seekGesture.active) return
                 if (player == null ||
                     !prepared ||
-                    current == null ||
-                    !current!!.player ||
+                    current?.player != true ||
                     miniMode ||
                     !foreground
                 ) {
@@ -648,7 +652,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
      * Back never re-runs the redirect forever.
      */
     fun dropRedirect() {
-        if (current != null && current!!.redirect && back.isNotEmpty()) current = back.pop()
+        if (current?.redirect == true && back.isNotEmpty()) current = back.pop()
     }
 
     /**
@@ -890,8 +894,8 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     fun openStartupHomeIfResumed() {
-        if (!startupResumed || pendingStartupHome == null || isFinishing || isDestroyed) return
-        val ready = pendingStartupHome!!
+        if (!startupResumed || isFinishing || isDestroyed) return
+        val ready = pendingStartupHome ?: return
         pendingStartupHome = null
         ready.run()
         if (pendingRestoreHistoryKey.isNotEmpty()) {
@@ -921,8 +925,9 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!layoutReady || root == null) return
-        root!!.post { syncRootDimensions() }
+        val rootView = if (layoutReady) root else null
+        if (rootView == null) return
+        rootView.post { syncRootDimensions() }
         ui.postDelayed({ syncRootDimensions() }, 140)
     }
 
@@ -936,7 +941,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
         if (w != usableWidth || h != usableHeight) {
             usableWidth = w
             usableHeight = h
-            if (current != null && current!!.player) {
+            if (current?.player == true) {
                 playerChrome?.relayout()
                 playbackControls?.let { it.resize(it.videoWidth, it.videoHeight) }
             } else if (current != null && orientationFlipped) {
@@ -959,7 +964,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
     override fun onSaveInstanceState(out: Bundle) {
         out.putBoolean("layout_initial_launch", !layoutReady && layoutIntro)
-        if (current != null && current!!.player && playbackControls != null && !isLive()) {
+        if (current?.player == true && playbackControls != null && !isLive()) {
             savePlaybackHistory(true)
             playingBookmark?.let { bm ->
                 out.putString("kino_restore_history_key", bm.key())
@@ -1135,8 +1140,8 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             if (insets != null) {
                 @Suppress("DEPRECATION")
                 best = max(best, insets.systemWindowInsetTop)
-                if (Build.VERSION.SDK_INT >= 28 && insets.displayCutout != null) {
-                    best = max(best, insets.displayCutout!!.safeInsetTop)
+                if (Build.VERSION.SDK_INT >= 28) {
+                    insets.displayCutout?.let { cutout -> best = max(best, cutout.safeInsetTop) }
                 }
             }
         } catch (_: Exception) {
@@ -1343,7 +1348,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
      * shading. Sits above the poster colors or wallpaper and below all content.
      */
     fun homeGradient(): View {
-        val glowActive = homeAmbient != null && homeAmbient!!.visibility == View.VISIBLE
+        val glowActive = homeAmbient?.visibility == View.VISIBLE
         val verticalGrad =
             GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1374,7 +1379,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     @JvmField var engineEpoch = 0
 
     @Throws(Exception::class)
-    fun engine(s: Cms.Site?): SourceEngine = SourceController.engine(this, s!!)
+    fun engine(s: Cms.Site?): SourceEngine = SourceController.engine(this, requireNotNull(s) { "Site must not be null" })
 
     @Synchronized
     @Throws(IOException::class)
@@ -1457,7 +1462,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     @JvmField var quickBackCount = 0
     @JvmField
     val pendingExitConfirmation: Runnable = Runnable {
-        if (!isFinishing && hasWindowFocus()) showExitConfirmation()
+        if (!isFinishing && !isDestroyed && hasWindowFocus()) showExitConfirmation()
     }
 
     fun handleQuickExit(event: KeyEvent?): Boolean =
@@ -1689,8 +1694,9 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     @JvmOverloads
     fun detail(s: Cms.Site?, listing: Cms.Video?, ready: Cms.Video? = null) {
         if (s != null && listing != null) DetailScreen.show(this, s, listing, ready)
-        if (root != null && Build.VERSION.SDK_INT > 23) {
-            activeTransition = PlayerTransitionHelper.animateTvPageFade(root!!, true, reduced, null)
+        val rootView = root
+        if (rootView != null && Build.VERSION.SDK_INT > 23) {
+            activeTransition = PlayerTransitionHelper.animateTvPageFade(rootView, true, reduced, null)
         }
     }
 
@@ -1725,7 +1731,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     }
 
     fun liveKey(event: KeyEvent?): Boolean {
-        if (liveSession == null || miniMode || current == null || !current!!.player) return false
+        if (liveSession == null || miniMode || current?.player != true) return false
         return event != null && LiveController.liveKey(this, event)
     }
 
@@ -1963,16 +1969,16 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
                 scrollAncestor != null &&
                     (scrollAncestor.scrollX != prevScrollX || scrollAncestor.scrollY != prevScrollY)
             if (!scrolled) {
-                FocusMotion.nudgeBoundary(this, beforeFocus, event!!.keyCode)
+                event?.let { ev -> FocusMotion.nudgeBoundary(this, beforeFocus, ev.keyCode) }
             }
         }
         return handled
     }
 
     fun isOwnModalDialogShowing(): Boolean =
-        (sourceDialog != null && sourceDialog!!.isShowing) ||
-            (appDialog != null && appDialog!!.isShowing) ||
-            (accountDialog != null && accountDialog!!.isShowing)
+        sourceDialog?.isShowing == true ||
+            appDialog?.isShowing == true ||
+            accountDialog?.isShowing == true
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
@@ -2142,7 +2148,7 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
 
         @JvmStatic
         fun detectFormFactor(base: Context?, widthPixels: Int, heightPixels: Int, densityDpi: Int): Int =
-            KinoMainPoolAndFormFactorSupport.detectFormFactor(base!!, widthPixels, heightPixels, densityDpi)
+            KinoMainPoolAndFormFactorSupport.detectFormFactor(requireNotNull(base) { "Context must not be null" }, widthPixels, heightPixels, densityDpi)
 
         @JvmStatic
         fun resizeStartupArtworkPool(pool: ThreadPoolExecutor, cap: Int) {

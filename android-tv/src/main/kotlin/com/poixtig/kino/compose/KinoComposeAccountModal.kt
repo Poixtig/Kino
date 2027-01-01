@@ -56,6 +56,7 @@ import com.poixtig.kino.core.KinoLibraryHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvRemoteDialog
+import androidx.compose.ui.focus.focusRestorer
 
 /**
  * Pure Jetpack Compose TV modal for [AccountPanel] (11 cloud netdisks, live login status badges,
@@ -164,7 +165,7 @@ internal object KinoComposeAccountModal {
                     if (ev.action == KeyEvent.ACTION_UP) {
                         TvFocusSound.onConfirmKey(a)
                         if (focusZone.intValue == 0) {
-                            if (headerIdx.intValue == 0) openLanRemote() else dlg.dismiss()
+                            if (headerIdx.intValue == 0) openLanRemote() else TvDialogFocusCoordinator.safeDismiss(dlg)
                         } else {
                             drives.getOrNull(gridIdx.intValue)?.let { triggerDrive(it) }
                         }
@@ -172,7 +173,7 @@ internal object KinoComposeAccountModal {
                     true
                 }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                    if (ev.action == KeyEvent.ACTION_UP) dlg.dismiss()
+                    if (ev.action == KeyEvent.ACTION_UP) TvDialogFocusCoordinator.safeDismiss(dlg)
                     true
                 }
                 else -> false
@@ -204,7 +205,7 @@ internal object KinoComposeAccountModal {
                     headerIdx.intValue = 0
                     openLanRemote()
                 },
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -217,7 +218,7 @@ internal object KinoComposeAccountModal {
         }
         a.registerActiveAccountDialog(dlg)
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "account-panel-compose")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -249,7 +250,7 @@ private fun AccountModalContent(
 
     LaunchedEffect(focusZone, gridIdx) {
         if (focusZone == 1 && gridIdx in drives.indices) {
-            runCatching { gridState.animateScrollToItem(gridIdx) }
+            gridState.kinoScrollToItem(gridIdx)
         }
     }
 
@@ -308,7 +309,7 @@ private fun AccountModalContent(
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
             ) {
                 itemsIndexed(drives, key = { _, d -> d.key }, contentType = { _, _ -> "account-drive-row" }) { idx, spec ->
                     val loggedIn = loggedInMap[spec.key] == true
@@ -388,12 +389,12 @@ private fun AccountDriveCard(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (loggedIn) Color(0xFF4ADE80) else Color(0x66FFFFFF)),
+                        .background(if (loggedIn) KinoComposeTokens.StatusSuccessGreen else Color(0x66FFFFFF)),
                 )
                 BasicText(
                     text = if (loggedIn) "已登录" else "未登录",
                     style = TextStyle(
-                        color = if (loggedIn) Color(0xFF86EFAC) else KinoComposeTokens.TextTertiary,
+                        color = if (loggedIn) KinoComposeTokens.StatusSuccessLight else KinoComposeTokens.TextTertiary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     ),

@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,7 +93,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             onInputKey = { key ->
                 val kb = host.keyboard ?: return@KinoComposeSearchActions
                 runBatchedSync {
-                    kb.input(key.lowercase())
+                    kb.input(key.lowercase(Locale.ROOT))
                     host.changed(true)
                     sync()
                 }
@@ -229,7 +230,7 @@ internal class KinoComposeSearchBridge(private val host: GlobalSearchScreen) {
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
-            val state by uiState.collectAsState()
+            val state by uiState.collectAsStateWithLifecycle()
             KinoComposeSearchScreen(
                 activity = a,
                 state = state,

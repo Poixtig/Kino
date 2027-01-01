@@ -423,17 +423,11 @@ class MediaBadges private constructor(rules: List<Rule>, comboRules: List<ComboR
 
         @JvmStatic
         fun getDefault(): MediaBadges {
-            var engine = defaultEngine
-            if (engine == null) {
-                synchronized(MediaBadges::class.java) {
-                    engine = defaultEngine
-                    if (engine == null) {
-                        engine = buildBuiltinDefault()
-                        defaultEngine = engine
-                    }
-                }
+            val existing = defaultEngine
+            if (existing != null) return existing
+            return synchronized(MediaBadges::class.java) {
+                defaultEngine ?: buildBuiltinDefault().also { defaultEngine = it }
             }
-            return engine!!
         }
 
         @JvmStatic

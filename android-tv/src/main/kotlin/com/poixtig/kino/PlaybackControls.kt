@@ -212,8 +212,8 @@ public class PlaybackControls internal constructor(
                 )
         danmuStatus.reset(currentEpisodeDisplayLabel())
         dockOverlay =
-            if (modernTv && host.playerChrome != null && host.playerChrome!!.actionHost != null) {
-                host.playerChrome!!.actionHost
+            if (modernTv && host.playerChrome?.actionHost != null) {
+                host.playerChrome?.actionHost
             } else {
                 overlay
             }
@@ -223,7 +223,7 @@ public class PlaybackControls internal constructor(
                 a,
                 object : DanmakuView.Clock {
                     override fun position(): Int = a.player?.getCurrentPosition() ?: 0
-                    override fun playing(): Boolean = a.player != null && a.player!!.isPlaying()
+                    override fun playing(): Boolean = a.player?.isPlaying() == true
                 }
             )
         danmaku.tag = "danmaku-view"
@@ -273,7 +273,7 @@ public class PlaybackControls internal constructor(
                 override fun onTvDialogStateChanged(open: Boolean) {
                     if (open) {
                         dialogOpen = true
-                    } else if (activeDialog == null || !activeDialog!!.isShowing) {
+                    } else if (activeDialog?.isShowing != true) {
                         dialogOpen = false
                         if (a.isTvDevice()) {
                             val curFocus = a.currentFocus
@@ -405,8 +405,9 @@ public class PlaybackControls internal constructor(
                     sliderSeeking = true
                     onDanmuSeekInitiated()
                     a.finishSeek(false)
-                    if (a.prepared && a.player != null) {
-                        updateTouchSeekPreview(b.progress, a.player!!.getDuration())
+                    val activePlayer = if (a.prepared) a.player else null
+                    if (activePlayer != null) {
+                        updateTouchSeekPreview(b.progress, activePlayer.getDuration())
                     }
                     a.scheduleHide()
                 }
@@ -426,8 +427,8 @@ public class PlaybackControls internal constructor(
                         recordUserSeek(target)
                         player.seekTo(target)
                         val dur = player.getDuration()
-                        if (a.playClock != null && dur > 0) {
-                            a.playClock!!.text =
+                        if (dur > 0) {
+                            a.playClock?.text =
                                 "${PlaybackController.formatTime(target)} / ${PlaybackController.formatTime(dur)}"
                         }
                     } else if (wasDragging) {
@@ -444,8 +445,8 @@ public class PlaybackControls internal constructor(
                         if (sliderSeeking) {
                             val dur = player.getDuration()
                             updateTouchSeekPreview(position, dur)
-                            if (a.playClock != null && dur > 0) {
-                                a.playClock!!.text =
+                            if (dur > 0) {
+                                a.playClock?.text =
                                     "${PlaybackController.formatTime(position)} / ${PlaybackController.formatTime(dur)}"
                             }
                         } else {
@@ -502,9 +503,8 @@ public class PlaybackControls internal constructor(
         val warningExtendId = pill.getExtendButtonId()
         val live = a.isLive()
         val progressVisible =
-            a.playerChrome == null ||
-                a.playerChrome!!.progress == null ||
-                a.playerChrome!!.progress!!.visibility == View.VISIBLE
+            a.playerChrome?.progress == null ||
+                a.playerChrome?.progress?.visibility == View.VISIBLE
         val hasTimeline =
             isSeekTimelineFocusable(
                 live,
@@ -545,9 +545,9 @@ public class PlaybackControls internal constructor(
     fun canRunSkipCountdown(): Boolean {
         val inPip = Build.VERSION.SDK_INT >= 24 && a.isInPictureInPictureMode
         val snap =
-            if (a.player != null && a.prepared) PlaybackStateProbe.inspect(a.player!!) else null
+            if (a.prepared) a.player?.let { PlaybackStateProbe.inspect(it) } else null
         val playbackIntended = PlaybackStateProbe.isPlaybackIntended(a.playing, snap)
-        val activeDialogShowing = activeDialog != null && activeDialog!!.isShowing
+        val activeDialogShowing = activeDialog?.isShowing == true
         return PlaybackStateProbe.canRunSkipCountdown(
             a.foreground,
             a.miniMode,
@@ -639,18 +639,20 @@ public class PlaybackControls internal constructor(
 
     internal fun markers(): TvMarkerHost {
         val current = markerState
-        if (shouldRecreateMarkerHost(
-                current != null,
-                current != null && current.episode === a.activeEpisode,
-                current != null && current.line === a.activeLine,
-                current != null && current.valid()
+        if (current == null || shouldRecreateMarkerHost(
+                true,
+                current.episode === a.activeEpisode,
+                current.line === a.activeLine,
+                current.valid()
             )
         ) {
             current?.abort()
-            markerState = TvMarkerHost(a, this)
+            val created = TvMarkerHost(a, this)
+            markerState = created
             markerTail.reset()
+            return created
         }
-        return markerState!!
+        return current
     }
 
     fun resetMarkers() {
@@ -670,7 +672,7 @@ public class PlaybackControls internal constructor(
     }
 
     fun startsFromBeginning(): Boolean {
-        if (a.resumeAt > 0 || (a.playingBookmark != null && a.playingBookmark!!.position > 0)) {
+        if (a.resumeAt > 0 || (a.playingBookmark?.position ?: 0) > 0) {
             return false
         }
         return a.resumeAt < 0 || introPosition(0) == 0
@@ -721,7 +723,7 @@ public class PlaybackControls internal constructor(
 
     fun recordUserSeek(targetMs: Int) {
         val prevPosMs =
-            if (a.player != null && a.prepared) a.player!!.getCurrentPosition() else -1
+            if (a.prepared) a.player?.getCurrentPosition() ?: -1 else -1
         lastSeekTimeMs = SystemClock.uptimeMillis()
         lastSeekTargetMs = max(0, targetMs)
         maybeLearnSeriesIntroFromSeek(prevPosMs, lastSeekTargetMs)
@@ -768,8 +770,8 @@ public class PlaybackControls internal constructor(
         if (nowPlaying != lastDanmuPlaying) {
             lastDanmuPlaying = nowPlaying
             if (danmaku.enabled) {
-                if (danmuSegmentCache != null && danmaku.hasSegmentCache() && player != null && a.prepared) {
-                    danmuSegmentCache!!.onPlaybackTick(player.getCurrentPosition().toLong(), nowPlaying)
+                if (danmaku.hasSegmentCache() && player != null && a.prepared) {
+                    danmuSegmentCache?.onPlaybackTick(player.getCurrentPosition().toLong(), nowPlaying)
                 }
                 danmaku.invalidate()
             }
@@ -847,18 +849,19 @@ public class PlaybackControls internal constructor(
             a.showControls(true)
             slot.isFocusable = true
             slot.visibility = View.VISIBLE
-            tvFirstPlayGuide!!.showAnimated()
+            tvFirstPlayGuide?.showAnimated()
             return
         }
         slot.visibility = View.GONE
     }
 
     fun isFirstPlayGuideShowing(): Boolean =
-        tvFirstPlayGuide != null && tvFirstPlayGuide!!.visibility == View.VISIBLE
+        tvFirstPlayGuide?.visibility == View.VISIBLE
 
     fun handleFirstPlayGuideKey(event: KeyEvent?): Boolean {
-        if (!isFirstPlayGuideShowing() || event == null) return false
-        return tvFirstPlayGuide!!.dispatchKeyEvent(event)
+        val guide = tvFirstPlayGuide
+        if (guide == null || guide.visibility != View.VISIBLE || event == null) return false
+        return guide.dispatchKeyEvent(event)
     }
 
     private fun hideFirstPlayGestureHint() {
@@ -869,7 +872,7 @@ public class PlaybackControls internal constructor(
     fun displayPosition(actualPositionMs: Int): Int {
         if (lastSeekTargetMs >= 0) {
             val elapsed = SystemClock.uptimeMillis() - lastSeekTimeMs
-            val seekInFlight = a.player != null && a.player!!.isSeekInFlight()
+            val seekInFlight = a.player?.isSeekInFlight() == true
             if (shouldHoldSeekTargetPosition(actualPositionMs, lastSeekTargetMs, elapsed, seekInFlight)) {
                 return lastSeekTargetMs
             }
@@ -1065,7 +1068,7 @@ public class PlaybackControls internal constructor(
         forceShowHeading: Boolean,
         onCancelBack: Runnable?
     ) {
-        activeDialog?.dismiss()
+        TvDialogFocusCoordinator.safeDismiss(activeDialog)
         activeDialog = null
         skipCountdownPill?.dismissSilently()
         hideIntroSkipUndoBanner()
@@ -1199,7 +1202,7 @@ public class PlaybackControls internal constructor(
 
     fun reload(preserve: Boolean) {
         val position =
-            if (preserve && a.prepared && a.player != null) a.player!!.getCurrentPosition() else 0
+            if (preserve && a.prepared) a.player?.getCurrentPosition() ?: 0 else 0
         markSleepTimerInPlaceSwitch()
         if (a.activeLine != null && a.activeEpisode != null) {
             a.changeEpisode(site, video, a.activeLine, a.activeEpisode, position)
@@ -1304,6 +1307,51 @@ public class PlaybackControls internal constructor(
         }
     }
 
+    fun volumeBoostSummary(): String {
+        val db = com.poixtig.kino.core.KinoSettingsRepository.current(a).loudnessBoost.coerceIn(0, 15)
+        return if (db <= 0) "关闭" else "+$db dB"
+    }
+
+    @JvmOverloads
+    fun volumeBoost(onCancelBack: Runnable? = null) {
+        val levels = intArrayOf(0, 3, 6, 9, 12, 15)
+        val labels = arrayOf(
+            "关闭（0 dB · 原声响度）",
+            "轻度增强（+3 dB）",
+            "标准增强（+6 dB · 推荐）",
+            "较强增强（+9 dB）",
+            "强力增强（+12 dB）",
+            "最大增强（+15 dB）",
+        )
+        val curDb = com.poixtig.kino.core.KinoSettingsRepository.current(a).loudnessBoost.coerceIn(0, 15)
+        var selected = 0
+        var bestDiff = Int.MAX_VALUE
+        for (i in levels.indices) {
+            val diff = kotlin.math.abs(levels[i] - curDb)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                selected = i
+            }
+        }
+        choose(
+            "音量增益 · 当前 ${volumeBoostSummary()}（即时生效）",
+            labels,
+            selected,
+            PlayerBubble.IntAction { i ->
+                val targetDb = levels[i.coerceIn(0, levels.lastIndex)]
+                val preset = com.poixtig.kino.core.KinoSettingsRepository.current(a).audioEffect
+                com.poixtig.kino.core.KinoSettingsRepository.setLoudnessBoost(a, targetDb)
+                try {
+                    applyPlayerAudioEffects(preset, targetDb)
+                    a.toast(if (targetDb <= 0) "已关闭音量增益" else "音量增益已调至 +$targetDb dB")
+                } catch (_: Exception) {
+                    a.toast(if (targetDb <= 0) "已关闭音量增益（下次播放生效）" else "已保存音量增益 +$targetDb dB")
+                }
+            },
+            onCancelBack,
+        )
+    }
+
     @JvmOverloads
     fun soundEffect(onCancelBack: Runnable? = null) {
         choose(
@@ -1352,8 +1400,9 @@ public class PlaybackControls internal constructor(
         // Drop unidentified-media session markers with their owning player controls.
         resetMarkers()
         surface.setFrameAdvancing(false)
-        activeDialog?.dismiss()
+        TvDialogFocusCoordinator.safeDismiss(activeDialog)
         activeDialog = null
+        com.poixtig.kino.compose.KinoComposePlaybackDrawer.dismissIfShowing()
         skipCountdownPill?.dismissSilently()
         hideIntroSkipUndoBanner()
         hideSleepWarning()
@@ -1361,13 +1410,13 @@ public class PlaybackControls internal constructor(
             preserveSleepTimerForInPlaceSwitch &&
                 !a.isFinishing &&
                 (Build.VERSION.SDK_INT < 17 || !a.isDestroyed)
-        val suspended = a.stoppedTvPlayback != null && a.stoppedTvPlayback!!.screen === a.current
+        val suspended = a.stoppedTvPlayback?.screen === a.current
         SESSION_SLEEP_TIMER.onPlayerSessionClosed(preserveSleep || suspended)
         if (preserveSleep) {
             // If an in-place switch was aborted or left playback before constructing a replacement
             // PlaybackControls, clear the sleep timer on the very next UI frame.
             a.ui.post {
-                if (a.playbackControls == null || a.current == null || !a.current!!.player) {
+                if (a.playbackControls == null || a.current?.player != true) {
                     clearSleepTimerOnLeave()
                 }
             }
@@ -1484,9 +1533,9 @@ public class PlaybackControls internal constructor(
     fun triggerSleepExpiry() {
         sleepWarningPill?.hide()
         skipCountdownPill?.dismissSilently()
-        if (a.player != null && a.prepared) {
+        if (a.prepared) {
             try {
-                a.player!!.pause()
+                a.player?.pause()
             } catch (_: Exception) {
             }
         }
@@ -1628,8 +1677,9 @@ public class PlaybackControls internal constructor(
         }
         warnIfTvSystemAudioMuted()
         var duration = player.getDuration()
-        if (duration <= 0 && a.playingBookmark != null && a.playingBookmark!!.duration > 0) {
-            duration = a.playingBookmark!!.duration
+        val bmDuration = a.playingBookmark?.duration ?: 0
+        if (duration <= 0 && bmDuration > 0) {
+            duration = bmDuration
         }
         timeline.isEnabled = duration > 0
         timeline.max = if (duration > 0) duration else 100
@@ -1657,7 +1707,7 @@ public class PlaybackControls internal constructor(
                         PlayerHudPrefs.isSkipCountdownEnabled(a)
                     ) {
                         pendingIntroSkipMs = seek
-                        val hasModalDialog = activeDialog != null && activeDialog!!.isShowing
+                        val hasModalDialog = activeDialog?.isShowing == true
                         if (canRunSkipCountdown()) {
                             skipCountdownPill.start(true, seek, !a.controlsVisible, hasModalDialog)
                         }
@@ -1715,7 +1765,7 @@ public class PlaybackControls internal constructor(
                 750L
             )
         }
-        if (a.playerChrome == null || !a.playerChrome!!.automaticEpisode) {
+        if (a.playerChrome?.automaticEpisode != true) {
             maybeShowFirstPlayGestureHint()
         }
     }
@@ -1749,7 +1799,7 @@ public class PlaybackControls internal constructor(
             if (!wasShowing) {
                 syncSleepWarningTvFocusLinks(true)
                 if (!dialogOpen &&
-                    (activeDialog == null || !activeDialog!!.isShowing) &&
+                    (activeDialog?.isShowing != true) &&
                     a.markerHost == null &&
                     !a.seekGesture.active &&
                     (skipCountdownPill == null || !skipCountdownPill.isActive())
@@ -1774,8 +1824,9 @@ public class PlaybackControls internal constructor(
         val player = a.player
         if (player == null || !a.prepared || isUserSeeking()) return
         var duration = player.getDuration()
-        if (duration <= 0 && a.playingBookmark != null && a.playingBookmark!!.duration > 0) {
-            duration = a.playingBookmark!!.duration
+        val bmDuration = a.playingBookmark?.duration ?: 0
+        if (duration <= 0 && bmDuration > 0) {
+            duration = bmDuration
         }
         if (pendingResumeMs > 0 && duration > 0) {
             val target = pendingResumeMs
@@ -1804,8 +1855,8 @@ public class PlaybackControls internal constructor(
         }
         val actualPosition = player.getCurrentPosition()
         reconcileDetachedSegmentedDanmuSession()
-        if (danmuSegmentCache != null && danmaku.enabled && danmaku.hasSegmentCache()) {
-            danmuSegmentCache!!.onPlaybackTick(actualPosition.toLong(), player.isPlaying())
+        if (danmaku.enabled && danmaku.hasSegmentCache()) {
+            danmuSegmentCache?.onPlaybackTick(actualPosition.toLong(), player.isPlaying())
         }
         val position = displayPosition(actualPosition)
         com.poixtig.kino.core.KinoPlaybackStateStore.onProgress(
@@ -1847,7 +1898,7 @@ public class PlaybackControls internal constructor(
                     canRunSkipCountdown()
                 ) {
                     pendingIntroSkipMs = targetMs
-                    val hasModalDialog = activeDialog != null && activeDialog!!.isShowing
+                    val hasModalDialog = activeDialog?.isShowing == true
                     skipCountdownPill.start(true, targetMs, !a.controlsVisible, hasModalDialog)
                 } else if (!communitySkipManualOnly) {
                     recordUserSeek(targetMs)
@@ -1864,7 +1915,7 @@ public class PlaybackControls internal constructor(
                 PlayerHudPrefs.isSkipCountdownEnabled(a) &&
                 canRunSkipCountdown()
             ) {
-                val hasModalDialog = activeDialog != null && activeDialog!!.isShowing
+                val hasModalDialog = activeDialog?.isShowing == true
                 skipCountdownPill.start(true, pendingIntroSkipMs, !a.controlsVisible, hasModalDialog)
             }
         }
@@ -1884,7 +1935,7 @@ public class PlaybackControls internal constructor(
                 PlayerHudPrefs.isSkipCountdownEnabled(a)
             ) {
                 if (!skipCountdownPill.isActive()) {
-                    val hasModalDialog = activeDialog != null && activeDialog!!.isShowing
+                    val hasModalDialog = activeDialog?.isShowing == true
                     skipCountdownPill.start(
                         false,
                         tailNode.toInt(),
@@ -1912,7 +1963,7 @@ public class PlaybackControls internal constructor(
             PlayerHudPrefs.isSkipCountdownEnabled(a) &&
             canRunSkipCountdown()
         ) {
-            val hasModalDialog = activeDialog != null && activeDialog!!.isShowing
+            val hasModalDialog = activeDialog?.isShowing == true
             skipCountdownPill.start(false, duration, !a.controlsVisible, hasModalDialog)
         }
     }
@@ -2005,8 +2056,9 @@ public class PlaybackControls internal constructor(
         val player = a.player
         if (visible && player != null && a.prepared && !isUserSeeking() && "live" != site.key) {
             var dur = player.getDuration()
-            if (dur <= 0 && a.playingBookmark != null && a.playingBookmark!!.duration > 0) {
-                dur = a.playingBookmark!!.duration
+            val bmDuration = a.playingBookmark?.duration ?: 0
+            if (dur <= 0 && bmDuration > 0) {
+                dur = bmDuration
             }
             val pos = displayPosition(player.getCurrentPosition())
             syncTimelineView(pos, dur)
@@ -2022,7 +2074,7 @@ public class PlaybackControls internal constructor(
             lp.bottomMargin = basePx
             subtitle.layoutParams = lp
         }
-        val progressOnly = a.playerChrome != null && a.playerChrome!!.progressOnlyMode
+        val progressOnly = a.playerChrome?.progressOnlyMode == true
         if (a.isTvDevice()) {
             if (!modernTv || !visible || progressOnly || dialogOpen || a.miniMode) {
             } else {

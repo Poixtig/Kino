@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
 import com.poixtig.kino.core.KinoAppHost
-import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class ComposeCatalogVideosState(
@@ -136,11 +136,7 @@ private fun CatalogCategoriesContent(
     val firstRequester = remember { FocusRequester() }
     LaunchedEffect(categories.isNotEmpty()) {
         if (categories.isNotEmpty()) {
-            delay(32L)
-            try {
-                firstRequester.requestFocus()
-            } catch (_: Throwable) {
-            }
+            firstRequester.requestFocusFrameSynced(maxFrames = 4)
         }
     }
     Column(
@@ -170,7 +166,7 @@ private fun CatalogCategoriesContent(
             contentPadding = PaddingValues(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
         ) {
             itemsIndexed(categories, key = { idx, c -> "${c.id}-$idx" }, contentType = { _, _ -> "catalog-category-tab" }) { idx, cat ->
                 TvComposeFilterChip(
@@ -205,17 +201,16 @@ private fun CatalogVideosContent(
             lastPage = state.page
             lastFocusedIdx = 0
             cardRequesters.clear()
-            runCatching { gridState.scrollToItem(0) }
+            gridState.kinoSnapToItem(0)
         }
     }
 
     LaunchedEffect(state.videos.size, state.page) {
         if (state.videos.isNotEmpty()) {
-            delay(32L)
             val targetIdx = lastFocusedIdx.coerceIn(0, state.videos.lastIndex)
-            val restored = runCatching { requesterAt(targetIdx).requestFocus(); true }.getOrDefault(false)
+            val restored = requesterAt(targetIdx).requestFocusFrameSynced(maxFrames = 4)
             if (!restored) {
-                runCatching { requesterAt(0).requestFocus() }
+                requesterAt(0).requestFocusFrameSynced(maxFrames = 3)
             }
         }
     }
@@ -273,7 +268,7 @@ private fun CatalogVideosContent(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         BasicText(
                             text = state.errorMessage,
-                            style = TextStyle(color = Color(0xFFFCA5A5), fontSize = 14.sp),
+                            style = TextStyle(color = KinoComposeTokens.StatusDangerLight, fontSize = 14.sp),
                         )
                     }
                 }
@@ -292,7 +287,7 @@ private fun CatalogVideosContent(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().focusRestorer(),
                     ) {
                         itemsIndexed(state.videos, key = { idx, v -> "${v.id}-$idx" }, contentType = { _, _ -> "catalog-video-card" }) { idx, video ->
                             TvComposePosterCard(

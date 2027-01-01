@@ -111,12 +111,13 @@ class SearchCoordinator @JvmOverloads constructor(
                     busyJobs = ArrayList()
                     while (nextPluginJob < jobs.size) {
                         val j = jobs[nextPluginJob++]
-                        if (!usesHttpPool(j.site) && !j.done.get()) busyJobs!!.add(j)
+                        if (!usesHttpPool(j.site) && !j.done.get()) busyJobs?.add(j)
                     }
                 }
             }
-            if (busyJobs != null) {
-                for (j in busyJobs!!) j.finish(Collections.emptyList(), Outcome.BUSY)
+            val toFinish = busyJobs
+            if (toFinish != null) {
+                for (j in toFinish) j.finish(Collections.emptyList(), Outcome.BUSY)
             } else {
                 pump()
             }

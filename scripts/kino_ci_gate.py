@@ -105,6 +105,8 @@ def check_api23_and_android14() -> None:
                 ctx = "".join(lines[max(0, idx - 1) : min(len(lines), idx + 3)])
                 if "FLAG_IMMUTABLE" not in ctx and "FLAG_MUTABLE" not in ctx:
                     fail("ANDROID14_PENDING_INTENT", f"{rel}:{idx}: PendingIntent missing mutability flag")
+            if "ConcurrentHashMap.newKeySet" in line:
+                fail("API23_COLLECTION", f"{rel}:{idx}: ConcurrentHashMap.newKeySet() requires API 24+; use Collections.newSetFromMap(ConcurrentHashMap())")
 
 
 def check_embedded_web_js_and_security() -> None:
@@ -652,8 +654,10 @@ def check_compose_stateflow_bridges() -> None:
     )
     for rel in collectors:
         txt = open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace").read()
-        if ".collectAsState()" not in txt:
-            fail("COMPOSE_STATEFLOW", f"{rel} must observe StateFlow via collectAsState()")
+        if ".collectAsStateWithLifecycle()" not in txt:
+            fail("COMPOSE_STATEFLOW", f"{rel} must observe StateFlow via collectAsStateWithLifecycle()")
+        if ".collectAsState()" in txt:
+            fail("COMPOSE_STATEFLOW", f"{rel} must not use raw collectAsState(); use collectAsStateWithLifecycle()")
 
 
 
@@ -772,6 +776,56 @@ def check_no_mobile_shell_legacy() -> None:
             fail("MOBILE_LEGACY", f"android-tv/.../{forbidden} must not exist in pure Android TV build")
 
 
+def check_kotlin_zero_bang_and_tv_font_floor() -> None:
+    """Lock in production Kotlin zero-`!!`, zero-GlobalScope, lifecycle-aware collect, and 12sp TV floor."""
+    kt_root = os.path.join(SRC_MAIN, "kotlin", "com", "poixtig", "kino")
+    js_in_html_allow = {
+        "KinoRemoteConfigConsoleHtmlSupport.kt",
+        "KinoRemoteInputHttpAndHtmlSupport.kt",
+    }
+    font_rx = re.compile(r"fontSize\s*=\s*(\d+(?:\.\d+)?)\.sp")
+    lifecycle_exit_allow = {"KinoMainLifecycleCoordinator.kt"}
+    for dirpath, _, filenames in os.walk(kt_root):
+        for fname in sorted(filenames):
+            if not fname.endswith(".kt"):
+                continue
+            fpath = os.path.join(dirpath, fname)
+            rel = os.path.relpath(fpath, ROOT)
+            is_compose = os.path.basename(dirpath) == "compose"
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                lines = f.readlines()
+            if is_compose and fname != "KinoComposeTheme.kt":
+                hex_cnt = len(re.findall(r"Color\(0x[0-9A-Fa-f]{8}\)", "".join(lines)))
+                if hex_cnt > 10:
+                    fail("COMPOSE_HEX_CEILING", f"{rel}: {hex_cnt} raw Color(0x...) literals exceed ceiling 10; use KinoComposeTokens")
+            for idx, line in enumerate(lines, 1):
+                stripped = line.strip()
+                if stripped.startswith("//") or stripped.startswith("*"):
+                    continue
+                if "!!" in line and fname not in js_in_html_allow:
+                    fail("KOTLIN_ZERO_BANG", f"{rel}:{idx}: forbidden non-null assertion '!!' -> {stripped[:100]}")
+                if re.search(r"\bGlobalScope\b", line):
+                    fail("COROUTINE_GLOBAL_SCOPE", f"{rel}:{idx}: forbidden GlobalScope -> {stripped[:100]}")
+                if re.search(r"\.(?:lowercase|uppercase)\(\s*\)", line):
+                    fail("LOCALE_ROOT_CASE", f"{rel}:{idx}: use Locale.ROOT with lowercase()/uppercase() -> {stripped[:100]}")
+                if re.search(r"String\.format\(\s*\"", line):
+                    fail("LOCALE_ROOT_FORMAT", f"{rel}:{idx}: pass Locale.ROOT to String.format() -> {stripped[:100]}")
+                if "isFinishing" in line and fname not in lifecycle_exit_allow:
+                    win = "".join(lines[max(0, idx - 2):min(len(lines), idx + 1)])
+                    if "isDestroyed" not in win and "isHostAlive" not in win:
+                        fail("ACTIVITY_DESTROYED_GUARD", f"{rel}:{idx}: isFinishing guard missing isDestroyed -> {stripped[:100]}")
+                if is_compose:
+                    if "collectAsState(" in line:
+                        fail("COMPOSE_RAW_COLLECT", f"{rel}:{idx}: use collectAsStateWithLifecycle() instead of collectAsState()")
+                    if re.search(r"\bdlg\??\.(?:show|dismiss)\(\)", line):
+                        fail("COMPOSE_SAFE_DIALOG", f"{rel}:{idx}: use TvDialogFocusCoordinator.safeShow/safeDismiss instead of raw dlg.show/dismiss")
+                    if re.search(r"\brunCatching\s*\{[^\n]*\.(?:scrollToItem|animateScrollToItem|kinoScrollToItem|kinoSnapToItem)\s*\(", line):
+                        fail("COMPOSE_SUSPEND_RUN_CATCHING", f"{rel}:{idx}: use cancellation-safe kinoScrollToItem()/kinoSnapToItem() instead of runCatching around suspend scroll")
+                    for m in font_rx.finditer(line):
+                        if float(m.group(1)) < 12.0:
+                            fail("TV_FONT_FLOOR", f"{rel}:{idx}: fontSize {m.group(1)}.sp < 12.sp TV accessibility floor")
+
+
 def main() -> int:
     print("Running Poixtig/Kino CI Quality & Security Gate...")
     check_banned_labels_and_emojis()
@@ -795,6 +849,7 @@ def main() -> int:
     check_compose_motion_tokens()
     check_compose_no_pure_white_glare()
     check_no_mobile_shell_legacy()
+    check_kotlin_zero_bang_and_tv_font_floor()
 
     if failures:
         print(f"\nFAILED ({len(failures)} violation(s)):")

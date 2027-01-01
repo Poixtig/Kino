@@ -126,7 +126,10 @@ interface KinoSourceHost : KinoAppHost {
 
     fun showLegacySavedConfigsDialog()
 
-    fun showRestoreRemovedSourcesDialog()
+
+    fun listRemovedSources(): List<Pair<String, String>>
+
+    fun restoreRemovedSource(siteIdOrNullForAll: String?): Int
 
     fun registerActiveSourceDialog(dlg: Dialog)
 

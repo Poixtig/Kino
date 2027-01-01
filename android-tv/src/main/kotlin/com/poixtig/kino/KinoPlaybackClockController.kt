@@ -43,10 +43,11 @@ internal object KinoPlaybackClockController {
         outputState: PlaybackOutputState?,
         currentSurface: Surface?,
     ) {
-        if (a == null || a.playerChrome == null || outputState == null || !a.prepared) return
+        val chrome = a?.playerChrome
+        if (a == null || chrome == null || outputState == null || !a.prepared) return
         val mpvVoOk = PlaybackController.isMpvVoConfigured(ready, currentSurface)
         val mode = outputState.resolveOverlayMode(mpvVoOk)
-        a.playerChrome!!.applyOutputOverlayMode(mode, PlaybackController.STALLED_NO_PICTURE_MESSAGE)
+        chrome.applyOutputOverlayMode(mode, PlaybackController.STALLED_NO_PICTURE_MESSAGE)
         if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR &&
             !a.controlsVisible
         ) {
@@ -108,7 +109,7 @@ internal object KinoPlaybackClockController {
         if (a == null ||
             ticket != a.generation ||
             sessionId != a.playbackSessionId ||
-            a.isFinishing
+            a.isFinishing || a.isDestroyed
         ) {
             PlaybackController.safeReleasePlayer(failedPlayer)
             return
@@ -370,7 +371,7 @@ internal object KinoPlaybackClockController {
         a.ui.post {
             if (ticket == a.generation &&
                 sessionId == a.playbackSessionId &&
-                !a.isFinishing
+                !a.isFinishing && !a.isDestroyed
             ) {
                 PlaybackController.playerPage(a, s, v, ep)
             }

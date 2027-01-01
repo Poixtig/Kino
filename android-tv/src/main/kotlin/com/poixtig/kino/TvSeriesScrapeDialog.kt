@@ -4,14 +4,8 @@ package com.poixtig.kino
 
 import android.content.Context
 import android.content.DialogInterface
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
-import android.text.TextUtils
-import android.view.Gravity
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.poixtig.kino.compose.KinoComposeScrapeModal
 import com.poixtig.kino.compose.clearComposeEpisodeMetaCache
 import com.poixtig.kino.core.KinoAppHost
@@ -195,7 +189,7 @@ internal object TvSeriesScrapeDialog {
         if (baseTitle.isEmpty()) return merged
         val targetSeason = if (explicitTargetSeason > 0) explicitTargetSeason else parsed.seasonNumber
         val targetYear = parsed.year.ifEmpty { KinoSeriesScrapeDialogSupport.extractOptionalYear(query) }
-        val cacheKey = "${baseTitle.lowercase()}|$targetSeason|$preferAnime|$targetYear"
+        val cacheKey = "${baseTitle.lowercase(Locale.ROOT)}|$targetSeason|$preferAnime|$targetYear"
 
         val now = System.currentTimeMillis()
         synchronized(candidateCache) {
@@ -310,30 +304,6 @@ internal object TvSeriesScrapeDialog {
         )
         val resolvedLine = activeLine ?: video.lines?.firstOrNull()
         val episodes: List<Cms.Episode> = resolvedLine?.episodes ?: emptyList()
-        val scrapedBox = arrayOf(TvSeriesScraper.scrapeLine(rawTitle, episodes, recordBox[0]))
-
-        val container = LinearLayout(a.asActivity()).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-        }
-
-        val summaryTv = buildLabel(
-            a,
-            KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, scrapedBox[0], recordBox[0]),
-            13f,
-            0xFFD0D6E2.toInt(),
-        ).apply {
-            setLineSpacing(a.dpPx(3f).toFloat(), 1f)
-            setPadding(a.dpPx(4f), 0, a.dpPx(4f), a.dpPx(10f))
-        }
-        container.addView(summaryTv, LinearLayout.LayoutParams(-1, -2))
-
-        val rowCount = 8
-        val titleLabels = arrayOfNulls<TextView>(rowCount)
-        val badgeLabels = arrayOfNulls<TextView>(rowCount)
-        val rowViews = arrayOfNulls<LinearLayout>(rowCount)
 
         val rowTitles = arrayOf(
             "手动刮削剧集（TMDB）",
@@ -346,101 +316,73 @@ internal object TvSeriesScrapeDialog {
             "↺ 清除本剧刮削覆盖（恢复自动识别）",
         )
 
-        val refreshUi = Runnable {
-            val rec = recordBox[0]
-            scrapedBox[0] = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
-            val sc = scrapedBox[0]
-            val sortActive = if (rec.sortPreferenceExplicit) rec.sortByScrapedEpisode else sc.sourceOrderScrambled
-            summaryTv.text = KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, sc, rec)
-
-            val offsetBadge = when {
-                rec.episodeOffset == 0 -> "0（无偏移）"
-                rec.episodeOffset > 0 -> "+${rec.episodeOffset}"
-                else -> rec.episodeOffset.toString()
-            }
-            val badges = arrayOf(
-                if (rec.metadataSource.isEmpty()) "去搜索" else "TMDB",
-                offsetBadge,
-                if (sortActive) "已开启" else "已关闭",
-                if (rec.preferRawEpisodeNames) "原始清理名" else "精简刮削名",
-                if (rec.hideSpecials) "已隐藏" else "全部显示",
-                if (rec.episodeNumberOverrides.isEmpty()) "未校正" else "已校正 ${rec.episodeNumberOverrides.size} 集",
-                if (rec.danmuAnimeId.isEmpty()) "未绑定" else "已绑定",
-                "重置",
-            )
-            val highlights = booleanArrayOf(
-                rec.metadataSource.isNotEmpty(),
-                rec.episodeOffset != 0,
-                sortActive,
-                rec.preferRawEpisodeNames,
-                rec.hideSpecials,
-                rec.episodeNumberOverrides.isNotEmpty(),
-                rec.danmuAnimeId.isNotEmpty(),
-                false,
-            )
-            for (i in 0 until rowCount) {
-                titleLabels[i]?.text = rowTitles[i]
-                badgeLabels[i]?.text = badges[i]
-                rowViews[i]?.let { row ->
-                    applyOptionRowStyle(a, row, titleLabels[i], badgeLabels[i], row.hasFocus(), highlights[i])
+        com.poixtig.kino.compose.KinoComposeOpsToolModals.showLiveActionListModal(
+            a = a,
+            title = "剧集内刮削与集数校正",
+            buildSummary = {
+                val rec = recordBox[0]
+                val sc = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
+                KinoSeriesScrapeDialogSupport.buildStatusSummary(rawTitle, episodes, sc, rec)
+            },
+            buildRows = {
+                val rec = recordBox[0]
+                val sc = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
+                val sortActive = if (rec.sortPreferenceExplicit) rec.sortByScrapedEpisode else sc.sourceOrderScrambled
+                val offsetBadge = when {
+                    rec.episodeOffset == 0 -> "0（无偏移）"
+                    rec.episodeOffset > 0 -> "+${rec.episodeOffset}"
+                    else -> rec.episodeOffset.toString()
                 }
-            }
-        }
-
-        for (index in 0 until rowCount) {
-            val row = LinearLayout(a.asActivity()).apply {
-                orientation = LinearLayout.HORIZONTAL
-                isBaselineAligned = false
-                tag = "scrape-opt:$index"
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-                minimumHeight = a.dpPx(44f)
-                isFocusable = true
-                isFocusableInTouchMode = false
-                isClickable = true
-            }
-            UiCompat.setDefaultFocusHighlightEnabled(row, false)
-
-            val titleTv = buildLabel(a, "", 13.5f, 0xFFF5F5F7.toInt()).apply {
-                isSingleLine = true
-                ellipsize = TextUtils.TruncateAt.END
-            }
-            row.addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f))
-
-            val badgeTv = buildLabel(a, "", 12f, 0xFFD0D6E2.toInt()).apply {
-                isSingleLine = true
-                setTypeface(null, Typeface.BOLD)
-                setPadding(a.dpPx(10f), a.dpPx(4f), a.dpPx(10f), a.dpPx(4f))
-            }
-            val badgeLp = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = a.dpPx(10f) }
-            row.addView(badgeTv, badgeLp)
-
-            rowViews[index] = row
-            titleLabels[index] = titleTv
-            badgeLabels[index] = badgeTv
-
-            row.setOnFocusChangeListener { _, _ -> refreshUi.run() }
-            row.setOnClickListener {
+                val badges = arrayOf(
+                    if (rec.metadataSource.isEmpty()) "去搜索" else "TMDB",
+                    offsetBadge,
+                    if (sortActive) "已开启" else "已关闭",
+                    if (rec.preferRawEpisodeNames) "原始清理名" else "精简刮削名",
+                    if (rec.hideSpecials) "已隐藏" else "全部显示",
+                    if (rec.episodeNumberOverrides.isEmpty()) "未校正" else "已校正 ${rec.episodeNumberOverrides.size} 集",
+                    if (rec.danmuAnimeId.isEmpty()) "未绑定" else "已绑定",
+                    "重置",
+                )
+                val highlights = booleanArrayOf(
+                    rec.metadataSource.isNotEmpty(),
+                    rec.episodeOffset != 0,
+                    sortActive,
+                    rec.preferRawEpisodeNames,
+                    rec.hideSpecials,
+                    rec.episodeNumberOverrides.isNotEmpty(),
+                    rec.danmuAnimeId.isNotEmpty(),
+                    false,
+                )
+                List(rowTitles.size) { i ->
+                    com.poixtig.kino.compose.KinoComposeOpsToolModals.LiveActionRow(
+                        id = "scrape-opt:$i",
+                        title = rowTitles[i],
+                        badge = badges[i],
+                        highlighted = highlights[i],
+                    )
+                }
+            },
+            onRowClick = { index, refresh ->
                 val rec = recordBox[0]
                 val subUpdated = Runnable {
-                    refreshUi.run()
+                    refresh()
                     onUpdated?.run()
                 }
                 when (index) {
                     0 -> showUnifiedManualScrapeModal(a, site, video, resolvedLine, subUpdated)
                     1 -> openOffsetDialog(a, siteKey, videoId, rawTitle, rec, subUpdated)
                     2 -> {
+                        val sc = TvSeriesScraper.scrapeLine(rawTitle, episodes, rec)
                         val currentSort = if (rec.sortPreferenceExplicit) {
                             rec.sortByScrapedEpisode
                         } else {
-                            scrapedBox[0].sourceOrderScrambled
+                            sc.sourceOrderScrambled
                         }
                         rec.sortPreferenceExplicit = true
                         rec.sortByScrapedEpisode = !currentSort
                         persistOverride(a, siteKey, videoId, rawTitle, rec)
                         a.showToast(if (rec.sortByScrapedEpisode) "已开启按刮削集数智能排序" else "已切换为片源原始顺序")
-                        refreshUi.run()
-                        row.requestFocus()
+                        refresh()
                         onUpdated?.run()
                     }
                     3 -> {
@@ -450,16 +392,14 @@ internal object TvSeriesScrapeDialog {
                             if (rec.preferRawEpisodeNames) "已切换为原始清理名显示（适合复杂综艺/合集）"
                             else "已恢复自动刮削精简名显示"
                         )
-                        refreshUi.run()
-                        row.requestFocus()
+                        refresh()
                         onUpdated?.run()
                     }
                     4 -> {
                         rec.hideSpecials = !rec.hideSpecials
                         persistOverride(a, siteKey, videoId, rawTitle, rec)
                         a.showToast(if (rec.hideSpecials) "已隐藏预告与特辑" else "已恢复显示全部条目")
-                        refreshUi.run()
-                        row.requestFocus()
+                        refresh()
                         onUpdated?.run()
                     }
                     5 -> openEpisodeOverrideList(a, siteKey, videoId, rawTitle, resolvedLine, rec, subUpdated)
@@ -468,24 +408,13 @@ internal object TvSeriesScrapeDialog {
                         SeriesScrapeStore.remove(a.asActivity(), siteKey, videoId, rawTitle)
                         recordBox[0] = SeriesScrapeStore.OverrideRecord()
                         a.showToast("已清除本剧刮削覆盖，恢复自动识别")
-                        refreshUi.run()
-                        row.requestFocus()
+                        refresh()
                         onUpdated?.run()
                     }
                 }
-            }
-            val rowLp = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dpPx(6f) }
-            container.addView(row, rowLp)
-        }
-
-        refreshUi.run()
-
-        AppDialog.Builder(a)
-            .setTitle("剧集内刮削与集数校正")
-            .setWide(true)
-            .setView(container)
-            .setNegativeButton("关闭", null)
-            .show()
+            },
+            negativeLabel = "关闭",
+        )
     }
 
     private fun persistOverride(
@@ -497,45 +426,6 @@ internal object TvSeriesScrapeDialog {
     ) {
         TvMdbListClient.invalidateCache()
         SeriesScrapeStore.save(a.asActivity(), siteKey, videoId, rawTitle, record)
-    }
-
-    private fun applyOptionRowStyle(
-        a: KinoAppHost,
-        row: LinearLayout,
-        titleTv: TextView?,
-        badgeTv: TextView?,
-        focused: Boolean,
-        positive: Boolean,
-    ) {
-        row.background = TvSurface.rounded(
-            if (focused) 0xFFF5F5F7.toInt() else 0x18FFFFFF,
-            a.dpPx(12f).toFloat(),
-            if (focused) 0xFFFFFFFF.toInt() else 0x24FFFFFF,
-            maxOf(1, a.dpPx(if (focused) 1.5f else 1f)),
-        )
-        val scale = if (focused && !a.isReducedMotion) 1.012f else 1f
-        row.scaleX = scale
-        row.scaleY = scale
-        titleTv?.let {
-            it.setTextColor(if (focused) 0xFF101013.toInt() else 0xFFF5F5F7.toInt())
-            it.setTypeface(null, if (focused) Typeface.BOLD else Typeface.NORMAL)
-        }
-        badgeTv?.let {
-            when {
-                focused -> {
-                    it.background = TvSurface.rounded(0x1F000000, a.dpPx(999f).toFloat(), 0x33000000, 1)
-                    it.setTextColor(0xFF101013.toInt())
-                }
-                positive -> {
-                    it.background = TvSurface.rounded(0x33FFFFFF, a.dpPx(999f).toFloat(), 0x73FFFFFF, 1)
-                    it.setTextColor(0xFFE8ECF2.toInt())
-                }
-                else -> {
-                    it.background = TvSurface.rounded(0x1EFFFFFF, a.dpPx(999f).toFloat(), 0x26FFFFFF, 1)
-                    it.setTextColor(0xFFD0D6E2.toInt())
-                }
-            }
-        }
     }
 
     private fun openOffsetDialog(
@@ -619,33 +509,16 @@ internal object TvSeriesScrapeDialog {
         record: SeriesScrapeStore.OverrideRecord,
         onUpdated: Runnable?,
     ) {
-        val input = EditText(a.asActivity()).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            setTextColor(0xFFF5F5F7.toInt())
-            setHintTextColor(0x88FFFFFF.toInt())
-            hint = "输入真实集号（如 5，留空则恢复自动识别）"
-            if (current != null && current.episodeNumber > 0) {
-                setText(current.episodeNumber.toString())
-                setSelection(text.length)
-            }
-            setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-            background = buildRoundedBg(a, 0x28FFFFFF, 12f)
-        }
-        val wrapper = LinearLayout(a.asActivity()).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-            addView(TvQrInputHelper.wrap(a, input, "单集真实集号"), LinearLayout.LayoutParams(-1, -2))
-        }
-
-        AppDialog.Builder(a)
-            .setTitle("校正单集集号")
-            .setMessage("原始条目：${current?.rawName.orEmpty()}")
-            .setView(wrapper)
-            .setPositiveButton("保存") { _, _ ->
-                val raw = input.text.toString().trim()
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "校正单集集号",
+            subtitle = "原始条目：${current?.rawName.orEmpty()}",
+            fieldLabel = "单集真实集号",
+            initialValue = if (current != null && current.episodeNumber > 0) current.episodeNumber.toString() else "",
+            placeholder = "输入真实集号（如 5，留空则恢复自动识别）",
+            positiveLabel = "保存",
+            negativeLabel = "取消",
+            onConfirm = { raw ->
                 if (raw.isEmpty()) {
                     record.episodeNumberOverrides.remove(sourceIndex)
                     a.showToast("已清除该集手动覆盖")
@@ -653,17 +526,16 @@ internal object TvSeriesScrapeDialog {
                     val parsed = TvSeriesScraper.parsePositiveInt(raw)
                     if (parsed <= 0 || parsed > 5000) {
                         a.showToast("请输入 1–5000 之间的有效集号")
-                        return@setPositiveButton
+                        return@showTextInputModal false
                     }
                     record.episodeNumberOverrides[sourceIndex] = parsed
                     a.showToast("已将该集校正为第 $parsed 集")
                 }
                 persistOverride(a, siteKey, videoId, rawTitle, record)
                 onUpdated?.run()
-            }
-            .setNegativeButton("取消", null)
-            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-            .show()
+                true
+            },
+        )
     }
 
     private fun resolveTmdbSeasonAndApply(
@@ -927,30 +799,17 @@ internal object TvSeriesScrapeDialog {
             .ifEmpty { record.matchedTitle }
             .ifEmpty { TvSeriesScraper.cleanWorkTitle(rawTitle) }
 
-        val input = EditText(a.asActivity()).apply {
-            isSingleLine = true
-            setText(initialQuery)
-            setSelection(initialQuery.length)
-            setTextColor(0xFFF5F5F7.toInt())
-            setHintTextColor(0x88FFFFFF.toInt())
-            hint = "输入番剧 / 剧集名称搜索弹幕库"
-            setPadding(a.dpPx(14f), a.dpPx(10f), a.dpPx(14f), a.dpPx(10f))
-            background = buildRoundedBg(a, 0x28FFFFFF, 12f)
-        }
-        val wrapper = LinearLayout(a.asActivity()).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-            setPadding(a.dpPx(4f), a.dpPx(4f), a.dpPx(4f), a.dpPx(4f))
-            addView(TvQrInputHelper.wrap(a, input, "弹幕番剧名称"), LinearLayout.LayoutParams(-1, -2))
-        }
-
-        AppDialog.Builder(a)
-            .setTitle("绑定精准弹幕番剧")
-            .setMessage("绑定后，本剧所有剧集都将固定从所选番剧按刮削后的真实集号拉取弹幕。")
-            .setView(wrapper)
-            .setPositiveButton("搜索弹幕库") { _, _ ->
-                val keyword = input.text.toString().trim().ifEmpty { initialQuery }
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "绑定精准弹幕番剧",
+            subtitle = "绑定后，本剧所有剧集都将固定从所选番剧按刮削后的真实集号拉取弹幕。",
+            fieldLabel = "弹幕番剧名称",
+            initialValue = initialQuery,
+            placeholder = "输入番剧 / 剧集名称搜索弹幕库",
+            positiveLabel = "搜索弹幕库",
+            negativeLabel = "取消",
+            onConfirm = { rawInput ->
+                val keyword = rawInput.ifEmpty { initialQuery }
                 a.showToast("正在检索弹幕番剧「$keyword」…")
                 a.workerExecutor.execute {
                     try {
@@ -994,10 +853,9 @@ internal object TvSeriesScrapeDialog {
                         a.uiHandler.post { a.showToast("弹幕番剧搜索失败，请检查弹幕服务地址") }
                     }
                 }
-            }
-            .setNegativeButton("取消", null)
-            .setDefaultFocusButton(DialogInterface.BUTTON_POSITIVE)
-            .show()
+                true
+            },
+        )
     }
 
     private fun resolveTmdbConfig(ctx: Context): TmdbEndpointConfig? {
@@ -1233,13 +1091,5 @@ internal object TvSeriesScrapeDialog {
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = host.dpPx(radiusDp).toFloat()
-        }
-
-    private fun buildLabel(host: KinoAppHost, content: String?, sizeSp: Float, color: Int): TextView =
-        TextView(host.asActivity()).apply {
-            text = content
-            setTextColor(color)
-            textSize = sizeSp
-            fontFeatureSettings = "kern"
         }
 }

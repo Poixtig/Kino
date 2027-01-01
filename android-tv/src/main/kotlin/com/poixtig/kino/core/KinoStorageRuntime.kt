@@ -80,6 +80,8 @@ object KinoStorageRuntime {
                     activeLane.set(laneName)
                     try {
                         command.run()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Throwable) {
                     } finally {
                         if (prev == null) {

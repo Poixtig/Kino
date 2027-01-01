@@ -204,7 +204,7 @@ class GlobalSearchScreen(
     @JvmField internal var qrServer: SearchInputServer? = null
     @JvmField var qrGeneration: Int = 0
     @JvmField var qrAddress: String = ""
-    @JvmField internal var qrDialog: AppDialog? = null
+    @JvmField internal var qrDialog: android.app.Dialog? = null
     @JvmField var retainedRoot: FrameLayout? = null
     @JvmField var retainedBody: LinearLayout? = null
     @JvmField var tvLeftInnerWidthPx: Int = 0
@@ -269,7 +269,7 @@ class GlobalSearchScreen(
         if (closed) return false
         val dlg = qrDialog
         if (dlg != null && dlg.isShowing) {
-            dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
             qrDialog = null
             return true
         }
@@ -663,7 +663,7 @@ class GlobalSearchScreen(
 
     fun current(): Boolean =
         !closed &&
-            !a.isFinishing &&
+            !a.isFinishing && !a.isDestroyed &&
             !a.switchingPrivacy &&
             pageTicket == a.generation &&
             contextMatches()
@@ -1420,7 +1420,7 @@ class GlobalSearchScreen(
             pendingImeRead = null
         }
         closed = true
-        qrDialog?.let { if (it.isShowing) it.dismiss() }
+        TvDialogFocusCoordinator.safeDismiss(qrDialog)
         qrDialog = null
         TvQrInputHelper.dismissActive()
         closeQrServer()

@@ -115,7 +115,7 @@ internal object CrashReportStore {
 
         fun displayTime(): String {
             val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
-            return SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(ts))
+            return SimpleDateFormat("MM-dd HH:mm", Locale.ROOT).format(Date(ts))
         }
 
         fun kindLabel(): String =

@@ -32,13 +32,15 @@ internal class PlaybackEffects : Closeable {
         loudness = null
         val clamped = boostDb.coerceIn(0, 15)
         if (clamped <= 0 || session <= 0 || Build.VERSION.SDK_INT < 19) return
+        var created: LoudnessEnhancer? = null
         try {
             val enh = LoudnessEnhancer(session)
+            created = enh
             enh.setTargetGain(clamped * 100)
             enh.enabled = true
             loudness = enh
         } catch (_: Exception) {
-            releaseQuietly(loudness)
+            releaseQuietly(created ?: loudness)
             loudness = null
         }
     }

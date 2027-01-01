@@ -90,12 +90,12 @@ internal object KinoComposeNetdiskHealthModal {
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     if (ev.action == KeyEvent.ACTION_UP) {
-                        if (activeBtn.intValue == 0) runProbe() else dlg.dismiss()
+                        if (activeBtn.intValue == 0) runProbe() else TvDialogFocusCoordinator.safeDismiss(dlg)
                     }
                     true
                 }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
-                    if (ev.action == KeyEvent.ACTION_UP) dlg.dismiss()
+                    if (ev.action == KeyEvent.ACTION_UP) TvDialogFocusCoordinator.safeDismiss(dlg)
                     true
                 }
                 else -> false
@@ -109,7 +109,7 @@ internal object KinoComposeNetdiskHealthModal {
                 reports = reportsState.value,
                 activeBtnIndex = activeBtn.intValue,
                 onRetry = { runProbe() },
-                onClose = { dlg.dismiss() },
+                onClose = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -133,7 +133,7 @@ internal object KinoComposeNetdiskHealthModal {
             TvDialogFocusCoordinator.release(focusToken)
         }
         focusToken = TvDialogFocusCoordinator.acquire(a, dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         runProbe()
     }
 }
@@ -157,14 +157,14 @@ private fun NetdiskHealthModalContent(
                 .widthIn(min = 500.dp, max = 580.dp)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BasicText(
                 text = "网盘账号一键体检与测速",
                 style = TextStyle(
-                    color = Color(0xFFF5F7FB),
+                    color = KinoComposeTokens.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -172,7 +172,7 @@ private fun NetdiskHealthModalContent(
             BasicText(
                 text = "并行检测夸克 / UC / 百度 Cookie 有效性、会员状态与接口首字节延迟",
                 style = TextStyle(
-                    color = Color(0xFFA7B2C6),
+                    color = KinoComposeTokens.TextSecondary,
                     fontSize = 13.sp,
                 ),
             )
@@ -182,13 +182,13 @@ private fun NetdiskHealthModalContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x14FFFFFF))
+                        .background(KinoComposeTokens.SurfaceChipRest)
                         .padding(horizontal = 14.dp, vertical = 16.dp),
                 ) {
                     BasicText(
                         text = "正在并行检测夸克、UC、百度网盘节点，请稍候...",
                         style = TextStyle(
-                            color = Color(0xFFD4D4D8),
+                            color = KinoComposeTokens.TextSecondary,
                             fontSize = 14.sp,
                         ),
                     )
@@ -197,23 +197,23 @@ private fun NetdiskHealthModalContent(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (r in reports) {
                         val badgeBg = when {
-                            !r.loggedIn -> Color(0x18FFFFFF)
-                            r.valid -> Color(0x33F5F7FB)
-                            else -> Color(0x28F59E0B)
+                            !r.loggedIn -> KinoComposeTokens.SurfaceChipRest
+                            r.valid -> KinoComposeTokens.LiquidGlassButtonPrimary
+                            else -> KinoComposeTokens.StatusWarningSurface
                         }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(badgeBg)
-                                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(12.dp))
+                                .border(1.dp, KinoComposeTokens.BorderSubtle, RoundedCornerShape(12.dp))
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             BasicText(
                                 text = "${r.displayName}  ·  ${r.tierLabel}",
                                 style = TextStyle(
-                                    color = Color(0xFFF5F7FB),
+                                    color = KinoComposeTokens.TextPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
@@ -221,7 +221,7 @@ private fun NetdiskHealthModalContent(
                             BasicText(
                                 text = r.detail,
                                 style = TextStyle(
-                                    color = Color(0xFFD4D4D8),
+                                    color = KinoComposeTokens.TextSecondary,
                                     fontSize = 12.5.sp,
                                 ),
                             )
@@ -258,9 +258,9 @@ private fun HealthActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (focused) Color(0xFFF5F7FB) else Color(0x24FFFFFF)
-    val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x38FFFFFF)
-    val textColor = if (focused) KinoComposeTokens.TextOnFocus else Color(0xFFF5F7FB)
+    val bg = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.LiquidGlassButtonRest
+    val border = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderElevated
+    val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
     val soundHost = LocalContext.current as? KinoAppHost
     val onClickWithSound: () -> Unit = {
         TvFocusSound.onConfirmKey(soundHost)

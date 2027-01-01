@@ -38,6 +38,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -82,6 +87,8 @@ import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvSeriesScraper
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalWindowInfo
 
 @Immutable
 internal data class ComposeDetailSourceItem(
@@ -89,6 +96,8 @@ internal data class ComposeDetailSourceItem(
     val label: String,
     val badge: String,
     val selected: Boolean,
+    val isPrimary: Boolean = false,
+    val episodeCount: Int = 0,
 )
 
 @Immutable
@@ -170,6 +179,7 @@ internal class KinoComposeDetailActions(
     val onAllSourceSearch: () -> Unit,
     val onSwitchSource: () -> Unit,
     val onSelectSource: (Int) -> Unit,
+    val onTogglePrimarySource: (Int) -> Unit = {},
     val onSelectLine: (Int) -> Unit,
     val onPlayEpisode: (Cms.Line, Cms.Episode, Int) -> Unit,
     val onToggleSort: () -> Unit,
@@ -199,16 +209,16 @@ internal fun clearComposeEpisodeMetaCache() {
 private const val EPISODE_GROUP_SIZE = 20
 private val DETAIL_CARD_SHAPE = RoundedCornerShape(12.dp)
 private val DETAIL_LEFT_SCRIM_BRUSH = Brush.horizontalGradient(
-    0.0f to Color(0xCC08090D),
-    0.34f to Color(0x8808090D),
-    0.60f to Color(0x2408090D),
+    0.0f to KinoComposeTokens.BgCanvas.copy(alpha = 0.80f),
+    0.34f to KinoComposeTokens.BgCanvas.copy(alpha = 0.53f),
+    0.60f to KinoComposeTokens.BgCanvas.copy(alpha = 0.14f),
     1.0f to Color.Transparent,
 )
 private val DETAIL_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
-    0.0f to Color(0x3608090D),
+    0.0f to KinoComposeTokens.BgCanvas.copy(alpha = 0.21f),
     0.22f to Color.Transparent,
-    0.64f to Color(0x7008090D),
-    0.92f to Color(0xDD08090D),
+    0.64f to KinoComposeTokens.BgCanvas.copy(alpha = 0.44f),
+    0.92f to KinoComposeTokens.BgCanvas.copy(alpha = 0.87f),
     1.0f to KinoComposeTokens.BgCanvas,
 )
 
@@ -238,37 +248,26 @@ internal fun KinoComposeDetailScreen(
     var lastActionTarget by remember(state.site?.key, state.video?.id) { mutableStateOf("play") }
     var initialFocusGranted by remember(state.site?.key, state.video?.id) { mutableStateOf(false) }
 
-    LaunchedEffect(state.site?.key, state.video?.id) {
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(state.site?.key, state.video?.id, windowFocused) {
+        if (!windowFocused) return@LaunchedEffect
         if (!initialFocusGranted) {
-            for (attempt in 0 until 8) {
-                if (attempt > 0) kotlinx.coroutines.delay(45L)
-                val ok = runCatching {
-                    playFocusRequester.requestFocus()
-                    true
-                }.getOrDefault(false)
-                if (ok) {
-                    initialFocusGranted = true
-                    break
-                }
+            if (playFocusRequester.requestFocusFrameSynced(maxFrames = 6)) {
+                initialFocusGranted = true
             }
         }
     }
 
-    LaunchedEffect(windowFocusTick) {
-        if (windowFocusTick > 0) {
-            kotlinx.coroutines.delay(40L)
+    LaunchedEffect(windowFocusTick, windowFocused) {
+        if (windowFocusTick > 0 && windowFocused) {
             val target = when (lastActionTarget) {
                 "seasons" -> if (state.showSeasonsBtn) seasonsFocusRequester else playFocusRequester
                 "scrape" -> if (state.showScrapeBtn) scrapeFocusRequester else playFocusRequester
                 "allsource" -> if (state.showAllSourceBtn) allSourceFocusRequester else playFocusRequester
                 else -> playFocusRequester
             }
-            val ok = runCatching {
-                target.requestFocus()
-                true
-            }.getOrDefault(false)
-            if (!ok) {
-                runCatching { playFocusRequester.requestFocus() }
+            if (!target.requestFocusFrameSynced(maxFrames = 4)) {
+                playFocusRequester.requestFocusFrameSynced(maxFrames = 3)
             }
         }
     }
@@ -285,7 +284,7 @@ internal fun KinoComposeDetailScreen(
     }
     val backdropVeilAlphaState = animateFloatAsState(
         targetValue = rawVeilAlpha,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS),
+        animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else tween(durationMillis = MotionTokens.DURATION_STANDARD_MS),
         label = "detailBackdropVeil",
     )
     val showStickyTitle by remember {
@@ -349,12 +348,13 @@ internal fun KinoComposeDetailScreen(
     }
 
     var inBelowHeroZone by remember { mutableStateOf(false) }
+    var showSourceBasket by remember { mutableStateOf(false) }
 
     val snapBackToTopHero: () -> Unit = {
         inBelowHeroZone = false
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             coroutineScope.launch {
-                listState.animateScrollToItem(0, 0)
+                listState.kinoScrollToItem(0, 0)
             }
         }
     }
@@ -382,9 +382,8 @@ internal fun KinoComposeDetailScreen(
 
     val jumpDirectlyToEpisodes: () -> Unit = {
         coroutineScope.launch {
-            listState.animateScrollToItem(episodeSectionIndex)
-            kotlinx.coroutines.delay(60L)
-            runCatching { firstEpisodeFocusRequester.requestFocus() }
+            listState.kinoScrollToItem(episodeSectionIndex)
+            firstEpisodeFocusRequester.requestFocusFrameSynced(maxFrames = 4)
         }
     }
 
@@ -437,7 +436,7 @@ internal fun KinoComposeDetailScreen(
         CompositionLocalProvider(LocalBringIntoViewSpec provides stableTvBringIntoView) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().focusRestorer(),
             contentPadding = PaddingValues(
                 top = (state.topInsetDp + 16).dp,
                 bottom = 60.dp,
@@ -487,7 +486,7 @@ internal fun KinoComposeDetailScreen(
                                     style = TextStyle(
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xF2F5F7FA),
+                                        color = KinoComposeTokens.SurfacePearlSoft,
                                         fontFeatureSettings = "tnum",
                                     ),
                                 )
@@ -671,9 +670,29 @@ internal fun KinoComposeDetailScreen(
                 }
             }
 
-            // Tier 1: Source Candidates (Static FlowRow — never slides off left edge!)
+            // Tier 1: Source Candidates (compact inline preview + Pull-out Source Basket when > 4 sources)
             if (state.sources.size > 1) {
                 item(key = "detail-tier1-sources") {
+                    val inlineSources = remember(state.sources) {
+                        if (state.sources.size <= 6) {
+                            state.sources
+                        } else {
+                            val picked = ArrayList<ComposeDetailSourceItem>(6)
+                            val seen = HashSet<Int>()
+                            state.sources.firstOrNull { it.selected }?.let {
+                                if (seen.add(it.index)) picked.add(it)
+                            }
+                            for (s in state.sources) {
+                                if (picked.size >= 6) break
+                                if (s.isPrimary && seen.add(s.index)) picked.add(s)
+                            }
+                            for (s in state.sources) {
+                                if (picked.size >= 6) break
+                                if (seen.add(s.index)) picked.add(s)
+                            }
+                            picked
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailSectionLabel(title = "可用来源", count = "${state.sources.size}")
                         FlowRow(
@@ -683,13 +702,23 @@ internal fun KinoComposeDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            state.sources.forEach { src ->
+                            inlineSources.forEach { src ->
+                                val displayLabel = if (src.isPrimary) "★ ${src.label}" else src.label
                                 TvComposeFilterChip(
-                                    label = src.label,
+                                    label = displayLabel,
                                     countText = src.badge,
                                     selected = src.selected,
                                     onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectSource(src.index) },
+                                )
+                            }
+                            if (state.sources.size > 4) {
+                                TvComposeFilterChip(
+                                    label = "片源拉篮 ▾",
+                                    countText = "共${state.sources.size}",
+                                    selected = showSourceBasket,
+                                    onFocused = { inBelowHeroZone = true },
+                                    onClick = { showSourceBasket = true },
                                 )
                             }
                         }
@@ -841,7 +870,7 @@ internal fun KinoComposeDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         DetailSectionLabel(title = "演职员", count = "${state.cast.size}")
                         LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRestorer(),
                             contentPadding = PaddingValues(horizontal = 48.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                         ) {
@@ -913,6 +942,25 @@ internal fun KinoComposeDetailScreen(
 
         }
 
+        // Pull-out Source Basket Drawer (拉篮式多源切换与主源星标管理)
+        val weakGpuBasket = remember { TvGlassTier.isWeakTvGpu() }
+        AnimatedVisibility(
+            visible = showSourceBasket && state.sources.isNotEmpty(),
+            enter = if (weakGpuBasket) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (weakGpuBasket) ExitTransition.None else fadeOut(tween(120)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            DetailSourceBasketOverlay(
+                sources = state.sources,
+                onSelectSource = { idx ->
+                    showSourceBasket = false
+                    actions.onSelectSource(idx)
+                },
+                onTogglePrimary = actions.onTogglePrimarySource,
+                onDismiss = { showSourceBasket = false },
+            )
+        }
+
         // Non-focusable floating top mini title bar when scrolled past Hero header
         AnimatedVisibility(
             visible = showStickyTitle && state.title.isNotBlank(),
@@ -927,7 +975,7 @@ internal fun KinoComposeDetailScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xE608090D), Color(0x9908090D), Color.Transparent),
+                            listOf(KinoComposeTokens.BgCanvas.copy(alpha = 0.90f), KinoComposeTokens.BgCanvas.copy(alpha = 0.60f), Color.Transparent),
                         ),
                     )
                     .padding(start = 48.dp, end = 48.dp, top = 16.dp, bottom = 18.dp),
@@ -1089,7 +1137,7 @@ private fun CinemaEpisodeStillCard(
                     .height(42.dp)
                     .align(Alignment.BottomCenter)
                     .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xDC08090D))),
+                        Brush.verticalGradient(listOf(Color.Transparent, KinoComposeTokens.BgCanvas.copy(alpha = 0.86f))),
                     ),
             )
 
@@ -1099,7 +1147,7 @@ private fun CinemaEpisodeStillCard(
                     .align(Alignment.TopStart)
                     .padding(7.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xD008090D))
+                    .background(KinoComposeTokens.BgCanvas.copy(alpha = 0.82f))
                     .padding(horizontal = 7.dp, vertical = 2.5.dp),
             ) {
                 BasicText(
@@ -1121,7 +1169,7 @@ private fun CinemaEpisodeStillCard(
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xD808090D))
+                        .background(KinoComposeTokens.ScrimHudDense)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
                     BasicText(
@@ -1143,7 +1191,7 @@ private fun CinemaEpisodeStillCard(
                         .align(Alignment.BottomStart)
                         .padding(start = 7.dp, bottom = bottomBadgePad)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
-                        .background(Color(0xD408090D))
+                        .background(KinoComposeTokens.ScrimHud)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     BasicText(
@@ -1166,7 +1214,7 @@ private fun CinemaEpisodeStillCard(
                         .align(Alignment.BottomEnd)
                         .padding(end = 7.dp, bottom = bottomBadgePad)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
-                        .background(Color(0xD408090D))
+                        .background(KinoComposeTokens.ScrimHud)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     BasicText(
@@ -1191,7 +1239,7 @@ private fun CinemaEpisodeStillCard(
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x44FFFFFF)),
+                        .background(KinoComposeTokens.BorderHighlight),
                 ) {
                     Box(
                         modifier = Modifier
@@ -1297,6 +1345,219 @@ private fun DetailSectionLabel(
                     fontFeatureSettings = "tnum",
                 ),
             )
+        }
+    }
+}
+
+
+@Composable
+private fun DetailSourceBasketOverlay(
+    sources: List<ComposeDetailSourceItem>,
+    onSelectSource: (Int) -> Unit,
+    onTogglePrimary: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val gridState = rememberLazyGridState()
+    val activeIdx = remember(sources) { sources.indexOfFirst { it.selected }.coerceAtLeast(0) }
+    val activeFocusRequester = remember { FocusRequester() }
+    val closeFocusRequester = remember { FocusRequester() }
+    var anyChildFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sources.size, activeIdx) {
+        gridState.kinoSnapToItem((activeIdx - 2).coerceAtLeast(0))
+        if (!activeFocusRequester.requestFocusFrameSynced(maxFrames = 5)) {
+            closeFocusRequester.requestFocusFrameSynced(maxFrames = 3)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.78f))
+            .focusGroup()
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val ok = runCatching { activeFocusRequester.requestFocus(); true }.getOrDefault(false)
+                if (ok) true else runCatching { closeFocusRequester.requestFocus(); true }.getOrDefault(false)
+            }
+            .onPreviewKeyEvent { ev ->
+                if (ev.key == Key.Back || ev.key == Key.Escape) {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        onDismiss()
+                    }
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .padding(horizontal = 48.dp, vertical = 28.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(KinoComposeTokens.OverlayPanelSurface)
+                .border(1.dp, KinoComposeTokens.BorderSubtle, RoundedCornerShape(22.dp))
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    BasicText(
+                        text = "片源拉篮 · 共 ${sources.size} 个匹配来源",
+                        style = TextStyle(
+                            color = KinoComposeTokens.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    BasicText(
+                        text = "按确定直接切源，右侧「★」可设为优先主源（下次点击热门最先匹配）",
+                        style = TextStyle(
+                            color = KinoComposeTokens.TextSecondary,
+                            fontSize = 12.5.sp,
+                        ),
+                    )
+                }
+                TvComposeFilterChip(
+                    label = "关闭",
+                    countText = "",
+                    selected = false,
+                    modifier = Modifier.focusRequester(closeFocusRequester),
+                    onClick = onDismiss,
+                )
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .focusRestorer(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(
+                    items = sources,
+                    key = { _, item -> "basket-src-${item.index}" },
+                    contentType = { _, _ -> "detail-source-basket-row" },
+                ) { idx, src ->
+                    val isTargetFocus = idx == activeIdx
+                    val metaText = buildString {
+                        if (src.isPrimary) append("★ 优先主源")
+                        if (src.episodeCount > 0) {
+                            if (isNotEmpty()) append(" · ")
+                            append("本源 ${src.episodeCount} 集")
+                        }
+                        if (src.badge.isNotBlank()) {
+                            if (isNotEmpty()) append(" · ")
+                            append(src.badge)
+                        }
+                    }.ifEmpty { "点击切换到该来源" }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        var cardFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (isTargetFocus) Modifier.focusRequester(activeFocusRequester) else Modifier)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    when {
+                                        cardFocused -> KinoComposeTokens.FocusFillPearl
+                                        src.selected -> KinoComposeTokens.ContentSurfaceElevated
+                                        else -> KinoComposeTokens.ContentSurfaceRest
+                                    },
+                                )
+                                .border(
+                                    width = if (cardFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        cardFocused -> KinoComposeTokens.FocusRimWhite
+                                        src.selected -> KinoComposeTokens.StatusInfoBlue
+                                        else -> KinoComposeTokens.StrokeHairline
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .onFocusChanged { cardFocused = it.isFocused }
+                                .clickable { onSelectSource(src.index) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                BasicText(
+                                    text = if (src.selected) "${src.label}  · 当前" else src.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        color = if (cardFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                                BasicText(
+                                    text = metaText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        color = if (cardFocused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextSecondary,
+                                        fontSize = 12.sp,
+                                    ),
+                                )
+                            }
+                        }
+
+                        var starFocused by remember { mutableStateOf(false) }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    when {
+                                        starFocused -> KinoComposeTokens.FocusFillPearl
+                                        src.isPrimary -> KinoComposeTokens.ContentSurfaceElevated
+                                        else -> KinoComposeTokens.ContentSurfaceRest
+                                    },
+                                )
+                                .border(
+                                    width = if (starFocused) 2.dp else 1.dp,
+                                    color = when {
+                                        starFocused -> KinoComposeTokens.FocusRimWhite
+                                        src.isPrimary -> KinoComposeTokens.CinemaGold
+                                        else -> KinoComposeTokens.StrokeHairline
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .onFocusChanged { starFocused = it.isFocused }
+                                .clickable { onTogglePrimary(src.index) }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                text = if (src.isPrimary) "★ 主源" else "☆ 主源",
+                                maxLines = 1,
+                                style = TextStyle(
+                                    color = when {
+                                        starFocused -> KinoComposeTokens.TextOnFocus
+                                        src.isPrimary -> KinoComposeTokens.CinemaGold
+                                        else -> KinoComposeTokens.TextSecondary
+                                    },
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

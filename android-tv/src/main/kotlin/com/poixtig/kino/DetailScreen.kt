@@ -592,7 +592,7 @@ internal object DetailScreen {
         val lineName = line.name ?: ""
         val tag = "episode:$lineName:$originalIndex"
         val playAction = Runnable {
-            if (inPicker) a.appDialog?.dismiss()
+            if (inPicker) TvDialogFocusCoordinator.safeDismiss(a.appDialog)
             val controls = a.playbackControls
             if (inPicker && controls != null && controls.video === video && a.playbackLayer != null) {
                 PlaybackControls.markSleepTimerInPlaceSwitch()
@@ -740,7 +740,7 @@ internal object DetailScreen {
             val cellLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(if (col == 0) 0 else a.dp(5f), a.dp(5f), if (col == columns - 1) 0 else a.dp(5f), a.dp(6f))
             }
-            currentRow!!.addView(card, cellLp)
+            currentRow?.addView(card, cellLp)
             if (focusTag != null && focusTag == card.tag) card.requestFocus()
         }
 
@@ -768,7 +768,7 @@ internal object DetailScreen {
             val activeFocus = a.currentFocus
             val activeTag = activeFocus?.tag
             if (activeFocus == null || activeTag == "detail-play" || activeTag == "detail-back") {
-                panel.findViewWithTag<View>(a.current!!.focus)?.requestFocus()
+                a.current?.focus?.let { tag -> panel.findViewWithTag<View>(tag)?.requestFocus() }
             }
         }
     }

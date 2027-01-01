@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.graphics.Color
-import android.graphics.Typeface
-import android.view.Gravity
-import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
@@ -52,348 +46,298 @@ internal object KinoSourceLiveImportDialogs {
     @JvmStatic
     fun showUdpxyDialog(a: MainActivity?) {
         val prefs = a?.prefs ?: return
-        if (a.isFinishing) return
-        val panel = a.vertical()
-        panel.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), a.dp(4f))
-        val tip = a.text(
-            "填写路由器或 NAS 上的 udpxy / rtp2httpd 单播代理根地址后，列表中 rtp:// 与 udp:// 运营商高清组播源将自动转为 HTTP 单播播放：",
-            13f,
-            MainActivity.MUTED,
-        )
-        panel.addView(tip)
-        a.gap(panel, 10)
-        val input = EditText(a)
-        input.isSingleLine = true
-        input.hint = "例如 http://…:4022（路由器局域网地址:端口）"
-        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
-        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
-        input.textSize = 14f
-        input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
-        input.setOnFocusChangeListener { _, focused ->
-            input.background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_HIGH,
-                a.dp(12f).toFloat(),
-                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-                a.dp(if (focused) 2f else 1f),
-            )
-        }
+        if (a.isFinishing || a.isDestroyed) return
         val current = prefs.getString(Prefs.LIVE_UDPXY_URL, "").orEmpty()
-        if (current.isNotEmpty()) {
-            input.setText(current)
-            input.setSelection(current.length)
-        }
-        panel.addView(
-            TvQrInputHelper.wrap(a, input, "组播网关地址"),
-            LinearLayout.LayoutParams(-1, -2),
-        )
-        val builder = AppDialog.Builder(a)
-            .setTitle("组播转单播网关 (udpxy)")
-            .setView(panel)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "组播转单播网关 (udpxy)",
+            subtitle = "填写路由器或 NAS 上的 udpxy / rtp2httpd 单播代理根地址后，列表中 rtp:// 与 udp:// 运营商高清组播源将自动转为 HTTP 单播播放：",
+            fieldLabel = "组播网关地址",
+            initialValue = current,
+            placeholder = "例如 http://…:4022（路由器局域网地址:端口）",
+            positiveLabel = "保存",
+            negativeLabel = "取消",
+            neutralLabel = if (current.isNotEmpty()) "清除网关" else null,
+            onNeutral = if (current.isNotEmpty()) {
+                {
+                    prefs.edit().remove(Prefs.LIVE_UDPXY_URL).apply()
+                    LiveController.clearCatalogCache()
+                    a.toast("已清除 udpxy 组播网关")
+                    a.refresh()
+                }
+            } else {
+                null
+            },
+            onConfirm = { raw ->
                 try {
                     val norm = LiveQualityPolicy.normalizeUdpxyBase(raw)
                     prefs.edit().putString(Prefs.LIVE_UDPXY_URL, norm).apply()
                     LiveController.clearCatalogCache()
                     a.toast(if (norm.isEmpty()) "已关闭 udpxy 组播重写" else "已保存组播网关：$norm")
                     a.refresh()
+                    true
                 } catch (ex: Exception) {
                     a.toast(a.message(ex))
+                    false
                 }
-            }
-        if (current.isNotEmpty()) {
-            builder.setNeutralButton("清除网关") { _, _ ->
-                prefs.edit().remove(Prefs.LIVE_UDPXY_URL).apply()
-                LiveController.clearCatalogCache()
-                a.toast("已清除 udpxy 组播网关")
-                a.refresh()
-            }
-        }
-        builder.show()
+            },
+        )
     }
 
     @JvmStatic
     fun showEpgDialog(a: MainActivity?) {
         val prefs = a?.prefs ?: return
-        if (a.isFinishing) return
-        val panel = a.vertical()
-        panel.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), a.dp(4f))
-        val tip = a.text(
-            "填写自定义 XMLTV 节目单地址（支持 .xml 与 .xml.gz，留空则自动读取 M3U 头部声明的 x-tvg-url）：",
-            13f,
-            MainActivity.MUTED,
-        )
-        panel.addView(tip)
-        a.gap(panel, 10)
-        val input = EditText(a)
-        input.isSingleLine = true
-        input.hint = "例如 https://…/epg.xml.gz"
-        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
-        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
-        input.textSize = 14f
-        input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
-        input.setOnFocusChangeListener { _, focused ->
-            input.background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_HIGH,
-                a.dp(12f).toFloat(),
-                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-                a.dp(if (focused) 2f else 1f),
-            )
-        }
+        if (a.isFinishing || a.isDestroyed) return
         val current = prefs.getString(Prefs.LIVE_EPG_URL, "").orEmpty()
-        if (current.isNotEmpty()) {
-            input.setText(current)
-            input.setSelection(current.length)
-        }
-        panel.addView(
-            TvQrInputHelper.wrap(a, input, "EPG 节目单地址"),
-            LinearLayout.LayoutParams(-1, -2),
-        )
-        val builder = AppDialog.Builder(a)
-            .setTitle("自定义 XMLTV 节目单 (EPG)")
-            .setView(panel)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存") { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "自定义 XMLTV 节目单 (EPG)",
+            subtitle = "填写自定义 XMLTV 节目单地址（支持 .xml 与 .xml.gz，留空则自动读取 M3U 头部声明的 x-tvg-url）：",
+            fieldLabel = "EPG 节目单地址",
+            initialValue = current,
+            placeholder = "例如 https://…/epg.xml.gz",
+            positiveLabel = "保存",
+            negativeLabel = "取消",
+            neutralLabel = if (current.isNotEmpty()) "清除" else null,
+            onNeutral = if (current.isNotEmpty()) {
+                {
+                    prefs.edit().remove(Prefs.LIVE_EPG_URL).apply()
+                    LiveController.clearCatalogCache()
+                    a.toast("已清除自定义 EPG")
+                    a.refresh()
+                }
+            } else {
+                null
+            },
+            onConfirm = { raw ->
                 if (raw.isEmpty()) {
                     prefs.edit().remove(Prefs.LIVE_EPG_URL).apply()
                     LiveController.clearCatalogCache()
                     a.toast("已恢复使用列表自带 EPG")
+                    a.refresh()
+                    true
                 } else if (!Cms.isHttp(raw)) {
                     a.toast("请输入有效的 HTTP(S) XMLTV 地址")
-                    return@setPositiveButton
+                    false
                 } else {
                     try {
                         val norm = Cms.normalizeHttp(raw)
                         prefs.edit().putString(Prefs.LIVE_EPG_URL, norm).apply()
                         LiveController.clearCatalogCache()
                         a.toast("已保存 EPG 节目单地址")
+                        a.refresh()
+                        true
                     } catch (ex: Exception) {
                         a.toast(a.message(ex))
-                        return@setPositiveButton
+                        false
                     }
                 }
-                a.refresh()
-            }
-        if (current.isNotEmpty()) {
-            builder.setNeutralButton("清除") { _, _ ->
-                prefs.edit().remove(Prefs.LIVE_EPG_URL).apply()
-                LiveController.clearCatalogCache()
-                a.toast("已清除自定义 EPG")
-                a.refresh()
-            }
-        }
-        builder.show()
+            },
+        )
     }
 
-    private fun liveDialogAction(
-        a: MainActivity,
-        label: String,
-        primary: Boolean,
-        onClick: Runnable,
-    ): View {
-        if (a.isTvDevice()) {
-            val b = a.navButton(label, null, onClick)
-            b.gravity = Gravity.CENTER
-            return b
+    private fun showLiveQrUploadModal(a: MainActivity) {
+        if (a.isFinishing || a.isDestroyed) return
+        try {
+            val ip = PhoneConfigDialog.lanAddress()
+            val spec = RemoteInputServer.FieldSpec(
+                "扫码 · 直播源网址或文件",
+                "https://…/ipv6.m3u 或 #EXTM3U…",
+                "",
+                true,
+                false,
+                false,
+                RemoteInputServer.DEFAULT_MAX_CHARS,
+                ".txt,.json,.m3u,.m3u8",
+                "支持选择手机本地 TXT / JSON / M3U / M3U8 直播源文件直接导入电视（最大 8MB）",
+            )
+            var qrDlg: android.app.Dialog? = null
+            var routeToken = ""
+            val server = RemoteInputServer(
+                spec,
+                { text, clear ->
+                    a.ui.post {
+                        if (a.isFinishing || a.isDestroyed) return@post
+                        val raw = if (clear || text == null) "" else text.trim()
+                        if (raw.isNotEmpty()) {
+                            TvDialogFocusCoordinator.safeDismiss(qrDlg)
+                            importLiveTextOrUrl(a, raw)
+                        }
+                    }
+                },
+                RemoteInputServer.FileListener { fileName, data ->
+                    val msg = importLiveFileBytesSync(a, fileName, data)
+                    a.ui.post {
+                        if (a.isFinishing || a.isDestroyed) return@post
+                        TvDialogFocusCoordinator.safeDismiss(qrDlg)
+                    }
+                    msg
+                },
+            )
+            var url = server.address(ip)
+            if (!KinoCompanionServer.isRunning()) {
+                try {
+                    a.ensureCompanionServerStarted()
+                } catch (_: Throwable) {
+                }
+            }
+            if (KinoCompanionServer.isRunning() && server.port() > 0) {
+                routeToken = KinoCompanionServer.registerActiveRoute("input", "直播源导入", server.port())
+                val cUrl = KinoCompanionServer.currentRouteUrl("input")
+                if (!cUrl.isNullOrEmpty()) url = cUrl
+            }
+            val sz = a.dp(if (a.isTvDevice()) 188f else 212f)
+            val bmp = try {
+                TvQrInputHelper.renderQrBitmap(url, sz)
+            } catch (_: Exception) {
+                null
+            }
+            qrDlg = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
+                a = a,
+                title = "手机扫码导入直播源",
+                subtitle = "手机同 Wi-Fi 扫码后可直接粘贴直播源网址，或上传本地 TXT / M3U / JSON 文件（最大 8MB）",
+                qrBitmap = bmp,
+                urlDisplay = url,
+                footerTip = "支持网址输入与文件直传",
+                negativeLabel = "关闭",
+                keepScreenOn = true,
+                onDismiss = {
+                    if (routeToken.isNotEmpty()) {
+                        KinoCompanionServer.clearActiveRoute(routeToken)
+                    }
+                    try {
+                        server.close()
+                    } catch (_: Throwable) {
+                    }
+                },
+            )
+        } catch (_: Exception) {
+            a.toast("未检测到局域网连接，请确认电视已连网")
         }
-        val btn = a.text(label, 13f, Color.WHITE)
-        if (primary) btn.setTypeface(null, Typeface.BOLD)
-        btn.gravity = Gravity.CENTER
-        btn.setPadding(a.dp(14f), a.dp(11f), a.dp(14f), a.dp(11f))
-        btn.background = TvSurface.rounded(
-            if (primary) TvDesignTokens.SURFACE_GLASS_HIGH else TvDesignTokens.SURFACE_GLASS_LOW,
-            a.dp(999f).toFloat(),
-            if (primary) TvDesignTokens.STROKE_SPECULAR else TvDesignTokens.STROKE_HAIRLINE,
-            a.dp(1f),
+    }
+
+    private fun showEmbeddedLiveFeedsModal(a: MainActivity, embedded: List<LiveCatalog.Source>) {
+        val prefs = a.prefs ?: return
+        if (a.isFinishing || a.isDestroyed || embedded.isEmpty()) return
+        val disabledSet = prefs.getStringSet(Prefs.TV_DISABLED_LIVE_FEEDS, emptySet()) ?: emptySet()
+        val ids = embedded.map { LiveController.liveFeedId(it) }
+        val labels = embedded.map { "${it.owner} · ${it.name}" }
+        val initialChecked = BooleanArray(embedded.size) { idx -> !disabledSet.contains(ids[idx]) }
+        com.poixtig.kino.compose.KinoComposeSourceToolsModal.showMultiSelectModal(
+            a = a,
+            title = "订阅自带直播源",
+            subtitle = "勾选启用，取消勾选即停用对应直播源",
+            labels = labels,
+            initialChecked = initialChecked,
+            positiveLabel = "保存",
+            negativeLabel = "取消",
+            onConfirm = { picked ->
+                val nextDisabled = HashSet<String>(disabledSet)
+                for (i in ids.indices) {
+                    val enabled = i < picked.size && picked[i]
+                    if (enabled) nextDisabled.remove(ids[i]) else nextDisabled.add(ids[i])
+                }
+                prefs.edit().putStringSet(Prefs.TV_DISABLED_LIVE_FEEDS, nextDisabled).apply()
+                LiveController.invalidateFeedCache()
+                a.toast("已更新订阅自带直播源状态")
+                a.refresh()
+            },
+            onCancel = {},
         )
-        btn.setOnClickListener { onClick.run() }
-        return btn
     }
 
     @JvmStatic
     fun showLiveImportDialog(a: MainActivity?) {
         val prefs = a?.prefs ?: return
-        if (a.isFinishing) return
-        val panel = a.vertical()
-        panel.setPadding(a.dp(4f), a.dp(6f), a.dp(4f), a.dp(4f))
-
+        if (a.isFinishing || a.isDestroyed) return
         val savedList = LiveQualityPolicy.parseCustomSources(
             prefs.getString(Prefs.LIVE_SOURCES_JSON, ""),
             prefs.getString(Prefs.LIVE_URL, ""),
             prefs.getString(Prefs.LIVE_NAME, ""),
         )
-        val tip = a.text(
-            if (a.isTvDevice()) {
-                "支持叠加导入多份 M3U / TXT (#genre#) / JSON 直播源；点击右侧二维码图标，手机扫码即可输入网址或直接上传文件："
-            } else {
-                "支持叠加导入多份 M3U / TXT (#genre#) / JSON 高清直播源（如 IPv6 源、组播源），同名频道将自动合并优选："
-            },
-            13f,
-            MainActivity.MUTED,
+        val subtitleSb = StringBuilder(
+            "支持叠加导入多份 M3U / TXT (#genre#) / JSON 高清直播源，同名频道将自动合并优选。",
         )
-        panel.addView(tip)
         if (savedList.isNotEmpty()) {
-            a.gap(panel, 6)
-            val summary = StringBuilder("已添加自定义源（").append(savedList.size).append("）：")
+            subtitleSb.append("\n已添加自定义源（").append(savedList.size).append("）：")
             val previewCount = minOf(3, savedList.size)
             for (i in 0 until previewCount) {
-                if (i > 0) summary.append(" · ")
-                summary.append(savedList[i].name)
+                if (i > 0) subtitleSb.append(" · ")
+                subtitleSb.append(savedList[i].name)
             }
-            if (savedList.size > 3) summary.append(" …")
-            panel.addView(a.text(summary.toString(), 12f, TvDesignTokens.TEXT_PRIMARY))
+            if (savedList.size > 3) subtitleSb.append(" …")
         }
-        a.gap(panel, 10)
 
-        val holder = arrayOfNulls<AppDialog>(1)
-        val input = EditText(a)
-        input.hint = "https://…/ipv6.m3u 或 #EXTM3U…（添加新直播源）"
-        input.setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
-        input.setTextColor(TvDesignTokens.TEXT_PRIMARY)
-        input.textSize = 14f
-        input.maxLines = 4
-        input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        input.background = TvSurface.rounded(TvDesignTokens.SURFACE_GLASS_HIGH, a.dp(12f).toFloat(), TvDesignTokens.STROKE_HAIRLINE, a.dp(1f))
-        input.setOnFocusChangeListener { _, focused ->
-            input.background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_HIGH,
-                a.dp(12f).toFloat(),
-                if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-                a.dp(if (focused) 2f else 1f),
-            )
-        }
-        panel.addView(
-            TvQrInputHelper.wrapWithFileUpload(
-                a,
-                input,
-                "直播源网址或文件",
-                true,
-                ".txt,.json,.m3u,.m3u8",
-                "支持选择手机本地 TXT / JSON / M3U / M3U8 直播源文件直接导入电视（最大 8MB）",
-                { fileName, data -> importLiveFileBytesSync(a, fileName, data) },
-                { holder[0]?.dismiss() },
-            ),
-            LinearLayout.LayoutParams(-1, -2),
+        var dlgRef: android.app.Dialog? = null
+        val actions = ArrayList<Pair<String, () -> Unit>>()
+        actions.add(
+            "手机扫码上传直播源文件 / 输入网址" to {
+                TvDialogFocusCoordinator.safeDismiss(dlgRef)
+                showLiveQrUploadModal(a)
+            },
         )
-        a.gap(panel, 12)
-
-        panel.addView(
-            liveDialogAction(
-                a,
-                "选择本地直播源文件 (TXT / M3U / JSON)",
-                false,
-                Runnable {
-                    holder[0]?.dismiss()
-                    pickLiveSource(a)
-                },
-            ),
-            LinearLayout.LayoutParams(-1, -2),
+        actions.add(
+            "选择本地直播源文件 (TXT / M3U / JSON)" to {
+                TvDialogFocusCoordinator.safeDismiss(dlgRef)
+                pickLiveSource(a)
+            },
         )
-        a.gap(panel, 8)
-
         val udpxyCur = prefs.getString(Prefs.LIVE_UDPXY_URL, "").orEmpty()
-        panel.addView(
-            liveDialogAction(
-                a,
-                if (udpxyCur.isEmpty()) "配置路由器 udpxy 组播转单播网关" else "udpxy 网关：$udpxyCur",
-                false,
-                Runnable {
-                    holder[0]?.dismiss()
-                    showUdpxyDialog(a)
-                },
-            ),
-            LinearLayout.LayoutParams(-1, -2),
+        actions.add(
+            (if (udpxyCur.isEmpty()) "配置路由器 udpxy 组播转单播网关" else "udpxy 网关：$udpxyCur") to {
+                TvDialogFocusCoordinator.safeDismiss(dlgRef)
+                showUdpxyDialog(a)
+            },
         )
-        a.gap(panel, 8)
-
         val cfg = a.config
         if (cfg != null) {
             try {
                 val embedded = LiveCatalog.sources(cfg.raw, a.configOrigin)
                 if (embedded.isNotEmpty()) {
-                    panel.addView(
-                        liveDialogAction(
-                            a,
-                            "管理订阅自带直播源",
-                            false,
-                            Runnable {
-                                val feedList = a.vertical()
-                                for (feed in embedded) {
-                                    val id = LiveController.liveFeedId(feed)
-                                    val choice = a.navButton("", "feed-$id", Runnable {})
-                                    val refreshLabel = Runnable {
-                                        val disabledSet = prefs.getStringSet(
-                                            Prefs.TV_DISABLED_LIVE_FEEDS,
-                                            emptySet(),
-                                        ) ?: emptySet()
-                                        val prefix = if (disabledSet.contains(id)) "已停用 · " else "已启用 · "
-                                        choice.text = prefix + feed.owner + " · " + feed.name
-                                    }
-                                    refreshLabel.run()
-                                    choice.setOnClickListener {
-                                        val currentSet = prefs.getStringSet(
-                                            Prefs.TV_DISABLED_LIVE_FEEDS,
-                                            emptySet(),
-                                        ) ?: emptySet()
-                                        val disabled = HashSet<String>(currentSet)
-                                        if (!disabled.remove(id)) disabled.add(id)
-                                        prefs.edit()
-                                            .putStringSet(Prefs.TV_DISABLED_LIVE_FEEDS, disabled)
-                                            .apply()
-                                        LiveController.invalidateFeedCache()
-                                        refreshLabel.run()
-                                    }
-                                    feedList.addView(choice)
-                                }
-                                AppDialog.Builder(a)
-                                    .setTitle("订阅自带直播源")
-                                    .setView(feedList)
-                                    .setPositiveButton("完成", null)
-                                    .show()
-                            },
-                        ),
+                    actions.add(
+                        "管理订阅自带直播源（${embedded.size}）" to {
+                            showEmbeddedLiveFeedsModal(a, embedded)
+                        },
                     )
                 }
             } catch (_: Exception) {
             }
         }
         val epgCur = prefs.getString(Prefs.LIVE_EPG_URL, "").orEmpty()
-        panel.addView(
-            liveDialogAction(
-                a,
-                if (epgCur.isEmpty()) "配置自定义 XMLTV 节目单 (EPG)" else "自定义 EPG：已配置",
-                false,
-                Runnable {
-                    holder[0]?.dismiss()
-                    showEpgDialog(a)
-                },
-            ),
-            LinearLayout.LayoutParams(-1, -2),
+        actions.add(
+            (if (epgCur.isEmpty()) "配置自定义 XMLTV 节目单 (EPG)" else "自定义 EPG：已配置") to {
+                TvDialogFocusCoordinator.safeDismiss(dlgRef)
+                showEpgDialog(a)
+            },
         )
 
-        val builder = AppDialog.Builder(a)
-            .setTitle("导入或管理直播源")
-            .setView(panel)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("添加输入内容") { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
+        dlgRef = com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "导入或管理直播源",
+            subtitle = subtitleSb.toString(),
+            fieldLabel = "直播源网址或 M3U/TXT 内容",
+            initialValue = "",
+            placeholder = "https://…/ipv6.m3u 或 #EXTM3U…（添加新直播源）",
+            singleLine = false,
+            positiveLabel = "添加输入内容",
+            negativeLabel = "取消",
+            neutralLabel = if (savedList.isNotEmpty()) "管理/移除 (${savedList.size})" else null,
+            onNeutral = if (savedList.isNotEmpty()) {
+                { showManageCustomLiveSourcesDialog(a, savedList) }
+            } else {
+                null
+            },
+            extraActions = actions,
+            onConfirm = { raw ->
                 if (raw.isEmpty()) {
                     a.toast("请输入直播源网址或内容")
-                    return@setPositiveButton
+                    false
+                } else {
+                    importLiveTextOrUrl(a, raw)
+                    true
                 }
-                importLiveTextOrUrl(a, raw)
-            }
-        if (savedList.isNotEmpty()) {
-            builder.setNeutralButton("管理/移除 (${savedList.size})") { _, _ ->
-                showManageCustomLiveSourcesDialog(a, savedList)
-            }
-        }
-        holder[0] = builder.create()
-        holder[0]?.show()
+            },
+        )
     }
 
     private fun showManageCustomLiveSourcesDialog(
@@ -401,7 +345,7 @@ internal object KinoSourceLiveImportDialogs {
         savedList: List<LiveQualityPolicy.CustomLiveSource>,
     ) {
         val prefs = a.prefs ?: return
-        if (a.isFinishing) return
+        if (a.isFinishing || a.isDestroyed) return
         val labels = Array(savedList.size + 1) { idx ->
             if (idx < savedList.size) "移除 · ${savedList[idx].name}" else "清空全部自定义直播源"
         }
@@ -483,7 +427,7 @@ internal object KinoSourceLiveImportDialogs {
             }
             val savedName = "$baseName (${count}台)"
             a.ui?.post {
-                if (a.isFinishing) return@post
+                if (a.isFinishing || a.isDestroyed) return@post
                 upsertCustomLiveSource(a, savedName, norm)
                 a.toast("已导入 $safeName（共 $count 个频道）")
                 a.refresh()
@@ -507,7 +451,7 @@ internal object KinoSourceLiveImportDialogs {
                 val savedUrl = Cms.fileUri(liveFile)
                 val savedName = "$baseName (${count}台)"
                 a.ui?.post {
-                    if (a.isFinishing) return@post
+                    if (a.isFinishing || a.isDestroyed) return@post
                     upsertCustomLiveSource(a, savedName, savedUrl)
                     a.toast("已导入 $safeName（共 $count 个频道）")
                     a.refresh()
@@ -530,7 +474,7 @@ internal object KinoSourceLiveImportDialogs {
                 }
                 if (validHttp.isNotEmpty()) {
                     a.ui?.post {
-                        if (a.isFinishing) return@post
+                        if (a.isFinishing || a.isDestroyed) return@post
                         for (i in validHttp.size - 1 downTo 0) {
                             val s = validHttp[i]
                             val label = s.name?.trim().takeUnless { it.isNullOrEmpty() } ?: baseName
@@ -605,14 +549,14 @@ internal object KinoSourceLiveImportDialogs {
                     savedName = "本地直播 (${count}台)"
                 }
                 a.ui?.post {
-                    if (a.isFinishing) return@post
+                    if (a.isFinishing || a.isDestroyed) return@post
                     upsertCustomLiveSource(a, savedName, savedUrl)
                     a.toast("直播源添加成功（共 $count 个频道）")
                     a.refresh()
                 }
             } catch (e: Exception) {
                 a.ui?.post {
-                    if (a.isFinishing) return@post
+                    if (a.isFinishing || a.isDestroyed) return@post
                     a.toast("直播源导入失败：${a.message(e)}")
                 }
             }

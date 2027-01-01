@@ -67,9 +67,17 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.HomeDock
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvFocusSound
-import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
+
+private val TOP_NAV_SCRIM_BRUSH: Brush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xE808090D),
+        Color(0x9808090D),
+        Color(0x3008090D),
+        Color.Transparent,
+    ),
+)
 
 @Immutable
 internal data class ComposeTopNavItem(
@@ -264,23 +272,24 @@ private fun KinoComposeTopNavBar(
     onReturnToContent: () -> Unit,
 ) {
     val isVisible = state.barFocused || !state.idleHidden
-    val barAlpha by animateFloatAsState(
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val barAlphaState = animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
         label = "topNavAlpha",
     )
-    val barTranslateY by animateFloatAsState(
+    val barTranslateYState = animateFloatAsState(
         targetValue = if (isVisible) 0f else -24f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        animationSpec = if (weakGpu) snap() else spring(dampingRatio = 0.82f, stiffness = 360f),
         label = "topNavTranslateY",
     )
-    val scrimAlpha by animateFloatAsState(
+    val scrimAlphaState = animateFloatAsState(
         targetValue = when {
             state.barFocused -> 0.64f
             isVisible -> 0.42f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
         label = "topNavScrimAlpha",
     )
 
@@ -291,35 +300,22 @@ private fun KinoComposeTopNavBar(
 
     LaunchedEffect(state.focusRequestToken) {
         if (state.focusRequestToken > 0 && state.focusTargetIndex in requesters.indices) {
-            delay(16L)
-            try {
-                requesters[state.focusTargetIndex].requestFocus()
-            } catch (_: Throwable) {
-            }
+            requesters[state.focusTargetIndex].requestFocusFrameSynced(maxFrames = 3)
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = barAlpha },
+            .graphicsLayer { alpha = barAlphaState.value },
     ) {
         // Subtle top gradient scrim so floating capsule stays legible over bright hero artwork
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height((state.topSafeInsetDp + 36).dp)
-                .graphicsLayer { alpha = scrimAlpha }
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xE808090D),
-                            Color(0x9808090D),
-                            Color(0x3008090D),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
+                .graphicsLayer { alpha = scrimAlphaState.value }
+                .background(TOP_NAV_SCRIM_BRUSH),
         )
 
         // Centered Apple tvOS-style obsidian-glass floating capsule
@@ -327,7 +323,7 @@ private fun KinoComposeTopNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = state.topMarginDp.dp)
-                .graphicsLayer { translationY = barTranslateY },
+                .graphicsLayer { translationY = barTranslateYState.value },
             contentAlignment = Alignment.TopCenter,
         ) {
             Row(
@@ -432,7 +428,7 @@ private fun ComposeTopNavPill(
     )
     val bgColor = when {
         focused -> Color(0xF0F4F6FA)
-        selected -> Color(0x2AFFFFFF)
+        selected -> KinoComposeTokens.BorderSoft
         else -> Color.Transparent
     }
     val borderColor = when {

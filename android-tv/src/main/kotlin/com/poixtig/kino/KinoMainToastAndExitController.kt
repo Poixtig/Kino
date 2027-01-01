@@ -26,9 +26,9 @@ internal object KinoMainToastAndExitController {
             return false
         }
         if (event.action != KeyEvent.ACTION_UP || event.isCanceled) return false
-        if ((a.current != null && a.current!!.player) ||
+        if (a.current?.player == true ||
             a.playbackLoading != null ||
-            (a.appDialog != null && a.appDialog!!.isShowing)
+            a.appDialog?.isShowing == true
         ) {
             a.quickBackCount = 0
             return false
@@ -54,15 +54,15 @@ internal object KinoMainToastAndExitController {
 
     @JvmStatic
     fun confirmExitApp(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         a.ui.removeCallbacks(a.pendingExitConfirmation)
         showExitConfirmation(a)
     }
 
     @JvmStatic
     fun showExitConfirmation(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
-        if (a.appDialog != null && a.appDialog!!.isShowing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
+        if (a.appDialog?.isShowing == true) return
         TvNativeDialogKit.showCompactConfirm(
             a = a,
             diagName = "exit-app-confirm",
@@ -80,7 +80,7 @@ internal object KinoMainToastAndExitController {
 
     @JvmStatic
     fun toast(a: MainActivity?, message: String?) {
-        if (a == null || a.isFinishing || message.isNullOrBlank()) return
+        if (a == null || a.isFinishing || a.isDestroyed || message.isNullOrBlank()) return
         val parent = a.root ?: return
         val previous = parent.findViewWithTag<View>("app-toast")
         if (previous != null && previous.parent === parent) {
@@ -161,7 +161,7 @@ internal object KinoMainToastAndExitController {
                 .start()
             a.ui.postDelayed(
                 {
-                    if (a.isFinishing || tip.parent !== parent || !tip.isAttachedToWindow) return@postDelayed
+                    if (a.isFinishing || a.isDestroyed || tip.parent !== parent || !tip.isAttachedToWindow) return@postDelayed
                     tip.animate()
                         .alpha(0f)
                         .translationY(a.dp(6f).toFloat())
@@ -176,7 +176,7 @@ internal object KinoMainToastAndExitController {
         } else {
             a.ui.postDelayed(
                 {
-                    if (!a.isFinishing && tip.parent === parent) {
+                    if (!a.isFinishing && !a.isDestroyed && tip.parent === parent) {
                         parent.removeView(tip)
                     }
                 },

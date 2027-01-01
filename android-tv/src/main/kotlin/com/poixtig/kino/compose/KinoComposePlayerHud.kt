@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -48,7 +49,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.AppLog
 import com.poixtig.kino.core.KinoAppHost
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class KinoComposePlayerToolbarItem(
@@ -198,11 +200,15 @@ internal class KinoComposePlayerHudActions(
  * the native hardware SurfaceView/TextureView so 4K HDR / ISO playback remains zero-drop.
  */
 private val HUD_TOP_SCRIM_BRUSH = Brush.verticalGradient(
-    listOf(Color(0xC2000000), Color(0x4A000000), Color.Transparent),
+    listOf(KinoComposeTokens.ObsidianDeep.copy(alpha = 0.76f), KinoComposeTokens.ObsidianDeep.copy(alpha = 0.29f), Color.Transparent),
+)
+
+private val HUD_BITRATE_FILL_BRUSH = Brush.verticalGradient(
+    listOf(KinoComposeTokens.BorderStrong, Color.Transparent),
 )
 
 private val HUD_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(
-    listOf(Color.Transparent, Color(0x36000000), Color(0xA805070B), Color(0xEB05070B)),
+    listOf(Color.Transparent, KinoComposeTokens.ObsidianDeep.copy(alpha = 0.21f), KinoComposeTokens.BgCanvas.copy(alpha = 0.66f), KinoComposeTokens.BgCanvas.copy(alpha = 0.92f)),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -236,7 +242,7 @@ internal fun KinoComposePlayerHudOverlay(
                     it.offset + it.size <= toolbarListState.layoutInfo.viewportEndOffset
             }
             if (!comfortablyVisible) {
-                runCatching { toolbarListState.animateScrollToItem((idx - 1).coerceAtLeast(0)) }
+                toolbarListState.kinoScrollToItem((idx - 1).coerceAtLeast(0))
             }
         }
     }
@@ -316,7 +322,7 @@ internal fun KinoComposePlayerHudOverlay(
                         style = TextStyle(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color(0xD6FFFFFF),
+                            color = KinoComposeTokens.FocusRimWhite.copy(alpha = 0.84f),
                             fontFeatureSettings = "tnum",
                         ),
                     )
@@ -328,7 +334,7 @@ internal fun KinoComposePlayerHudOverlay(
                         style = TextStyle(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFAFFFFFF),
+                            color = KinoComposeTokens.FocusRimWhite.copy(alpha = 0.98f),
                             fontFeatureSettings = "tnum",
                         ),
                     )
@@ -373,7 +379,7 @@ internal fun KinoComposePlayerHudOverlay(
                             style = TextStyle(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xF5FFFFFF),
+                                color = KinoComposeTokens.SurfacePureHighlight,
                                 fontFeatureSettings = "tnum",
                             ),
                         )
@@ -382,7 +388,7 @@ internal fun KinoComposePlayerHudOverlay(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0x22FFFFFF))
+                                .background(KinoComposeTokens.BorderHairlineStrong)
                                 .padding(horizontal = 10.dp, vertical = 3.dp),
                         ) {
                             BasicText(
@@ -390,7 +396,7 @@ internal fun KinoComposePlayerHudOverlay(
                                 style = TextStyle(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xE0F1F5F9),
+                                    color = KinoComposeTokens.SurfacePearlBright.copy(alpha = 0.88f),
                                     fontFeatureSettings = "tnum",
                                 ),
                             )
@@ -443,7 +449,7 @@ internal fun KinoComposePlayerHudOverlay(
                                             style = TextStyle(
                                                 fontSize = 14.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = Color(0xF5FFFFFF),
+                                                color = KinoComposeTokens.SurfacePureHighlight,
                                                 fontFeatureSettings = "tnum",
                                             ),
                                         )
@@ -469,7 +475,7 @@ internal fun KinoComposePlayerHudOverlay(
                                         style = TextStyle(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = Color(0xC4DCE3F0),
+                                            color = KinoComposeTokens.TextIce.copy(alpha = 0.77f),
                                             fontFeatureSettings = "tnum",
                                         ),
                                     )
@@ -495,11 +501,12 @@ internal fun KinoComposePlayerHudOverlay(
                         modifier = Modifier
                             .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                             .background(Color(0xBA0B0F17))
-                            .border(0.8.dp, Color(0x26FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                            .border(0.8.dp, KinoComposeTokens.SurfaceChipHover, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                             .padding(horizontal = 10.dp, vertical = 7.dp),
                     ) {
                         LazyRow(
                             state = toolbarListState,
+                            modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             contentPadding = PaddingValues(horizontal = 2.dp),
@@ -521,8 +528,8 @@ internal fun KinoComposePlayerHudOverlay(
                                     invertOnFocus = true,
                                     cornerRadius = 999.dp,
                                     restColor = when {
-                                        item.active && !isPrimaryAnchor -> Color(0x24FFFFFF)
-                                        isPrimaryAnchor -> Color(0x1CFFFFFF)
+                                        item.active && !isPrimaryAnchor -> KinoComposeTokens.BorderSubtle
+                                        isPrimaryAnchor -> KinoComposeTokens.FocusRimWhite.copy(alpha = 0.11f)
                                         else -> Color.Transparent
                                     },
                                     restStroke = Color.Transparent,
@@ -538,7 +545,7 @@ internal fun KinoComposePlayerHudOverlay(
                                         ComposePlayerToolbarVectorIcon(
                                             key = item.key,
                                             isPlaying = chrome.isPlaying,
-                                            tint = if (focused) Color(0xFF0A0B0F) else Color(0xF2F5F7FA),
+                                            tint = if (focused) KinoComposeTokens.ObsidianDeep else KinoComposeTokens.SurfacePearlSoft,
                                             modifier = Modifier.size(18.dp),
                                         )
                                         BasicText(
@@ -547,7 +554,7 @@ internal fun KinoComposePlayerHudOverlay(
                                             style = TextStyle(
                                                 fontSize = 13.sp,
                                                 fontWeight = if (focused || isPrimaryAnchor || item.active) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (focused) Color(0xFF0A0B0F) else Color(0xE8F1F5F9),
+                                                color = if (focused) KinoComposeTokens.ObsidianDeep else KinoComposeTokens.SurfacePearlBright.copy(alpha = 0.91f),
                                                 fontFeatureSettings = "tnum",
                                             ),
                                         )
@@ -556,7 +563,7 @@ internal fun KinoComposePlayerHudOverlay(
                                                 modifier = Modifier
                                                     .size(4.5.dp)
                                                     .clip(CircleShape)
-                                                    .background(if (focused) Color(0xFF0A0B0F) else Color(0xFFE2E8F0)),
+                                                    .background(if (focused) KinoComposeTokens.ObsidianDeep else KinoComposeTokens.TextIce),
                                             )
                                         }
                                     }
@@ -581,7 +588,7 @@ internal fun KinoComposePlayerHudOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xF0121620))
-                    .border(1.8.dp, Color(0xCCFFFFFF), RoundedCornerShape(999.dp))
+                    .border(1.8.dp, KinoComposeTokens.TextWhite80, RoundedCornerShape(999.dp))
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -614,7 +621,7 @@ internal fun KinoComposePlayerHudOverlay(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color(0xC80D1118))
-                    .border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(999.dp))
+                    .border(1.dp, KinoComposeTokens.SurfaceChipActive, RoundedCornerShape(999.dp))
                     .padding(horizontal = 20.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -640,7 +647,7 @@ internal fun KinoComposePlayerHudOverlay(
                     style = TextStyle(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xF5FFFFFF),
+                        color = KinoComposeTokens.SurfacePureHighlight,
                     ),
                 )
             }
@@ -751,8 +758,8 @@ internal fun KinoComposePlayerHudOverlay(
                             deterministicFocus = isErrFocused,
                             invertOnFocus = true,
                             cornerRadius = 999.dp,
-                            restColor = Color(0x18FFFFFF),
-                            restStroke = Color(0x16FFFFFF),
+                            restColor = KinoComposeTokens.SurfaceChipFaint,
+                            restStroke = KinoComposeTokens.SurfaceChipSoft,
                             focusScale = 1.045f,
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         ) { focused ->
@@ -761,7 +768,7 @@ internal fun KinoComposePlayerHudOverlay(
                                 style = TextStyle(
                                     fontSize = 13.5.sp,
                                     fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                                    color = if (focused) Color(0xFF0A0B0F) else Color(0xDDEEF4FF),
+                                    color = if (focused) KinoComposeTokens.ObsidianDeep else Color(0xDDEEF4FF),
                                 ),
                             )
                         }
@@ -784,7 +791,7 @@ private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
     controlsVisible: Boolean,
     actions: KinoComposePlayerHudActions,
 ) {
-    val state by telemetryStateFlow.collectAsState()
+    val state by telemetryStateFlow.collectAsStateWithLifecycle()
 
     // 9. Real-time Bitrate Sparkline Telemetry Capsule (top-left, clear of top-right clock)
     AnimatedVisibility(
@@ -811,7 +818,7 @@ private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
                 ) {
                     BasicText(
                         text = if (state.bitrateMbps > 0f) {
-                            "${String.format("%.1f", state.bitrateMbps)} Mbps"
+                            "${String.format(Locale.ROOT, "%.1f", state.bitrateMbps)} Mbps"
                         } else {
                             "— Mbps"
                         },
@@ -860,9 +867,7 @@ private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
 
                         drawPath(
                             path = fillPath,
-                            brush = Brush.verticalGradient(
-                                listOf(Color(0x40FFFFFF), Color.Transparent),
-                            ),
+                            brush = HUD_BITRATE_FILL_BRUSH,
                         )
                         drawPath(
                             path = linePath,
@@ -948,7 +953,7 @@ private fun BoxScope.KinoComposePlayerTelemetryAndDrawerLayer(
                         .fillMaxWidth()
                         .height(108.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x9906080B))
+                        .background(KinoComposeTokens.BgCanvas.copy(alpha = 0.60f))
                         .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(14.dp))
                         .padding(12.dp),
                     contentAlignment = Alignment.BottomCenter,
@@ -1256,14 +1261,14 @@ private fun ComposePlayerToolbarVectorIcon(
 private fun ComposeTopRightProgressLeaf(
     progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
 ) {
-    val progress by progressStateFlow.collectAsState()
+    val progress by progressStateFlow.collectAsStateWithLifecycle()
     if (progress.topRightProgressText.isNotBlank()) {
         BasicText(
             text = progress.topRightProgressText,
             style = TextStyle(
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Normal,
-                color = Color(0xDEFFFFFF),
+                color = KinoComposeTokens.FocusRimWhite.copy(alpha = 0.87f),
                 fontFeatureSettings = "tnum",
             ),
         )
@@ -1271,7 +1276,7 @@ private fun ComposeTopRightProgressLeaf(
             modifier = Modifier
                 .width(1.dp)
                 .height(12.dp)
-                .background(Color(0x52FFFFFF)),
+                .background(KinoComposeTokens.FocusRimWhite.copy(alpha = 0.32f)),
         )
     }
 }
@@ -1281,20 +1286,20 @@ private fun ComposeSlimProgressLeaf(
     progressStateFlow: StateFlow<KinoComposePlayerProgressState>,
     modifier: Modifier = Modifier,
 ) {
-    val progress by progressStateFlow.collectAsState()
+    val progress by progressStateFlow.collectAsStateWithLifecycle()
     if (progress.durationMs <= 0) return
     val frac = (progress.positionMs.toFloat() / progress.durationMs.toFloat()).coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(2.5.dp)
-            .background(Color(0x24FFFFFF)),
+            .background(KinoComposeTokens.BorderSubtle),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(frac)
                 .fillMaxHeight()
-                .background(Color(0xCCFFFFFF)),
+                .background(KinoComposeTokens.TextWhite80),
         )
     }
 }
@@ -1309,7 +1314,7 @@ private fun ComposePlayerTimelineRow(
     onSeekStep: (Int) -> Unit,
     onUserInteraction: () -> Unit,
 ) {
-    val progress by progressStateFlow.collectAsState()
+    val progress by progressStateFlow.collectAsStateWithLifecycle()
     var nativeFocused by remember { mutableStateOf(false) }
     val focused = nativeFocused || forceFocused
     val interactionSource = remember { MutableInteractionSource() }
@@ -1368,7 +1373,7 @@ private fun ComposePlayerTimelineRow(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xE80D1118))
-                        .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(999.dp))
+                        .border(0.8.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(999.dp))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                 ) {
                     BasicText(
@@ -1376,7 +1381,7 @@ private fun ComposePlayerTimelineRow(
                         style = TextStyle(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xF5FFFFFF),
+                            color = KinoComposeTokens.SurfacePureHighlight,
                             fontFeatureSettings = "tnum",
                         ),
                     )
@@ -1397,7 +1402,7 @@ private fun ComposePlayerTimelineRow(
             val radius = CornerRadius(barH * 0.5f, barH * 0.5f)
             // Translucent glass track
             drawRoundRect(
-                color = if (expanded) Color(0x4AFFFFFF) else Color(0x32FFFFFF),
+                color = if (expanded) KinoComposeTokens.FocusRimWhite.copy(alpha = 0.29f) else KinoComposeTokens.FocusRimWhite.copy(alpha = 0.20f),
                 topLeft = Offset(0f, top),
                 size = Size(size.width, barH),
                 cornerRadius = radius,
@@ -1405,7 +1410,7 @@ private fun ComposePlayerTimelineRow(
             // Buffered segment
             if (bufferedFrac > 0f) {
                 drawRoundRect(
-                    color = Color(0x5AFFFFFF),
+                    color = KinoComposeTokens.FocusRimWhite.copy(alpha = 0.35f),
                     topLeft = Offset(0f, top),
                     size = Size(size.width * bufferedFrac, barH),
                     cornerRadius = radius,
@@ -1424,7 +1429,7 @@ private fun ComposePlayerTimelineRow(
             if (expanded && !chrome.isLive) {
                 val thumbX = (size.width * progressFrac).coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
                 drawCircle(
-                    color = Color(0x2EFFFFFF),
+                    color = KinoComposeTokens.BorderMedium,
                     radius = 11.dp.toPx(),
                     center = Offset(thumbX, cy),
                 )
@@ -1459,7 +1464,7 @@ private fun ComposePlayerTimelineRow(
                     style = TextStyle(
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xF2FFFFFF),
+                        color = KinoComposeTokens.TextWhite95,
                         fontFeatureSettings = "tnum",
                     ),
                 )
@@ -1476,7 +1481,7 @@ private fun ComposePlayerTimelineRow(
                 style = TextStyle(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xB8DCE3F0),
+                    color = KinoComposeTokens.TextMutedCool,
                     fontFeatureSettings = "tnum",
                 ),
             )
@@ -1514,14 +1519,14 @@ private fun ComposePlayerLoadingCard(
             .widthIn(max = 608.dp)
             .clip(cardShape)
             .background(Color(0xF0101216))
-            .border(1.dp, Color(0x2EFFFFFF), cardShape)
+            .border(1.dp, KinoComposeTokens.BorderMedium, cardShape)
             .padding(horizontal = padH, vertical = padV),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         Canvas(modifier = Modifier.size(ringSize)) {
             drawArc(
-                color = Color(0x2EFFFFFF),
+                color = KinoComposeTokens.BorderMedium,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -1548,7 +1553,7 @@ private fun ComposePlayerLoadingCard(
                 style = TextStyle(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xF2FFFFFF),
+                    color = KinoComposeTokens.TextWhite95,
                     fontFeatureSettings = "tnum",
                 ),
             )
@@ -1572,7 +1577,7 @@ private fun ComposePlayerLoadingCard(
                     style = TextStyle(
                         fontSize = adaptiveTitleSp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF5F7FA),
+                        color = KinoComposeTokens.SurfacePearlBright,
                     ),
                 )
                 BasicText(
@@ -1582,7 +1587,7 @@ private fun ComposePlayerLoadingCard(
                     style = TextStyle(
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal,
-                        color = Color(0xB8CBD5E1),
+                        color = KinoComposeTokens.TextIce.copy(alpha = 0.72f),
                         fontFeatureSettings = "tnum",
                     ),
                 )
@@ -1706,7 +1711,7 @@ internal class KinoComposePlayerHudBridge(private val activity: KinoAppHost) {
             },
         )
         val cv = KinoComposeHostBridge.createComposeView(activity.asActivity()) {
-            val chrome by chromeState.collectAsState()
+            val chrome by chromeState.collectAsStateWithLifecycle()
             KinoComposePlayerHudOverlay(
                 activity = activity,
                 telemetryStateFlow = telemetryState,

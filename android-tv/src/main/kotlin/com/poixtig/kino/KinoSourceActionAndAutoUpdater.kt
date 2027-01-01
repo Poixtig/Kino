@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.LinearLayout
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
@@ -71,37 +66,26 @@ internal object KinoSourceActionAndAutoUpdater {
             if (NetdiskQrBubble.tryShowForStructuredAction(a, site, title, msg, qrImgUrl, qrText)) {
                 return true
             }
-            val box = a.vertical()
-            box.gravity = Gravity.CENTER_HORIZONTAL
-            if (msg.isNotEmpty()) {
-                val mt = a.text(msg, 13f, 0xffd0d6e2.toInt())
-                mt.gravity = Gravity.CENTER
-                mt.setPadding(0, 0, 0, a.dp(10f))
-                box.addView(mt)
-            }
-            val iv = ImageView(a)
-            val sz = a.dp(if (a.isTvDevice()) 164f else 188f)
-            iv.scaleType = ImageView.ScaleType.FIT_CENTER
-            val frame = GradientDrawable()
-            frame.setColor(0xffffffff.toInt())
-            frame.cornerRadius = a.dp(14f).toFloat()
-            iv.background = frame
-            iv.setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
-            box.addView(iv, LinearLayout.LayoutParams(sz, sz))
-            if (qrText.isNotEmpty()) {
+            val sz = a.dp(if (a.isTvDevice()) 188f else 212f)
+            val qrBmp = if (qrText.isNotEmpty()) {
                 try {
-                    val bmp = TvQrInputHelper.renderQrBitmap(qrText, sz)
-                    if (bmp != null) iv.setImageBitmap(bmp)
+                    TvQrInputHelper.renderQrBitmap(qrText, sz)
                 } catch (_: Exception) {
+                    null
                 }
-            } else if (qrImgUrl.isNotEmpty()) {
-                a.poster(qrImgUrl, iv)
+            } else {
+                null
             }
-            AppDialog.Builder(a)
-                .setTitle(title)
-                .setView(box)
-                .setPositiveButton("关闭", null)
-                .show()
+            com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
+                a = a,
+                title = title,
+                subtitle = msg,
+                qrBitmap = qrBmp,
+                urlDisplay = if (qrText.startsWith("http://") || qrText.startsWith("https://")) qrText else "",
+                qrImageUrl = if (qrBmp == null) qrImgUrl.ifEmpty { null } else null,
+                footerTip = if (qrBmp != null || qrImgUrl.isNotEmpty()) "手机扫码查看" else "",
+                negativeLabel = "关闭",
+            )
             return true
         }
 
@@ -150,95 +134,71 @@ internal object KinoSourceActionAndAutoUpdater {
         if ("multiinput" == type || "multiinputx" == type) {
             val opts = json.optJSONArray("option")
             if (opts == null || opts.length() == 0) return false
-            val form = a.vertical()
-            val keys = ArrayList<String>()
-            val inputs = ArrayList<EditText>()
+            val fields = ArrayList<com.poixtig.kino.compose.KinoComposeDialogInputs.FormFieldSpec>()
             for (i in 0 until opts.length()) {
                 val o = opts.optJSONObject(i) ?: continue
                 val k = o.optString("id", o.optString("key", "field$i"))
                 val lbl = o.optString("name", k)
                 val value = o.optString("value", o.optString("initValue", ""))
                 val hint = o.optString("tip", lbl)
-                val labelTv = a.text(lbl, 12.5f, MainActivity.MUTED)
-                labelTv.setPadding(0, if (keys.isNotEmpty()) a.dp(8f) else 0, 0, a.dp(4f))
-                form.addView(labelTv)
-                val et = EditText(a)
-                et.setText(value)
-                et.hint = hint
-                et.setTextColor(MainActivity.WHITE)
-                et.setHintTextColor(0x88cfcfd6.toInt())
-                et.isSingleLine = true
-                et.setPadding(a.dp(12f), a.dp(9f), a.dp(12f), a.dp(9f))
-                val bg = GradientDrawable()
-                bg.setColor(0x28ffffff)
-                bg.cornerRadius = a.dp(10f).toFloat()
-                bg.setStroke(maxOf(1, a.dp(1f)), 0x44ffffff)
-                et.background = bg
-                val wrapped = TvQrInputHelper.wrap(a, et, lbl)
-                form.addView(wrapped, LinearLayout.LayoutParams(-1, -2))
-                keys.add(k)
-                inputs.add(et)
+                fields.add(
+                    com.poixtig.kino.compose.KinoComposeDialogInputs.FormFieldSpec(
+                        key = k,
+                        label = lbl,
+                        initialValue = value,
+                        placeholder = hint,
+                    ),
+                )
             }
-            if (keys.isEmpty()) return false
-            AppDialog.Builder(a)
-                .setTitle(title)
-                .setMessage(if (msg.isEmpty()) null else msg)
-                .setView(form)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确定") { _, _ ->
+            if (fields.isEmpty()) return false
+            com.poixtig.kino.compose.KinoComposeDialogInputs.showMultiFieldFormModal(
+                a = a,
+                title = title,
+                subtitle = msg,
+                fields = fields,
+                positiveLabel = "确定",
+                negativeLabel = "取消",
+                onSubmit = { values, handle ->
+                    handle.dismiss()
                     try {
                         val payload = JSONObject()
                         if (actionId.isNotEmpty()) payload.put("actionId", actionId)
-                        for (i in keys.indices) {
-                            val cs = inputs[i].text
-                            payload.put(keys[i], cs?.toString() ?: "")
+                        for (f in fields) {
+                            payload.put(f.key, values[f.key] ?: "")
                         }
                         SourceController.sourceAction(a, site, payload.toString())
                     } catch (_: Exception) {
                     }
-                }
-                .show()
+                },
+            )
             return true
         }
 
         val idKey = json.optString("id", "value")
         val initVal = json.optString("initValue", json.optString("value", ""))
         val tip = json.optString("tip", if (msg.isEmpty()) "请输入内容" else msg)
-        val form = a.vertical()
-        val et = EditText(a)
-        et.setText(initVal)
-        et.hint = tip
-        et.setTextColor(MainActivity.WHITE)
-        et.setHintTextColor(0x88cfcfd6.toInt())
-        et.isSingleLine = false
-        et.maxLines = 4
-        et.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-        val bg = GradientDrawable()
-        bg.setColor(0x28ffffff)
-        bg.cornerRadius = a.dp(12f).toFloat()
-        bg.setStroke(maxOf(1, a.dp(1f)), 0x44ffffff)
-        et.background = bg
-        form.addView(
-            TvQrInputHelper.wrap(a, et, title),
-            LinearLayout.LayoutParams(-1, -2)
-        )
-        AppDialog.Builder(a)
-            .setTitle(title)
-            .setMessage(if (msg.isEmpty()) null else msg)
-            .setView(form)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("确定") { _, _ ->
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = title,
+            subtitle = msg,
+            fieldLabel = title,
+            initialValue = initVal,
+            placeholder = tip,
+            singleLine = false,
+            positiveLabel = "确定",
+            negativeLabel = "取消",
+            onConfirm = { value ->
                 try {
                     val payload = JSONObject()
                     if (actionId.isNotEmpty()) payload.put("actionId", actionId)
-                    val value = et.text?.toString() ?: ""
                     payload.put(idKey, value)
                     if ("value" != idKey) payload.put("value", value)
                     SourceController.sourceAction(a, site, payload.toString())
                 } catch (_: Exception) {
                 }
-            }
-            .show()
+                true
+            },
+        )
         return true
     }
 
@@ -404,15 +364,15 @@ internal object KinoSourceActionAndAutoUpdater {
                             if (a.configOrigin != snapshotOrigin || (a.config?.raw ?: "") != snapshotRaw) {
                                 return@post
                             }
-                            val playingNow = a.player != null || (a.current != null && a.current!!.player)
+                            val playingNow = a.player != null || a.current?.player == true
                             val searchingOrConfiguring = a.searchScreen != null ||
-                                (a.accountDialog != null && a.accountDialog!!.isShowing)
+                                a.accountDialog?.isShowing == true
                             if (!playingNow && !searchingOrConfiguring) {
                                 SourcePicker.applyEdits(a, fresh, summary.updatedActiveOrigin)
                                 SourceController.closeEngines(a)
                                 a.config = fresh
                                 a.configOrigin = summary.updatedActiveOrigin
-                                if (a.current != null && a.current!!.home) {
+                                if (a.current?.home == true) {
                                     a.refresh()
                                 }
                                 a.toast("已自动更新 ${summary.updatedCount} 个订阅源")
@@ -433,7 +393,7 @@ internal object KinoSourceActionAndAutoUpdater {
                         a.ui.post {
                             if (!a.isFinishing && !a.isDestroyed) {
                                 a.toast(msg)
-                                if (a.current != null && !a.current!!.player) {
+                                if (a.current != null && a.current?.player != true) {
                                     a.refresh()
                                 }
                             }

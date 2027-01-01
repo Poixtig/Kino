@@ -17,14 +17,85 @@ internal object SourcePreferences {
         return "${site.key}\n$baseApi"
     }
 
+    private fun parsePrimaryIdentities(raw: String?): MutableList<String> {
+        val out = ArrayList<String>()
+        if (raw.isNullOrBlank()) return out
+        val seen = HashSet<String>()
+        for (entry in raw.split("\u001E")) {
+            val trimmed = entry.trim()
+            if (trimmed.isNotEmpty() && seen.add(trimmed)) {
+                out.add(trimmed)
+            }
+        }
+        return out
+    }
+
     @JvmStatic
-    fun isPreferred(a: MainActivity?, site: Cms.Site?): Boolean {
+    fun getPrimaryIdentities(a: MainActivity?): List<String> {
+        val prefs = a?.prefs ?: return emptyList()
+        val list = parsePrimaryIdentities(prefs.getString(Prefs.PRIMARY_SOURCES, ""))
+        val legacy = prefs.getString(Prefs.PREFERRED_SITE, "")?.trim().orEmpty()
+        if (legacy.isNotEmpty() && !list.contains(legacy)) {
+            list.add(0, legacy)
+        }
+        return list
+    }
+
+    @JvmStatic
+    fun isPrimary(a: MainActivity?, site: Cms.Site?): Boolean {
+        if (a == null || site == null) return false
+        val id = identity(site)
+        val alt = "${site.key}\n${site.api}"
+        for (entry in getPrimaryIdentities(a)) {
+            if (entry == id || entry == alt) return true
+        }
+        return false
+    }
+
+    @JvmStatic
+    fun primaryRank(a: MainActivity?, site: Cms.Site?): Int {
+        if (a == null || site == null) return Int.MAX_VALUE
+        val id = identity(site)
+        val alt = "${site.key}\n${site.api}"
+        val primaries = getPrimaryIdentities(a)
+        for (i in primaries.indices) {
+            if (primaries[i] == id || primaries[i] == alt) return i
+        }
+        return Int.MAX_VALUE
+    }
+
+    @JvmStatic
+    fun togglePrimary(a: MainActivity?, site: Cms.Site?): Boolean {
         val prefs = a?.prefs ?: return false
         if (site == null) return false
-        val pref = prefs.getString(Prefs.PREFERRED_SITE, "") ?: ""
-        if (pref.isEmpty()) return false
-        return pref == identity(site) || pref == "${site.key}\n${site.api}"
+        val id = identity(site)
+        val alt = "${site.key}\n${site.api}"
+        val list = ArrayList(getPrimaryIdentities(a))
+        var removed = false
+        val it = list.iterator()
+        while (it.hasNext()) {
+            val cur = it.next()
+            if (cur == id || cur == alt) {
+                it.remove()
+                removed = true
+            }
+        }
+        val nowPrimary = !removed
+        if (nowPrimary) {
+            list.add(0, id)
+        }
+        val ed = prefs.edit()
+        ed.putString(Prefs.PRIMARY_SOURCES, list.joinToString("\u001E"))
+        ed.putString(Prefs.PREFERRED_SITE, list.firstOrNull().orEmpty())
+        if (nowPrimary && !site.key.isNullOrBlank()) {
+            ed.putString(Prefs.SELECTED_SITE, site.key)
+        }
+        ed.apply()
+        return nowPrimary
     }
+
+    @JvmStatic
+    fun isPreferred(a: MainActivity?, site: Cms.Site?): Boolean = isPrimary(a, site)
 
     @JvmStatic
     fun restoreDefault(a: MainActivity?) {
@@ -48,24 +119,34 @@ internal object SourcePreferences {
             if (a.available(site)) sites.add(site)
         }
         val names = Array(sites.size + 1) { "" }
-        names[0] = "跟随上次选择"
+        names[0] = "清空全部主源（跟随上次选择）"
         for (i in sites.indices) {
-            names[i + 1] = (if (isPreferred(a, sites[i])) "★ " else "") + sites[i].name
+            val rank = primaryRank(a, sites[i])
+            val prefix = if (rank != Int.MAX_VALUE) "★ 主源${rank + 1} · " else "☆ "
+            names[i + 1] = prefix + SourceDisplayName.format(a, sites[i].name)
         }
         AppDialog.Builder(a)
             .wrapChoices()
-            .setTitle("默认偏好源")
+            .setTitle("设置优先主源（支持多选，点击切换 ★）")
             .setItems(names) { _, index ->
-                val ed = prefs.edit()
-                ed.putString(
-                    Prefs.PREFERRED_SITE,
-                    if (index == 0) "" else identity(sites[index - 1]),
-                )
-                if (index > 0) {
-                    ed.putString(Prefs.SELECTED_SITE, sites[index - 1].key)
+                if (index == 0) {
+                    prefs.edit()
+                        .putString(Prefs.PRIMARY_SOURCES, "")
+                        .putString(Prefs.PREFERRED_SITE, "")
+                        .apply()
+                    a.toast("已清空全部优先主源")
+                } else {
+                    val chosen = sites[index - 1]
+                    val added = togglePrimary(a, chosen)
+                    val label = SourceDisplayName.format(a, chosen.name)
+                    a.toast(
+                        if (added) {
+                            "已将「$label」设为优先主源（热门与搜源将最先匹配）"
+                        } else {
+                            "已取消「$label」的优先主源"
+                        },
+                    )
                 }
-                ed.apply()
-                a.toast(if (index == 0) "已取消默认偏好源" else "已保存并切换默认偏好源")
                 if (!SourcePicker.refreshVisibleShellInPlace(a)) {
                     SourcePicker.show(a)
                 }
@@ -198,9 +279,15 @@ internal object SourcePreferences {
 
     @JvmStatic
     fun prioritized(a: MainActivity?, sites: List<Cms.Site>): List<Cms.Site> {
+        val primary = ArrayList<Cms.Site>()
+        val rest = ArrayList<Cms.Site>(sites.size)
+        for (site in sites) {
+            if (isPrimary(a, site)) primary.add(site) else rest.add(site)
+        }
+        primary.sortWith { x, y -> primaryRank(a, x).compareTo(primaryRank(a, y)) }
         val ordered = ArrayList<Cms.Site>(sites.size)
-        for (site in sites) if (isPreferred(a, site)) ordered.add(site)
-        for (site in sites) if (!isPreferred(a, site)) ordered.add(site)
+        ordered.addAll(primary)
+        ordered.addAll(rest)
         return ordered
     }
 
@@ -227,9 +314,9 @@ internal object SourcePreferences {
             .setItems(names) { _, index ->
                 val chosenName = if (index == 0) "" else (lines[index - 1]?.name ?: "")
                 prefs.edit().putString(Prefs.PREFERRED_LINE, chosenName).apply()
-                if (a.current != null && a.current!!.selection != null) {
-                    a.current!!.selection.selected = false
-                    a.current!!.selection.line = ""
+                a.current?.selection?.let { sel ->
+                    sel.selected = false
+                    sel.line = ""
                 }
                 a.toast(
                     if (onChanged != null) {

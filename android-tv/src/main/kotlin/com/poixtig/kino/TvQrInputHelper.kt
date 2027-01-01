@@ -307,33 +307,21 @@ internal object TvQrInputHelper {
     @JvmStatic
     fun showLanConfigQrDialog(a: KinoAppHost?, title: String?, lanUrl: String?) {
         if (a == null || !a.isHostAlive() || lanUrl.isNullOrEmpty()) return
-        val box = LinearLayout(a.asActivity()).apply { orientation = LinearLayout.VERTICAL }
-        box.gravity = Gravity.CENTER_HORIZONTAL
-        val tip = qrText(a, "请确保手机同 Wi-Fi 且关闭 VPN 后扫码打开：\n$lanUrl", 13f, 0xffd0d6e2.toInt())
-        tip.gravity = Gravity.CENTER
-        tip.setPadding(0, 0, 0, a.dpPx(12f))
-        box.addView(tip)
-
-        val sz = a.dpPx(if (a.isTvMode()) 172f else 196f)
-        val iv = ImageView(a.asActivity())
-        iv.scaleType = ImageView.ScaleType.FIT_CENTER
-        val frame = GradientDrawable()
-        frame.setColor(Color.WHITE)
-        frame.cornerRadius = a.dpPx(14f).toFloat()
-        iv.background = frame
-        val pad = a.dpPx(8f)
-        iv.setPadding(pad, pad, pad, pad)
-        try {
-            iv.setImageBitmap(renderQrBitmap(lanUrl, sz))
+        val sz = a.dpPx(if (a.isTvMode()) 188f else 212f)
+        val bmp = try {
+            renderQrBitmap(lanUrl, sz)
         } catch (_: Exception) {
+            null
         }
-        box.addView(iv, LinearLayout.LayoutParams(sz, sz))
-
-        AppDialog.Builder(a)
-            .setTitle(title?.trim().orEmpty().ifEmpty { "手机扫码网页配置" })
-            .setView(box)
-            .setPositiveButton("关闭", null)
-            .show()
+        com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
+            a = a,
+            title = title?.trim().orEmpty().ifEmpty { "手机扫码网页配置" },
+            subtitle = "请确保手机与电视处于同一局域网并关闭 VPN 后扫码打开",
+            qrBitmap = bmp,
+            urlDisplay = lanUrl,
+            footerTip = "手机扫码打开配置页",
+            negativeLabel = "关闭",
+        )
     }
 
     @JvmStatic
@@ -505,6 +493,7 @@ internal object TvQrInputHelper {
                             it.setTextColor(0xFFF2F4F8.toInt())
                         }
                         a.uiHandler.postDelayed({
+                            if (!a.isHostAlive()) return@postDelayed
                             bubbleRef[0]?.close()
                             onFileImported?.run()
                         }, 450L)
@@ -526,6 +515,7 @@ internal object TvQrInputHelper {
                     onSubmitted?.run()
                     if (!clear) {
                         a.uiHandler.postDelayed({
+                            if (!a.isHostAlive()) return@postDelayed
                             bubbleRef[0]?.close()
                             targetInput.requestFocus()
                         }, 350L)
@@ -760,7 +750,13 @@ internal object TvQrInputHelper {
             card.scaleX = 0.92f
             card.scaleY = 0.92f
         }
-        popup.showAtLocation(anchor, Gravity.NO_GRAVITY, finalPlacement.x, finalPlacement.y)
+        try {
+            popup.showAtLocation(anchor, Gravity.NO_GRAVITY, finalPlacement.x, finalPlacement.y)
+        } catch (t: Throwable) {
+            AppLog.w("TvQrInputHelper", "popup showAtLocation failed safely", t)
+            record.close()
+            return
+        }
         card.requestFocus()
         if (!a.isReducedMotion) {
             card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140L).start()

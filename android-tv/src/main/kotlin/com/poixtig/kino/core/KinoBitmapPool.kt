@@ -76,12 +76,12 @@ object KinoBitmapPool {
             while (pool.size > MAX_ENTRIES || currentBytes > MAX_POOL_BYTES) {
                 val oldest = pool.removeAt(0)
                 currentBytes -= oldest.allocationByteCount
-                if (evicted == null) evicted = ArrayList(2)
-                evicted!!.add(oldest)
+                val list = evicted ?: ArrayList<Bitmap>(2).also { evicted = it }
+                list.add(oldest)
             }
         }
-        if (evicted != null) {
-            for (b in evicted!!) {
+        evicted?.let { list ->
+            for (b in list) {
                 if (!b.isRecycled) b.recycle()
             }
         }

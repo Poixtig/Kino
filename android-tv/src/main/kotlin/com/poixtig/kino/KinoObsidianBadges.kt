@@ -454,9 +454,10 @@ internal object KinoObsidianBadges {
         val glyphW = if (spec.glyph != GLYPH_NONE) h * 0.56f else 0f
         val glyphGap = if (spec.glyph != GLYPH_NONE) h * 0.20f else 0f
         val primaryW = pPrimary.measureText(spec.primary)
-        val hasSec = !spec.secondary.isNullOrEmpty()
+        val secText = spec.secondary
+        val hasSec = !secText.isNullOrEmpty()
         val divGap = if (hasSec) h * 0.34f else 0f
-        val secW = if (hasSec) pSecondary.measureText(spec.secondary!!) else 0f
+        val secW = if (hasSec && secText != null) pSecondary.measureText(secText) else 0f
 
         val totalW = max(ceil(h * 1.45f).toInt(), ceil(padX * 2f + glyphW + glyphGap + primaryW + divGap + secW).toInt())
         val bmp = Bitmap.createBitmap(totalW, h, Bitmap.Config.ARGB_8888)
@@ -497,7 +498,7 @@ internal object KinoObsidianBadges {
             cursorX += divGap
             val fm2 = pSecondary.fontMetrics
             val base2 = cy - (fm2.ascent + fm2.descent) * 0.5f
-            c.drawText(spec.secondary!!, cursorX, base2, pSecondary)
+            if (secText != null) c.drawText(secText, cursorX, base2, pSecondary)
         }
 
         return bmp
@@ -610,14 +611,27 @@ internal object KinoObsidianBadges {
     }
 
     private fun renderOfficialAssetBitmap(context: Context, assetPath: String, targetH: Int): Bitmap? {
+        val h = max(24, targetH)
         val src = try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.assets.open(assetPath).use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var sample = 1
+            val maxTarget = max(64, h * 2)
+            while (bounds.outHeight > 0 && (bounds.outHeight / (sample * 2)) >= maxTarget) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.assets.open(assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
             }
         } catch (_: Throwable) {
             null
         } ?: return null
-        val h = max(24, targetH)
         val strokeW = max(1.2f, h * 0.045f)
         val radius = h * 0.28f
         val padY = h * 0.21f
@@ -654,7 +668,8 @@ internal object KinoObsidianBadges {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val inFlightAssets = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val inFlightAssets: MutableSet<String> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val pendingAssetViews =
         java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<WeakReference<ImageView>>>()
 

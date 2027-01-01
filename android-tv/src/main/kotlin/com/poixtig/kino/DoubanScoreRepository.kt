@@ -255,7 +255,7 @@ internal object DoubanScoreRepository {
             return
         }
 
-        if (a.asActivity().isFinishing || ImageLoader.isScopeCancelled(scopeToken)) {
+        if (a.asActivity().isFinishing || a.asActivity().isDestroyed || ImageLoader.isScopeCancelled(scopeToken)) {
             INFLIGHT.remove(key, created)
             return
         }
@@ -302,7 +302,7 @@ internal object DoubanScoreRepository {
             val host = target.hostRef.get() ?: continue
             val tv = target.badgeRef.get() ?: continue
             val valid = shouldDeliverToWaiter(
-                activityFinishing = host.asActivity().isFinishing,
+                activityFinishing = host.asActivity().isFinishing || host.asActivity().isDestroyed,
                 privateMode = host.isPrivateMode,
                 currentActivityGeneration = host.hostGeneration,
                 waiterActivityGeneration = target.activityGeneration,

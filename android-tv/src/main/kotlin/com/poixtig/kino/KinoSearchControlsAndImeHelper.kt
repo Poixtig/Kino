@@ -170,8 +170,9 @@ internal object KinoSearchControlsAndImeHelper {
             }
             s.physicalKey(keyCode, event)
         }
-        val halfGapPx = if (s.tvLeftMetrics != null) {
-            maxOf(1, a.dp(s.tvLeftMetrics!!.cmdGapHDp / 2f))
+        val metrics = s.tvLeftMetrics
+        val halfGapPx = if (metrics != null) {
+            maxOf(1, a.dp(metrics.cmdGapHDp / 2f))
         } else {
             a.dp(3f)
         }

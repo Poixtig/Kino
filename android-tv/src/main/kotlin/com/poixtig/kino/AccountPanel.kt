@@ -333,7 +333,7 @@ object AccountPanel {
         NetdiskQrBubble.onPluginConfigRefreshed()
         val a = MainActivity.activeActivity
         val refresh = activePageRefresh
-        if (a != null && !a.isFinishing && refresh != null) {
+        if (a != null && !a.isFinishing && !a.isDestroyed && refresh != null) {
             a.ui.post(refresh)
         }
     }
@@ -342,7 +342,7 @@ object AccountPanel {
     fun notifyLiveRefreshIfShowing() {
         val a = MainActivity.activeActivity
         val refresh = activePageRefresh
-        if (a != null && !a.isFinishing && refresh != null) {
+        if (a != null && !a.isFinishing && !a.isDestroyed && refresh != null) {
             a.ui.post(refresh)
         }
     }

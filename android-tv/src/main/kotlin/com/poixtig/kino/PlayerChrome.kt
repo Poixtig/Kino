@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import java.util.Locale
 import android.content.SharedPreferences
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -282,7 +283,7 @@ internal class PlayerChrome @JvmOverloads constructor(
     private val relayoutSafeRect: Rect = Rect()
     private val relayoutVisibleRect: Rect = Rect()
     private val endsAtFormatter: java.text.SimpleDateFormat =
-        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
     private var cachedScrapeTitleKey: String = ""
     private var cachedDisplayTitle: String = ""
     private var cachedEpisodeTagKey: String = ""
@@ -426,10 +427,11 @@ internal class PlayerChrome @JvmOverloads constructor(
         episodeLabel.visibility = View.GONE
         heading.addView(episodeLabel)
 
-        a.playStatus = a.text("正在加载所选剧集…", 12f, MainActivity.MUTED)
-        a.playStatus!!.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
-        a.playStatus!!.setPadding(0, vp(a, 5f), 0, 0)
-        applyPlayerShadow(a.playStatus, u * 2.4f, 0f, u * 1.0f, 0x99000000.toInt())
+        val statusView = a.text("正在加载所选剧集…", 12f, MainActivity.MUTED)
+        a.playStatus = statusView
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
+        statusView.setPadding(0, vp(a, 5f), 0, 0)
+        applyPlayerShadow(statusView, u * 2.4f, 0f, u * 1.0f, 0x99000000.toInt())
         heading.addView(a.playStatus)
 
         val top = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
@@ -536,15 +538,16 @@ internal class PlayerChrome @JvmOverloads constructor(
             seekHint.visibility = View.GONE
             mProgRow.addView(seekHint, LinearLayout.LayoutParams(-2, -2))
 
-            a.playClock = a.text(if (live) "直播" else "--:-- / --:--", 11.5f, 0xffeaf0fa.toInt())
-            a.playClock!!.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
-            a.playClock!!.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            a.playClock!!.fontFeatureSettings = "tnum"
-            a.playClock!!.includeFontPadding = false
-            a.playClock!!.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            applyPlayerShadow(a.playClock, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
+            val clockView = a.text(if (live) "直播" else "--:-- / --:--", 11.5f, 0xffeaf0fa.toInt())
+            a.playClock = clockView
+            clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 11.5f)
+            clockView.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            clockView.fontFeatureSettings = "tnum"
+            clockView.includeFontPadding = false
+            clockView.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            applyPlayerShadow(clockView, u * 2.5f, 0f, u * 1f, 0xaa000000.toInt())
             if (!live) {
-                a.playClock!!.setPadding(vp(a, 10f), 0, 0, 0)
+                clockView.setPadding(vp(a, 10f), 0, 0, 0)
             }
             mProgRow.addView(a.playClock, LinearLayout.LayoutParams(-2, -2))
             val progRowLp = LinearLayout.LayoutParams(-1, -2)
@@ -580,16 +583,17 @@ internal class PlayerChrome @JvmOverloads constructor(
             progress.clipChildren = false
             progress.clipToPadding = false
             val clockRow = a.row()
-            a.playClock = a.text("--:-- / --:--", 12f, MainActivity.WHITE)
+            val clockView = a.text("--:-- / --:--", 12f, MainActivity.WHITE)
+            a.playClock = clockView
             if (a.isTvDevice()) {
-                a.playClock!!.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 12f)
-                a.playClock!!.fontFeatureSettings = "tnum"
-                a.playClock!!.includeFontPadding = false
-                applyPlayerShadow(a.playClock, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
+                clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, u * 12f)
+                clockView.fontFeatureSettings = "tnum"
+                clockView.includeFontPadding = false
+                applyPlayerShadow(clockView, u * 2.4f, 0f, u * 1f, 0xaa000000.toInt())
             }
-            a.playClock!!.gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
-            a.playClock!!.setPadding(a.dp(6f), 0, a.dp(12f), vp(a, 5f))
-            clockRow.addView(a.playClock, LinearLayout.LayoutParams(0, -2, 1f))
+            clockView.gravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
+            clockView.setPadding(a.dp(6f), 0, a.dp(12f), vp(a, 5f))
+            clockRow.addView(clockView, LinearLayout.LayoutParams(0, -2, 1f))
             seekHint = a.text("", 12f, 0xffe5e7eb.toInt())
             seekHint.tag = "player-seek-hint"
             if (a.isTvDevice()) {
@@ -647,14 +651,14 @@ internal class PlayerChrome @JvmOverloads constructor(
             logo.setAnimateLogoArrival(false)
             logo.visibility = View.GONE
             logo.setStyleVariant(TvArtisticTitleView.STYLE_GILDED)
-            a.playbackLayer!!.addView(logo)
+            a.playbackLayer?.addView(logo)
             persistentTitleLogo = logo
             applyPersistentLogoSettings()
         } else {
             persistentTitleLogo = null
         }
         bindPlaybackArtisticTitle(video, episode)
-        a.playbackLayer!!.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        a.playbackLayer?.addView(overlay, FrameLayout.LayoutParams(-1, -1))
 
         val initialTitle = PlayerChromeHudAndLogoSupport.formatBoundLoadingTitle(a, artworkSiteKey, video, episode).trim()
         loadingHeadlineText = initialTitle
@@ -664,7 +668,7 @@ internal class PlayerChrome @JvmOverloads constructor(
 
         loadingSpeedMonitor = NetworkSpeedMonitor(
             {
-                if (a.activeEpisode != null && NetworkSpeedMonitor.isLocalMediaUrl(a.activeEpisode!!.url)) {
+                if (a.activeEpisode?.url?.let { NetworkSpeedMonitor.isLocalMediaUrl(it) } == true) {
                     0L
                 } else {
                     a.player?.networkSpeedBytesPerSec() ?: -1L
@@ -862,7 +866,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 },
             )
         )
-        composeHudBridge.mount(a.playbackLayer!!)
+        a.playbackLayer?.let { composeHudBridge.mount(it) }
         chromeInitComplete = true
         syncComposeChromeState()
 
@@ -898,21 +902,22 @@ internal class PlayerChrome @JvmOverloads constructor(
         val specLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT)
         specLp.leftMargin = a.dp(16f)
         specLp.topMargin = a.dp(16f)
-        a.playbackLayer!!.addView(startSpecBanner, specLp)
+        a.playbackLayer?.addView(startSpecBanner, specLp)
 
 
 
 
         episodeHoldOverlay = EpisodeHoldSwitchOverlay(a) { direction ->
-            if (a.isFinishing || a.playerChrome !== this || a.playbackControls == null) return@EpisodeHoldSwitchOverlay
-            if (a.playbackControls!!.step(direction)) {
+            val controls = a.playbackControls
+            if (a.isFinishing || a.isDestroyed || a.playerChrome !== this || controls == null) return@EpisodeHoldSwitchOverlay
+            if (controls.step(direction)) {
                 a.toast(if (direction < 0) "正在切换上一集" else "正在切换下一集")
             } else {
                 a.toast(if (direction < 0) "已经是第一集" else "已经是最后一集")
             }
         }
         episodeHoldOverlay.setReducedMotion(a.reduced)
-        a.playbackLayer!!.addView(
+        a.playbackLayer?.addView(
             episodeHoldOverlay,
             FrameLayout.LayoutParams(
                 EpisodeHoldSwitchOverlay.preferredWidthPx(a),
@@ -928,7 +933,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         firstPlayGestureHintSlot.isFocusable = false
         firstPlayGestureHintSlot.isClickable = false
         firstPlayGestureHintSlot.visibility = View.GONE
-        a.playbackLayer!!.addView(firstPlayGestureHintSlot, FrameLayout.LayoutParams(-1, -1))
+        a.playbackLayer?.addView(firstPlayGestureHintSlot, FrameLayout.LayoutParams(-1, -1))
 
         heading.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (l != ol || t != ot || r != or || b != ob) {
@@ -965,8 +970,9 @@ internal class PlayerChrome @JvmOverloads constructor(
     }
 
     private fun activeSiteName(): String =
-        if (a.playbackControls?.site?.name != null) {
-            SourceDisplayName.format(a, a.playbackControls!!.site.name)
+        val siteName = a.playbackControls?.site?.name
+        if (siteName != null) {
+            SourceDisplayName.format(a, siteName)
         } else {
             ""
         }
@@ -1177,7 +1183,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         episodeLabel.visibility = View.GONE
         if (a.playStatus != null) {
             val showStatusOnCompact = !a.prepared && !loading
-            a.playStatus!!.visibility =
+            a.playStatus?.visibility =
                 if (showStatusOnCompact) {
                     View.VISIBLE
                 } else if (a.isTvDevice() && a.prepared && a.playing && !loading) {
@@ -1311,14 +1317,14 @@ internal class PlayerChrome @JvmOverloads constructor(
                 subline.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
             }
         }
-        if (a.player != null && a.prepared) {
-            resolution.text = a.player!!.videoResolution()
+        val preparedPlayer = if (a.prepared) a.player else null
+        if (preparedPlayer != null) {
+            resolution.text = preparedPlayer.videoResolution()
         } else {
             resolution.text = if (width > 0 && height > 0) "$width × $height" else "分辨率未知"
         }
         val trackBadges =
-            if (a.player != null && a.prepared) a.player!!.mediaBadges()
-            else Collections.emptyList()
+            preparedPlayer?.mediaBadges() ?: Collections.emptyList()
         val lineName = a.activeLine?.name ?: ""
         val epName = a.activeEpisode?.name ?: ""
         renderBadgePills(
@@ -1365,8 +1371,8 @@ internal class PlayerChrome @JvmOverloads constructor(
     fun setTerminalError(message: String?) {
         overlayState.setTerminalError(message)
         mirrorOverlayFields()
-        if (a.playStatus != null && overlayState.statusText.isNotEmpty()) {
-            a.playStatus!!.text = overlayState.statusText
+        if (overlayState.statusText.isNotEmpty()) {
+            a.playStatus?.text = overlayState.statusText
         }
         update()
         focusPrimaryErrorAction()
@@ -1400,7 +1406,7 @@ internal class PlayerChrome @JvmOverloads constructor(
             if (pendingBufferingShow == null) {
                 val task = Runnable {
                     pendingBufferingShow = null
-                    if (a.isFinishing || a.playerChrome !== this@PlayerChrome || overlayState.terminalError) {
+                    if (a.isFinishing || a.isDestroyed || a.playerChrome !== this@PlayerChrome || overlayState.terminalError) {
                         return@Runnable
                     }
                     overlayState.setBuffering(true, pendingBufferingPercent, a.prepared)
@@ -1433,11 +1439,12 @@ internal class PlayerChrome @JvmOverloads constructor(
         ) {
             setLoadingStatus(overlayState.loadingHeadline, null)
         } else if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR &&
-            a.playStatus != null &&
-            overlayState.statusText.isNotEmpty() &&
-            !overlayState.statusText.contentEquals(a.playStatus!!.text)
+            overlayState.statusText.isNotEmpty()
         ) {
-            a.playStatus!!.text = overlayState.statusText
+            val statusView = a.playStatus
+            if (statusView != null && !overlayState.statusText.contentEquals(statusView.text)) {
+                statusView.text = overlayState.statusText
+            }
         }
         update()
         if (mode == PlaybackOutputState.UiOverlayMode.RECOVERY_STALLED_ERROR) {
@@ -1487,7 +1494,7 @@ internal class PlayerChrome @JvmOverloads constructor(
         renderBadgePills(buildHudBadgeLabels(null, 0, 0, lineName, epName, isLiveStream))
         resolution.text = "分辨率读取中"
         val loadingSub = PlayerChromeHudAndLogoSupport.formatBoundLoadingTitle(a, artworkSiteKey, chromeVideo, episode)
-        if (a.playStatus != null) a.playStatus!!.text = "正在加载播放…"
+        a.playStatus?.text = "正在加载播放…"
         setLoadingStatus("正在切换剧集…", loadingSub)
         overlayState.resetForEpisodeSwitch()
         mirrorOverlayFields()
@@ -1628,8 +1635,9 @@ internal class PlayerChrome @JvmOverloads constructor(
             syncComposeChromeState()
             return
         }
-        if (a.player != null && a.prepared) {
-            val res = a.player!!.videoResolution()
+        val preparedPlayer = if (a.prepared) a.player else null
+        if (preparedPlayer != null) {
+            val res = preparedPlayer.videoResolution()
             if (!res.contentEquals(resolution.text)) {
                 resolution.text = res
             }
@@ -1638,7 +1646,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 val epName = a.activeEpisode?.name ?: ""
                 renderBadgePills(
                     buildHudBadgeLabels(
-                        a.player!!.mediaBadges(),
+                        preparedPlayer.mediaBadges(),
                         lastVideoWidth,
                         lastVideoHeight,
                         lineName,
@@ -1648,21 +1656,20 @@ internal class PlayerChrome @JvmOverloads constructor(
                 )
             }
         }
-        if (!modernTv && a.activeEpisode != null) {
+        val activeEp = a.activeEpisode
+        if (!modernTv && activeEp != null) {
             val lineName = a.activeLine?.name ?: ""
             val siteName = activeSiteName()
             val expectedStyle1 = formatStyle1HeaderTitle(
-                chromeVideo?.title ?: "", a.activeEpisode!!.name, siteName, lineName
+                chromeVideo?.title ?: "", activeEp.name, siteName, lineName
             )
             val decodedStyle1 = decodeDisplayEntities(expectedStyle1)
             if (!decodedStyle1.contentEquals(titleView.text)) {
                 titleView.text = decodedStyle1
             }
         }
-        if (a.playStatus != null) {
-            a.playStatus!!.visibility =
-                if (overlayState.shouldShowTvStatus(a.prepared, a.playing)) View.VISIBLE else View.GONE
-        }
+        a.playStatus?.visibility =
+            if (overlayState.shouldShowTvStatus(a.prepared, a.playing)) View.VISIBLE else View.GONE
         a.playbackControls?.refreshPlayPauseGlyph()
         syncErrorPanel()
         val stateVis =
@@ -2012,7 +2019,7 @@ internal class PlayerChrome @JvmOverloads constructor(
                 TvPlayerToolbarOrder.KEY_DANMAKU -> "弹幕"
                 TvPlayerToolbarOrder.KEY_SPEED -> {
                     val spd = com.poixtig.kino.core.KinoSettingsRepository.current(a).playSpeed
-                    if (kotlin.math.abs(spd - 1f) > 0.01f) "${String.format("%.2g", spd)}×" else "倍速"
+                    if (kotlin.math.abs(spd - 1f) > 0.01f) "${String.format(Locale.ROOT, "%.2g", spd)}×" else "倍速"
                 }
                 TvPlayerToolbarOrder.KEY_ASPECT -> "画面比例"
                 TvPlayerToolbarOrder.KEY_EPG -> "节目单"

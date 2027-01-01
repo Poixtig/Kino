@@ -67,9 +67,10 @@ class ConfigStore(@JvmField val directory: File) {
                 var notify = false
                 synchronized(pointerLock) {
                     if (seq == writeSeq.get()) {
-                        rollback = confirmedPointers
-                        if (pointerStore != null && rollback != null) {
-                            pointerStore.applyPointers(rollback!!)
+                        val appliedRollback = confirmedPointers
+                        rollback = appliedRollback
+                        if (pointerStore != null && appliedRollback != null) {
+                            pointerStore.applyPointers(appliedRollback)
                         }
                         notify = true
                     }

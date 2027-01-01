@@ -439,7 +439,7 @@ object PlaybackController {
         a.resumeAt = resumePos
         a.playStatus?.text = statusText
         val action = Runnable {
-            if (ticket == a.generation && sessionId == a.playbackSessionId && !a.isFinishing) {
+            if (ticket == a.generation && sessionId == a.playbackSessionId && !a.isFinishing && !a.isDestroyed) {
                 playerPage(a, s, v, ep, playWhenPrepared)
             }
         }
@@ -532,10 +532,11 @@ object PlaybackController {
                 // Check-in setup must not prevent an already resolved video from playing.
             }
         }
+        val activeEpUrl = a.activeEpisode?.url?.trim().orEmpty()
         val bookmarkId =
             when {
                 !v.id.isNullOrBlank() -> v.id.trim()
-                !a.activeEpisode?.url.isNullOrBlank() -> a.activeEpisode!!.url.trim()
+                activeEpUrl.isNotEmpty() -> activeEpUrl
                 v.title != null -> v.title.trim()
                 else -> ""
             }
@@ -661,7 +662,7 @@ object PlaybackController {
                 a.usableHeight = h
                 view.requestApplyInsets()
                 view.post {
-                    if (ticket != a.generation || a.isFinishing) return@post
+                    if (ticket != a.generation || a.isFinishing || a.isDestroyed) return@post
                     a.playerChrome?.relayout()
                     a.playbackControls?.let { it.resize(it.videoWidth, it.videoHeight) }
                 }
@@ -695,7 +696,7 @@ object PlaybackController {
                 var candidate: MoviePlayer? = null
                 val mpvBusyFallback = BooleanArray(1)
                 val mpvCancelled = MpvPlayer.CancelCheck {
-                    ticket != a.generation || sessionId != a.playbackSessionId || a.isFinishing
+                    ticket != a.generation || sessionId != a.playbackSessionId || a.isFinishing || a.isDestroyed
                 }
                 try {
                     if (mpvCancelled.isCancelled()) return@launchInit
@@ -1014,7 +1015,7 @@ object PlaybackController {
                             a.ui.post {
                                 if (ticket != a.generation ||
                                     sessionId != a.playbackSessionId ||
-                                    a.isFinishing
+                                    a.isFinishing || a.isDestroyed
                                 ) {
                                     return@post
                                 }
@@ -1060,7 +1061,7 @@ object PlaybackController {
                     a.ui.post {
                         if (ticket != a.generation ||
                             sessionId != a.playbackSessionId ||
-                            a.isFinishing
+                            a.isFinishing || a.isDestroyed
                         ) {
                             safeReleasePlayer(ready)
                             return@post
@@ -1091,7 +1092,7 @@ object PlaybackController {
                             ticket == a.generation &&
                                 sessionId == a.playbackSessionId &&
                                 a.player === ready &&
-                                !a.isFinishing
+                                !a.isFinishing && !a.isDestroyed
                         try {
                             surface.setExternalNativeRenderer(ready is MpvPlayer)
                             if (curSurf != null && curSurf.isValid) {
@@ -1390,7 +1391,7 @@ object PlaybackController {
                                         {
                                             if (ticket == a.generation &&
                                                 sessionId == a.playbackSessionId &&
-                                                !a.isFinishing
+                                                !a.isFinishing && !a.isDestroyed
                                             ) {
                                                 resolveWithinPlayRequest(a, s, v, retryLine, retryEp)
                                             }
@@ -1580,7 +1581,7 @@ object PlaybackController {
                                             {
                                                 if (ticket == a.generation &&
                                                     sessionId == a.playbackSessionId &&
-                                                    !a.isFinishing
+                                                    !a.isFinishing && !a.isDestroyed
                                                 ) {
                                                     resolveWithinPlayRequest(
                                                         a,
@@ -1728,7 +1729,7 @@ object PlaybackController {
                                     a.ui.post {
                                         if (ticket == a.generation &&
                                             sessionId == a.playbackSessionId &&
-                                            !a.isFinishing
+                                            !a.isFinishing && !a.isDestroyed
                                         ) {
                                             rememberEpisodeOnBackStack(a, next.line, next.episode)
                                             resolveWithinPlayRequest(

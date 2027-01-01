@@ -45,6 +45,8 @@ object KinoSourceRuntime {
             closeMutex.withLock {
                 try {
                     action.run()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                 }
             }

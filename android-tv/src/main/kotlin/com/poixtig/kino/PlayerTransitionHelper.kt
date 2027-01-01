@@ -899,11 +899,12 @@ class PlayerTransitionHelper private constructor() {
             glassFreezeCallback: GlassFreezeCallback?,
             onComplete: Runnable?,
         ): TransitionHandle {
-            if (detailLayer == null && posterView == null) {
+            val anchorView = detailLayer ?: posterView
+            if (anchorView == null) {
                 onComplete?.run()
                 return IDLE_HANDLE
             }
-            val density = (detailLayer ?: posterView)!!.resources.displayMetrics.density
+            val density = anchorView.resources.displayMetrics.density
             val maxShiftY = 18f * density
             val animatePoster = posterView != null && posterView !== detailLayer
             val posterTarget = if (animatePoster) posterView else null

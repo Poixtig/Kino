@@ -185,6 +185,7 @@ internal class TvDetailScreen(
     private var sourceSelectListener: SourceSelectListener? = null
     @JvmField var onLineStateChanged: Runnable? = null
     @JvmField var officialDetails: ImmersivePoster.SubjectDetails? = null
+    @JvmField var lockedScrapeOverride: SeriesScrapeStore.OverrideRecord? = null
     @JvmField var detectedSeasonCount: Int = 0
     @JvmField var detectedIsMovieSeries: Boolean = false
     @JvmField var resolvedDouban: Double = 0.0
@@ -1051,7 +1052,7 @@ internal class TvDetailScreen(
         fetchMdbListRatings(null, null)
 
         ImmersivePoster.resolveSubjectDetails(a, video) { details ->
-            if (details == null || host.isFinishing) return@resolveSubjectDetails
+            if (details == null || host.isFinishing || host.isDestroyed) return@resolveSubjectDetails
             officialDetails = details
             if (details.doubanScore >= 2.0 || details.rtPercent > 0) {
                 applyRatings(details.doubanScore, details.rtPercent)
@@ -1568,7 +1569,7 @@ internal class TvDetailScreen(
             autoPlayDetailTriggered = true
             play.postDelayed(
                 {
-                    if (!host.isFinishing && play.isAttachedToWindow && play.isEnabled) {
+                    if (!host.isFinishing && !host.isDestroyed && play.isAttachedToWindow && play.isEnabled) {
                         play.performClick()
                     }
                 },
@@ -1599,14 +1600,15 @@ internal class TvDetailScreen(
         }
 
         val resolvedDesc = cleanSynopsisText(this.video.description)
+        val curOfficial = officialDetails
         if (resolvedDesc.isNotEmpty() &&
             (synopsisView.text.length < 18 ||
-                officialDetails == null ||
-                officialDetails!!.intro.isEmpty())
+                curOfficial == null ||
+                curOfficial.intro.isEmpty())
         ) {
             updateSynopsisText(resolvedDesc)
         }
-        if ((officialDetails == null || officialDetails!!.cast.isEmpty()) &&
+        if ((curOfficial == null || curOfficial.cast.isEmpty()) &&
             true
         ) {
             populateCast(
@@ -1614,16 +1616,18 @@ internal class TvDetailScreen(
             )
         }
         if (cover.visibility == View.VISIBLE) {
+            val hasValidBackdrop = cover.backdrop.rawBitmap.let { it != null && !it.isRecycled }
             val posterUrl = this.video.poster?.trim().orEmpty()
-            if (posterUrl.isNotEmpty() &&
-                (cover.backdrop.rawBitmap.let { it == null || it.isRecycled })
-            ) {
+            if (posterUrl.isNotEmpty() && !hasValidBackdrop) {
                 host.poster(posterUrl, cover.image, true)
             }
-            if (knownBackdrop.isNotEmpty()) {
+            if (knownBackdrop.isNotEmpty() && !hasValidBackdrop) {
                 cover.setKnownBackdropUrl(knownBackdrop)
             }
-            cover.retryArtworkWithEnrichedMeta(this.video, officialDetails, headerLogoUrl.isEmpty())
+            // Preserve already-locked canonical official artwork across source switches
+            if (officialDetails == null || !hasValidBackdrop || headerLogoUrl.isEmpty()) {
+                cover.retryArtworkWithEnrichedMeta(this.video, officialDetails, headerLogoUrl.isEmpty())
+            }
         }
         rebuildInlineLineAndEpisodeTiers(focusTag)
         refreshTier1Rail()

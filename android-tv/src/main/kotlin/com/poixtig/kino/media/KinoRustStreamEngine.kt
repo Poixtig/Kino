@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import java.util.Locale
 import android.os.Build
 import com.poixtig.kino.core.KinoJsonCodec
 import org.json.JSONObject
@@ -104,7 +105,7 @@ object KinoRustStreamEngine {
         SecureRandom().nextBytes(bytes)
         val sb = StringBuilder(32)
         for (b in bytes) {
-            sb.append(String.format("%02x", b.toInt() and 0xFF))
+            sb.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
         }
         return sb.toString()
     }

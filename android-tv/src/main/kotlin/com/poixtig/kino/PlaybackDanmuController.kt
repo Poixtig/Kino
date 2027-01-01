@@ -68,12 +68,9 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
             }
         val boundAnimeId = ov?.danmuAnimeId ?: ""
         val boundOrigin = ov?.danmuOrigin ?: ""
-        val durSec =
-            if (a.player != null && a.prepared && a.player!!.getDuration() > 0) {
-                a.player!!.getDuration() / 1000L
-            } else {
-                0L
-            }
+        val activePlayer = a.player
+        val durMs = if (activePlayer != null && a.prepared) activePlayer.getDuration() else 0L
+        val durSec = if (durMs > 0L) durMs / 1000L else 0L
         return DanmuProvider.MatchQuery(
             effectiveTitle,
             epTitle,
@@ -125,7 +122,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                 val ov = SeriesScrapeStore.load(a, siteKeySnap, videoIdSnap, rawTitleSnap)
                 val manualBoundId =
                     if (ov != null && rawEpIdxSnap >= 0) ov.danmuEpisodeIdOverrides[rawEpIdxSnap] else null
-                if (!manualBoundId.isNullOrBlank()) {
+                if (ov != null && !manualBoundId.isNullOrBlank()) {
                     try {
                         val decoded =
                             DandanplayProvider.decodeBoundEpisodeId(
@@ -135,7 +132,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                         manualHit =
                             DanmuProvider.Candidate(
                                 decoded.origin,
-                                ov!!.danmuAnimeId,
+                                ov.danmuAnimeId,
                                 if (ov.danmuTitleOverride.isEmpty()) query.title else ov.danmuTitleOverride,
                                 manualBoundId,
                                 epDisplaySnap,
@@ -293,9 +290,10 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
                     )
                     host.danmaku.enabled(true)
                     cache.bindSession(best.boundEpisodeId)
-                    if (a.player != null && a.prepared) {
-                        host.danmaku.setPlaySpeed(a.player!!.getSpeed())
-                        cache.onPlaybackTick(a.player!!.getCurrentPosition().toLong(), a.player!!.isPlaying())
+                    val curPlayer = a.player
+                    if (curPlayer != null && a.prepared) {
+                        host.danmaku.setPlaySpeed(curPlayer.getSpeed())
+                        cache.onPlaybackTick(curPlayer.getCurrentPosition().toLong(), curPlayer.isPlaying())
                     }
                     if (showFeedback) {
                         a.toast("已匹配本集弹幕：$matchLabel")
@@ -339,7 +337,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         if (config == null || host.danmaku.closed || a.playbackControls !== host) return
         host.danmaku.applyConfig(config)
         host.syncModernActionVisibility()
-        if (!host.modernTv && a.playerChrome != null) a.playerChrome!!.scheduleLayout()
+        if (!host.modernTv) a.playerChrome?.scheduleLayout()
         refreshDanmuBadgeIcon()
         val prevSig = host.lastObservedDanmuServerSignature
         val nextSig = danmuServerSignature(config)
@@ -388,13 +386,13 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
 
     fun openDanmuSettingsPanel() {
         host.activeDialog?.let {
-            it.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(it)
             host.activeDialog = null
         }
         host.skipCountdownPill?.dismissSilently()
         host.lastObservedDanmuServerSignature = danmuServerSignature(playbackDanmuConfig())
         host.dialogOpen = true
-        if (a.hideControls != null) a.ui.removeCallbacks(a.hideControls!!)
+        a.hideControls?.let { a.ui.removeCallbacks(it) }
         host.activeDialog =
             DanmuSettingsPanel.showAppDialog(
                 a,
@@ -437,9 +435,10 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
             } else {
                 DandanplayProvider.extractEpisodeNum(epName)
             }
-        if (host.activeDialog != null && host.activeDialog!!.isShowing) {
+        val existingDialog = host.activeDialog
+        if (existingDialog != null && existingDialog.isShowing) {
             try {
-                host.activeDialog!!.dismiss()
+                existingDialog.dismiss()
             } catch (_: Exception) {
             }
         }
@@ -496,7 +495,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         host.danmaku.applyConfig(refreshed)
         startSegmentedDanmuSession(refreshed, true)
         host.syncModernActionVisibility()
-        if (!host.modernTv && a.playerChrome != null) a.playerChrome!!.scheduleLayout()
+        if (!host.modernTv) a.playerChrome?.scheduleLayout()
         host.updateLabels()
         a.toast(
             "已绑定弹幕：" +

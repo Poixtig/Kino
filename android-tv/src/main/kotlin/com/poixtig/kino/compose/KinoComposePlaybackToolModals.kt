@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import android.app.Dialog
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
@@ -75,8 +76,9 @@ import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.TvSeriesScraper
 import com.poixtig.kino.core.KinoCoroutines
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.focusRestorer
+import kotlinx.coroutines.CancellationException
 
 /**
  * Pure Jetpack Compose TV Playback Tool Modals covering:
@@ -120,7 +122,7 @@ internal object KinoComposePlaybackToolModals {
         }
         val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
-                if (dlg.isShowing) dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
             }
         }
         composeView.isFocusable = false
@@ -146,7 +148,7 @@ internal object KinoComposePlaybackToolModals {
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
         }
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 
@@ -276,6 +278,8 @@ internal object KinoComposePlaybackToolModals {
                             }
                         }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                     if (!token.get()) {
                         loading = false
@@ -288,11 +292,6 @@ internal object KinoComposePlaybackToolModals {
         }
 
         LaunchedEffect(Unit) {
-            delay(40L)
-            try {
-                searchBtnFocus.requestFocus()
-            } catch (_: Throwable) {
-            }
             runSearch(query)
         }
 
@@ -313,7 +312,7 @@ internal object KinoComposePlaybackToolModals {
             }
         }
 
-        ModalBackdrop(onDismiss = onDismiss) {
+        ModalBackdrop(onDismiss = onDismiss, initialFocusRequester = searchBtnFocus) {
             Column(
                 modifier = Modifier
                     .widthIn(min = 680.dp, max = 880.dp)
@@ -339,7 +338,7 @@ internal object KinoComposePlaybackToolModals {
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = if (loading) Color(0xFF8CC5FF) else Color(0xFFA7B3C8),
+                                color = if (loading) KinoComposeTokens.StatusInfoBlue else KinoComposeTokens.TextSlateSecondary,
                                 fontSize = 12.5.sp,
                             ),
                         )
@@ -370,32 +369,32 @@ internal object KinoComposePlaybackToolModals {
                                 KinoOnlineSubtitleClient.STATE_DONE -> Triple(
                                     "${ps.provider} · ${ps.count}",
                                     Color(0x2A22C55E),
-                                    Color(0xFF86EFAC),
+                                    KinoComposeTokens.StatusSuccessLight,
                                 )
                                 KinoOnlineSubtitleClient.STATE_SEARCHING -> Triple(
                                     "${ps.provider} 检索中…",
                                     Color(0x2A3B82F6),
-                                    Color(0xFF93C5FD),
+                                    KinoComposeTokens.StatusInfoBlue,
                                 )
                                 KinoOnlineSubtitleClient.STATE_TIMEOUT -> Triple(
                                     "${ps.provider} 超时",
                                     Color(0x22EF4444),
-                                    Color(0xFFFCA5A5),
+                                    KinoComposeTokens.StatusDangerLight,
                                 )
                                 KinoOnlineSubtitleClient.STATE_COOLDOWN -> Triple(
                                     "${ps.provider} 冷却",
-                                    Color(0x1A94A3B8),
-                                    Color(0xFF94A3B8),
+                                    KinoComposeTokens.SurfaceSlateTint,
+                                    KinoComposeTokens.TextSlateMuted,
                                 )
                                 KinoOnlineSubtitleClient.STATE_SKIPPED -> Triple(
                                     "${ps.provider} 跳过",
-                                    Color(0x1A94A3B8),
-                                    Color(0xFF94A3B8),
+                                    KinoComposeTokens.SurfaceSlateTint,
+                                    KinoComposeTokens.TextSlateMuted,
                                 )
                                 else -> Triple(
                                     "${ps.provider} 0条",
-                                    Color(0x1A94A3B8),
-                                    Color(0xFFCBD5E1),
+                                    KinoComposeTokens.SurfaceSlateTint,
+                                    KinoComposeTokens.TextIce,
                                 )
                             }
                             Box(
@@ -444,7 +443,7 @@ internal object KinoComposePlaybackToolModals {
                 }
 
                 if (quickQueries.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(modifier = Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(
                             items = quickQueries.distinct().take(6),
                             key = { it },
@@ -461,7 +460,7 @@ internal object KinoComposePlaybackToolModals {
                     }
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(modifier = Modifier.focusRestorer(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(
                         items = SUBTITLE_LANG_FILTERS,
                         key = { it.first },
@@ -494,7 +493,7 @@ internal object KinoComposePlaybackToolModals {
                 }
 
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (filtered.isEmpty() && loading) {
@@ -503,13 +502,13 @@ internal object KinoComposePlaybackToolModals {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0x14FFFFFF))
+                                    .background(KinoComposeTokens.SurfaceChipRest)
                                     .padding(horizontal = 18.dp, vertical = 22.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 BasicText(
                                     text = "正在并发检索多站字幕，最快源返回后将立即显示…（可随时点击上方「停止」或切换片名）",
-                                    style = TextStyle(color = Color(0xFFB8C4D8), fontSize = 13.5.sp),
+                                    style = TextStyle(color = KinoComposeTokens.TextCoolSecondary, fontSize = 13.5.sp),
                                 )
                             }
                         }
@@ -523,7 +522,7 @@ internal object KinoComposePlaybackToolModals {
                             title = item.title.ifBlank { "未命名字幕" },
                             subtitle = listOfNotNull(
                                 item.provider.takeIf { it.isNotBlank() },
-                                item.format.uppercase().takeIf { it.isNotBlank() },
+                                item.format.uppercase(Locale.ROOT).takeIf { it.isNotBlank() },
                                 item.langLabel.takeIf { it.isNotBlank() },
                                 item.durationMatchBadge(videoDurationMs).takeIf { it.isNotBlank() },
                             ).joinToString(" · "),
@@ -542,7 +541,8 @@ internal object KinoComposePlaybackToolModals {
                                     } catch (de: KinoOnlineSubtitleClient.DanmuSubtitleException) {
                                         danmuBlockedMsg = de.message
                                         null
-                                    } catch (_: Throwable) {
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
                                         null
                                     }
                                     downloading = false
@@ -606,7 +606,8 @@ internal object KinoComposePlaybackToolModals {
                 searchJob = scope.launch {
                     val hits = try {
                         KinoCoroutines.onIo { provider.searchAnimes(trimmed, token) }
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
                         emptyList()
                     }
                     animes.clear()
@@ -627,7 +628,8 @@ internal object KinoComposePlaybackToolModals {
                 episodesJob = scope.launch {
                     val eps = try {
                         KinoCoroutines.onIo { provider.listEpisodes(hit.sourceOrigin, hit.animeId, token) }
-                    } catch (_: Throwable) {
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
                         emptyList()
                     }
                     episodes.clear()
@@ -637,15 +639,10 @@ internal object KinoComposePlaybackToolModals {
             }
 
             LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    searchFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
                 if (query.isNotBlank()) doSearch(query)
             }
 
-            ModalBackdrop(onDismiss = dismiss) {
+            ModalBackdrop(onDismiss = dismiss, initialFocusRequester = searchFocus) {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 740.dp, max = 940.dp)
@@ -668,7 +665,7 @@ internal object KinoComposePlaybackToolModals {
                             )
                             BasicText(
                                 text = status,
-                                style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 12.5.sp),
+                                style = TextStyle(color = KinoComposeTokens.TextSlateSecondary, fontSize = 12.5.sp),
                             )
                         }
                         ModalPillButton(text = "关闭", onClick = dismiss)
@@ -702,7 +699,7 @@ internal object KinoComposePlaybackToolModals {
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxHeight().focusRestorer(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(
@@ -719,7 +716,7 @@ internal object KinoComposePlaybackToolModals {
                             }
                         }
                         LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            modifier = Modifier.weight(1f).fillMaxHeight().focusRestorer(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             itemsIndexed(
@@ -746,11 +743,26 @@ internal object KinoComposePlaybackToolModals {
     @Composable
     internal fun ModalBackdrop(
         onDismiss: () -> Unit,
+        initialFocusRequester: FocusRequester? = null,
         content: @Composable () -> Unit,
     ) {
+        var anyChildFocused by remember { mutableStateOf(false) }
+        if (initialFocusRequester != null) {
+            KinoWindowFocusedInitialFocus(
+                initialFocusRequester,
+                isAnyChildFocused = { anyChildFocused },
+                targetRequester = { initialFocusRequester },
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onFocusChanged { anyChildFocused = it.hasFocus }
+                .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                    initialFocusRequester?.let { req ->
+                        runCatching { req.requestFocus(); true }.getOrDefault(false)
+                    } ?: false
+                }
                 .background(KinoComposeTokens.LiquidGlassScrim)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
@@ -788,22 +800,22 @@ internal object KinoComposePlaybackToolModals {
         val bg = when {
             showFocused && danger -> Color(0xFFE5484D)
             showFocused -> KinoComposeTokens.FocusFillPearl
-            selected -> Color(0x24FFFFFF)
+            selected -> KinoComposeTokens.BorderSubtle
             danger -> Color(0x22D84A4A)
-            primary -> Color(0x16FFFFFF)
-            else -> Color(0x16FFFFFF)
+            primary -> KinoComposeTokens.SurfaceChipSoft
+            else -> KinoComposeTokens.SurfaceChipSoft
         }
         val fg = when {
             showFocused && danger -> KinoComposeTokens.TextPrimary
-            showFocused -> Color(0xFF0A0B0F)
+            showFocused -> KinoComposeTokens.ObsidianDeep
             danger -> Color(0xFFFFB4B4)
-            primary -> Color(0xECF2F5FA)
-            else -> Color(0xE0DCE3F0)
+            primary -> KinoComposeTokens.SurfacePearlBright.copy(alpha = 0.93f)
+            else -> KinoComposeTokens.TextIce.copy(alpha = 0.88f)
         }
         val borderColor = when {
             showFocused && danger -> Color.Transparent
             showFocused -> Color.Transparent
-            else -> Color(0x24FFFFFF)
+            else -> KinoComposeTokens.BorderSubtle
         }
         Box(
             modifier = modifier
@@ -873,14 +885,14 @@ internal object KinoComposePlaybackToolModals {
                 .clip(shape)
                 .background(
                     when {
-                        showFocused -> Color(0xFFF5F7FA)
-                        selected -> Color(0x1EFFFFFF)
-                        else -> Color(0x0BFFFFFF)
+                        showFocused -> KinoComposeTokens.SurfacePearlBright
+                        selected -> KinoComposeTokens.SurfaceChipSubtle
+                        else -> KinoComposeTokens.FocusRimWhite.copy(alpha = 0.04f)
                     },
                 )
                 .border(
                     width = if (showFocused) 1.5.dp else if (selected) 1.dp else 0.dp,
-                    color = if (showFocused) KinoComposeTokens.FocusRimWhite else if (selected) Color(0x24FFFFFF) else Color.Transparent,
+                    color = if (showFocused) KinoComposeTokens.FocusRimWhite else if (selected) KinoComposeTokens.BorderSubtle else Color.Transparent,
                     shape = shape,
                 )
                 .then(
@@ -922,7 +934,7 @@ internal object KinoComposePlaybackToolModals {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (showFocused) Color(0xFF0A0B0F) else Color(0xE8EEF4FF),
+                        color = if (showFocused) KinoComposeTokens.ObsidianDeep else KinoComposeTokens.SurfacePearlBright.copy(alpha = 0.91f),
                         fontSize = 14.5.sp,
                         fontWeight = if (showFocused || selected) FontWeight.Bold else FontWeight.Medium,
                     ),
@@ -933,7 +945,7 @@ internal object KinoComposePlaybackToolModals {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = if (showFocused) Color(0xFF334155) else Color(0xFF9AA8C0),
+                            color = if (showFocused) Color(0xFF334155) else KinoComposeTokens.TextSlateSecondary,
                             fontSize = 12.sp,
                         ),
                     )

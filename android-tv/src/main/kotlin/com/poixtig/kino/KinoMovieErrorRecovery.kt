@@ -154,7 +154,7 @@ internal object KinoMovieErrorRecovery {
                 p.enableDvProfile8RelaxedMode()
                 AppLog.w(
                     "MoviePlayer",
-                    "DolbyVision decoder failed (vdec=${p.videoDecoder} code=${error!!.errorCode}$codecDiag); retrying native DV8 with relaxed format at ${resumeMs}ms",
+                    "DolbyVision decoder failed (vdec=${p.videoDecoder} code=${error?.errorCode ?: -1}$codecDiag); retrying native DV8 with relaxed format at ${resumeMs}ms",
                     null,
                 )
             } else {
@@ -162,7 +162,7 @@ internal object KinoMovieErrorRecovery {
                 p.enableHevcFallbackForDv()
                 AppLog.w(
                     "MoviePlayer",
-                    "DolbyVision relaxed retry failed (vdec=${p.videoDecoder} code=${error!!.errorCode}$codecDiag); falling back in-place to hardware HEVC/HDR10 at ${resumeMs}ms",
+                    "DolbyVision relaxed retry failed (vdec=${p.videoDecoder} code=${error?.errorCode ?: -1}$codecDiag); falling back in-place to hardware HEVC/HDR10 at ${resumeMs}ms",
                     null,
                 )
             }

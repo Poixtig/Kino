@@ -5,6 +5,7 @@ package com.poixtig.kino
 import android.graphics.Bitmap
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import java.io.IOException
 import java.net.URI
 
@@ -96,9 +97,24 @@ internal class TvHlsFramePreview private constructor(
 
     companion object {
         private const val MAX_PREFIX = 768 * 1024
+        private const val MAX_PREVIEW_EDGE = 480
 
         @JvmStatic
         private fun decodeStillFrame(retriever: MediaMetadataRetriever, micros: Long): Bitmap? {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val first = retriever.getScaledFrameAtTime(
+                    micros,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    MAX_PREVIEW_EDGE,
+                    MAX_PREVIEW_EDGE,
+                )
+                return first ?: retriever.getScaledFrameAtTime(
+                    micros,
+                    MediaMetadataRetriever.OPTION_PREVIOUS_SYNC,
+                    MAX_PREVIEW_EDGE,
+                    MAX_PREVIEW_EDGE,
+                )
+            }
             val first = retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             return first ?: retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC)
         }

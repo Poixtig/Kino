@@ -360,7 +360,7 @@ internal class UpdateScreen(
                     updates.busy = false
                     updates.message = "安装包已保存到 $savedPath"
                     refresh()
-                    if (!a.isFinishing && epoch == a.generation) {
+                    if (!a.isFinishing && !a.isDestroyed && epoch == a.generation) {
                         AppDialog.Builder(a)
                             .setTitle("已保存到本机下载目录")
                             .setMessage(

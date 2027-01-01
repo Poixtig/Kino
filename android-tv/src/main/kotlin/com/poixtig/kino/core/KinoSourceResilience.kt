@@ -3,6 +3,7 @@
 package com.poixtig.kino.core
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,6 +123,8 @@ object KinoSourceResilience {
                     tmp.delete()
                 }
                 pruneCacheDir(dir)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
             }
         }

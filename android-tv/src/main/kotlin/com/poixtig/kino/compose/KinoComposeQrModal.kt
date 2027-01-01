@@ -106,7 +106,7 @@ internal object KinoComposeQrModal {
                 KeyEvent.KEYCODE_BACK,
                 KeyEvent.KEYCODE_ESCAPE -> {
                     if (ev.action == KeyEvent.ACTION_UP && dlg.isShowing) {
-                        dlg.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dlg)
                     }
                     true
                 }
@@ -118,7 +118,7 @@ internal object KinoComposeQrModal {
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             QrModalContent(
                 state = stateHolder.value,
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -130,7 +130,7 @@ internal object KinoComposeQrModal {
             focusToken?.restore()
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "compose-qr-modal")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -216,7 +216,7 @@ private fun QrModalContent(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
-                            color = Color(0xFFE2E8F0),
+                            color = KinoComposeTokens.TextIce,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),
@@ -226,7 +226,7 @@ private fun QrModalContent(
                     BasicText(
                         text = state.statusText,
                         style = TextStyle(
-                            color = Color(0xFF86EFAC),
+                            color = KinoComposeTokens.StatusSuccessLight,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                         ),

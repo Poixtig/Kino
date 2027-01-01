@@ -76,7 +76,7 @@ internal object TvRemoteConfigDialog {
 
     @JvmStatic
     fun show(a: MainActivity?, onDone: Runnable?, initialTab: String?) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         if (!KinoCompanionServer.isRunning()) {
             runCatching { KinoCompanionServer.start(a) }
         }
@@ -103,7 +103,7 @@ internal object TvRemoteConfigDialog {
         val onStatusUpdate = MainActivity.Done<String> { msg ->
             modified.set(true)
             a.ui?.post {
-                if (a.isFinishing) return@post
+                if (a.isFinishing || a.isDestroyed) return@post
                 modalHandleRef.get()?.updateStatus(msg)
                 statusViewRef.get()?.let { tv ->
                     tv.text = msg
@@ -261,7 +261,7 @@ internal object TvRemoteConfigDialog {
                     JSONObject().apply {
                         put("name", SourceDisplayName.format(host, item.optString("name", "子仓库 ${i + 1}")))
                         put("url", depotUrl)
-                        put("active", depotUrl.isNotEmpty() && depotUrl == host.config!!.origin)
+                        put("active", depotUrl.isNotEmpty() && depotUrl == host.config?.origin)
                     },
                 )
             }
@@ -444,7 +444,7 @@ internal object TvRemoteConfigDialog {
             val url = row.optString("url", "").trim()
             val depotName = row.optString("name", url)
             val subId = row.optString("_subId", "")
-            val rootUrl = row.optString("_warehouseRoot", "").ifEmpty { host.config!!.warehouse ?: "" }
+            val rootUrl = row.optString("_warehouseRoot", "").ifEmpty { host.config?.warehouse ?: "" }
             val selected = Cms.parseConfig(SourceController.fetchImport(host, url), url)
 
             if (host.multiSourceStore != null && host.configStore != null && !host.privateMode && host.multiSourceStore.readState().initialized) {

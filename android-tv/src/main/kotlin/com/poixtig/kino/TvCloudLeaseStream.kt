@@ -76,7 +76,7 @@ internal object TvCloudLeaseStream {
             when {
                 canParallelProbe ->
                     "bytes=$reqStart-${reqStart + TvCloudShareResolver.PARALLEL_SLICE_BYTES - 1L}"
-                hasRange -> rawRange!!.trim()
+                hasRange -> rawRange?.trim()
                 else -> null
             }
 
@@ -509,7 +509,7 @@ internal object TvCloudLeaseStream {
                 }
             }
 
-            while (currentSlice == null || slicePos >= currentSlice!!.size) {
+            while (currentSlice == null || slicePos >= (currentSlice?.size ?: 0)) {
                 if (streamCursor > finalEnd || closed.get()) return -1
                 refillWindow()
                 val future = pendingSlices.pollFirst() ?: return -1
@@ -527,7 +527,7 @@ internal object TvCloudLeaseStream {
                 }
             }
 
-            val buf = currentSlice!!
+            val buf = currentSlice ?: return -1
             val available = buf.size - slicePos
             val toCopy = min(min(len, available).toLong(), (finalEnd - streamCursor) + 1L).toInt()
             System.arraycopy(buf, slicePos, b, off, toCopy)

@@ -131,7 +131,7 @@ internal object VideoFilterDialog {
                     changed?.run()
                 }
                 val doneBtn = TvNativeDialogKit.createPillButton(a, "完成", selected = false, primary = true) {
-                    if (dlg.isShowing) dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                 }
                 footer.addView(
                     resetBtn,

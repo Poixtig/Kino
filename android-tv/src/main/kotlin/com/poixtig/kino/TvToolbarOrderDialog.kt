@@ -224,7 +224,7 @@ internal object TvToolbarOrderDialog {
 
                 if (onBackToMore != null) {
                     val backBtn = TvNativeDialogKit.createPillButton(a, "返回更多", primary = false) {
-                        if (dlg.isShowing) dlg.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dlg)
                         onBackToMore.run()
                     }
                     footer.addView(
@@ -246,7 +246,7 @@ internal object TvToolbarOrderDialog {
                     rebuild(items.firstOrNull(), "down")
                 }
                 val doneBtn = TvNativeDialogKit.createPillButton(a, "完成", primary = true) {
-                    if (dlg.isShowing) dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                 }
                 footer.addView(
                     resetBtn,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.media
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +31,7 @@ object KinoHlsPrefetcher {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inflight = ConcurrentHashMap.newKeySet<String>()
+    private val inflight: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val clearGeneration = AtomicLong(0L)
     private var totalBytes = 0L
 
@@ -85,6 +86,8 @@ object KinoHlsPrefetcher {
                         it.remove()
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
             } finally {
                 inflight.remove(k)

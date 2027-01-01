@@ -926,10 +926,12 @@ internal object CloudSync {
                         if (sub != null) remoteSubs.add(sub)
                     }
                 } else if (prefsBag != null && prefsBag.optJSONArray("saved_subscriptions") != null) {
-                    val savedSubs = prefsBag.optJSONArray("saved_subscriptions")!!
-                    for (i in 0 until savedSubs.length()) {
-                        val sub = SubscriptionItem.fromRemoteJson(savedSubs.optJSONObject(i))
-                        if (sub != null) remoteSubs.add(sub)
+                    val savedSubs = prefsBag.optJSONArray("saved_subscriptions")
+                    if (savedSubs != null) {
+                        for (i in 0 until savedSubs.length()) {
+                            val sub = SubscriptionItem.fromRemoteJson(savedSubs.optJSONObject(i))
+                            if (sub != null) remoteSubs.add(sub)
+                        }
                     }
                 } else if ("Kino-1" == schema || "kino-backup" == schema) {
                     val origin = root.optString("origin", "").trim()

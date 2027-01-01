@@ -130,7 +130,7 @@ internal object KinoMainStoragePermissions {
 
     @JvmStatic
     fun ensureStoragePermissionForNetdisk(a: MainActivity, proceed: Runnable?) {
-        if (proceed == null || a.isFinishing) return
+        if (proceed == null || a.isFinishing || a.isDestroyed) return
         if (hasFullStoragePermission(a)) {
             CspEngine.prepareHostStorage(a.application)
             proceed.run()
@@ -177,7 +177,7 @@ internal object KinoMainStoragePermissions {
                     rawUrl,
                 )
             a.ui.post {
-                if (a.isFinishing) return@post
+                if (a.isFinishing || a.isDestroyed) return@post
                 if (!lanUrl.isNullOrEmpty()) {
                     TvQrInputHelper.showLanConfigQrDialog(a, title, lanUrl)
                 } else {
@@ -222,7 +222,7 @@ internal object KinoMainStoragePermissions {
             a.pendingStorageAction = null
             if (next != null) {
                 a.ui.post {
-                    if (!a.isFinishing) next.run()
+                    if (!a.isFinishing && !a.isDestroyed) next.run()
                 }
             }
         }

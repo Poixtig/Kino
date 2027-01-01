@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -240,11 +241,11 @@ object KinoArtworkRuntime {
                 scoreFetchQueue.addLast(QueuedScoreTask(key, task))
             }
         }
-        if (droppedKey != null) {
-            onDrop?.onDrop(droppedKey!!)
+        droppedKey?.let { keyToDrop ->
+            onDrop?.onDrop(keyToDrop)
         }
-        if (startNow != null) {
-            launchScoreFetchTask(startNow!!)
+        startNow?.let { taskToStart ->
+            launchScoreFetchTask(taskToStart)
         }
     }
 
@@ -254,6 +255,8 @@ object KinoArtworkRuntime {
             while (current != null) {
                 try {
                     current.runnable.run()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                 }
                 current =

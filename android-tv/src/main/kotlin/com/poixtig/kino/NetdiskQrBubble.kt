@@ -471,7 +471,7 @@ internal object NetdiskQrBubble {
                     session.renderStatus(promptHint)
                 }
                 val deadlineMs = System.currentTimeMillis() + QR_SESSION_TTL_MS
-                while (currentSession === session && !a.isFinishing && System.currentTimeMillis() < deadlineMs) {
+                while (currentSession === session && !a.isFinishing && !a.isDestroyed && System.currentTimeMillis() < deadlineMs) {
                     if (!sleepSafely(QR_POLL_SLEEP_MS)) break
                     if (currentSession !== session) break
                     val poll = directQr.pollSession(qrSession)
@@ -490,7 +490,7 @@ internal object NetdiskQrBubble {
                                 persistQuarkMobileTicket(a, poll.quarkMobileTicket)
                             }
                             a.ui.post {
-                                if (currentSession !== session) return@post
+                                if (a.isFinishing || a.isDestroyed || currentSession !== session) return@post
                                 dismissActive(true)
                                 a.toast(
                                     if (saved) "$driveLabel 已官方直连入库 · 可点击「同步到全部源」"
@@ -531,7 +531,7 @@ internal object NetdiskQrBubble {
         anchor: View?,
         onLoginSuccess: Runnable?,
     ): Boolean {
-        if (a == null || a.isFinishing || anchor == null || !anchor.isAttachedToWindow) return false
+        if (a == null || a.isFinishing || a.isDestroyed || anchor == null || !anchor.isAttachedToWindow) return false
         dismissActive(false)
 
         val session = QrSessionState(a, anchor, "uc_tv", "UC TV 双端加速", HashSet(), onLoginSuccess)
@@ -548,14 +548,28 @@ internal object NetdiskQrBubble {
                 if (qrBase64.isEmpty()) throw IOException("未获取到 UC TV 二维码图像")
 
                 val pngData = Base64.decode(qrBase64, Base64.DEFAULT)
-                val qrBmp = BitmapFactory.decodeByteArray(pngData, 0, pngData.size)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(pngData, 0, pngData.size, bounds)
+                var sample = 1
+                val maxEdge = maxOf(bounds.outWidth, bounds.outHeight)
+                while (maxEdge > 0 && (maxEdge / (sample * 2)) >= 512) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val qrBmp = BitmapFactory.decodeByteArray(pngData, 0, pngData.size, decodeOpts)
                 a.ui.post {
-                    if (currentSession !== session) return@post
+                    if (a.isFinishing || a.isDestroyed || currentSession !== session) {
+                        if (qrBmp != null && !qrBmp.isRecycled) qrBmp.recycle()
+                        return@post
+                    }
                     if (qrBmp != null) session.renderBitmap(qrBmp)
                     session.renderStatus(promptHint)
                 }
                 val deadlineMs = System.currentTimeMillis() + QR_SESSION_TTL_MS
-                while (currentSession === session && !a.isFinishing && System.currentTimeMillis() < deadlineMs) {
+                while (currentSession === session && !a.isFinishing && !a.isDestroyed && System.currentTimeMillis() < deadlineMs) {
                     if (!sleepSafely(QR_POLL_SLEEP_MS)) break
                     if (currentSession !== session) break
                     val poll = TvUcTvOpenApi.pollQrSession(qrSession)
@@ -565,7 +579,7 @@ internal object NetdiskQrBubble {
                             val saved = payload.isNotEmpty() &&
                                 NetdiskCookieSync.writeVaultCredential(a, "uc_tv", payload)
                             a.ui.post {
-                                if (currentSession !== session) return@post
+                                if (a.isFinishing || a.isDestroyed || currentSession !== session) return@post
                                 dismissActive(true)
                                 a.toast(
                                     if (saved) "UC TV 双端加速已入库 · 可点击「同步到全部源」"
@@ -606,7 +620,7 @@ internal object NetdiskQrBubble {
         driveLabel: String?,
         onLoginSuccess: Runnable?,
     ): Boolean {
-        if (a == null || anchor == null || !anchor.isAttachedToWindow || a.isFinishing) return false
+        if (a == null || anchor == null || !anchor.isAttachedToWindow || a.isFinishing || a.isDestroyed) return false
         dismissActive(false)
         val session = QrSessionState(a, anchor, driveKey, driveLabel, HashSet(), onLoginSuccess)
         currentSession = session
@@ -721,7 +735,7 @@ internal object NetdiskQrBubble {
 
         session.composeModal?.let { modal ->
             session.composeModal = null
-            modal.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(modal)
         }
 
         val popup = session.popupWindow ?: return
@@ -754,7 +768,7 @@ internal object NetdiskQrBubble {
         anchor: View?,
         session: QrSessionState?,
     ): Boolean {
-        if (a == null || anchor == null || session == null || a.isFinishing) return false
+        if (a == null || anchor == null || session == null || a.isFinishing || a.isDestroyed) return false
         closeLanServer(session)
         return try {
             val lanIp = PhoneConfigDialog.lanAddress()
@@ -769,7 +783,7 @@ internal object NetdiskQrBubble {
             )
             val server = RemoteInputServer(fieldSpec) { rawText, clear ->
                 a.ui.post {
-                    if (a.isFinishing || currentSession !== session || !matchesCurrentConfigCenter(a, session)) {
+                    if (a.isFinishing || a.isDestroyed || currentSession !== session || !matchesCurrentConfigCenter(a, session)) {
                         return@post
                     }
                     val trimmed = rawText?.trim().orEmpty()
@@ -824,7 +838,7 @@ internal object NetdiskQrBubble {
         closeLanServer(session)
 
         val activity = session.activityRef.get()
-        if (activity != null && !activity.isFinishing) {
+        if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
             session.statusTextView?.let { tv ->
                 tv.text = "扫码成功"
                 tv.setTextColor(0xFFF2F4F8.toInt())
@@ -871,7 +885,7 @@ internal object NetdiskQrBubble {
                 if (currentSession !== session ||
                     session.completed ||
                     session.closing ||
-                    a.isFinishing ||
+                    a.isFinishing || a.isDestroyed ||
                     !matchesCurrentConfigCenter(a, session)
                 ) {
                     return@post
@@ -909,7 +923,7 @@ internal object NetdiskQrBubble {
                 val activity = session.activityRef.get()
                 val anchor = session.anchorRef.get()
                 if (activity == null ||
-                    activity.isFinishing ||
+                    activity.isFinishing || activity.isDestroyed ||
                     !matchesCurrentConfigCenter(activity, session) ||
                     anchor == null ||
                     !anchor.isAttachedToWindow
@@ -988,7 +1002,7 @@ internal object NetdiskQrBubble {
     ) {
         val statusHint = initialStatus?.trim()?.takeIf { it.isNotEmpty() } ?: "${session.driveLabel} · 扫码登录"
         if (a.isTvDevice()) {
-            session.composeModal?.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(session.composeModal)
             session.composeModal = KinoComposeQrModal.show(
                 a = a,
                 initialState = ComposeQrModalState(

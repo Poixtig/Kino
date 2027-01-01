@@ -68,13 +68,22 @@ import com.poixtig.kino.core.KinoPlaybackHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvLiveChannelDrawer
-import kotlinx.coroutines.delay
 import java.lang.ref.WeakReference
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalWindowInfo
 
 /**
  * Pure Jetpack Compose translucent 3-column Live TV Channel Drawer replacing
  * [TvLiveChannelDrawer] View inflation on Android TV without interrupting live playback.
  */
+private val LIVE_DRAWER_PANEL_BRUSH: Brush = Brush.horizontalGradient(
+    listOf(
+        Color(0xF2101216),
+        Color(0xE0111419),
+        Color(0xC80D0F13),
+    ),
+)
+
 internal object KinoComposeLiveChannelDrawer {
 
     private var activeDialogRef: WeakReference<Dialog>? = null
@@ -85,7 +94,7 @@ internal object KinoComposeLiveChannelDrawer {
         val dlg = activeDialogRef?.get()
         if (dlg != null && dlg.isShowing) {
             try {
-                dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
             } catch (_: Throwable) {
             }
         }
@@ -123,7 +132,7 @@ internal object KinoComposeLiveChannelDrawer {
                 groupsTick = groupsRefreshTick.intValue,
                 onSelectChannel = { ch ->
                     val src = a.activeLiveSession?.source
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     if (src != null && ch.streams.isNotEmpty()) {
                         a.playLiveChannel(src, ch, ch.streams[0])
                     }
@@ -135,7 +144,7 @@ internal object KinoComposeLiveChannelDrawer {
                     a.showToast(if (nowFav) "已收藏 ${ch.name}" else "已取消收藏 ${ch.name}")
                 },
                 onSwitchStream = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.chooseLiveStream()
                 },
                 onOpenQrReorder = { groupName ->
@@ -148,7 +157,7 @@ internal object KinoComposeLiveChannelDrawer {
                         groupsRefreshTick.intValue++
                     }
                 },
-                onClose = { dlg.dismiss() },
+                onClose = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
 
@@ -177,7 +186,7 @@ internal object KinoComposeLiveChannelDrawer {
         }
         focusToken = TvDialogFocusCoordinator.acquire(a, dlg)
         activeDialogRef = WeakReference(dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 }
@@ -230,20 +239,23 @@ private fun LiveChannelDrawerContent(
     }
     val initialChannelFocus = remember(safeGroupIdx, playingIdxInGroup) { FocusRequester() }
 
-    LaunchedEffect(safeGroupIdx, channels.size) {
+    var anyChildFocused by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(safeGroupIdx, channels.size, windowFocused) {
+        if (!windowFocused) return@LaunchedEffect
         if (channels.isNotEmpty()) {
             channelListState.scrollToItem((playingIdxInGroup - 2).coerceAtLeast(0))
-            delay(50)
-            try {
-                initialChannelFocus.requestFocus()
-            } catch (_: Throwable) {
-            }
+            initialChannelFocus.requestFocusFrameSynced(maxFrames = 5)
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                runCatching { initialChannelFocus.requestFocus(); true }.getOrDefault(false)
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -265,15 +277,7 @@ private fun LiveChannelDrawerContent(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(740.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            Color(0xF2101216),
-                            Color(0xE0111419),
-                            Color(0xC80D0F13),
-                        ),
-                    ),
-                )
+                .background(LIVE_DRAWER_PANEL_BRUSH)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, androidx.compose.ui.graphics.RectangleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -298,7 +302,7 @@ private fun LiveChannelDrawerContent(
                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -337,7 +341,7 @@ private fun LiveChannelDrawerContent(
                 )
                 LazyColumn(
                     state = channelListState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                     contentPadding = PaddingValues(vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -391,8 +395,8 @@ private fun LiveGroupPill(
     var focused by remember { mutableStateOf(false) }
     val bg = when {
         focused -> KinoComposeTokens.FocusFillPearl
-        selected -> Color(0x28FFFFFF)
-        else -> Color(0x0EFFFFFF)
+        selected -> KinoComposeTokens.SurfaceChipSelected
+        else -> KinoComposeTokens.SurfaceChipRest
     }
     val txtColor = when {
         focused -> KinoComposeTokens.TextOnFocus
@@ -440,7 +444,7 @@ private fun LiveGroupPill(
         BasicText(
             text = count.toString(),
             style = TextStyle(
-                color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
+                color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted,
                 fontSize = 12.sp,
             ),
             modifier = Modifier.padding(start = 6.dp),
@@ -469,8 +473,8 @@ private fun LiveChannelRow(
     )
     val bg = when {
         focused -> KinoComposeTokens.FocusFillPearl
-        isPlaying -> Color(0x24FFFFFF)
-        else -> Color(0x12FFFFFF)
+        isPlaying -> KinoComposeTokens.LiquidGlassButtonRest
+        else -> KinoComposeTokens.SurfaceChipRest
     }
     val txtColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
 
@@ -509,7 +513,7 @@ private fun LiveChannelRow(
         BasicText(
             text = indexLabel,
             style = TextStyle(
-                color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
+                color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             ),
@@ -519,7 +523,7 @@ private fun LiveChannelRow(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (focused) Color(0xFF0C1018) else Color(0xFFEAEFF7)),
+                    .background(if (focused) KinoComposeTokens.SwitchDark else KinoComposeTokens.SwitchTrackOn),
             )
         }
         BasicText(
@@ -537,7 +541,7 @@ private fun LiveChannelRow(
             BasicText(
                 text = "★",
                 style = TextStyle(
-                    color = if (focused) Color(0xFFB45309) else Color(0xFFFBBF24),
+                    color = if (focused) KinoComposeTokens.StatusWarningAmberDark else KinoComposeTokens.StatusWarningAmber,
                     fontSize = 13.sp,
                 ),
             )
@@ -546,7 +550,7 @@ private fun LiveChannelRow(
             BasicText(
                 text = "${streamCount}源",
                 style = TextStyle(
-                    color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextMuted,
+                    color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted,
                     fontSize = 12.sp,
                 ),
             )
@@ -590,8 +594,8 @@ private fun LiveEpgDetailPane(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0x16FFFFFF))
-            .border(1.dp, Color(0x1EFFFFFF), RoundedCornerShape(16.dp))
+            .background(KinoComposeTokens.SurfaceChipRest)
+            .border(1.dp, KinoComposeTokens.ContentSeparator, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -613,7 +617,7 @@ private fun LiveEpgDetailPane(
         Spacer(modifier = Modifier.height(4.dp))
         BasicText(
             text = "正在播出",
-            style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = KinoComposeTokens.TextIce, fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
         )
         BasicText(
             text = nowProg?.title?.ifEmpty { "暂无节目单信息" } ?: "暂无节目单信息",
@@ -631,13 +635,13 @@ private fun LiveEpgDetailPane(
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0x28FFFFFF)),
+                    .background(KinoComposeTokens.SurfaceChipSelected),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
                         .fillMaxHeight()
-                        .background(Color(0xFFEAEFF7)),
+                        .background(KinoComposeTokens.SwitchTrackOn),
                 )
             }
         }

@@ -457,8 +457,9 @@ object KinoSearchPaneController {
                     if (target != null && target.requestFocus()) moved = true
                 }
             }
-            if (!moved && s.groupScopeBtn?.isShown == true) {
-                moved = s.groupScopeBtn!!.requestFocus()
+            val scopeBtn = s.groupScopeBtn
+            if (!moved && scopeBtn != null && scopeBtn.isShown) {
+                moved = scopeBtn.requestFocus()
             }
             if (!moved && s.tvRightPanel != null) {
                 val anyRight = findFirstFocusable(s.tvRightPanel)
@@ -502,10 +503,11 @@ object KinoSearchPaneController {
 
     @JvmStatic
     fun focusLeftPanelTarget(s: GlobalSearchScreen): Boolean {
-        if (!s.current() || s.a.root == null) return false
+        val rootView = s.a.root
+        if (!s.current() || rootView == null) return false
         val tag = s.lastLeftFocusTag
         if (!tag.isNullOrEmpty()) {
-            val v = s.a.root!!.findViewWithTag<View>(tag)
+            val v = rootView.findViewWithTag<View>(tag)
             if (v != null && v.isShown && v.isFocusable) {
                 v.requestFocus()
                 return true

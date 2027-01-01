@@ -205,9 +205,10 @@ internal object TvInPlayerSourceSwitcher {
         val resolved = controls.resolved
         val qualities = resolved?.media?.optJSONArray("qualities")
         val qualityCount = if (qualities != null && qualities.length() > 1) qualities.length() else 0
-        val videoTracks = if (a.player != null && a.prepared) a.player!!.trackLabels(2) else Collections.emptyList()
+        val activePlayer = a.player
+        val videoTracks = if (activePlayer != null && a.prepared) activePlayer.trackLabels(2) else Collections.emptyList()
         val videoTrackCount = if (videoTracks.size > 1) videoTracks.size + 1 else 0
-        val canEpg = isLiveMode && a.liveSession != null && a.liveSession!!.index >= 0
+        val canEpg = isLiveMode && (a.liveSession?.index ?: -1) >= 0
         val lineCount = video?.lines?.size ?: 0
 
         val altSources = collectAlternativeSources(a, site, video, canCrossSource)
@@ -529,7 +530,7 @@ internal object TvInPlayerSourceSwitcher {
                 genTicket == a.generation &&
                 playbackSession == a.playbackSessionId &&
                 searchCtx.matches(a.config, a.privateMode, a.engineEpoch) &&
-                !a.isFinishing &&
+                !a.isFinishing && !a.isDestroyed &&
                 a.current?.player == true
 
         lateinit var tryNext: () -> Unit
@@ -610,8 +611,9 @@ internal object TvInPlayerSourceSwitcher {
         val unseenSites = TvDetailHost.collectUserSearchableSites(a).filter { site ->
             !alreadyKnown.contains(site.key) && !controls.scannedSwitchSites.contains(site.key)
         }
+        val cfg = a.config ?: return
         val prioritized = a.tvSourceCheck.prioritizeSearch(
-            a.config!!,
+            cfg,
             a.privateMode,
             epoch,
             unseenSites,
@@ -652,7 +654,7 @@ internal object TvInPlayerSourceSwitcher {
                     if (a.playbackControls !== controls ||
                         controls.sourceWarmCoordinator !== owner ||
                         !searchCtx.matches(a.config, a.privateMode, a.engineEpoch) ||
-                        a.isFinishing
+                        a.isFinishing || a.isDestroyed
                     ) {
                         owner?.close()
                         if (controls.sourceWarmCoordinator === owner) {

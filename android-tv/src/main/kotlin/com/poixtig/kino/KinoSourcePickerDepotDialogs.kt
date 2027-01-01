@@ -16,7 +16,7 @@ internal object KinoSourcePickerDepotDialogs {
 
     @JvmStatic
     fun showLegacySavedConfigs(a: MainActivity?) {
-        if (a == null || a.isFinishing || a.config == null || a.configStore == null || a.prefs == null) {
+        if (a == null || a.isFinishing || a.isDestroyed || a.config == null || a.configStore == null || a.prefs == null) {
             return
         }
         val previous = a.config
@@ -29,14 +29,14 @@ internal object KinoSourcePickerDepotDialogs {
                     !SubscriptionManager.isMergedOrigin(previousOrigin)
                 ) {
                     library.rememberIfAbsent(
-                        previous!!.raw,
+                        previous?.raw ?: "",
                         previousOrigin,
                         SourceController.configName(previous),
                         previousSelection,
                     )
                 }
                 val entries = library.entries()
-                val active = ConfigLibrary.identity(previousOrigin, previous!!.raw)
+                val active = ConfigLibrary.identity(previousOrigin, previous?.raw ?: "")
                 val names = arrayOfNulls<String>(entries.size)
                 var selected = -1
                 val mergeable = ArrayList<ConfigLibrary.Entry>()
@@ -56,7 +56,7 @@ internal object KinoSourcePickerDepotDialogs {
                 }
                 val checked = selected
                 a.ui.post {
-                    if (a.isFinishing || a.config !== previous) return@post
+                    if (a.isFinishing || a.isDestroyed || a.config !== previous) return@post
                     val builder =
                         AppDialog.Builder(a)
                             .wrapChoices()
@@ -72,7 +72,7 @@ internal object KinoSourcePickerDepotDialogs {
                                     try {
                                         val saved = Cms.parseConfig(library.raw(entry), entry.origin)
                                         a.ui.post {
-                                            if (a.isFinishing || a.config !== previous) return@post
+                                            if (a.isFinishing || a.isDestroyed || a.config !== previous) return@post
                                             try {
                                                 saveSelectedConfig(a, saved, entry.origin)
                                             } catch (_: Exception) {
@@ -81,7 +81,7 @@ internal object KinoSourcePickerDepotDialogs {
                                         }
                                     } catch (_: Exception) {
                                         a.ui.post {
-                                            if (!a.isFinishing) {
+                                            if (!a.isFinishing && !a.isDestroyed) {
                                                 a.notice("无法读取这份订阅，已保留现有线路")
                                             }
                                         }
@@ -105,7 +105,7 @@ internal object KinoSourcePickerDepotDialogs {
                 }
             } catch (_: Exception) {
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("无法读取已添加源，原订阅文件已保留")
                     }
                 }
@@ -146,22 +146,27 @@ internal object KinoSourcePickerDepotDialogs {
     ) {
         val labels = Array(mergeable.size) { i -> mergeable[i].name }
         val checked = BooleanArray(mergeable.size) { true }
-        AppDialog.Builder(a)
-            .setTitle("勾选要合并自动分组的订阅源")
-            .setView(SourceSiteManager.buildMultiSelectListView(a, labels, checked))
-            .setNegativeButton("返回") { _, _ -> SourcePicker.showSavedConfigs(a) }
-            .setPositiveButton("合并并自动分组") { _, _ ->
+        com.poixtig.kino.compose.KinoComposeSourceToolsModal.showMultiSelectModal(
+            a = a,
+            title = "勾选要合并自动分组的订阅源",
+            subtitle = "至少勾选 2 个订阅源",
+            labels = labels.toList(),
+            initialChecked = checked,
+            positiveLabel = "合并并自动分组",
+            negativeLabel = "返回",
+            onConfirm = { picked ->
                 val chosen = ArrayList<ConfigLibrary.Entry>()
-                for (i in checked.indices) {
-                    if (checked[i]) chosen.add(mergeable[i])
+                for (i in picked.indices) {
+                    if (picked[i]) chosen.add(mergeable[i])
                 }
                 if (chosen.size < 2) {
                     a.notice("请至少勾选 2 个订阅源进行合并分组")
-                    return@setPositiveButton
+                    return@showMultiSelectModal
                 }
                 SourceController.mergeSavedSubscriptions(a, chosen)
-            }
-            .show()
+            },
+            onCancel = { SourcePicker.showSavedConfigs(a) },
+        )
     }
 
     private fun showDeleteSavedConfigDialog(
@@ -191,13 +196,13 @@ internal object KinoSourcePickerDepotDialogs {
                         library.remove(target.id)
                         CloudSyncDialog.onSubscriptionDeleted(a, target.id)
                         a.ui.post {
-                            if (a.isFinishing) return@post
+                            if (a.isFinishing || a.isDestroyed) return@post
                             a.toast("已移除订阅：${target.name}")
                             SourcePicker.showSavedConfigs(a)
                         }
                     } catch (err: Exception) {
                         a.ui.post {
-                            if (!a.isFinishing) {
+                            if (!a.isFinishing && !a.isDestroyed) {
                                 a.notice("删除订阅失败：${err.message}")
                             }
                         }
@@ -216,7 +221,7 @@ internal object KinoSourcePickerDepotDialogs {
 
     @JvmStatic
     fun showWarehouses(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         val previous = a.config
         val rows = previous?.depots
         if (rows == null || rows.length() == 0) {
@@ -233,7 +238,7 @@ internal object KinoSourcePickerDepotDialogs {
         explicitSubId: String?,
         explicitWarehouseRoot: String?,
     ) {
-        if (a == null || a.isFinishing || rows == null || rows.length() == 0) return
+        if (a == null || a.isFinishing || a.isDestroyed || rows == null || rows.length() == 0) return
         val previous = a.config
         val canMergeAll = rows.length() >= 2
         val offset = if (canMergeAll) 1 else 0
@@ -289,7 +294,7 @@ internal object KinoSourcePickerDepotDialogs {
                                     },
                                 )
                             a.ui.post {
-                                if (a.isFinishing || built.stale) return@post
+                                if (a.isFinishing || a.isDestroyed || built.stale) return@post
                                 SourcePicker.dismissActivePickerForHandoff(a)
                                 a.applyMultiSourceEffectiveBuild(
                                     built,
@@ -310,7 +315,7 @@ internal object KinoSourcePickerDepotDialogs {
                             )
                         val ready = Cms.parseConfig(combined, selected.origin)
                         a.ui.post {
-                            if (a.isFinishing || a.config !== previous) return@post
+                            if (a.isFinishing || a.isDestroyed || a.config !== previous) return@post
                             try {
                                 SourcePicker.dismissActivePickerForHandoff(a)
                                 SourceController.saveConfig(a, ready, ready.origin)
@@ -320,7 +325,7 @@ internal object KinoSourcePickerDepotDialogs {
                         }
                     } catch (_: Exception) {
                         a.ui.post {
-                            if (!a.isFinishing) {
+                            if (!a.isFinishing && !a.isDestroyed) {
                                 a.notice("子仓库读取失败，已保留原线路")
                             }
                         }
@@ -333,7 +338,7 @@ internal object KinoSourcePickerDepotDialogs {
 
     @JvmStatic
     fun showMergeWarehousesDialog(a: MainActivity?, rows: JSONArray?) {
-        if (a == null || a.isFinishing || rows == null || rows.length() == 0) return
+        if (a == null || a.isFinishing || a.isDestroyed || rows == null || rows.length() == 0) return
         val count = min(SubscriptionManager.MAX_BATCH_SOURCES, rows.length())
         val labels =
             Array(count) { i ->
@@ -341,14 +346,18 @@ internal object KinoSourcePickerDepotDialogs {
                 r?.optString("name", "子仓库 ${i + 1}") ?: "子仓库 ${i + 1}"
             }
         val checked = BooleanArray(count) { i -> i < 4 }
-        AppDialog.Builder(a)
-            .setTitle("勾选要合并自动分组的子仓库")
-            .setView(SourceSiteManager.buildMultiSelectListView(a, labels, checked))
-            .setNegativeButton("取消", null)
-            .setPositiveButton("合并并自动分组") { _, _ ->
+        com.poixtig.kino.compose.KinoComposeSourceToolsModal.showMultiSelectModal(
+            a = a,
+            title = "勾选要合并自动分组的子仓库",
+            subtitle = "至少勾选 2 个子仓库",
+            labels = labels.toList(),
+            initialChecked = checked,
+            positiveLabel = "合并并自动分组",
+            negativeLabel = "取消",
+            onConfirm = { picked ->
                 val specs = ArrayList<SubscriptionManager.ImportSpec>()
                 for (i in 0 until count) {
-                    if (!checked[i]) continue
+                    if (i >= picked.size || !picked[i]) continue
                     val r = rows.optJSONObject(i) ?: continue
                     val u = r.optString("url", "").trim()
                     val n = r.optString("name", "").trim()
@@ -358,14 +367,14 @@ internal object KinoSourcePickerDepotDialogs {
                 }
                 if (specs.size < 2) {
                     a.notice("请至少勾选 2 个子仓库")
-                    return@setPositiveButton
+                    return@showMultiSelectModal
                 }
                 a.toast("正在读取 ${specs.size} 个子仓库并自动分组…")
                 a.worker.execute {
                     try {
                         val merged = SourceController.fetchAndMergeImportSpecs(a, specs, false)
                         a.ui.post {
-                            if (a.isFinishing) return@post
+                            if (a.isFinishing || a.isDestroyed) return@post
                             try {
                                 SourceController.saveConfig(a, merged.config, merged.origin)
                                 a.toast("已合并 ${merged.sourceCount} 个子仓库并自动分组")
@@ -376,13 +385,14 @@ internal object KinoSourcePickerDepotDialogs {
                         }
                     } catch (e: Exception) {
                         a.ui.post {
-                            if (!a.isFinishing) {
+                            if (!a.isFinishing && !a.isDestroyed) {
                                 a.notice("子仓库合并失败：${a.message(e)}")
                             }
                         }
                     }
                 }
-            }
-            .show()
+            },
+            onCancel = {},
+        )
     }
 }

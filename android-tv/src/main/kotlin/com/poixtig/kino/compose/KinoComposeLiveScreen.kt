@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -48,6 +49,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.LiveCatalog
 import com.poixtig.kino.core.KinoAppHost
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal data class ComposeLiveSourceTab(
@@ -117,21 +120,19 @@ internal fun KinoComposeLiveScreen(
     val backRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
     var initialFocused by remember { mutableStateOf(false) }
+    var anyChildFocused by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
 
-    LaunchedEffect(state.channels.isNotEmpty(), state.groups.isNotEmpty(), state.emptySources) {
-        if (!initialFocused) {
-            val target = when {
-                state.channels.isNotEmpty() -> firstChannelRequester
-                state.groups.isNotEmpty() -> firstGroupRequester
-                state.emptySources -> backRequester
-                else -> null
-            }
-            if (target != null) {
-                runCatching {
-                    target.requestFocus()
-                    initialFocused = true
-                }
-            }
+    LaunchedEffect(windowFocused, state.channels.isNotEmpty(), state.groups.isNotEmpty(), state.emptySources) {
+        if (!windowFocused || initialFocused || anyChildFocused) return@LaunchedEffect
+        val target = when {
+            state.channels.isNotEmpty() -> firstChannelRequester
+            state.groups.isNotEmpty() -> firstGroupRequester
+            state.emptySources -> backRequester
+            else -> null
+        }
+        if (target != null && target.requestFocusFrameSynced(maxFrames = 6)) {
+            initialFocused = true
         }
     }
 
@@ -139,6 +140,16 @@ internal fun KinoComposeLiveScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val target = when {
+                    state.channels.isNotEmpty() -> firstChannelRequester
+                    state.groups.isNotEmpty() -> firstGroupRequester
+                    else -> backRequester
+                }
+                runCatching { target.requestFocus() }
+                    .onFailure { runCatching { backRequester.requestFocus() } }
+            }
             .padding(horizontal = 44.dp, vertical = 24.dp)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
@@ -255,7 +266,8 @@ internal fun KinoComposeLiveScreen(
         if (state.sources.size > 1) {
             LazyRow(
                 modifier = Modifier
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .focusRestorer(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 itemsIndexed(
@@ -318,7 +330,8 @@ internal fun KinoComposeLiveScreen(
                         .clip(RoundedCornerShape(20.dp))
                         .background(KinoComposeTokens.PanelBrush)
                         .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(20.dp))
-                        .padding(12.dp),
+                        .padding(12.dp)
+                        .focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -367,7 +380,7 @@ internal fun KinoComposeLiveScreen(
                                     style = TextStyle(
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
+                                        color = if (focused) KinoComposeTokens.ScrimDark else KinoComposeTokens.TextMuted,
                                         fontFeatureSettings = "tnum",
                                     ),
                                 )
@@ -401,7 +414,8 @@ internal fun KinoComposeLiveScreen(
                         state = gridState,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
+                            .focusRestorer(),
                         contentPadding = PaddingValues(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -438,7 +452,7 @@ internal fun KinoComposeLiveScreen(
                                             style = TextStyle(
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
+                                                color = if (focused) KinoComposeTokens.ScrimDark else KinoComposeTokens.TextMuted,
                                                 fontFeatureSettings = "tnum",
                                             ),
                                         )
@@ -447,7 +461,7 @@ internal fun KinoComposeLiveScreen(
                                                 text = "${item.streamCount} 线路",
                                                 style = TextStyle(
                                                     fontSize = 12.sp,
-                                                    color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
+                                                    color = if (focused) KinoComposeTokens.ScrimDark else KinoComposeTokens.TextMuted,
                                                     fontFeatureSettings = "tnum",
                                                 ),
                                             )
@@ -524,7 +538,7 @@ internal class KinoComposeLiveBridge(
             ComposeLiveChannelItem(
                 index = idx,
                 channel = ch,
-                numberLabel = String.format("%03d", idx + 1),
+                numberLabel = String.format(Locale.ROOT, "%03d", idx + 1),
                 name = ch.name.ifBlank { "频道 ${idx + 1}" },
                 streamCount = ch.streams.size,
             )

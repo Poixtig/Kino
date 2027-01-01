@@ -55,7 +55,9 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     private var sysSubtitleListener: SubtitleListener? = null
     private var sysCueListener: CueListener? = null
     private var prepared = false
-    private var focusHeld = false
+    private val audioFocus by lazy(LazyThreadSafetyMode.NONE) {
+        TvAudioFocusHelper(audio, focusChange)
+    }
     @Volatile private var sysReleased = false
     @Volatile private var sysPrepareStarted = 0L
     @Volatile private var sysFirstFrameMs = -1L
@@ -158,7 +160,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                 if (sysReleased) return@setOnErrorListener true
                 prepared = false
                 sysLastError = "SYSTEM_${what}_$extra"
-                sysErrorListener == null || sysErrorListener!!.onError(this@SystemPlayer, what, extra)
+                sysErrorListener?.onError(this@SystemPlayer, what, extra) ?: true
             }
             mp.setOnTimedTextListener { _, text ->
                 if (!sysReleased) caption(text?.text ?: "")
@@ -302,12 +304,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
     override fun start() {
         onMain<Unit?> {
             check()
-            if (audio != null && !focusHeld) {
-                @Suppress("DEPRECATION")
-                focusHeld = audio.requestAudioFocus(
-                    focusChange, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN
-                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            }
+            audioFocus.request()
             nativePlayer?.start()
             notifyPlayIntent(true)
             null
@@ -810,11 +807,7 @@ class SystemPlayer(host: Context) : MoviePlayer(host, false) {
                     }
                 }
             }
-            if (audio != null && focusHeld) {
-                @Suppress("DEPRECATION")
-                audio.abandonAudioFocus(focusChange)
-            }
-            focusHeld = false
+            audioFocus.abandon()
             sysMain.removeCallbacksAndMessages(null)
             for (file in captionFiles) file.delete()
             captionFiles.clear()

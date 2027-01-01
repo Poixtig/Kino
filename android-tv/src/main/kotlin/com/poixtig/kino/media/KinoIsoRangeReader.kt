@@ -10,6 +10,7 @@ import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -1206,6 +1207,9 @@ internal class HttpRangeIsoReader(
                     synchronized(cache) { cache[blockIdx] = data }
                 }
                 pending.complete(data, null)
+            } catch (cancelled: CancellationException) {
+                pending.complete(null, null)
+                throw cancelled
             } catch (ioe: IOException) {
                 pending.complete(null, ioe)
             } catch (_: Throwable) {

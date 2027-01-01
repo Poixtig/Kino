@@ -70,8 +70,8 @@ import com.poixtig.kino.Favorites
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.focusRestorer
 
 /**
  * Pure Jetpack Compose TV Watch History full-screen page replacing legacy RecyclerView
@@ -231,14 +231,13 @@ internal object KinoComposeHistoryScreen {
 
         LaunchedEffect(Unit) {
             if (!initialFocused) {
-                delay(42L)
                 val ok = if (activeTab == 0 && liveEntries.isNotEmpty()) {
-                    runCatching { cardRequester(0).requestFocus(); true }.getOrDefault(false)
+                    cardRequester(0).requestFocusFrameSynced(maxFrames = 4)
                 } else {
                     false
                 }
                 if (!ok) {
-                    runCatching { historyTabFocus.requestFocus() }
+                    historyTabFocus.requestFocusFrameSynced(maxFrames = 3)
                 }
                 initialFocused = true
             }
@@ -246,16 +245,11 @@ internal object KinoComposeHistoryScreen {
 
         fun focusCardAt(targetIdx: Int, listSize: Int) {
             coroutineScope.launch {
-                delay(32L)
                 if (listSize > 0) {
                     val safe = targetIdx.coerceIn(0, listSize - 1)
-                    val ok = runCatching { cardRequester(safe).requestFocus(); true }.getOrDefault(false)
-                    if (!ok) {
-                        delay(48L)
-                        runCatching { cardRequester(safe).requestFocus() }
-                    }
+                    cardRequester(safe).requestFocusFrameSynced(maxFrames = 5)
                 } else {
-                    runCatching { historyTabFocus.requestFocus() }
+                    historyTabFocus.requestFocusFrameSynced(maxFrames = 3)
                 }
             }
         }
@@ -316,7 +310,7 @@ internal object KinoComposeHistoryScreen {
                                 "${liveEntries.size} 部观看记录 · 确认继续观看，按菜单键管理单条"
                             },
                             style = TextStyle(
-                                color = Color(0xFFA9B4C7),
+                                color = KinoComposeTokens.TextSlateSecondary,
                                 fontSize = 13.sp,
                             ),
                         )
@@ -354,14 +348,14 @@ internal object KinoComposeHistoryScreen {
                         ) {
                             BasicText(
                                 text = "暂无收藏内容，在详情页点击收藏后会显示在这里",
-                                style = TextStyle(color = Color(0xFFB7C2D4), fontSize = 15.sp),
+                                style = TextStyle(color = KinoComposeTokens.TextCoolSecondary, fontSize = 15.sp),
                             )
                         }
                     } else {
                         LazyVerticalGrid(
                             state = favGridState,
                             columns = GridCells.Fixed(5),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().focusRestorer(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -436,7 +430,7 @@ internal object KinoComposeHistoryScreen {
                                     "播放影片后会自动在这里记录集数和进度"
                                 },
                                 style = TextStyle(
-                                    color = Color(0xFFB7C2D4),
+                                    color = KinoComposeTokens.TextCoolSecondary,
                                     fontSize = 15.sp,
                                 ),
                             )
@@ -446,7 +440,7 @@ internal object KinoComposeHistoryScreen {
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(5),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().focusRestorer(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -505,10 +499,7 @@ internal object KinoComposeHistoryScreen {
                 val continueFocus = remember { FocusRequester() }
                 val deleteFocus = remember { FocusRequester() }
                 LaunchedEffect(targetEntry) {
-                    delay(24L)
-                    runCatching { continueFocus.requestFocus() }
-                    delay(64L)
-                    runCatching { continueFocus.requestFocus() }
+                    continueFocus.requestFocusFrameSynced(maxFrames = 5)
                 }
                 Box(
                     modifier = Modifier
@@ -546,7 +537,7 @@ internal object KinoComposeHistoryScreen {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = TextStyle(
-                                    color = Color(0xB8DCE3F0),
+                                    color = KinoComposeTokens.TextMutedCool,
                                     fontSize = 12.5.sp,
                                     textAlign = TextAlign.Center,
                                 ),
@@ -642,7 +633,7 @@ internal object KinoComposeHistoryScreen {
                 .background(if (focused) KinoComposeTokens.GlassHigh else KinoComposeTokens.GlassLow)
                 .border(
                     width = if (focused) 2.dp else 1.dp,
-                    color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x28FFFFFF),
+                    color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.SurfaceChipSelected,
                     shape = HISTORY_CARD_SHAPE,
                 )
                 .onFocusChanged {
@@ -670,7 +661,7 @@ internal object KinoComposeHistoryScreen {
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
                     .clip(HISTORY_POSTER_SHAPE)
-                    .background(Color(0xFF1A202D)),
+                    .background(KinoComposeTokens.ContentSurfaceElevated),
             ) {
                 KinoPosterImage(
                     activity = a,
@@ -685,7 +676,7 @@ internal object KinoComposeHistoryScreen {
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(4.dp)
-                            .background(Color(0x66000000)),
+                            .background(KinoComposeTokens.ObsidianDeep.copy(alpha = 0.40f)),
                     ) {
                         Box(
                             modifier = Modifier
@@ -713,7 +704,7 @@ internal object KinoComposeHistoryScreen {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = Color(0xFF9AA6BA),
+                    color = KinoComposeTokens.TextSlateMuted,
                     fontSize = 12.sp,
                 ),
             )
@@ -738,16 +729,16 @@ internal object KinoComposeHistoryScreen {
         val bg = when {
             focused && danger -> Color(0xFFD84A4A)
             focused -> KinoComposeTokens.FocusFillPearl
-            selected -> Color(0x3DFFFFFF)
+            selected -> KinoComposeTokens.BorderBright
             danger -> Color(0x33D84A4A)
-            else -> Color(0x1EFFFFFF)
+            else -> KinoComposeTokens.SurfaceChipSubtle
         }
         val fg = when {
             focused && danger -> KinoComposeTokens.TextPrimary
             focused -> KinoComposeTokens.TextOnFocus
             selected -> KinoComposeTokens.TextPrimary
             danger -> Color(0xFFFFB2B2)
-            else -> Color(0xFFE7ECF5)
+            else -> KinoComposeTokens.IconTintDefault
         }
         Box(
             modifier = modifier
@@ -755,7 +746,7 @@ internal object KinoComposeHistoryScreen {
                 .background(bg)
                 .border(
                     width = if (focused) 1.5.dp else 1.dp,
-                    color = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x28FFFFFF),
+                    color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.SurfaceChipSelected,
                     shape = shape,
                 )
                 .onFocusChanged {

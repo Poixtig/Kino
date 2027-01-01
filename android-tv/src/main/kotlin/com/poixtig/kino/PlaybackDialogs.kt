@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package com.poixtig.kino
 
+import java.util.Locale
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.Typeface
@@ -87,8 +88,8 @@ internal object PlaybackDialogs {
             }
         val savedDescendantFocus =
             a.scroll?.descendantFocusability ?: ViewGroup.FOCUS_AFTER_DESCENDANTS
-        if (a.scroll != null && liveSub == null) {
-            a.scroll!!.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        if (liveSub == null) {
+            a.scroll?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
 
         val syncState = Runnable {
@@ -475,7 +476,7 @@ internal object PlaybackDialogs {
             resetLp.rightMargin = a.dp(8f)
             bottomRow.addView(resetBtn, resetLp)
 
-            val doneBtn = a.button("完成", "tv-sub-done") { dlg.dismiss() }
+            val doneBtn = a.button("完成", "tv-sub-done") { TvDialogFocusCoordinator.safeDismiss(dlg) }
             doneBtn.id = View.generateViewId()
             doneBtn.nextFocusDownId = doneBtn.id
             doneBtn.nextFocusRightId = doneBtn.id
@@ -499,13 +500,15 @@ internal object PlaybackDialogs {
 
         val focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, savedFocusTag)
         dlg.setOnDismissListener {
-            if (a.scroll != null && liveSub == null) {
-                a.scroll!!.descendantFocusability = savedDescendantFocus
-                a.scroll!!.scrollTo(0, savedScrollY)
-            }
-            if (a.current != null && liveSub == null) {
-                if (savedFocusTag != null) a.current!!.focus = savedFocusTag
-                a.current!!.scroll = savedScrollY
+            if (liveSub == null) {
+                a.scroll?.let { scroller ->
+                    scroller.descendantFocusability = savedDescendantFocus
+                    scroller.scrollTo(0, savedScrollY)
+                }
+                a.current?.let { cur ->
+                    if (savedFocusTag != null) cur.focus = savedFocusTag
+                    cur.scroll = savedScrollY
+                }
             }
             if (liveSub != null) {
                 liveSub.setPreviewActive(false)
@@ -515,7 +518,7 @@ internal object PlaybackDialogs {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, liveSub != null)
         }
         dlg.setContentView(fullRoot, ViewGroup.LayoutParams(a.windowWidth(), a.windowHeight()))
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.setLayout(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT
@@ -700,7 +703,7 @@ internal object PlaybackDialogs {
             if (sec <= 0) return "已关闭（0 秒）"
             val m = sec / 60
             val s = sec % 60
-            return if (m > 0) "${m}分${String.format("%02d", s)}秒（${sec}秒）" else "${sec}秒"
+            return if (m > 0) "${m}分${String.format(Locale.ROOT, "%02d", s)}秒（${sec}秒）" else "${sec}秒"
         }
 
         TvNativeDialogKit.showRightDrawer(
@@ -803,7 +806,7 @@ internal object PlaybackDialogs {
 
                 val clearBtn = TvNativeDialogKit.createRowButton(a, "清除跳过设置（设为 0 秒）", selected = currentSec == 0) {
                     applySec(0)
-                    if (dlg.isShowing) dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                 }
                 container.addView(
                     clearBtn,

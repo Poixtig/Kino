@@ -292,19 +292,23 @@ internal object KinoImmersiveFactAndCastSupport {
             parts.add("共 $seasons 季")
         }
 
-        var episodeOrDuration = ""
-        if (official != null && official.episodesCount > 0) {
-            episodeOrDuration = "全 ${official.episodesCount} 集"
-        } else if (v != null && v.lines != null && v.lines.isNotEmpty()) {
-            var maxEp = 0
+        var maxEp = 0
+        if (v != null && v.lines != null && v.lines.isNotEmpty()) {
             for (line in v.lines) {
                 if (line != null && line.episodes != null && line.episodes.size > maxEp) {
                     maxEp = line.episodes.size
                 }
             }
+        }
+        val officialEpCount = official?.episodesCount ?: 0
+        var episodeOrDuration = ""
+        if (officialEpCount > 0) {
+            episodeOrDuration = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(officialEpCount, maxEp)
+        } else if (maxEp > 1) {
+            episodeOrDuration = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(0, maxEp)
+        } else if (v != null && v.lines != null && v.lines.isNotEmpty()) {
             episodeOrDuration =
                 when {
-                    maxEp > 1 -> "共 $maxEp 集"
                     official != null && official.duration.isNotEmpty() -> official.duration
                     v.remarks != null && v.remarks.trim().isNotEmpty() -> v.remarks.trim()
                     else -> ""

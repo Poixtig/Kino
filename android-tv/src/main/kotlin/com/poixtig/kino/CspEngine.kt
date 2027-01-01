@@ -134,7 +134,7 @@ class CspEngine @Throws(Exception::class) constructor(
     @Volatile private var homeWarmed = false
 
     init {
-        app = wrapPluginApplication(application)!!
+        app = wrapPluginApplication(application) ?: application
         site = selected
         if (!eligible(selected)) throw IOException("此来源不是实验 CSP JAR 接口支持的 csp_ 站点")
         try {
@@ -862,12 +862,13 @@ class CspEngine @Throws(Exception::class) constructor(
             var current = pluginAppWrapper
             if (current != null && current.base === app) return current
             synchronized(CspEngine::class.java) {
-                current = pluginAppWrapper
-                if (current == null || current!!.base !== app) {
-                    current = PluginApplication(app)
-                    pluginAppWrapper = current
+                val existing = pluginAppWrapper
+                if (existing == null || existing.base !== app) {
+                    val created = PluginApplication(app)
+                    pluginAppWrapper = created
+                    return created
                 }
-                return current
+                return existing
             }
         }
 
@@ -903,9 +904,9 @@ class CspEngine @Throws(Exception::class) constructor(
             val trimmed = resolution.url
             val boundOwner = resolution.owner
             val activity = MainActivity.activeActivity
-            if (activity != null && !activity.isFinishing) {
+            if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
                 activity.ui.post {
-                    if (activity.isFinishing) return@post
+                    if (activity.isFinishing || activity.isDestroyed) return@post
                     if (!DanmuOwnership.GLOBAL.isCurrentOwner(boundOwner)) return@post
                     activity.playbackControls?.applyExternalDanmaku(trimmed, boundOwner)
                 }
@@ -969,7 +970,8 @@ class CspEngine @Throws(Exception::class) constructor(
                     artifact.delete()
                 }
                 if (app != null && !declaration.isNullOrEmpty()) {
-                    val folder = File(unwrapApplication(app)!!.filesDir, "csp")
+                    val baseApp = unwrapApplication(app) ?: app
+                    val folder = File(baseApp.filesDir, "csp")
                     val key = hex(declaration.toByteArray(StandardCharsets.UTF_8))
                     val identity = File(folder, "selection-$key.txt")
                     if (identity.exists()) identity.delete()
@@ -987,7 +989,7 @@ class CspEngine @Throws(Exception::class) constructor(
             combinedKey: String,
         ): DexClassLoader {
             synchronized(LOADER_LOCK) {
-                val app = wrapPluginApplication(application)!!
+                val app = wrapPluginApplication(application) ?: application
                 val existing = LOADERS[combinedKey]
                 if (existing != null) {
                     collectPluginLoaders(existing, null)
@@ -1030,7 +1032,7 @@ class CspEngine @Throws(Exception::class) constructor(
         @Throws(Exception::class)
         fun loader(application: Application, artifact: File, sha: String): DexClassLoader {
             synchronized(LOADER_LOCK) {
-                val app = wrapPluginApplication(application)!!
+                val app = wrapPluginApplication(application) ?: application
                 val existing = LOADERS[sha]
                 if (existing != null) {
                     collectPluginLoaders(existing, null)
@@ -2040,8 +2042,8 @@ class CspEngine @Throws(Exception::class) constructor(
         @JvmStatic
         fun unwrap(t: Throwable): Throwable {
             var cur = t
-            while (cur is InvocationTargetException && cur.cause != null) {
-                cur = cur.cause!!
+            while (cur is InvocationTargetException) {
+                cur = cur.cause ?: break
             }
             return cur
         }

@@ -62,9 +62,10 @@ internal object KinoSourcePickerShellController {
         prof.enterNs = SystemClock.elapsedRealtimeNanos()
         SourcePicker.lastOpenProfile = prof
 
-        if (a.sourceDialog != null && a.sourceDialog!!.isShowing) {
+        val existingSourceDialog = a.sourceDialog
+        if (existingSourceDialog != null && existingSourceDialog.isShowing) {
             try {
-                a.sourceDialog!!.dismiss()
+                existingSourceDialog.dismiss()
             } catch (_: Throwable) {
             }
         }

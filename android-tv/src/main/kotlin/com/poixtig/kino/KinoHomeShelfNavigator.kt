@@ -87,8 +87,7 @@ internal object KinoHomeShelfNavigator {
                         else if (currentTree.isAlive) currentTree.removeOnPreDrawListener(this)
                         if (sequence == home.shelfKeySequence &&
                             home.active() &&
-                            home.a.current != null &&
-                            home.a.current!!.retainedHome === home &&
+                            home.a.current?.retainedHome === home &&
                             focus.hasFocus() &&
                             first.isAttachedToWindow
                         ) {

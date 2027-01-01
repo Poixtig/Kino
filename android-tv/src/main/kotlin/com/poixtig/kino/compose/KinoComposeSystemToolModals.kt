@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -65,8 +64,8 @@ import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.TvTmdbArtworkClient
 import com.poixtig.kino.core.KinoCoroutines
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 /**
  * Pure Jetpack Compose TV System & Config Tool Modals covering:
@@ -99,7 +98,7 @@ internal object KinoComposeSystemToolModals {
         }
         val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
-                if (dlg.isShowing) dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
             }
         }
         composeView.isFocusable = false
@@ -127,7 +126,7 @@ internal object KinoComposeSystemToolModals {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
             onDismiss?.invoke()
         }
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 
@@ -145,15 +144,10 @@ internal object KinoComposeSystemToolModals {
             val scope = rememberCoroutineScope()
             val saveFocus = remember { FocusRequester() }
 
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    saveFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
-
-            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+            KinoComposePlaybackToolModals.ModalBackdrop(
+                onDismiss = dismiss,
+                initialFocusRequester = saveFocus,
+            ) {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 820.dp)
@@ -169,7 +163,7 @@ internal object KinoComposeSystemToolModals {
                     )
                     BasicText(
                         text = "配置个人 TMDB v3 API Key（或 v4 Token）后，首页与详情页优先拉取官方高清横版剧照与透明艺术字（ClearLogo）。",
-                        style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 13.sp, lineHeight = 19.sp),
+                        style = TextStyle(color = KinoComposeTokens.TextSlateSecondary, fontSize = 13.sp, lineHeight = 19.sp),
                     )
 
                     TmdbField(a, "TMDB API Key / Bearer Token", apiKey, "留空则停用 TMDB") { apiKey = it }
@@ -199,7 +193,8 @@ internal object KinoComposeSystemToolModals {
                                         KinoCoroutines.onIo {
                                             KinoTmdbSettingsDialog.probeConfiguration(apiKey, apiProxy)
                                         }
-                                    } catch (_: Throwable) {
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
                                         false
                                     }
                                     testing = false
@@ -281,13 +276,7 @@ internal object KinoComposeSystemToolModals {
             var errorMsg by remember { mutableStateOf("") }
             val key1Focus = remember { FocusRequester() }
 
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    key1Focus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
+            // Initial focus gated on LocalWindowInfo.isWindowFocused via ModalBackdrop
 
             fun onDigit(d: String) {
                 if (busy) return
@@ -342,13 +331,16 @@ internal object KinoComposeSystemToolModals {
             }
 
             val currentLen = if (step == 0) pin.length else confirmPin.length
-            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+            KinoComposePlaybackToolModals.ModalBackdrop(
+                onDismiss = dismiss,
+                initialFocusRequester = key1Focus,
+            ) {
                 Column(
                     modifier = Modifier
                         .width(420.dp)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                        .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -366,7 +358,7 @@ internal object KinoComposeSystemToolModals {
                             if (setup) "4 位数字密码，私密订阅不进入公开备份" else "请输入 4 位数字密码"
                         },
                         style = TextStyle(
-                            color = if (errorMsg.isNotBlank()) Color(0xFFFF8E8E) else Color(0xFFA7B3C8),
+                            color = if (errorMsg.isNotBlank()) Color(0xFFFF8E8E) else KinoComposeTokens.TextSlateSecondary,
                             fontSize = 13.sp,
                         ),
                     )
@@ -376,8 +368,8 @@ internal object KinoComposeSystemToolModals {
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clip(CircleShape)
-                                    .background(if (i < currentLen) KinoComposeTokens.FocusFillPearl else Color(0x28FFFFFF))
-                                    .border(1.dp, Color(0x55FFFFFF), CircleShape),
+                                    .background(if (i < currentLen) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.SurfaceChipSelected)
+                                    .border(1.dp, KinoComposeTokens.BorderFocusMuted, CircleShape),
                             )
                         }
                     }

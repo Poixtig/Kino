@@ -21,7 +21,7 @@ internal object KinoPlaybackHudController {
                 controls.sliderSeeking = false
                 controls.touchSeeking = false
                 controls.activeDialog?.let { dlg ->
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     controls.activeDialog = null
                     controls.dialogOpen = false
                 }

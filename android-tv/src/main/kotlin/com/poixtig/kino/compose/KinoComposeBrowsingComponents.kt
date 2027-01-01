@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import androidx.compose.ui.platform.LocalContext
 import com.poixtig.kino.TvFocusSound
 import androidx.compose.animation.core.snap
@@ -80,7 +81,7 @@ private val POSTER_CARD_SHAPE = RoundedCornerShape(12.dp)
 private val POSTER_BADGE_SHAPE = RoundedCornerShape(6.dp)
 private val POSTER_PROGRESS_SHAPE = RoundedCornerShape(2.dp)
 private val SPEC_BADGE_FALLBACK_SHAPE = RoundedCornerShape(KinoComposeTokens.RadiusBadge)
-private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, Color(0xD808090D)))
+private val POSTER_BOTTOM_SCRIM_BRUSH = Brush.verticalGradient(listOf(Color.Transparent, KinoComposeTokens.ScrimHudDense))
 
 /**
  * Loads artwork through Kino's multi-tier [ImageLoader] (memory + disk cache + negative-host guard)
@@ -504,7 +505,7 @@ internal fun KinoComposeRatingBadge(
             style = TextStyle(
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFF5F7FA),
+                color = KinoComposeTokens.SurfacePearlBright,
                 fontFeatureSettings = "tnum",
             ),
         )
@@ -513,7 +514,7 @@ internal fun KinoComposeRatingBadge(
 
 private fun normalizeSpecBadgeToken(raw: String): String {
     val trimmed = raw.trim()
-    return when (trimmed.lowercase()) {
+    return when (trimmed.lowercase(Locale.ROOT)) {
         "ch_5_1", "5_1", "5.1ch" -> "5.1"
         "ch_7_1", "7_1", "7.1ch" -> "7.1"
         "ch_2_0", "2_0", "2.0ch" -> "2.0"
@@ -683,7 +684,7 @@ internal fun TvComposePosterCard(
                         .align(Alignment.TopStart)
                         .padding(7.dp)
                         .clip(POSTER_BADGE_SHAPE)
-                        .background(Color(0xC808090D))
+                        .background(KinoComposeTokens.ScrimOverlay)
                         .border(0.75.dp, KinoComposeTokens.StrokeHairline, POSTER_BADGE_SHAPE)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
@@ -707,7 +708,7 @@ internal fun TvComposePosterCard(
                         .align(Alignment.TopEnd)
                         .padding(7.dp)
                         .clip(POSTER_BADGE_SHAPE)
-                        .background(Color(0xC808090D))
+                        .background(KinoComposeTokens.ScrimOverlay)
                         .border(0.75.dp, KinoComposeTokens.StrokeHairline, POSTER_BADGE_SHAPE)
                         .padding(horizontal = 6.dp, vertical = 2.5.dp),
                 ) {
@@ -760,7 +761,7 @@ internal fun TvComposePosterCard(
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                         .height(3.dp)
                         .clip(POSTER_PROGRESS_SHAPE)
-                        .background(Color(0x44FFFFFF)),
+                        .background(KinoComposeTokens.BorderHighlight),
                 ) {
                     Box(
                         modifier = Modifier
@@ -865,7 +866,7 @@ internal fun TvComposeFilterChip(
                     style = TextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (focused) Color(0xAA08090D) else KinoComposeTokens.TextMuted,
+                        color = if (focused) KinoComposeTokens.ScrimDark else KinoComposeTokens.TextMuted,
                         fontFeatureSettings = "tnum",
                     ),
                 )

@@ -114,7 +114,8 @@ internal class PlaybackLoading(
 
         speedMonitor = NetworkSpeedMonitor(
             {
-                if (a.activeEpisode != null && NetworkSpeedMonitor.isLocalMediaUrl(a.activeEpisode!!.url)) {
+                val activeEp = a.activeEpisode
+                if (activeEp != null && NetworkSpeedMonitor.isLocalMediaUrl(activeEp.url)) {
                     0L
                 } else {
                     a.player?.networkSpeedBytesPerSec() ?: -1L

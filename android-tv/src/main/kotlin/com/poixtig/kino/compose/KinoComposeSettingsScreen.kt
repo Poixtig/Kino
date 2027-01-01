@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.AppLog
@@ -57,6 +58,7 @@ import com.poixtig.kino.Prefs
 import com.poixtig.kino.SettingsScreen
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvSettingsRegistry
+import androidx.compose.ui.focus.focusRestorer
 
 @Immutable
 internal sealed class ComposeSettingRow {
@@ -391,9 +393,9 @@ private fun SettingsSplitPaneContent(
 
     LaunchedEffect(selectedCatIndex) {
         if (activeRightIdx >= 0 && activeRightIdx in rows.indices) {
-            runCatching { listState.scrollToItem((activeRightIdx - 1).coerceAtLeast(0)) }
+            listState.kinoSnapToItem((activeRightIdx - 1).coerceAtLeast(0))
         } else {
-            runCatching { listState.scrollToItem(0) }
+            listState.kinoSnapToItem(0)
         }
     }
 
@@ -412,7 +414,7 @@ private fun SettingsSplitPaneContent(
             } else {
                 (activeRightIdx - 3).coerceAtLeast(0)
             }
-            runCatching { listState.animateScrollToItem(target) }
+            listState.kinoScrollToItem(target)
         }
     }
 
@@ -504,7 +506,7 @@ private fun SettingsSplitPaneContent(
                 state = listState,
                 contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp, start = 4.dp, end = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
             ) {
                 itemsIndexed(
                     items = rows,
@@ -578,8 +580,8 @@ private fun SettingsSidebarItem(
             .clip(RoundedCornerShape(14.dp))
             .background(
                 when {
-                    isActiveFocus -> Color(0xFFF5F7FA)
-                    selected -> Color(0x1AFFFFFF)
+                    isActiveFocus -> KinoComposeTokens.FocusFillPearl
+                    selected -> KinoComposeTokens.ContentSeparator
                     else -> Color.Transparent
                 },
             )
@@ -608,9 +610,9 @@ private fun SettingsSidebarItem(
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 color = when {
-                    isActiveFocus -> Color(0xFF0A0B0F)
+                    isActiveFocus -> KinoComposeTokens.TextOnFocus
                     selected -> KinoComposeTokens.TextPrimary
-                    else -> Color(0xB8DCE3F0)
+                    else -> KinoComposeTokens.TextMutedCool
                 },
                 fontSize = 15.sp,
                 fontWeight = if (isActiveFocus || selected) FontWeight.Bold else FontWeight.Medium,
@@ -633,7 +635,7 @@ private fun SettingsActionRowCard(
             .clip(RoundedCornerShape(KinoComposeTokens.RadiusCard))
             .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.ContentSurfaceRest)
             .border(
-                width = 1.dp,
+                width = if (focused) 2.dp else 1.dp,
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
@@ -670,7 +672,7 @@ private fun SettingsActionRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextSecondary,
+                        color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextSecondary,
                         fontSize = 12.5.sp,
                     ),
                 )
@@ -697,7 +699,7 @@ private fun SettingsToggleRowCard(
     focused: Boolean,
     onToggle: () -> Unit,
 ) {
-    val thumbOffset by animateDpAsState(
+    val thumbOffsetState = animateDpAsState(
         targetValue = if (checked) 20.dp else 2.dp,
         animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing),
         label = "settingsSwitchThumb",
@@ -708,7 +710,7 @@ private fun SettingsToggleRowCard(
             .clip(RoundedCornerShape(KinoComposeTokens.RadiusCard))
             .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.ContentSurfaceRest)
             .border(
-                width = 1.dp,
+                width = if (focused) 2.dp else 1.dp,
                 color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
@@ -745,7 +747,7 @@ private fun SettingsToggleRowCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (focused) Color(0xB80A0C10) else KinoComposeTokens.TextSecondary,
+                        color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextSecondary,
                         fontSize = 12.5.sp,
                     ),
                 )
@@ -759,30 +761,30 @@ private fun SettingsToggleRowCard(
                 .clip(CircleShape)
                 .background(
                     when {
-                        focused && checked -> Color(0xFF0E131D)
+                        focused && checked -> KinoComposeTokens.SwitchDark
                         focused -> Color(0x330E131D)
-                        checked -> Color(0xFFEAEFF7)
-                        else -> Color(0x36FFFFFF)
+                        checked -> KinoComposeTokens.SwitchTrackOn
+                        else -> KinoComposeTokens.BorderElevated
                     },
                 )
                 .border(
                     1.dp,
-                    if (focused) Color(0x550E131D) else if (checked) Color(0xCCFFFFFF) else Color(0x38FFFFFF),
+                    if (focused) Color(0x550E131D) else if (checked) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderElevated,
                     CircleShape,
                 ),
             contentAlignment = Alignment.CenterStart,
         ) {
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset)
+                    .offset { IntOffset(thumbOffsetState.value.roundToPx(), 0) }
                     .size(22.dp)
                     .clip(CircleShape)
                     .background(
                         when {
                             focused && checked -> KinoComposeTokens.FocusFillPearl
-                            focused -> Color(0xFF0E131D)
-                            checked -> Color(0xFF0E131D)
-                            else -> Color(0xF0FFFFFF)
+                            focused -> KinoComposeTokens.SwitchDark
+                            checked -> KinoComposeTokens.SwitchDark
+                            else -> KinoComposeTokens.FocusFillPearl
                         },
                     ),
             )

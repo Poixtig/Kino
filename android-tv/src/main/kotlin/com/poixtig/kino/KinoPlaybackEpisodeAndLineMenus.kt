@@ -290,6 +290,81 @@ object KinoPlaybackEpisodeAndLineMenus {
         }
         val total = line.episodes.size
         val current = controls.episodeIndex()
+        if (a.isTvDevice() && total > 0) {
+            val epLabels = buildEpisodePickerLabels(controls, line, 0, total)
+            val drawerEpisodes = ArrayList<com.poixtig.kino.compose.PlaybackDrawerEpisodeItem>(total)
+            for (i in 0 until total) {
+                drawerEpisodes.add(
+                    com.poixtig.kino.compose.PlaybackDrawerEpisodeItem(
+                        index = i,
+                        label = epLabels[i],
+                        isCurrent = (i == current),
+                    ),
+                )
+            }
+            val drawerLines = ArrayList<com.poixtig.kino.compose.PlaybackDrawerLineItem>(video.lines.size)
+            for (li in video.lines.indices) {
+                val ln = video.lines[li] ?: continue
+                drawerLines.add(
+                    com.poixtig.kino.compose.PlaybackDrawerLineItem(
+                        index = li,
+                        name = ln.name ?: "线路 ${li + 1}",
+                        episodeCount = ln.episodes?.size ?: 0,
+                        isCurrent = (li == l),
+                    ),
+                )
+            }
+            controls.dialogOpen = true
+            val shown = com.poixtig.kino.compose.KinoComposePlaybackDrawer.show(
+                host = a,
+                title = video.title ?: "快捷选集与换线",
+                activeLineName = line.name ?: "默认",
+                episodes = drawerEpisodes,
+                lines = drawerLines,
+                initialTab = 0,
+                onSelectEpisode = { epIdx ->
+                    if (epIdx in 0 until line.episodes.size) {
+                        val nextEp = line.episodes[epIdx]
+                        try {
+                            nextEp?.media?.remove("_isoPlaylistId")
+                            nextEp?.media?.remove("_isoPlaylistLabel")
+                        } catch (_: Exception) {
+                        }
+                        PlaybackControls.markSleepTimerInPlaceSwitch()
+                        a.changeEpisode(controls.site, video, line, nextEp, 0)
+                    }
+                },
+                onSelectLine = { lineIdx ->
+                    if (lineIdx in 0 until video.lines.size && lineIdx != l) {
+                        val targetLine = video.lines[lineIdx]
+                        val targetEps = targetLine?.episodes
+                        if (targetLine != null && !targetEps.isNullOrEmpty()) {
+                            val safeIdx = current.coerceIn(0, targetEps.lastIndex)
+                            val matched = targetEps[safeIdx]
+                            val activePlayer = a.player
+                            val resumePos =
+                                if (a.prepared && activePlayer != null) {
+                                    activePlayer.getCurrentPosition()
+                                } else {
+                                    0
+                                }
+                            a.toast("已切至 ${targetLine.name ?: "新线路"}")
+                            PlaybackControls.markSleepTimerInPlaceSwitch()
+                            a.changeEpisode(controls.site, video, targetLine, matched, resumePos)
+                        }
+                    }
+                },
+                onDismiss = {
+                    controls.dialogOpen = false
+                    if (a.playbackControls === controls) {
+                        controls.restoreToolbarFocusAfterSubmenu()
+                        a.scheduleHide()
+                    }
+                },
+            )
+            if (shown != null) return
+            controls.dialogOpen = false
+        }
         val useEpisodeCards = a.prefs?.getBoolean(Prefs.TV_EPISODE_CARDS, true) ?: true
         if (total > 0 && useEpisodeCards) {
             val desc = a.prefs?.getBoolean(Prefs.EPISODES_DESCENDING, false) ?: false
@@ -415,9 +490,10 @@ object KinoPlaybackEpisodeAndLineMenus {
         val resolved = controls.resolved
         val qualities = resolved?.media?.optJSONArray("qualities")
         val qCount = if (qualities != null && qualities.length() > 1) qualities.length() else 0
+        val activePlayer = a.player
         val videoTracks: List<String> =
-            if (a.player != null && a.prepared) {
-                a.player!!.trackLabels(2) ?: Collections.emptyList()
+            if (activePlayer != null && a.prepared) {
+                activePlayer.trackLabels(2) ?: Collections.emptyList()
             } else {
                 Collections.emptyList()
             }
@@ -428,7 +504,7 @@ object KinoPlaybackEpisodeAndLineMenus {
                 video.title != null &&
                 video.title.trim().isNotEmpty() &&
                 !isLiveMode
-        val canEpg = isLiveMode && a.liveSession != null && a.liveSession!!.index >= 0
+        val canEpg = isLiveMode && (a.liveSession?.index ?: -1) >= 0
         val lineCount = if (video != null && video.lines != null) video.lines.size else 0
         if (lineCount == 0 && qCount == 0 && vTrackMenuCount == 0 && !canCrossSearch && !canEpg) {
             controls.message("此内容只有当前地址。", onCancelBack)
@@ -559,8 +635,9 @@ object KinoPlaybackEpisodeAndLineMenus {
                 }
                 if (vTrackMenuCount > 0 && i >= vTrackStart && i < vTrackStart + vTrackMenuCount) {
                     val vtChoice = i - vTrackStart
-                    if (a.player != null && a.prepared) {
-                        a.player!!.selectTrack(2, if (vtChoice == 0) -1 else vtChoice - 1)
+                    val curPlayer = a.player
+                    if (curPlayer != null && a.prepared) {
+                        curPlayer.selectTrack(2, if (vtChoice == 0) -1 else vtChoice - 1)
                         a.toast(
                             if (vtChoice == 0) "已切换为自动优选画质" else "已锁定所选视频画质轨道"
                         )
@@ -578,15 +655,16 @@ object KinoPlaybackEpisodeAndLineMenus {
                             } catch (_: Exception) {
                             }
                             PlaybackController.applyCandidateHeaders(site, resolved, qObj)
+                            val curPlayer = a.player
                             a.resumeAt =
-                                if (!isLiveMode && a.prepared && a.player != null) {
-                                    a.player!!.getCurrentPosition()
+                                if (!isLiveMode && a.prepared && curPlayer != null) {
+                                    curPlayer.getCurrentPosition()
                                 } else {
                                     0
                                 }
                             PlaybackControls.markSleepTimerInPlaceSwitch()
-                            if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl)) {
-                                LiveController.playEmbyLiveAsync(a, site, video!!, resolved, nextUrl)
+                            if (LiveQualityPolicy.isEmbyLiveUrl(nextUrl) && video != null) {
+                                LiveController.playEmbyLiveAsync(a, site, video, resolved, nextUrl)
                             } else {
                                 resolved.url = LocalProxy.rewrite(nextUrl)
                                 a.playerPage(site, video, resolved)
@@ -625,9 +703,10 @@ object KinoPlaybackEpisodeAndLineMenus {
                         if (nextName.isNotEmpty() && !nextName.equals(prevName, ignoreCase = true)) {
                             a.toast("已切至 ${line.name} · $nextName")
                         }
+                        val curPlayer = a.player
                         val resumePos =
-                            if (!isLiveMode && a.prepared && a.player != null) {
-                                a.player!!.getCurrentPosition()
+                            if (!isLiveMode && a.prepared && curPlayer != null) {
+                                curPlayer.getCurrentPosition()
                             } else {
                                 0
                             }

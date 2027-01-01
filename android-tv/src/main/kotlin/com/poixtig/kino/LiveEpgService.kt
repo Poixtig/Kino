@@ -235,7 +235,7 @@ object LiveEpgService {
         fun isLiveAt(nowMs: Long): Boolean = startMs <= nowMs && (stopMs <= 0L || nowMs < stopMs)
 
         fun timeRangeLabel(): String {
-            val fmt = HHMM_FMT.get()!!
+            val fmt = HHMM_FMT.get() ?: SimpleDateFormat("HH:mm", Locale.ROOT)
             fmt.timeZone = TimeZone.getDefault()
             val startStr = fmt.format(Date(startMs))
             val stopStr = if (stopMs > 0L) fmt.format(Date(stopMs)) else ""
@@ -243,7 +243,7 @@ object LiveEpgService {
         }
 
         fun dayAndTimeLabel(): String {
-            val fmt = MMDD_HHMM_FMT.get()!!
+            val fmt = MMDD_HHMM_FMT.get() ?: SimpleDateFormat("MM-dd HH:mm", Locale.ROOT)
             fmt.timeZone = TimeZone.getDefault()
             return fmt.format(Date(startMs))
         }
@@ -1271,7 +1271,7 @@ object LiveEpgService {
                     entry = zis.nextEntry
                 }
             }
-            if (extracted != null) payload = extracted!!
+            extracted?.let { payload = it }
         }
         val truncated = payload.size > MAX_XML_BYTES
         val usableLen = minOf(payload.size, MAX_XML_BYTES)
@@ -1553,7 +1553,7 @@ object LiveEpgService {
     private fun parseMultiChannelJson(jsonText: String, nowMs: Long): Guide {
         val guide = Guide()
         val zone = TimeZone.getDefault()
-        val ymdFmt = YMD_FMT.get()!!
+        val ymdFmt = YMD_FMT.get() ?: SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
         ymdFmt.timeZone = zone
         val todayYmd = ymdFmt.format(Date(if (nowMs > 0L) nowMs else System.currentTimeMillis()))
         try {
@@ -1631,16 +1631,14 @@ object LiveEpgService {
         if (dateYmd != null) {
             val m = KinoScraperTextNormalizer.YMD_DATE_PAT.matcher(dateYmd.trim())
             if (m.find()) {
-                cal.clear()
-                cal.set(
-                    m.group(1)!!.toInt(),
-                    m.group(2)!!.toInt() - 1,
-                    m.group(3)!!.toInt(),
-                    0,
-                    0,
-                    0,
-                )
-                return cal.timeInMillis
+                val y = m.group(1)?.toIntOrNull()
+                val mo = m.group(2)?.toIntOrNull()
+                val d = m.group(3)?.toIntOrNull()
+                if (y != null && mo != null && d != null) {
+                    cal.clear()
+                    cal.set(y, mo - 1, d, 0, 0, 0)
+                    return cal.timeInMillis
+                }
             }
         }
         cal.set(Calendar.HOUR_OF_DAY, 0)
@@ -1670,15 +1668,17 @@ object LiveEpgService {
             if (s.length == 13 && isAllAsciiDigits(s)) return s.toLong()
             val hm = HHMM_PATTERN.matcher(s)
             if (hm.matches()) {
-                val h = hm.group(1)!!.toInt()
-                val m = hm.group(2)!!.toInt()
-                val sec = hm.group(3)?.toInt() ?: 0
-                val cal = Calendar.getInstance(zone, Locale.ROOT)
-                cal.timeInMillis = baseDayMs
-                cal.add(Calendar.HOUR_OF_DAY, h)
-                cal.add(Calendar.MINUTE, m)
-                cal.add(Calendar.SECOND, sec)
-                return cal.timeInMillis
+                val h = hm.group(1)?.toIntOrNull()
+                val m = hm.group(2)?.toIntOrNull()
+                if (h != null && m != null) {
+                    val sec = hm.group(3)?.toIntOrNull() ?: 0
+                    val cal = Calendar.getInstance(zone, Locale.ROOT)
+                    cal.timeInMillis = baseDayMs
+                    cal.add(Calendar.HOUR_OF_DAY, h)
+                    cal.add(Calendar.MINUTE, m)
+                    cal.add(Calendar.SECOND, sec)
+                    return cal.timeInMillis
+                }
             }
             val parsed = parseXmltvTime(s)
             if (parsed > 0L) return parsed
@@ -1745,7 +1745,7 @@ object LiveEpgService {
     ): List<Program> {
         if (templateUrl.isNullOrBlank()) return Collections.emptyList()
         val zone = TimeZone.getDefault()
-        val fmt = YMD_FMT.get()!!
+        val fmt = YMD_FMT.get() ?: SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
         fmt.timeZone = zone
         val dateYmd =
             fmt.format(Date(if (dayMidnightMs > 0L) dayMidnightMs else System.currentTimeMillis()))
@@ -1945,12 +1945,12 @@ object LiveEpgService {
     private fun parseXmltvTimeFallback(raw: String): Long {
         val m = XMLTV_TIME.matcher(raw.trim())
         if (!m.find()) return 0L
-        val year = m.group(1)!!.toInt()
-        val month = m.group(2)!!.toInt() - 1
-        val day = m.group(3)!!.toInt()
-        val hour = m.group(4)!!.toInt()
-        val min = m.group(5)!!.toInt()
-        val sec = m.group(6)?.toInt() ?: 0
+        val year = m.group(1)?.toIntOrNull() ?: return 0L
+        val month = (m.group(2)?.toIntOrNull() ?: return 0L) - 1
+        val day = m.group(3)?.toIntOrNull() ?: return 0L
+        val hour = m.group(4)?.toIntOrNull() ?: return 0L
+        val min = m.group(5)?.toIntOrNull() ?: return 0L
+        val sec = m.group(6)?.toIntOrNull() ?: 0
         val tzToken = m.group(7)
         val tz: TimeZone =
             if (!tzToken.isNullOrEmpty()) {

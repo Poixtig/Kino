@@ -96,8 +96,9 @@ object KinoSearchSuggestionController {
         container.addView(guide, LinearLayout.LayoutParams(-2, chipH))
         scroll.scrollTo(0, 0)
         scroll.visibility = View.VISIBLE
-        if (hadFocus && host.input != null && host.input!!.isShown) {
-            host.input!!.requestFocus()
+        val inputView = host.input
+        if (hadFocus && inputView != null && inputView.isShown) {
+            inputView.requestFocus()
         }
     }
 
@@ -161,7 +162,7 @@ object KinoSearchSuggestionController {
                     return@setOnClickListener
                 }
                 host.imeDraft.clear()
-                host.keyboard!!.set(lTitle)
+                host.keyboard?.set(lTitle)
                 host.changed()
                 host.submit(true)
             }
@@ -251,7 +252,8 @@ object KinoSearchSuggestionController {
     @JvmStatic
     fun updateTitleSuggestions(host: GlobalSearchScreen) {
         val a = host.a
-        if (host.suggestionScroll == null || !host.current() || host.keyboard == null) return
+        val keyboard = host.keyboard ?: return
+        if (host.suggestionScroll == null || !host.current()) return
         if (a.privateMode || host.imeDraft.composing()) {
             cancelSuggestions(host)
             if (a.isTvDevice() && host.tvReservedSuggestZone != null) {
@@ -259,14 +261,15 @@ object KinoSearchSuggestionController {
             }
             return
         }
-        val rawQuery = host.keyboard!!.query()
+        val rawQuery = keyboard.query()
         val query = if (TvSearchMatcher.isBlankQuery(rawQuery)) "" else rawQuery.trim()
         if (query == host.suggestedQuery) {
+            val leftSuggestions = host.tvLeftSuggestions
             if (query.isEmpty() &&
                 a.isTvDevice() &&
                 host.tvReservedSuggestZone != null &&
-                host.tvLeftSuggestions != null &&
-                host.tvLeftSuggestions!!.childCount == 0
+                leftSuggestions != null &&
+                leftSuggestions.childCount == 0
             ) {
                 populateTvDefaultLeftSuggestions(host)
             }
@@ -283,7 +286,7 @@ object KinoSearchSuggestionController {
             return
         }
         val ticket = host.suggestionSerial
-        val pinyinInput = a.isTvDevice() && host.keyboard!!.composition().isNotEmpty()
+        val pinyinInput = a.isTvDevice() && keyboard.composition().isNotEmpty()
         KinoSearchAggregator.launchSuggestion(
             Callable {
                 if (a.phonetic == null) {
@@ -309,14 +312,17 @@ object KinoSearchSuggestionController {
             },
         ) { values ->
             if (!host.acceptsTitleSuggestions(ticket, query)) return@launchSuggestion
-            if (a.isTvDevice() && host.keyboard!!.composition().isNotEmpty()) {
+            val cbKeyboard = host.keyboard
+            if (a.isTvDevice() && cbKeyboard != null && cbKeyboard.composition().isNotEmpty()) {
                 host.predictedFor = query
                 host.predictedTitle = if (values.isEmpty()) "" else values[0]
                 host.scheduleSearch()
             }
-            host.titleSuggestions!!.removeAllViews()
+            val titleSuggestions = host.titleSuggestions ?: return@launchSuggestion
+            val suggestionScroll = host.suggestionScroll ?: return@launchSuggestion
+            titleSuggestions.removeAllViews()
             if (values.isEmpty()) {
-                host.suggestionScroll!!.visibility = View.GONE
+                suggestionScroll.visibility = View.GONE
                 if (a.isTvDevice() && host.tvReservedSuggestZone != null) {
                     renderTvLeftSuggestionGuide(host, "继续输入可实时联想片名…")
                 }
@@ -331,7 +337,7 @@ object KinoSearchSuggestionController {
             val label = a.text("片名补全", 11.5f, GlobalSearchScreen.TEXT_MUTED)
             label.setTypeface(null, Typeface.BOLD)
             label.setPadding(0, 0, dp(a, 8), 0)
-            host.titleSuggestions!!.addView(label)
+            titleSuggestions.addView(label)
             for (sugIdx in values.indices) {
                 val title = values[sugIdx]
                 val isFirstSuggestion = sugIdx == 0
@@ -368,7 +374,7 @@ object KinoSearchSuggestionController {
                         return@setOnClickListener
                     }
                     host.imeDraft.clear()
-                    host.keyboard!!.set(title)
+                    host.keyboard?.set(title)
                     host.changed()
                     host.submit(true)
                 }
@@ -390,15 +396,18 @@ object KinoSearchSuggestionController {
                         )
                     }
                 choice.setOnFocusChangeListener { _, focused ->
-                    if (focused && host.suggestionScroll != null) {
-                        host.userMovedRightPaneFocus = true
-                        host.suggestionScroll!!.post {
-                            val s = host.suggestionScroll ?: return@post
-                            if (choice.parent == null) return@post
-                            val sw = s.width
-                            if (sw > 0) {
-                                val tx = max(0, choice.left - (sw - choice.width) / 2)
-                                s.smoothScrollTo(tx, 0)
+                    if (focused) {
+                        val scroll = host.suggestionScroll
+                        if (scroll != null) {
+                            host.userMovedRightPaneFocus = true
+                            scroll.post {
+                                val s = host.suggestionScroll ?: return@post
+                                if (choice.parent == null) return@post
+                                val sw = s.width
+                                if (sw > 0) {
+                                    val tx = max(0, choice.left - (sw - choice.width) / 2)
+                                    s.smoothScrollTo(tx, 0)
+                                }
                             }
                         }
                     }
@@ -426,8 +435,9 @@ object KinoSearchSuggestionController {
                         }
                         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                             if (host.focusActiveFilterPill()) return@setOnKeyListener true
-                            if (host.groupScopeBtn != null && host.groupScopeBtn!!.isShown) {
-                                host.groupScopeBtn!!.requestFocus()
+                            val groupBtn = host.groupScopeBtn
+                            if (groupBtn != null && groupBtn.isShown) {
+                                groupBtn.requestFocus()
                                 return@setOnKeyListener true
                             }
                         }
@@ -436,10 +446,10 @@ object KinoSearchSuggestionController {
                 }
                 val size = LinearLayout.LayoutParams(-2, dp(a, 28))
                 size.rightMargin = dp(a, 8)
-                host.titleSuggestions!!.addView(choice, size)
+                titleSuggestions.addView(choice, size)
             }
-            host.suggestionScroll!!.scrollTo(0, 0)
-            host.suggestionScroll!!.visibility = View.VISIBLE
+            suggestionScroll.scrollTo(0, 0)
+            suggestionScroll.visibility = View.VISIBLE
         }
     }
 }

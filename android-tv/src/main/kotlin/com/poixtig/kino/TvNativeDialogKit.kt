@@ -483,7 +483,7 @@ internal object TvNativeDialogKit {
         val panelW = min(a.dpPx(380f), max(a.dpPx(300f), (a.hostWindowWidth() * 0.42f).toInt()))
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(SCRIM_COLOR)
-            setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            setOnClickListener { TvDialogFocusCoordinator.safeDismiss(dlg) }
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -527,12 +527,12 @@ internal object TvNativeDialogKit {
         }
 
         val negBtn = createPillButton(a, negativeLabel, selected = false, primary = false, textSizeSp = 15f) {
-            if (dlg.isShowing) dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
             onNegative?.invoke()
         }.apply { id = View.generateViewId() }
 
         val posBtn = createPillButton(a, positiveLabel, selected = false, primary = false, textSizeSp = 15f) {
-            if (dlg.isShowing) dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
             onPositive()
         }.apply { id = View.generateViewId() }
 
@@ -577,7 +577,7 @@ internal object TvNativeDialogKit {
             onDismiss?.invoke()
         }
         prepareFullscreenWindow(a, dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 
@@ -607,7 +607,7 @@ internal object TvNativeDialogKit {
 
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(0x4D000000)
-            setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            setOnClickListener { TvDialogFocusCoordinator.safeDismiss(dlg) }
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -712,7 +712,7 @@ internal object TvNativeDialogKit {
             onDismiss?.invoke()
         }
         prepareFullscreenWindow(a, dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 
@@ -740,7 +740,7 @@ internal object TvNativeDialogKit {
 
         val root = FrameLayout(ctx).apply {
             setBackgroundColor(SCRIM_COLOR)
-            setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            setOnClickListener { TvDialogFocusCoordinator.safeDismiss(dlg) }
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -834,7 +834,7 @@ internal object TvNativeDialogKit {
             onDismiss?.invoke()
         }
         prepareFullscreenWindow(a, dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 }

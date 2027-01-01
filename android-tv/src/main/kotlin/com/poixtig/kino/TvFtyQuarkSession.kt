@@ -77,7 +77,7 @@ internal object TvFtyQuarkSession {
 
     @JvmStatic
     fun saveQuarkServiceTicket(context: Context?, cookie: String?, ticket: String?) {
-        if (context == null || cookie.isNullOrBlank() || !validQuarkServiceTicket(ticket)) {
+        if (context == null || cookie.isNullOrBlank() || ticket == null || !validQuarkServiceTicket(ticket)) {
             return
         }
         try {
@@ -85,7 +85,7 @@ internal object TvFtyQuarkSession {
                 .getSharedPreferences(NetdiskCookieSync.VAULT_PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_QUARK_ST_COOKIE_SHA, sha256Hex(cookie.trim()))
-                .putString(KEY_QUARK_ST_VAL, ticket!!.trim())
+                .putString(KEY_QUARK_ST_VAL, ticket.trim())
                 .apply()
         } catch (_: Throwable) {
         }

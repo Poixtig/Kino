@@ -485,7 +485,7 @@ internal class TvEpisodeFocusCard(
         val curInfo = info ?: return
         val displayNumber = numberLabel(label, episode, scraped)
         var official = curInfo.title
-        if (official.isEmpty() && scraped != null) official = scraped!!.episodeTitle
+        if (official.isEmpty()) scraped?.let { official = it.episodeTitle }
         if (official.isEmpty() && label != displayNumber) official = label
         official = distinctTitle(displayNumber, official)
         val distinct = official.isNotEmpty()

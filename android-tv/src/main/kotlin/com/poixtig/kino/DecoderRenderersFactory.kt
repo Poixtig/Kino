@@ -95,7 +95,8 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
         val processors = when {
             audioEffectProcessor != null && diag != null -> arrayOf<AudioProcessor>(audioEffectProcessor, diag)
             audioEffectProcessor != null -> arrayOf<AudioProcessor>(audioEffectProcessor)
-            else -> arrayOf<AudioProcessor>(diag!!)
+            diag != null -> arrayOf<AudioProcessor>(diag)
+            else -> emptyArray()
         }
         return DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(enableFloatOutput)
@@ -158,7 +159,7 @@ internal class DecoderRenderersFactory @JvmOverloads constructor(
                         )
                     val ffmpegAvail = sinkSupportsPcm && FfmpegLibrary.isAvailable()
                     val checkMime =
-                        if (!format.sampleMimeType.isNullOrEmpty()) format.sampleMimeType!! else mime
+                        format.sampleMimeType?.takeIf { it.isNotEmpty() } ?: mime
                     val ffmpegSupports =
                         ffmpegAvail &&
                             FfmpegLibrary.supportsFormat(checkMime) &&

@@ -48,7 +48,7 @@ internal object KinoCloudSyncDialogSupport {
         val mode = (if (auto) "自动云同步" else "手动云同步") + scope
         if (lastTs > 0L) {
             val timeStr =
-                SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(lastTs))
+                SimpleDateFormat("MM-dd HH:mm", Locale.ROOT).format(Date(lastTs))
             return mode +
                 " · 上次 " +
                 timeStr +

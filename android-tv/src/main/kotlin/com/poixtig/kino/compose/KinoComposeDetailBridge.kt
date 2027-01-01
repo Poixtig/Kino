@@ -4,7 +4,7 @@ package com.poixtig.kino.compose
 
 import android.view.View
 import android.widget.FrameLayout
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,8 +107,8 @@ internal class KinoComposeDetailBridge(
         }
         val composeActions = stateController.createActions()
         val cv = KinoComposeHostBridge.createComposeView(a.asActivity()) {
-            val uiState by stateController.uiState.collectAsState()
-            val focusTick by windowFocusTick.collectAsState()
+            val uiState by stateController.uiState.collectAsStateWithLifecycle()
+            val focusTick by windowFocusTick.collectAsStateWithLifecycle()
             KinoComposeDetailScreen(
                 activity = a,
                 state = uiState,

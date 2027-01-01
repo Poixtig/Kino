@@ -35,6 +35,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import kotlin.math.max
+import kotlinx.coroutines.CancellationException
 
 /** Separate network queue; installs only an official same-signed newer APK after explicit user action. */
 internal class UpdateManager private constructor(
@@ -664,6 +665,7 @@ internal class UpdateManager private constructor(
                         done.countDown()
                     }
                 } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     if (winner.get() == null) {
                         lastErr.set(e)
                         val elapsed = max(1L, SystemClock.elapsedRealtime() - t0)

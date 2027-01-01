@@ -185,8 +185,9 @@ internal object SourceControllerConfigPersistence {
                         throw IOException("订阅正文超过 16 MB 限制，原片库已保留")
                     }
                     val id = ConfigLibrary.identity(origin, c.raw)
+                    val prevConfig = a.config
                     val previousId =
-                        if (a.config == null) "" else ConfigLibrary.identity(a.configOrigin, a.config!!.raw)
+                        if (prevConfig == null) "" else ConfigLibrary.identity(a.configOrigin, prevConfig.raw)
                     if (id != previousId) {
                         selected = ""
                         for (entry in library.entries()) {
@@ -281,9 +282,10 @@ internal object SourceControllerConfigPersistence {
             CloudSyncDialog.onSubscriptionSaved(a, targetOrigin, c.raw)
         }
         a.back.clear()
-        a.current = MainActivity.Screen { a.home() }
-        a.current!!.render!!.run()
-        a.restore(a.current!!)
+        val homeScreen = MainActivity.Screen { a.home() }
+        a.current = homeScreen
+        homeScreen.render?.run()
+        a.restore(homeScreen)
         a.toast("已导入 ${c.sites.size} 个来源")
     }
 
@@ -305,7 +307,8 @@ internal object SourceControllerConfigPersistence {
     @JvmStatic
     @Throws(Exception::class)
     fun rememberConfig(a: MainActivity?, library: ConfigLibrary?) {
-        if (a == null || a.config == null || a.config!!.raw.isNullOrEmpty() || library == null) {
+        val cfg = a?.config
+        if (a == null || cfg == null || cfg.raw.isNullOrEmpty() || library == null) {
             return
         }
         // Never write a filtered/merged TV runtime effective config back into ConfigLibrary:
@@ -316,9 +319,9 @@ internal object SourceControllerConfigPersistence {
             return
         }
         library.remember(
-            a.config!!.raw,
+            cfg.raw,
             a.configOrigin,
-            configName(a.config),
+            configName(cfg),
             a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: "",
         )
     }

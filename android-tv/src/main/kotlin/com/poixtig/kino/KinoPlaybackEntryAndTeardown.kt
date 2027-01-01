@@ -89,7 +89,7 @@ internal object KinoPlaybackEntryAndTeardown {
         a.quietResolveGeneration = -1
         val screen = MainActivity.Screen { PlaybackController.playerPage(a, s, v, e, true, quiet) }
         screen.player = true
-        a.open(screen, a.current == null || !a.current!!.player)
+        a.open(screen, a.current?.player != true)
     }
 
     @JvmStatic
@@ -98,7 +98,7 @@ internal object KinoPlaybackEntryAndTeardown {
             MainActivity.Screen {
                 a.renderPage(video?.title ?: "", "MAGNET PLAYBACK")
                 val state = a.text("正在获取磁力文件列表…", 17f, MainActivity.MUTED)
-                a.body!!.addView(state)
+                a.body?.addView(state)
                 val ticket = a.generation
                 try {
                     a.magnetStream = MagnetStream.start(
@@ -106,7 +106,7 @@ internal object KinoPlaybackEntryAndTeardown {
                         episode.url,
                         object : MagnetStream.Listener {
                             override fun progress(message: String) {
-                                if (ticket == a.generation && !a.isFinishing) {
+                                if (ticket == a.generation && !a.isFinishing && !a.isDestroyed) {
                                     state.text = message
                                 }
                             }
@@ -116,12 +116,12 @@ internal object KinoPlaybackEntryAndTeardown {
                                 suggested: Int,
                                 selection: MagnetStream.Selection,
                             ) {
-                                if (ticket != a.generation || a.isFinishing) return
+                                if (ticket != a.generation || a.isFinishing || a.isDestroyed) return
                                 val names = Array(files.size) { i -> files[i].name }
                                 AppDialog.Builder(a)
                                     .setTitle("选择要播放的视频")
                                     .setSingleChoiceItems(names, suggested) { dialog, index ->
-                                        dialog.dismiss()
+                                        TvDialogFocusCoordinator.safeDismiss(dialog)
                                         selection.select(index)
                                     }
                                     .setNegativeButton("取消") { _, _ -> a.onBackPressed() }
@@ -130,7 +130,7 @@ internal object KinoPlaybackEntryAndTeardown {
                             }
 
                             override fun ready(url: String, mime: String, name: String) {
-                                if (ticket != a.generation || a.isFinishing) return
+                                if (ticket != a.generation || a.isFinishing || a.isDestroyed) return
                                 val resolved = Cms.Episode()
                                 resolved.name = name
                                 resolved.url = url
@@ -152,9 +152,9 @@ internal object KinoPlaybackEntryAndTeardown {
                             }
 
                             override fun error(message: String) {
-                                if (ticket == a.generation && !a.isFinishing) {
+                                if (ticket == a.generation && !a.isFinishing && !a.isDestroyed) {
                                     state.text = message
-                                    a.addButton(a.body!!, a.button("重试", "primary", a::refresh))
+                                    a.body?.let { body -> a.addButton(body, a.button("重试", "primary", a::refresh)) }
                                 }
                             }
                         },
@@ -225,7 +225,7 @@ internal object KinoPlaybackEntryAndTeardown {
             chrome.syncClockViews()
         }
         a.playbackLayer?.post {
-            if (a.isFinishing) return@post
+            if (a.isFinishing || a.isDestroyed) return@post
             val controls = a.playbackControls ?: return@post
             controls.resize(controls.videoWidth, controls.videoHeight)
             PlaybackController.showControls(a, true)
@@ -248,7 +248,7 @@ internal object KinoPlaybackEntryAndTeardown {
             } else {
                 PlaybackController.notifyPendingHistoryMigrationSeek(a, target)
             }
-            a.player!!.seekTo(target)
+            a.player?.seekTo(target)
             a.playingBookmark?.let { it.position = max(0, target) }
             PlaybackController.savePlaybackHistory(a, true)
         }

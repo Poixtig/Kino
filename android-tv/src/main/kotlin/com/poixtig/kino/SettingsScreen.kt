@@ -61,7 +61,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         head.isFocusable = false
         head.isClickable = false
         head.setPadding(a.dp(6f), a.dp(10f), a.dp(6f), a.dp(8f))
-        a.body!!.addView(head, LinearLayout.LayoutParams(-1, -2))
+        a.body?.addView(head, LinearLayout.LayoutParams(-1, -2))
     }
 
     fun updateTvCategoryRenderBinding(catIndex: Int) {
@@ -71,6 +71,21 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
     }
 
     private fun tvUpdatesDiagRows() {
+        val cachedProfile = com.poixtig.kino.KinoDeviceProfiler.probeCached()
+        if (cachedProfile == null) {
+            com.poixtig.kino.KinoDeviceProfiler.probeAsync(a) {
+                com.poixtig.kino.compose.KinoComposeSettingsScreen.tryRefreshInPlace(a, TV_CAT_UPDATES)
+            }
+        }
+        val healthDetail = cachedProfile?.let { prof ->
+            val preset = com.poixtig.kino.KinoSmartAdvisor.buildPreset(prof)
+            val pending = com.poixtig.kino.KinoSmartAdvisor.computeDiffs(a.hostPrefs, preset).count { it.isDifferent }
+            if (pending > 0) "${prof.summaryLine} · 有 $pending 项可一键优化"
+            else "${prof.summaryLine} · 已达推荐配置"
+        } ?: "检测本机内存、GPU、硬解能力与插件适配度，支持一键应用推荐配置"
+        link("设备体检与智能推荐", healthDetail, "settings-device-health") {
+            com.poixtig.kino.compose.KinoComposeDeviceHealthModal.show(a) { a.refresh() }
+        }
         val updates = UpdateManager.get(a)
         val installed = UpdateManager.installedVersion(a)
         val rel = updates.available
@@ -266,10 +281,11 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             SourceController.showEpgDialog(a)
         }
         toggle("导入的订阅源每天自动更新", Prefs.SUBSCRIPTION_AUTO_UPDATE, true, null)
-        if (a.config != null && a.config!!.depots.length() > 1) {
+        val depotCount = a.config?.depots?.length() ?: 0
+        if (depotCount > 1) {
             link(
                 "切换影视仓线路",
-                "当前订阅包含 ${a.config!!.depots.length()} 个子仓库，点击切换",
+                "当前订阅包含 $depotCount 个子仓库，点击切换",
                 "settings-depots",
             ) {
                 SourcePicker.showWarehouses(a)
@@ -401,10 +417,15 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         )
         ints("循环播放", Prefs.REPEAT_MODE, arrayOf("关闭", "单集循环", "列表循环"), intArrayOf(0, 1, 2), 0)
         ints("音效", Prefs.AUDIO_EFFECT, arrayOf("原声", "影院", "人声清晰", "夜间模式"), intArrayOf(0, 1, 2, 3), 0)
-        ints("人声与响度增益", Prefs.LOUDNESS_BOOST, arrayOf("关闭", "+4 dB", "+8 dB", "+12 dB"), intArrayOf(0, 4, 8, 12), 0)
+        ints("音量增益（Volume Boost）", Prefs.LOUDNESS_BOOST, arrayOf("关闭 (0 dB)", "+3 dB", "+6 dB（推荐）", "+9 dB", "+12 dB", "+15 dB"), intArrayOf(0, 3, 6, 9, 12, 15), 0)
         ints("画面色彩", Prefs.PICTURE_EFFECT, arrayOf("原始", "明亮", "影院", "柔和"), intArrayOf(0, 1, 2, 3), 0)
 
         tvSectionHeader("兼容与缓冲")
+        val playProfile = com.poixtig.kino.KinoDeviceProfiler.probeCached()
+        val advisorSub = playProfile?.summaryLine ?: "自动检测电视硬件与解码能力，一键匹配缓冲、缓存与解码参数"
+        link("硬件体检与一键优化", advisorSub, "settings-playback-advisor") {
+            com.poixtig.kino.compose.KinoComposeDeviceHealthModal.show(a) { a.refresh() }
+        }
         ints(
             "播放器内核",
             Prefs.PLAYER_ENGINE,
@@ -796,7 +817,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                     .setTitle("首页精选栏目显示")
                     .setMessage("点击任意栏目即可切换显示或隐藏（至少保留 1 个栏目）")
                     .setItems(labels) { d, which ->
-                        d.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(d)
                         if (which in specs.indices) {
                             val sp = specs[which]
                             val next = !TvHomeSections.isVisible(a, sp.id)
@@ -837,7 +858,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 AppDialog.Builder(a)
                     .setTitle("背景柔光与壁纸")
                     .setItems(items) { d, which ->
-                        d.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(d)
                         when (which) {
                             0 -> applyTvBackgroundMode(Prefs.BG_MODE_ADAPTIVE)
                             1 -> applyTvBackgroundMode(Prefs.BG_MODE_GRADIENT)
@@ -986,16 +1007,16 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             }
 
         val exportBtn = makeActionBtn("扫码导出", false) {
-            dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
             CrashReportDialog.showRuntimeLogQrDialog(a)
         }
         val clearBtn = makeActionBtn("清空记录", false) {
             AppLog.clear()
             a.toast("已清空运行日志")
-            dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
         }
         val closeBtn = makeActionBtn("关闭", false) {
-            dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
         }
         exportBtn.nextFocusRightId = clearBtn.id
         clearBtn.nextFocusLeftId = exportBtn.id
@@ -1050,7 +1071,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
             exportBtn.isSelected = true
             exportBtn.requestFocus()
         }
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
     }
 
     fun toggle(title: String, key: String, defaultValue: Boolean, after: Runnable?) {
@@ -1190,7 +1211,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
         }
         val size = LinearLayout.LayoutParams(-1, -2)
         size.bottomMargin = a.dp(14f)
-        a.body!!.addView(row, size)
+        a.body?.addView(row, size)
     }
 
     fun ints(title: String, key: String, labels: Array<String>, values: IntArray, fallback: Int) {
@@ -1205,7 +1226,7 @@ internal class SettingsScreen(@JvmField val a: MainActivity) {
                 .setTitle(title)
                 .setSingleChoiceItems(labels, choice) { dialog, index ->
                     a.prefs.edit().putInt(key, values[index]).apply()
-                    dialog.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dialog)
                     a.refresh()
                 }
                 .setNegativeButton("取消", null)

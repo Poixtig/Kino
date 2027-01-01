@@ -77,13 +77,15 @@ internal object GlobalSearchInputSupport {
             }
 
             override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+                val leftScroll = g.tvLeftSuggestionScroll
+                val leftSuggestions = g.tvLeftSuggestions
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
                     !g.imeActive &&
-                    g.tvLeftSuggestionScroll != null &&
-                    g.tvLeftSuggestionScroll!!.isShown &&
-                    g.tvLeftSuggestions != null &&
-                    g.tvLeftSuggestions!!.childCount > 0 &&
-                    g.tvLeftSuggestions!!.getChildAt(0).requestFocus()
+                    leftScroll != null &&
+                    leftScroll.isShown &&
+                    leftSuggestions != null &&
+                    leftSuggestions.childCount > 0 &&
+                    leftSuggestions.getChildAt(0)?.requestFocus() == true
                 ) {
                     return true
                 }
@@ -151,10 +153,11 @@ internal object GlobalSearchInputSupport {
         field.isFocusableInTouchMode = true
         field.isClickable = true
         val capsuleFocusStrokePx = max(2, a.dp(1.8f))
-        if (tvStyle && g.tvInputCapsule != null) {
+        val capsule = g.tvInputCapsule
+        if (tvStyle && capsule != null) {
             g.tvInputCapsuleSpring = FocusMotion.bindCustomSpring(
                 a,
-                g.tvInputCapsule!!,
+                capsule,
                 1.022f
             ) { p ->
                 val bg = g.tvInputCapsuleBg
@@ -242,7 +245,7 @@ internal object GlobalSearchInputSupport {
                     return
                 } else {
                     g.imeDraft.clear()
-                    g.keyboard!!.set(s?.toString() ?: "")
+                    g.keyboard?.set(s?.toString() ?: "")
                 }
                 g.updateAfterImeInput()
             }

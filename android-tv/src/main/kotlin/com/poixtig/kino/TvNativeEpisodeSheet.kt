@@ -68,7 +68,7 @@ internal object TvNativeEpisodeSheet {
 
         val root = FrameLayout(a).apply {
             setBackgroundColor(0x52000000)
-            setOnClickListener { if (dlg.isShowing) dlg.dismiss() }
+            setOnClickListener { TvDialogFocusCoordinator.safeDismiss(dlg) }
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
@@ -191,8 +191,9 @@ internal object TvNativeEpisodeSheet {
         var firstFocusTarget: View? = null
 
         fun resolvePlayingIndex(line: Cms.Line): Int {
-            if (a.playbackControls != null && a.playbackControls!!.video === video && a.activeLine === line) {
-                return a.playbackControls!!.episodeIndex()
+            val controls = a.playbackControls
+            if (controls != null && controls.video === video && a.activeLine === line) {
+                return controls.episodeIndex()
             }
             if (bookmark != null && bookmark.line == line.name) {
                 val idx = line.episodes.indexOfFirst { it.name == bookmark.episode }
@@ -225,7 +226,15 @@ internal object TvNativeEpisodeSheet {
             val total = activeOrdered.size
             totalPages = max(1, (total + EPISODES_PER_PAGE - 1) / EPISODES_PER_PAGE)
 
-            subtitleTv.text = "共 $total 集"
+            val officialTotal = maxOf(
+                scrapeOverride?.totalEpisodes ?: 0,
+                ImmersivePoster.peekResolvedArtwork(a, siteKey, video)?.seasonEpisodeCount ?: 0,
+            )
+            subtitleTv.text = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(
+                officialTotal,
+                total,
+                if (scrapedLine.isVarietyLine) "期" else "集",
+            )
 
             // Rebuild line pills when multi-line
             if (video.lines.size > 1) {
@@ -338,7 +347,7 @@ internal object TvNativeEpisodeSheet {
                             warmFirstRowArtwork()
                             setOnClickListener {
                                 TvFocusSound.onConfirmKey(a)
-                                if (dlg.isShowing) dlg.dismiss()
+                                TvDialogFocusCoordinator.safeDismiss(dlg)
                                 if (a.player != null) {
                                     try {
                                         ep.media?.remove("_isoPlaylistId")
@@ -482,7 +491,7 @@ internal object TvNativeEpisodeSheet {
         dlg.setOnShowListener { firstFocusTarget?.post { ensureInitialFocus() } }
         dlg.setOnDismissListener {
             TvDialogFocusCoordinator.release(focusToken)
-            if (hidPlayerHud && a.player != null && !a.isFinishing) {
+            if (hidPlayerHud && a.player != null && !a.isFinishing && !a.isDestroyed) {
                 a.showControls(true)
             }
             onDismiss?.run()
@@ -498,7 +507,7 @@ internal object TvNativeEpisodeSheet {
                 w.decorView.systemUiVisibility = 5894
             }
         }
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 }

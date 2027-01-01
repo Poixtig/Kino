@@ -741,7 +741,7 @@ object CloudSyncDialog {
                     .putLong(Prefs.SYNC_LAST_TIME, now)
                     .putString(Prefs.SYNC_LAST_STATUS, summary)
                     .apply()
-                if (!a.isFinishing) {
+                if (!a.isFinishing && !a.isDestroyed) {
                     a.toast(summary)
                     if (a.current?.home == true && a.player == null) {
                         a.refresh()
@@ -987,7 +987,7 @@ object CloudSyncDialog {
                         .putLong(Prefs.SYNC_LAST_TIME, now)
                         .putString(Prefs.SYNC_LAST_STATUS, okSummary)
                         .apply()
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.toast(okSummary)
                         onComplete?.run()
                         if (doWebdavFollowUp) {
@@ -999,7 +999,7 @@ object CloudSyncDialog {
                 AppLog.w("CloudSync", "LAN WebDAV bind failed", e)
                 val errMsg = e.message ?: e.javaClass.simpleName
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("局域网 WebDAV 绑定未完成：$errMsg")
                     }
                 }
@@ -1093,7 +1093,7 @@ object CloudSyncDialog {
                             .putLong(Prefs.SYNC_LAST_TIME, doneMs)
                             .putString(Prefs.SYNC_LAST_STATUS, okSummary)
                             .apply()
-                        if (!silent && !currentAct.isFinishing) {
+                        if (!silent && !currentAct.isFinishing && !currentAct.isDestroyed) {
                             currentAct.toast("云同步完成（$okSummary）")
                         }
                         if (onComplete != null && ((r != null && r.changed) || !silent)) {
@@ -1112,7 +1112,7 @@ object CloudSyncDialog {
                         currentAct.prefs.edit()
                             .putString(Prefs.SYNC_LAST_STATUS, "失败: $errMsg")
                             .apply()
-                        if (!silent && !currentAct.isFinishing) {
+                        if (!silent && !currentAct.isFinishing && !currentAct.isDestroyed) {
                             currentAct.notice("云同步未完成：$errMsg")
                         }
                     }
@@ -1158,7 +1158,7 @@ object CloudSyncDialog {
                         .putLong(Prefs.SYNC_LAST_TIME, now)
                         .putString(Prefs.SYNC_LAST_STATUS, okSummary)
                         .apply()
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.toast(okSummary)
                         onComplete?.run()
                     }
@@ -1167,7 +1167,7 @@ object CloudSyncDialog {
                 AppLog.w("CloudSync", "LAN sync failed", e)
                 val errMsg = e.message ?: e.javaClass.simpleName
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("局域网同步未完成：$errMsg")
                     }
                 }
@@ -1209,47 +1209,28 @@ object CloudSyncDialog {
 
     @JvmStatic
     fun showLanConnectDialog(a: MainActivity, onUpdated: Runnable?) {
-        val panel = a.vertical()
-        panel.setPadding(a.dp(6), a.dp(6), a.dp(6), a.dp(4))
-
-        val tip = a.text(
-            if (a.isTvDevice()) {
-                "在另一台设备打开「多端网络同步 → 本机局域网接收码」，点击输入框右侧二维码图标即可用手机扫码发送对方地址："
-            } else {
-                "在另一台设备打开「多端网络同步 → 本机局域网接收码」（或电视「手机扫码配置」），将该设备上显示的局域网地址输入或粘贴到下方："
-            },
-            13f,
-            MainActivity.MUTED,
-        )
-        tip.setLineSpacing(a.dp(3).toFloat(), 1f)
-        panel.addView(tip)
-        a.gap(panel, 10)
-
-        val peerInput = styledInput(a, "http://…/configure/…", "", false)
-        peerInput.tag = "lan-sync-peer-input"
-        panel.addView(
-            TvQrInputHelper.wrap(a, peerInput, "对方局域网同步地址"),
-            LinearLayout.LayoutParams(-1, -2),
-        )
-
-        val lanDialog = AppDialog.Builder(a)
-            .setTitle("连接局域网其他设备")
-            .setView(panel)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("立即双向同步") { _, _ ->
-                val raw = peerInput.text.toString().trim()
+        val lanDialog = com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "连接局域网其他设备",
+            subtitle = "在另一台设备打开「多端网络同步 → 本机局域网接收码」，输入或粘贴对方显示的局域网同步地址即可双向合并：",
+            fieldLabel = "对方局域网同步地址",
+            placeholder = "http://…/configure/…",
+            positiveLabel = "立即双向同步",
+            negativeLabel = "取消",
+            onConfirm = { raw ->
                 if (raw.isEmpty()) {
                     a.toast("请输入对方设备的局域网同步地址")
-                    return@setPositiveButton
+                    false
+                } else {
+                    runLanWebdavBindAndSync(a, raw) {
+                        if (onUpdated != null) onUpdated.run() else a.refresh()
+                    }
+                    true
                 }
-                runLanWebdavBindAndSync(a, raw) {
-                    if (onUpdated != null) onUpdated.run() else a.refresh()
-                }
-            }
-            .create()
+            },
+        )
         activeDialogRef = WeakReference(lanDialog)
         activeDialogOwnerRef = WeakReference(a)
-        lanDialog.show()
     }
 
     @JvmStatic

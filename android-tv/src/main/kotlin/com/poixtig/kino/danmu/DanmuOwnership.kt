@@ -240,11 +240,13 @@ object DanmuOwnership {
             if (expectedOwner == null) return ""
             val now = System.currentTimeMillis()
             synchronized(lock) {
+                val curPendingOwner = pendingOwner
+                val curActiveContext = activeContext
                 if (pendingUrl.isEmpty() ||
-                    pendingOwner == null ||
-                    activeContext == null ||
-                    !activeContext!!.matches(expectedOwner) ||
-                    !pendingOwner!!.matches(expectedOwner)
+                    curPendingOwner == null ||
+                    curActiveContext == null ||
+                    !curActiveContext.matches(expectedOwner) ||
+                    !curPendingOwner.matches(expectedOwner)
                 ) {
                     return ""
                 }

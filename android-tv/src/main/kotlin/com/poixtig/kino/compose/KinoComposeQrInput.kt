@@ -146,8 +146,7 @@ internal fun KinoComposeQrInputField(
     LaunchedEffect(imeUnlocked) {
         if (doubleClickIme && imeUnlocked) {
             imeFieldHasFocused = false
-            delay(32L)
-            runCatching { innerFieldRequester.requestFocus() }
+            innerFieldRequester.requestFocusFrameSynced(maxFrames = 4)
             keyboardController?.show()
             runCatching {
                 val imm = activity.asActivity().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

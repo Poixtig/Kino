@@ -81,9 +81,10 @@ internal object KinoMovieMediaSourceBuilder {
                 localCfg?.drmConfiguration == null &&
                 localClearKeyJson == null &&
                 (localCfg?.subtitleConfigurations?.isEmpty() != false)
+        val subFactory = p.subtitleDataSourceFactory
         val video: MediaSource = when {
-            directMovie -> directFactory!!.createMediaSource(item)
-            p.televisionSubtitles -> TvSubtitleSource.create(factory, p.subtitleDataSourceFactory!!, item)
+            directMovie && directFactory != null -> directFactory.createMediaSource(item)
+            p.televisionSubtitles && subFactory != null -> TvSubtitleSource.create(factory, subFactory, item)
             else -> factory.createMediaSource(item)
         }
         val extra = opts?.optJSONObject("extra")

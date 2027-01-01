@@ -186,6 +186,13 @@ object KinoSettingsRepository {
     }
 
     @JvmStatic
+    fun setLoudnessBoost(context: Context, boostDb: Int): Int {
+        val clamped = boostDb.coerceIn(0, 15)
+        bind(context).edit().putInt(Prefs.LOUDNESS_BOOST, clamped).apply()
+        return clamped
+    }
+
+    @JvmStatic
     fun setPictureEffect(context: Context, effect: Int) {
         bind(context).edit().putInt(Prefs.PICTURE_EFFECT, effect).apply()
     }

@@ -508,7 +508,7 @@ def run_transport_contract_tests() -> None:
         and "KinoSourcePickerDepotDialogs.showWarehouses(" in sp_java
         and ("static void dismissActivePickerForHandoff(" in sp_java or "fun dismissActivePickerForHandoff(" in sp_java)
         and "a.config == null || a.configStore == null || a.prefs == null" in depot_kt
-        and "if (a.isFinishing) return@post" in depot_kt
+        and "if (a.isFinishing || a.isDestroyed) return@post" in depot_kt
         and "KinoMoviePlayerExtractorSupport.wrapDisguisedMp3Extractors(" in mp
         and "KinoMoviePlayerExtractorSupport.sniffMime(" in mp
         and "if (requestHeaders != null)" in ext_kt,
@@ -536,8 +536,8 @@ def run_transport_contract_tests() -> None:
         "Phase J KinoMainStoragePermissions + KinoPlaybackEngineMenus split & null/finishing guards",
         "KinoMainStoragePermissions.ensureStoragePermissionForNetdisk(" in ma_java
         and "KinoMainStoragePermissions.handlePermissionsResult(" in ma_java
-        and "if (proceed == null || a.isFinishing) return" in perm_kt
-        and "if (!a.isFinishing) next.run()" in perm_kt
+        and "if (proceed == null || a.isFinishing || a.isDestroyed) return" in perm_kt
+        and "if (!a.isFinishing && !a.isDestroyed) next.run()" in perm_kt
         and "KinoPlaybackEngineMenus.decoderMenu(" in pctrl_java
         and "KinoPlaybackEngineMenus.openExternalPlayer(" in pctrl_java
         and "val media = resolved?.media" in menu_kt
@@ -565,7 +565,7 @@ def run_transport_contract_tests() -> None:
         and "KinoSourceLiveImportDialogs.showLiveImportDialog(a)" in sc_java
         and "KinoSourceLiveImportDialogs.importLiveTextOrUrl(a, rawInput)" in sc_java
         and "if (count <= 0) {" in live_kt
-        and "if (a.isFinishing) return@post" in live_kt,
+        and "if (a.isFinishing || a.isDestroyed) return@post" in live_kt,
     )
     wh_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoMultiSourceWarehouseResolver.kt")
     bk_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoBackupPrefsRestorer.kt")
@@ -607,7 +607,7 @@ def run_transport_contract_tests() -> None:
         and "if (parent != null && !parent.exists())" in img_kt
         and "KinoMainToastAndExitController.handleQuickExit(this, event)" in ma_java2
         and "KinoMainToastAndExitController.toast(this, message)" in ma_java2
-        and "if (a == null || a.isFinishing || message.isNullOrBlank()) return" in toast_kt,
+        and "if (a == null || a.isFinishing || a.isDestroyed || message.isNullOrBlank()) return" in toast_kt,
     )
     sub_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSourcePickerSubscriptionActions.kt")
     ep_kt = read(ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEpisodeAndLineMenus.kt")
@@ -848,7 +848,7 @@ def main() -> int:
         and "val toRelease = a.player" in pet_kt
         and "a.player = null" in pet_kt
         and "controls.subtitle?.visibility = View.GONE" in pet_kt
-        and "if (a.isFinishing) return@post" in pet_kt,
+        and "if (a.isFinishing || a.isDestroyed) return@post" in pet_kt,
     )
 
     # Stage 3 Batch 1: KinoDohDnsResolver + KinoCloudShareSpecParser split, RFC 1035 RR class fix & cross-origin redirect credential stripping
@@ -882,7 +882,7 @@ def main() -> int:
         "KinoSourceActionAndAutoUpdater.handleStructuredActionJson(a, site, result)" in sc_s3
         and "KinoSourceActionAndAutoUpdater.runDailyAutoUpdateIfNeeded(a, force)" in sc_s3
         and "if (a == null || a.isFinishing || a.isDestroyed) return false" in saa_kt
-        and "if (keys.isEmpty()) return false" in saa_kt
+        and ("if (keys.isEmpty()) return false" in saa_kt or "if (fields.isEmpty()) return false" in saa_kt)
         and "catch (rejected: Throwable)" in saa_kt
         and "AUTO_UPDATE_RUNNING.set(false)" in saa_kt
         and "KinoSourcePickerSnapshotCache.obtainSnapshot(a)" in sp_s3
@@ -982,7 +982,7 @@ def main() -> int:
         and 'a.text("正在获取磁力文件列表…", 17f, MainActivity.MUTED)' in pet_kt
         and "it.remove()" in pet_kt
         and ("a.dp(999f)" in pwcs_kt2 or "a.dpPx(999f)" in pwcs_kt2)
-        and "a.dp(12f)" in sau_kt,
+        and ("a.dp(12f)" in sau_kt or "KinoComposeDialogInputs.showMultiFieldFormModal(" in sau_kt),
     )
 
     if FAILURES:

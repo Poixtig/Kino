@@ -47,7 +47,7 @@ import com.poixtig.kino.CloudSyncDialog
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.Prefs
 import com.poixtig.kino.TvDialogFocusCoordinator
-import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.onFocusChanged
 
 /**
  * Pure Jetpack Compose TV modal for [CloudSyncDialog] (WebDAV credentials, auto-sync /
@@ -92,14 +92,14 @@ internal object KinoComposeCloudSyncModal {
                         a.showToast(ex.message ?: "WebDAV 地址无效")
                         return@CloudSyncModalContent
                     }
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onSaveAndSync(trimmed, usr.trim(), pwd, pwdEdited, auto, subs)
                 },
                 onOpenLanSync = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onOpenLanSync()
                 },
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -108,7 +108,7 @@ internal object KinoComposeCloudSyncModal {
         )
         dlg.setOnDismissListener { focusToken?.restore() }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "cloud-sync-compose")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -142,19 +142,21 @@ private fun CloudSyncModalContent(
     var autoSync by remember { mutableStateOf(initialAuto) }
     var syncSubs by remember { mutableStateOf(initialSubs) }
     val syncBtnRequester = remember { FocusRequester() }
+    var anyChildFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        delay(36L)
-        try {
-            syncBtnRequester.requestFocus()
-        } catch (_: Throwable) {
-        }
-    }
+    KinoWindowFocusedInitialFocus(
+        isAnyChildFocused = { anyChildFocused },
+        targetRequester = { syncBtnRequester },
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.LiquidGlassScrim)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                runCatching { syncBtnRequester.requestFocus(); true }.getOrDefault(false)
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onDismiss()
@@ -186,7 +188,7 @@ private fun CloudSyncModalContent(
                     )
                     BasicText(
                         text = "状态：$statusSummary",
-                        style = TextStyle(color = Color(0xFFE2E8F0), fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = KinoComposeTokens.TextIce, fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     )
                 }
                 TvComposeFilterChip(label = "关闭", selected = false, onClick = onDismiss)

@@ -907,14 +907,15 @@ class MediaDiskCache(
                     for (fbTry in 0 until 2) {
                         openUpstreamCall(session, fallbackRange).use { up ->
                             val fbCode = up.response.code
+                            val warmFallback = session.fallbackUrl
                             if (fbCode >= 400 && fbCode != 416 &&
-                                !session.directVerified && session.fallbackUrl != null
+                                !session.directVerified && warmFallback != null
                             ) {
                                 AppLog.w(
                                     "PlaybackRoute",
                                     "kcache warm direct HTTP $fbCode; falling back to proxy URL"
                                 )
-                                session.url = session.fallbackUrl!!
+                                session.url = warmFallback
                                 session.headers = session.fallbackHeaders ?: Collections.emptyMap()
                                 session.fallbackToProxy = true
                                 session.fallbackUrl = null
@@ -1120,9 +1121,10 @@ class MediaDiskCache(
                 up = openUpstreamCall(session, "bytes=0-$requestedEnd")
                 val resp = up.response
                 val code = resp.code
-                if (code >= 400 && code != 416 && session.fallbackUrl != null) {
+                val httpFallback = session.fallbackUrl
+                if (code >= 400 && code != 416 && httpFallback != null) {
                     AppLog.w("PlaybackRoute", "kcache direct HTTP $code; falling back to proxy URL")
-                    session.url = session.fallbackUrl!!
+                    session.url = httpFallback
                     session.headers = session.fallbackHeaders ?: Collections.emptyMap()
                     session.fallbackToProxy = true
                     session.fallbackUrl = null
@@ -1189,12 +1191,13 @@ class MediaDiskCache(
                 }
                 break
             } catch (directErr: IOException) {
-                if (!session.cancelled && session.fallbackUrl != null) {
+                val ioFallback = session.fallbackUrl
+                if (!session.cancelled && ioFallback != null) {
                     AppLog.w(
                         "PlaybackRoute",
                         "kcache direct IO error (${directErr.javaClass.simpleName}); falling back to proxy URL"
                     )
-                    session.url = session.fallbackUrl!!
+                    session.url = ioFallback
                     session.headers = session.fallbackHeaders ?: Collections.emptyMap()
                     session.fallbackToProxy = true
                     session.fallbackUrl = null
@@ -1321,13 +1324,14 @@ class MediaDiskCache(
         private fun getCloudParallelClient(): OkHttpClient {
             sharedCloudParallelClient?.let { return it }
             synchronized(MediaDiskCache::class.java) {
-                if (sharedCloudParallelClient == null) {
-                    sharedCloudParallelClient = MoviePlayer.mediaHttpClient()
-                        .newBuilder()
-                        .protocols(Collections.singletonList(Protocol.HTTP_1_1))
-                        .build()
-                }
-                return sharedCloudParallelClient!!
+                val existing = sharedCloudParallelClient
+                if (existing != null) return existing
+                val created = MoviePlayer.mediaHttpClient()
+                    .newBuilder()
+                    .protocols(Collections.singletonList(Protocol.HTTP_1_1))
+                    .build()
+                sharedCloudParallelClient = created
+                return created
             }
         }
 
@@ -1357,18 +1361,20 @@ class MediaDiskCache(
                 return existing
             }
             synchronized(MediaDiskCache::class.java) {
-                if (shared == null) {
-                    shared = MediaDiskCache(File(cacheDir, "media-cache-v2"), cap)
-                    val legacyDir = File(cacheDir, "media-cache")
-                    if (legacyDir.exists()) {
-                        com.poixtig.kino.core.KinoCoroutines.launchIo {
-                            MediaCacheDiskStore.deleteRecursive(legacyDir)
-                        }
-                    }
-                } else {
-                    shared!!.maxBytes = cap
+                val existing = shared
+                if (existing != null) {
+                    existing.maxBytes = cap
+                    return existing
                 }
-                return shared!!
+                val created = MediaDiskCache(File(cacheDir, "media-cache-v2"), cap)
+                shared = created
+                val legacyDir = File(cacheDir, "media-cache")
+                if (legacyDir.exists()) {
+                    com.poixtig.kino.core.KinoCoroutines.launchIo {
+                        MediaCacheDiskStore.deleteRecursive(legacyDir)
+                    }
+                }
+                return created
             }
         }
 
@@ -1652,12 +1658,15 @@ class MediaDiskCache(
         @JvmStatic
         @Throws(IOException::class)
         fun openUpstreamCall(session: Session?, rangeHeader: String?): UpstreamCall {
-            if (session != null && session.cancelled) {
+            if (session == null) {
+                throw IOException("kcache session missing")
+            }
+            if (session.cancelled) {
                 throw InterruptedIOException("kcache session cancelled")
             }
             val up = MediaUpstreamClient.openUpstreamCallWithClient(
                 MoviePlayer.mediaHttpClient(),
-                session!!.url,
+                session.url,
                 session.headers,
                 rangeHeader
             )

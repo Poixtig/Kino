@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import java.util.Locale
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
@@ -768,7 +769,7 @@ class PinyinKeyboardModel {
                 val abbrSb = StringBuilder(parts.size)
                 for (part in parts) {
                     if (part.isEmpty()) continue
-                    val clean = part.lowercase()
+                    val clean = part.lowercase(Locale.ROOT)
                     fullSb.append(clean)
                     val first = clean[0]
                     if (first in 'a'..'z') abbrSb.append(first)
@@ -817,7 +818,7 @@ class PinyinKeyboardModel {
                             }
                             if (word.length == 1) {
                                 if (weight >= 5) {
-                                    val syl = pinyin.trim().lowercase()
+                                    val syl = pinyin.trim().lowercase(Locale.ROOT)
                                     if (syl.isNotEmpty() && !syl.contains(' ')) {
                                         var cList = singleCharBuckets[syl]
                                         if (cList == null) {

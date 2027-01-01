@@ -2,7 +2,6 @@
 package com.poixtig.kino
 
 import android.app.Dialog
-import android.widget.EditText
 import org.json.JSONArray
 
 /**
@@ -25,7 +24,7 @@ object KinoSourcePickerSubscriptionActions {
         row: SourcePicker.SiteRow?,
         activeGroup: String?
     ) {
-        if (a == null || a.isFinishing || dialog == null || row == null || row.site == null) return
+        if (a == null || a.isFinishing || a.isDestroyed || dialog == null || row == null || row.site == null) return
         val site = row.site
         if (!row.available) {
             AppDialog.Builder(a)
@@ -34,19 +33,19 @@ object KinoSourcePickerSubscriptionActions {
                 .setNeutralButton("知道了", null)
                 .setPositiveButton("编辑线路") { _, _ ->
                     markHandingOff?.run()
-                    dialog.dismiss()
-                    SourceSiteManager.showEditSiteDialog(a, a.config!!, site, activeGroup)
+                    TvDialogFocusCoordinator.safeDismiss(dialog)
+                    a.config?.let { SourceSiteManager.showEditSiteDialog(a, it, site, activeGroup) }
                 }
                 .setNegativeButton("删除线路") { _, _ ->
                     markHandingOff?.run()
-                    dialog.dismiss()
-                    if (a.isFinishing) return@setNegativeButton
+                    TvDialogFocusCoordinator.safeDismiss(dialog)
+                    if (a.isFinishing || a.isDestroyed) return@setNegativeButton
                     AppDialog.Builder(a)
                         .wrapChoices()
                         .setTitle("删除「${SourceDisplayName.format(a, site.name)}」？")
                         .setNegativeButton("取消") { _, _ -> SourcePicker.show(a, activeGroup) }
                         .setPositiveButton("删除") { _, _ ->
-                            SourceSiteManager.edit(a, a.config!!, site, -1, activeGroup)
+                            a.config?.let { SourceSiteManager.edit(a, it, site, -1, activeGroup) }
                         }
                         .show()
                 }
@@ -54,7 +53,8 @@ object KinoSourcePickerSubscriptionActions {
             return
         }
         val selected = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
-        val currentRetained = if (a.current != null && a.current!!.home) a.current!!.retainedHome else null
+        val curScreen = a.current
+        val currentRetained = if (curScreen != null && curScreen.home) curScreen.retainedHome else null
         val activeDisplayedKey =
             if (currentRetained != null && currentRetained.site != null) {
                 currentRetained.site.key
@@ -71,17 +71,17 @@ object KinoSourcePickerSubscriptionActions {
             if (stuckEmptySameSite) "" else activeDisplayedKey,
             siteKey,
             origin != null && origin.fromRetainedHome,
-            a.current != null && a.current!!.home
+            curScreen != null && curScreen.home
         )
         if (action == HomeSourceSwitchAnchor.ACTION_DISMISS_ONLY) {
-            dialog.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dialog)
             return
         }
         SourcePicker.invalidatePickerCache()
         if (action == HomeSourceSwitchAnchor.ACTION_SETTINGS_COMMIT_STAY) {
             SourceSiteManager.saveSelectedSiteOnly(a, siteKey)
             if (a.activePickerOrigin === origin) a.activePickerOrigin = null
-            dialog.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dialog)
             a.toast("已切换默认片源：${SourceDisplayName.format(a, site.name)}")
             return
         }
@@ -93,7 +93,7 @@ object KinoSourcePickerSubscriptionActions {
             markHandingOff?.run()
             if (a.activePickerOrigin === origin) a.activePickerOrigin = null
             SourceSiteManager.saveSelectedSiteOnly(a, siteKey)
-            dialog.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dialog)
             currentRetained.switchSiteInPlace(
                 site,
                 origin?.sourceRelTopPx ?: 0,
@@ -109,7 +109,7 @@ object KinoSourcePickerSubscriptionActions {
         }
         markHandingOff?.run()
         if (a.activePickerOrigin === origin) a.activePickerOrigin = null
-        dialog.dismiss()
+        TvDialogFocusCoordinator.safeDismiss(dialog)
         val home = MainActivity.Screen { a.home() }
         home.explicitlySelectedHomeSite = siteKey
         a.open(home, false)
@@ -123,7 +123,7 @@ object KinoSourcePickerSubscriptionActions {
         rec: TvMultiSourceStore.SubscriptionRecord?,
         onStateChanged: Runnable?
     ) {
-        if (a == null || a.isFinishing || a.multiSourceStore == null || a.configStore == null || rec == null) {
+        if (a == null || a.isFinishing || a.isDestroyed || a.multiSourceStore == null || a.configStore == null || rec == null) {
             return
         }
         val store = a.multiSourceStore
@@ -281,7 +281,7 @@ object KinoSourcePickerSubscriptionActions {
                                         "「$displayName」已是最新"
                                     }
                                 a.ui.post {
-                                    if (a.isFinishing) return@post
+                                    if (a.isFinishing || a.isDestroyed) return@post
                                     a.applyMultiSourceEffectiveBuild(
                                         built,
                                         origin?.fromRetainedHome == true,
@@ -293,7 +293,7 @@ object KinoSourcePickerSubscriptionActions {
                                 }
                             } catch (err: Throwable) {
                                 a.ui.post {
-                                    if (!a.isFinishing) {
+                                    if (!a.isFinishing && !a.isDestroyed) {
                                         a.toast("刷新失败：${a.message(err)}")
                                         onStateChanged?.run()
                                     }
@@ -304,7 +304,7 @@ object KinoSourcePickerSubscriptionActions {
                     "switch-depot" -> {
                         if (finalSubDepots != null) {
                             if (parentDialog != null && parentDialog.isShowing) {
-                                parentDialog.dismiss()
+                                TvDialogFocusCoordinator.safeDismiss(parentDialog)
                             }
                             KinoSourcePickerDepotDialogs.showWarehousesForRows(
                                 a,
@@ -317,7 +317,7 @@ object KinoSourcePickerSubscriptionActions {
                     "merge-depots" -> {
                         if (finalSubDepots != null) {
                             if (parentDialog != null && parentDialog.isShowing) {
-                                parentDialog.dismiss()
+                                TvDialogFocusCoordinator.safeDismiss(parentDialog)
                             }
                             KinoSourcePickerDepotDialogs.showMergeWarehousesDialog(
                                 a,
@@ -326,34 +326,32 @@ object KinoSourcePickerSubscriptionActions {
                         }
                     }
                     "rename" -> {
-                        val input = EditText(a)
-                        input.hint = "输入新的订阅名称"
                         val currentName = rec.name ?: ""
-                        input.setText(currentName)
-                        input.setSingleLine(true)
-                        input.setTextColor(MainActivity.WHITE)
-                        input.setHintTextColor(0xff9299a8.toInt())
-                        input.setBackgroundColor(0xff202026.toInt())
-                        input.setPadding(a.dp(12f), a.dp(10f), a.dp(12f), a.dp(10f))
-                        input.setSelection(input.text?.length ?: 0)
-                        AppDialog.Builder(a)
-                            .setTitle("重命名订阅")
-                            .setView(input)
-                            .setNegativeButton("取消", null)
-                            .setPositiveButton("保存") { _, _ ->
-                                val nextName = input.text?.toString()?.trim() ?: ""
-                                if (nextName.isEmpty()) return@setPositiveButton
-                                applySubscriptionMutationAsync(
-                                    a,
-                                    store,
-                                    lib,
-                                    origin,
-                                    ThrowingTask { store.renameSubscription(lib, recId, nextName) },
-                                    "已重命名为「$nextName」",
-                                    onStateChanged
-                                )
-                            }
-                            .show()
+                        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+                            a = a,
+                            title = "重命名订阅",
+                            fieldLabel = "订阅名称",
+                            initialValue = currentName,
+                            placeholder = "输入新的订阅名称",
+                            positiveLabel = "保存",
+                            negativeLabel = "取消",
+                            onConfirm = { nextName ->
+                                if (nextName.isEmpty()) {
+                                    false
+                                } else {
+                                    applySubscriptionMutationAsync(
+                                        a,
+                                        store,
+                                        lib,
+                                        origin,
+                                        ThrowingTask { store.renameSubscription(lib, recId, nextName) },
+                                        "已重命名为「$nextName」",
+                                        onStateChanged,
+                                    )
+                                    true
+                                }
+                            },
+                        )
                     }
                     "delete" -> {
                         AppDialog.Builder(a)
@@ -415,7 +413,7 @@ object KinoSourcePickerSubscriptionActions {
                 }
                 val finalToast = toastMsg
                 a.ui.post {
-                    if (a.isFinishing || built.stale || store.currentRevision() != targetRev) {
+                    if (a.isFinishing || a.isDestroyed || built.stale || store.currentRevision() != targetRev) {
                         return@post
                     }
                     a.applyMultiSourceEffectiveBuild(
@@ -429,7 +427,7 @@ object KinoSourcePickerSubscriptionActions {
                 }
             } catch (err: Throwable) {
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("操作保存失败，已保留原状态：${a.message(err)}")
                     }
                 }
@@ -462,7 +460,7 @@ object KinoSourcePickerSubscriptionActions {
                 }
                 if (pick == null) {
                     a.ui.post {
-                        if (!a.isFinishing) a.toast("该订阅内暂无可用线路")
+                        if (!a.isFinishing && !a.isDestroyed) a.toast("该订阅内暂无可用线路")
                     }
                     return@execute
                 }
@@ -475,7 +473,7 @@ object KinoSourcePickerSubscriptionActions {
                     preferredSite
                 ) { cfg, st -> SourceController.available(a, cfg, st) }
                 a.ui.post {
-                    if (a.isFinishing || built.stale || store.currentRevision() != rev) {
+                    if (a.isFinishing || a.isDestroyed || built.stale || store.currentRevision() != rev) {
                         return@post
                     }
                     a.applyMultiSourceEffectiveBuild(
@@ -489,7 +487,7 @@ object KinoSourcePickerSubscriptionActions {
                 }
             } catch (err: Throwable) {
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("切换当前浏览失败：${a.message(err)}")
                     }
                 }
@@ -512,12 +510,12 @@ object KinoSourcePickerSubscriptionActions {
                 store.listSitesInSubscription(lib, rec) ?: emptyList()
             } catch (err: Throwable) {
                 a.ui.post {
-                    if (!a.isFinishing) a.toast("读取线路失败：${a.message(err)}")
+                    if (!a.isFinishing && !a.isDestroyed) a.toast("读取线路失败：${a.message(err)}")
                 }
                 return@execute
             }
             a.ui.post {
-                if (a.isFinishing) return@post
+                if (a.isFinishing || a.isDestroyed) return@post
                 if (sites.isEmpty()) {
                     a.toast("该订阅内暂无线路")
                     return@post

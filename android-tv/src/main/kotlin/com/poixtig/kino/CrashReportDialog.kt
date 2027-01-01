@@ -66,7 +66,7 @@ internal object CrashReportDialog {
 
     @JvmStatic
     fun show(a: MainActivity?, manual: Boolean) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         if (a.privateMode) {
             a.toast("隐私空间内不采集也不上报任何崩溃日志")
             return
@@ -83,7 +83,7 @@ internal object CrashReportDialog {
 
     @JvmStatic
     fun showRuntimeLogQrDialog(a: MainActivity?) {
-        if (a == null || a.isFinishing) return
+        if (a == null || a.isFinishing || a.isDestroyed) return
         closeActiveShareSession()
 
         val sanitized = CrashReportStore.sanitize(AppLog.dump())

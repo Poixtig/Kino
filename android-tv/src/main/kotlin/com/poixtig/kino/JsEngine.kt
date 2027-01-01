@@ -1187,10 +1187,10 @@ class JsEngine @JvmOverloads constructor(
         @JvmStatic
         @Throws(IOException::class)
         internal fun probeQuickJsBytecode(source: String?): BytecodeProbe {
-            if (!isQuickJsBytecode(source)) {
+            if (source == null || !isQuickJsBytecode(source)) {
                 throw IOException("不是有效的 QuickJS //bb 字节码脚本")
             }
-            val trimmed = stripBomAndTrim(source!!)
+            val trimmed = stripBomAndTrim(source)
             val body = trimmed.substring(4)
             val b64 = StringBuilder(body.length)
             for (line in LINE_BREAK.split(body)) {

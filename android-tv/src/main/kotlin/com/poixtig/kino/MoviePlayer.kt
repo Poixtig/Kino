@@ -601,7 +601,7 @@ public open class MoviePlayer private constructor(
                                 ) {
                                     exoSeekDiscontinuitySeen = true
                                     lastUserSeekMs = SystemClock.elapsedRealtime()
-                                    if (exo != null && exo!!.playbackState == Player.STATE_READY) {
+                                    if (exo?.playbackState == Player.STATE_READY) {
                                         confirmSeekCompleted(exoPendingSeekGen)
                                     }
                                     observeSeekPosition(newPosition.positionMs)
@@ -848,9 +848,10 @@ public open class MoviePlayer private constructor(
             if (textCallback != null) {
                 val sb = StringBuilder()
                 for (cue in group.cues) {
-                    if (cue != null && cue.text != null && cue.text!!.isNotEmpty()) {
+                    val cueText = cue?.text
+                    if (!cueText.isNullOrEmpty()) {
                         if (sb.isNotEmpty()) sb.append('\n')
-                        sb.append(cue.text)
+                        sb.append(cueText)
                     }
                 }
                 textCallback.text(sb.toString())
@@ -863,7 +864,7 @@ public open class MoviePlayer private constructor(
         onMain(
             Callable<Unit?> {
                 check()
-                exo!!.setAudioAttributes(
+                exo?.setAudioAttributes(
                     androidx.media3.common.AudioAttributes.Builder()
                         .setUsage(attributes.usage)
                         .setContentType(attributes.contentType)
@@ -905,7 +906,7 @@ public open class MoviePlayer private constructor(
             releaseDvToneMapSurface()
             return displaySurface
         }
-        if (activeRenderers != null && activeRenderers!!.dvProfile5GlFallbackActive) {
+        if (activeRenderers?.dvProfile5GlFallbackActive == true) {
             if (dvToneMapSurface == null) {
                 dvToneMapSurface = DvProfile5GlToneMapSurface.create(displaySurface)
             }
@@ -937,7 +938,7 @@ public open class MoviePlayer private constructor(
                     currentSurface = surface
                     firstFrameRenderedOnCurrentSurface = false
                 }
-                exo!!.setVideoSurface(resolveOutputSurface(surface))
+                exo?.setVideoSurface(resolveOutputSurface(surface))
                 null
             }
         )
@@ -1005,9 +1006,9 @@ public open class MoviePlayer private constructor(
                 }
                 val f = player.videoFormat
                 val current = player.currentMediaItem
-                current != null &&
-                    current.localConfiguration != null &&
-                    current.localConfiguration!!.drmConfiguration == null &&
+                val localConfig = current?.localConfiguration
+                localConfig != null &&
+                    localConfig.drmConfiguration == null &&
                     f != null &&
                     f.width > 0 &&
                     f.height > 0 &&
@@ -1343,8 +1344,8 @@ public open class MoviePlayer private constructor(
             }
             val addrHost = address.host
             val isLoopbackAddr = "127.0.0.1" == addrHost || "localhost".equals(addrHost, ignoreCase = true)
-            if (loadControl != null && !readySent) {
-                loadControl!!.adaptiveRebufferMs = 0
+            if (!readySent) {
+                loadControl?.adaptiveRebufferMs = 0
             }
             var client =
                 if (ijkMode) {
@@ -1690,7 +1691,7 @@ public open class MoviePlayer private constructor(
             }
             mediaSourceFactory = dmsf
             directMovieFactory =
-                if (startupRate != null && loadControl != null && loadControl!!.canReadLargeChunks()) {
+                if (startupRate != null && loadControl?.canReadLargeChunks() == true) {
                     ProgressiveMediaSource.Factory(data, containers)
                         .setLoadErrorHandlingPolicy(loadErrors)
                         .setContinueLoadingCheckIntervalBytes(
@@ -1702,7 +1703,7 @@ public open class MoviePlayer private constructor(
             subtitleDataSourceFactory = data
             val forceHighest =
                 options.optBoolean("live", false) && options.optBoolean("livePreferHighQuality", true)
-            val player = exo!!
+            val player = exo ?: return@Callable null
             player.trackSelectionParameters =
                 player.trackSelectionParameters
                     .buildUpon()
@@ -1720,7 +1721,7 @@ public open class MoviePlayer private constructor(
         onMain(
             Callable<Unit?> {
                 check()
-                exo!!.play()
+                exo?.play()
                 // Replaying from EOF can retain playWhenReady and emit no change callback.
                 notifyPlayIntent(true)
                 null
@@ -1731,9 +1732,10 @@ public open class MoviePlayer private constructor(
     open fun pause() {
         onMain(
             Callable<Unit?> {
-                if (!released && exo != null) {
+                val player = if (released) null else exo
+                if (player != null) {
                     stopAheadPrefetcher()
-                    exo!!.pause()
+                    player.pause()
                     notifyPlayIntent(false)
                 }
                 null
@@ -1745,26 +1747,28 @@ public open class MoviePlayer private constructor(
         onMain(
             Callable<Unit?> {
                 check()
+                val player = exo ?: return@Callable null
                 val clamped = max(0, ms)
-                val prePos = milliseconds(exo!!.currentPosition)
+                val prePos = milliseconds(player.currentPosition)
                 loadControl?.finishInitialTransfer()
                 lastSeekElapsedMs = SystemClock.elapsedRealtime()
                 seekErrorRecoveryCount = 0
                 exoPendingSeekGen = beginSeek(clamped, prePos)
                 exoSeekDiscontinuitySeen = false
                 aheadPrefetcher?.onPlayhead(clamped.toLong())
-                exo!!.seekTo(clamped.toLong())
+                player.seekTo(clamped.toLong())
                 null
             }
         )
     }
 
-    open fun isPlaying(): Boolean = onMain(Callable { !released && exo != null && exo!!.isPlaying })
+    open fun isPlaying(): Boolean = onMain(Callable { !released && exo?.isPlaying == true })
 
     open fun getCurrentPosition(): Int =
         onMain(
             Callable {
-                val pos = if (released || exo == null) 0 else milliseconds(exo!!.currentPosition)
+                val player = if (released) null else exo
+                val pos = if (player == null) 0 else milliseconds(player.currentPosition)
                 if (pos > 0) aheadPrefetcher?.onPlayhead(pos.toLong())
                 pos
             }
@@ -1773,9 +1777,10 @@ public open class MoviePlayer private constructor(
     fun didAutoSwitch32BitAudio(): Boolean = autoSwitched32BitAudio
 
     fun maybePreferCompatible32BitAudio(tracks: Tracks) {
-        if (autoSwitched32BitAudio || released || exo == null) return
+        val player = if (released) null else exo
+        if (autoSwitched32BitAudio || player == null) return
         if (KinoExoBufferFactory.tryAutoSwitch32BitCompatibleAudio(
-                exo!!,
+                player,
                 tracks,
                 com.poixtig.kino.core.KinoSettingsRepository.current(context).preferAac,
                 Process.is64Bit()
@@ -1856,7 +1861,7 @@ public open class MoviePlayer private constructor(
         )
 
     open fun getVideoHeight(): Int =
-        onMain(Callable { if (released || exo == null) 0 else exo!!.videoSize.height })
+        onMain(Callable { if (released) 0 else exo?.videoSize?.height ?: 0 })
 
     open fun getLastError(): String = onMain(Callable { lastError })
 
@@ -1888,7 +1893,7 @@ public open class MoviePlayer private constructor(
         KinoMoviePlayerDiagnostics.playbackInfo(decoderDiagnostics(), ijkMode, getLastError())
 
     open fun getAudioSessionId(): Int =
-        onMain(Callable { if (released || exo == null) 0 else exo!!.audioSessionId })
+        onMain(Callable { if (released) 0 else exo?.audioSessionId ?: 0 })
 
     open fun supportsInAppAudioEffects(): Boolean = exo != null && audioEffects != null && !released
 
@@ -1939,11 +1944,11 @@ public open class MoviePlayer private constructor(
                         .put("mimeType", mime)
                 )
                 options.put("subtitles", dedup)
-                val player = exo!!
+                val player = exo ?: return@Callable null
                 val position = player.currentPosition
                 val play = player.playWhenReady
                 val activeSourceUri =
-                    activeIsoMountedUrl?.let { Uri.parse(it) } ?: uri!!
+                    activeIsoMountedUrl?.let { Uri.parse(it) } ?: uri ?: return@Callable null
                 val nextParams: TrackSelectionParameters =
                     player.trackSelectionParameters
                         .buildUpon()
@@ -1973,7 +1978,7 @@ public open class MoviePlayer private constructor(
         onMain(
             Callable<Unit?> {
                 check()
-                val player = exo!!
+                val player = exo ?: return@Callable null
                 if (abs(clamped - 1.0f) > 0.01f) {
                     val curParams = player.trackSelectionParameters
                     if (curParams is DefaultTrackSelector.Parameters && curParams.tunnelingEnabled) {
@@ -1988,13 +1993,13 @@ public open class MoviePlayer private constructor(
     }
 
     open fun getSpeed(): Float =
-        onMain(Callable { if (released || exo == null) 1.0f else exo!!.playbackParameters.speed })
+        onMain(Callable { if (released) 1.0f else exo?.playbackParameters?.speed ?: 1.0f })
 
     open fun setRepeatOne(repeat: Boolean) {
         onMain(
             Callable<Unit?> {
                 check()
-                exo!!.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                exo?.repeatMode = if (repeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 null
             }
         )

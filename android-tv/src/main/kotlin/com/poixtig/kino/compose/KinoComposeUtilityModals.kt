@@ -60,6 +60,7 @@ import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRestorer
 
 /**
  * Pure Jetpack Compose TV Utility, QR, Source-Check & Crash-Diagnostic Modals covering:
@@ -94,7 +95,7 @@ internal object KinoComposeUtilityModals {
         }
         val composeView = KinoComposeHostBridge.createComposeView(a.asActivity()) {
             content {
-                if (dlg.isShowing) dlg.dismiss()
+                TvDialogFocusCoordinator.safeDismiss(dlg)
             }
         }
         composeView.layoutParams = ViewGroup.LayoutParams(
@@ -107,7 +108,7 @@ internal object KinoComposeUtilityModals {
             TvDialogFocusCoordinator.onDismiss(a, dlg, focusToken, false)
             onDismiss?.invoke()
         }
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 
@@ -118,21 +119,16 @@ internal object KinoComposeUtilityModals {
         progressState: MutableState<String>,
         onStopAndView: () -> Unit,
         onDismiss: () -> Unit,
+        buttonLabel: String = "停止并查看结果",
     ): Dialog {
         return createUtilityDialog(a, keepScreenOn = true, onDismiss = onDismiss) { dismiss ->
             val stopFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    stopFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
             KinoComposePlaybackToolModals.ModalBackdrop(
                 onDismiss = {
                     dismiss()
                     onStopAndView()
                 },
+                initialFocusRequester = stopFocus,
             ) {
                 Column(
                     modifier = Modifier
@@ -151,7 +147,7 @@ internal object KinoComposeUtilityModals {
                             modifier = Modifier
                                 .size(10.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF4ADE80)),
+                                .background(KinoComposeTokens.StatusSuccessGreen),
                         )
                         BasicText(
                             text = title,
@@ -161,15 +157,15 @@ internal object KinoComposeUtilityModals {
                     if (subtitle.isNotBlank()) {
                         BasicText(
                             text = subtitle,
-                            style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 13.5.sp, lineHeight = 20.sp),
+                            style = TextStyle(color = KinoComposeTokens.TextSlateSecondary, fontSize = 13.5.sp, lineHeight = 20.sp),
                         )
                     }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x18FFFFFF))
-                            .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
+                            .background(KinoComposeTokens.SurfaceChipFaint)
+                            .border(1.dp, KinoComposeTokens.BorderSubtle, RoundedCornerShape(14.dp))
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                     ) {
                         BasicText(
@@ -182,7 +178,7 @@ internal object KinoComposeUtilityModals {
                         horizontalArrangement = Arrangement.End,
                     ) {
                         KinoComposePlaybackToolModals.ModalPillButton(
-                            text = "停止并查看结果",
+                            text = buttonLabel,
                             primary = true,
                             modifier = Modifier.focusRequester(stopFocus),
                             onClick = {
@@ -202,6 +198,7 @@ internal object KinoComposeUtilityModals {
         subtitle: String,
         qrBitmap: Bitmap?,
         urlDisplay: String,
+        qrImageUrl: String? = null,
         footerTip: String,
         quickActions: List<Pair<String, () -> Unit>> = emptyList(),
         neutralLabel: String? = null,
@@ -216,21 +213,17 @@ internal object KinoComposeUtilityModals {
     ): Dialog {
         return createUtilityDialog(a, keepScreenOn = keepScreenOn, onDismiss = onDismiss) { dismiss ->
             val primaryFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    primaryFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
             val wide = quickActions.isNotEmpty()
-            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+            KinoComposePlaybackToolModals.ModalBackdrop(
+                onDismiss = dismiss,
+                initialFocusRequester = primaryFocus,
+            ) {
                 Column(
                     modifier = Modifier
                         .widthIn(min = if (wide) 720.dp else 540.dp, max = if (wide) 860.dp else 680.dp)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                        .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
@@ -262,12 +255,28 @@ internal object KinoComposeUtilityModals {
                                         modifier = Modifier.size(if (wide) 168.dp else 188.dp),
                                     )
                                 }
+                            } else if (!qrImageUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(KinoComposeTokens.FocusFillPearl)
+                                        .padding(10.dp),
+                                ) {
+                                    KinoPosterImage(
+                                        activity = a,
+                                        url = qrImageUrl,
+                                        targetWidthPx = 420,
+                                        targetHeightPx = 420,
+                                        modifier = Modifier.size(if (wide) 168.dp else 188.dp),
+                                        placeholderColor = KinoComposeTokens.FocusFillPearl,
+                                    )
+                                }
                             }
                             if (footerTip.isNotBlank()) {
                                 BasicText(
                                     text = footerTip,
                                     style = TextStyle(
-                                        color = Color(0xFF94A3B8),
+                                        color = KinoComposeTokens.TextSlateMuted,
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center,
                                     ),
@@ -292,7 +301,7 @@ internal object KinoComposeUtilityModals {
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusControl))
                                         .background(Color(0x24000000))
-                                        .border(1.dp, Color(0x2AFFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusControl))
+                                        .border(1.dp, KinoComposeTokens.BorderSoft, RoundedCornerShape(KinoComposeTokens.RadiusControl))
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                 ) {
                                     BasicText(
@@ -300,7 +309,7 @@ internal object KinoComposeUtilityModals {
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                         style = TextStyle(
-                                            color = Color(0xFFF5F7FA),
+                                            color = KinoComposeTokens.SurfacePearlBright,
                                             fontSize = 12.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                         ),
@@ -394,13 +403,6 @@ internal object KinoComposeUtilityModals {
             var connected by remember { mutableStateOf(false) }
             val closeFocus = remember { FocusRequester() }
 
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    closeFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
             LaunchedEffect(urls) {
                 if (urls.isEmpty()) return@LaunchedEffect
                 while (true) {
@@ -423,13 +425,16 @@ internal object KinoComposeUtilityModals {
                 "（已启用配对令牌，请扫码访问）"
             }
 
-            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+            KinoComposePlaybackToolModals.ModalBackdrop(
+                onDismiss = dismiss,
+                initialFocusRequester = closeFocus,
+            ) {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                        .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -441,7 +446,7 @@ internal object KinoComposeUtilityModals {
                     BasicText(
                         text = "扫码一次即可在手机端遥控、导出运行日志、推送影视/直播源或同步输入文字",
                         style = TextStyle(
-                            color = Color(0xFFA7B3C8),
+                            color = KinoComposeTokens.TextSlateSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                         ),
@@ -478,7 +483,7 @@ internal object KinoComposeUtilityModals {
                                 "等待手机扫码连接 · 请确认与电视在同一 Wi-Fi / 路由器下"
                             },
                             style = TextStyle(
-                                color = if (connected) Color(0xFF86EFAC) else Color(0xFF94A3B8),
+                                color = if (connected) KinoComposeTokens.StatusSuccessLight else KinoComposeTokens.TextSlateMuted,
                                 fontSize = 12.5.sp,
                                 fontWeight = if (connected) FontWeight.Bold else FontWeight.Normal,
                                 textAlign = TextAlign.Center,
@@ -487,7 +492,7 @@ internal object KinoComposeUtilityModals {
                     } else {
                         BasicText(
                             text = "未能检测到可用局域网 IP，请检查电视 Wi-Fi 或网线连接。",
-                            style = TextStyle(color = Color(0xFFFCA5A5), fontSize = 13.5.sp),
+                            style = TextStyle(color = KinoComposeTokens.StatusDangerLight, fontSize = 13.5.sp),
                         )
                     }
                     Row(
@@ -530,25 +535,20 @@ internal object KinoComposeUtilityModals {
             val checked = remember { mutableStateListOf<Boolean>().apply { addAll(initialSelected.toList()) } }
             val exportFocus = remember { FocusRequester() }
 
-            LaunchedEffect(Unit) {
-                delay(40L)
-                try {
-                    exportFocus.requestFocus()
-                } catch (_: Throwable) {
-                }
-            }
-
             fun selectedReports(): List<CrashReportStore.CrashReport> =
                 reports.filterIndexed { idx, _ -> checked.getOrNull(idx) == true }
 
-            KinoComposePlaybackToolModals.ModalBackdrop(onDismiss = dismiss) {
+            KinoComposePlaybackToolModals.ModalBackdrop(
+                onDismiss = dismiss,
+                initialFocusRequester = exportFocus,
+            ) {
                 Column(
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 840.dp)
                         .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
-                        .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(KinoComposeTokens.RadiusModal))
+                        .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -562,12 +562,13 @@ internal object KinoComposeUtilityModals {
                         } else {
                             "检测到上次异常退出，已记录脱敏崩溃日志（不含来源链接与账号信息）。勾选后可一键提交排查，失败时自动切换扫码导出。"
                         },
-                        style = TextStyle(color = Color(0xFFA7B3C8), fontSize = 13.sp, lineHeight = 19.sp),
+                        style = TextStyle(color = KinoComposeTokens.TextSlateSecondary, fontSize = 13.sp, lineHeight = 19.sp),
                     )
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false),
+                            .weight(1f, fill = false)
+                            .focusRestorer(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(

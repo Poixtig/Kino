@@ -78,7 +78,7 @@ internal object KinoSearchPaginationController {
                 s.a.ui?.post {
                     val next = completed.getAndSet(null)
                     if (!s.pageRequests.finish(owner[0])) return@post
-                    if (s.a.isFinishing ||
+                    if (s.a.isFinishing || s.a.isDestroyed ||
                         !s.current() ||
                         serial != s.searchSerial ||
                         context == null ||
@@ -179,7 +179,7 @@ internal object KinoSearchPaginationController {
                         s.retryCoordinator = null
                     }
                     val valid = ownsRetry &&
-                        !s.a.isFinishing &&
+                        !s.a.isFinishing && !s.a.isDestroyed &&
                         s.current() &&
                         serial == s.searchSerial &&
                         context != null &&

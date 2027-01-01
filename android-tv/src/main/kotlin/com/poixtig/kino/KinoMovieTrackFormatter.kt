@@ -103,7 +103,7 @@ internal object KinoMovieTrackFormatter {
                     val ch =
                         when {
                             f.channelCount > 0 -> MoviePlayer.formatChannelLayout(f.channelCount)
-                            !meta?.channelLayout.isNullOrEmpty() -> meta!!.channelLayout
+                            !meta?.channelLayout.isNullOrEmpty() -> meta?.channelLayout.orEmpty()
                             else -> KinoMediaCodecFormatter.parseChannelLayoutString(rawLbl)
                         }
                     if (ch.isNotEmpty() && !label.contains(ch)) {

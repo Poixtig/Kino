@@ -64,14 +64,14 @@ object KinoSourceKeyCodec {
 
     @JvmStatic
     fun extractRawKeyFromStable(key: String?): String {
-        if (!isStableScopedKey(key)) return key.orEmpty()
-        return key!!.substring(0, key.lastIndexOf(KEY_SEPARATOR))
+        if (key == null || !isStableScopedKey(key)) return key.orEmpty()
+        return key.substring(0, key.lastIndexOf(KEY_SEPARATOR))
     }
 
     @JvmStatic
     fun extractShortSubIdFromStable(key: String?): String {
-        if (!isStableScopedKey(key)) return ""
-        return key!!.substring(key.lastIndexOf(KEY_SEPARATOR) + KEY_SEPARATOR.length)
+        if (key == null || !isStableScopedKey(key)) return ""
+        return key.substring(key.lastIndexOf(KEY_SEPARATOR) + KEY_SEPARATOR.length)
     }
 
     @JvmStatic

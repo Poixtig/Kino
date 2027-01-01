@@ -291,13 +291,13 @@ internal class TvNativeCheckClient(context: Context) : AutoCloseable {
                 throw InterruptedException()
             }
             val raw: String
-            if (activity.isTvDevice() && useWorker(activity, snapshot, site)) {
+            if (snapshot != null && activity.isTvDevice() && useWorker(activity, snapshot, site)) {
                 if (!activity.prefs.getBoolean(Prefs.EXPERIMENTAL_CSP, true)) {
                     throw IOException("此来源的扩展插件已关闭")
                 }
                 TvNativeCheckClient(activity).use { client ->
                     raw =
-                        client.searchPage(snapshot!!, site, term, page) {
+                        client.searchPage(snapshot, site, term, page) {
                             scope.matches(activity.config, activity.privateMode, activity.engineEpoch)
                         }
                 }

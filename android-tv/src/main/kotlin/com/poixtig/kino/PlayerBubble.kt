@@ -119,7 +119,7 @@ internal object PlayerBubble {
                             selected = row.checked,
                         ) {
                             actionInvoked = true
-                            if (dlg.isShowing) dlg.dismiss()
+                            TvDialogFocusCoordinator.safeDismiss(dlg)
                             action?.accept(row.actionIndex)
                         }
                         listCol.addView(

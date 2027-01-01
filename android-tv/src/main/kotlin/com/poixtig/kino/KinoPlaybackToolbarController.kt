@@ -96,7 +96,7 @@ object KinoPlaybackToolbarController {
                 TvPlayerToolbarOrder.KEY_PLAY_PAUSE,
                 PlaybackControls.ICON_PLAY_PAUSE,
                 Runnable {
-                    if (!a.prepared && a.playerChrome != null && a.playerChrome!!.terminalError) {
+                    if (!a.prepared && a.playerChrome?.terminalError == true) {
                         host.reload(false)
                         return@Runnable
                     }
@@ -106,8 +106,8 @@ object KinoPlaybackToolbarController {
                         a.showControls(true)
                     } else if (wasVisible && !a.playing) {
                         a.showControls(false)
-                    } else if (a.playerChrome != null) {
-                        a.playerChrome!!.update()
+                    } else {
+                        a.playerChrome?.update()
                     }
                 },
             )
@@ -270,7 +270,7 @@ object KinoPlaybackToolbarController {
         }
         val localFile = "local" == (host.site?.key ?: "") ||
             (activeEp != null && NetworkSpeedMonitor.isLocalMediaUrl(activeEp.url))
-        val hasCrossSource = a.config != null && a.config!!.sites != null && a.config!!.sites.isNotEmpty()
+        val hasCrossSource = !a.config?.sites.isNullOrEmpty()
         return TvPlayerToolbarOrder.shouldShowLinesAction(live, lineCount, qCount, localFile, hasCrossSource)
     }
 
@@ -314,7 +314,7 @@ object KinoPlaybackToolbarController {
     fun syncModernActionVisibility(host: PlaybackControls) {
         val a = host.a
         val live = "live" == host.site.key
-        val multiOrLive = live || (a.activeLine != null && a.activeLine!!.episodes != null && a.activeLine!!.episodes.size > 1)
+        val multiOrLive = live || ((a.activeLine?.episodes?.size ?: 0) > 1)
         val prevFocused = a.currentFocus
 
         fun setVis(key: String, visible: Boolean) {
@@ -387,9 +387,8 @@ object KinoPlaybackToolbarController {
 
         val sleepVisible = host.sleepWarningPill != null && host.sleepWarningPill.isShowing()
         val sleepExtendId = if (host.sleepWarningPill != null) host.sleepWarningPill.getExtendButtonId() else View.NO_ID
-        val progressVisible = a.playerChrome == null ||
-            a.playerChrome!!.progress == null ||
-            a.playerChrome!!.progress.visibility == View.VISIBLE
+        val progressView = a.playerChrome?.progress
+        val progressVisible = progressView == null || progressView.visibility == View.VISIBLE
         val hasSeekbar = PlaybackControls.isSeekTimelineFocusable(
             live,
             host.timeline != null && host.timeline.visibility == View.VISIBLE,
@@ -421,9 +420,9 @@ object KinoPlaybackToolbarController {
                 false
             }
         }
-        if (host.lastFocusedModernButton == null || host.lastFocusedModernButton!!.visibility != View.VISIBLE) {
-            host.lastFocusedModernButton = vis[0]
-        }
+        val lastBtn = host.lastFocusedModernButton
+        val resolvedLastBtn = if (lastBtn == null || lastBtn.visibility != View.VISIBLE) vis[0] else lastBtn
+        host.lastFocusedModernButton = resolvedLastBtn
         if (prevFocused is KinoModernIconButton && prevFocused.visibility != View.VISIBLE) {
             host.restoreToolbarFocusAfterSubmenu()
         }
@@ -432,12 +431,13 @@ object KinoPlaybackToolbarController {
             sleepExtendId,
             host.timeline.id,
         )
-        host.timeline.nextFocusDownId = host.lastFocusedModernButton!!.id
+        host.timeline.nextFocusDownId = resolvedLastBtn.id
     }
 
     @JvmStatic
     fun relayout(host: PlaybackControls, mobileLandscape: Boolean) {
-        if (mobileLandscape != host.currentMobileLandscape || host.dockOverlay!!.childCount == 0) {
+        val dockOverlay = host.dockOverlay
+        if (mobileLandscape != host.currentMobileLandscape || (dockOverlay != null && dockOverlay.childCount == 0)) {
             host.currentMobileLandscape = mobileLandscape
             rebuildToolDock(host, mobileLandscape)
         }
@@ -450,7 +450,8 @@ object KinoPlaybackToolbarController {
     @JvmStatic
     fun rebuildToolDock(host: PlaybackControls, mobileLandscape: Boolean) {
         val a = host.a
-        host.dockOverlay!!.removeAllViews()
+        val dockOverlay = host.dockOverlay ?: return
+        dockOverlay.removeAllViews()
         val tv = a.isTvDevice()
         val fsTool = host.buttons["fullscreen-tool"]
         if (fsTool != null) {
@@ -494,7 +495,7 @@ object KinoPlaybackToolbarController {
             vScroller.clipChildren = true
             vScroller.clipToPadding = true
             vScroller.addView(col, FrameLayout.LayoutParams(-1, -2))
-            host.dockOverlay!!.addView(vScroller, LinearLayout.LayoutParams(-1, -1))
+            dockOverlay.addView(vScroller, LinearLayout.LayoutParams(-1, -1))
             return
         }
 
@@ -553,11 +554,11 @@ object KinoPlaybackToolbarController {
             row.setPadding(vp(a, 6f), vp(a, 5f), vp(a, 6f), vp(a, 5f))
             hsv.addView(row, FrameLayout.LayoutParams(-2, -2))
             host.classicDockScroller = hsv
-            host.dockOverlay!!.addView(hsv, LinearLayout.LayoutParams(-2, -2))
+            dockOverlay.addView(hsv, LinearLayout.LayoutParams(-2, -2))
         } else {
             val rowLp = LinearLayout.LayoutParams(-2, -2)
             rowLp.gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            host.dockOverlay!!.addView(row, rowLp)
+            dockOverlay.addView(row, rowLp)
         }
         syncModernActionVisibility(host)
     }
@@ -853,8 +854,8 @@ object KinoPlaybackToolbarController {
             }
         }
         refreshPlayPauseGlyph(host)
-        if (classicPillTextChanged && a.isTvDevice() && !host.modernTv && a.playerChrome != null) {
-            a.playerChrome!!.scheduleLayout()
+        if (classicPillTextChanged && a.isTvDevice() && !host.modernTv) {
+            a.playerChrome?.scheduleLayout()
         }
         host.danmuController.refreshDanmuBadgeIcon()
     }

@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
-import android.widget.EditText
-import android.widget.LinearLayout
 import com.poixtig.kino.compose.KinoComposeLiveActions
 import com.poixtig.kino.compose.KinoComposeLiveBridge
 import com.poixtig.kino.live.KinoLiveReturnFocusSupport
@@ -304,50 +302,21 @@ internal class TvLiveScreen(private val a: MainActivity) {
             rebuildGroups()
             return
         }
-
-        val box = a.vertical().apply {
-            setPadding(a.dp(4f), a.dp(6f), a.dp(4f), a.dp(4f))
-        }
-        box.addView(
-            a.text("支持按频道名或当前节目名称检索（可点击右侧二维码图标手机扫码输入）：", 13f, MainActivity.MUTED),
-        )
-        a.gap(box, 10)
-
-        val input = EditText(a).apply {
-            setSingleLine(true)
-            hint = "例如：CCTV / 卫视 / 4K / 体育"
-            setTextColor(TvDesignTokens.TEXT_PRIMARY)
-            setHintTextColor(TvDesignTokens.TEXT_TERTIARY)
-            textSize = 14.5f
-            setPadding(a.dp(14f), a.dp(10f), a.dp(14f), a.dp(10f))
-            background = TvSurface.rounded(
-                TvDesignTokens.SURFACE_GLASS_HIGH,
-                a.dp(12f).toFloat(),
-                TvDesignTokens.STROKE_HAIRLINE,
-                a.dp(1f),
-            )
-            setOnFocusChangeListener { _, focused ->
-                background = TvSurface.rounded(
-                    TvDesignTokens.SURFACE_GLASS_HIGH,
-                    a.dp(12f).toFloat(),
-                    if (focused) TvDesignTokens.FOCUS_RIM_WHITE else TvDesignTokens.STROKE_HAIRLINE,
-                    a.dp(if (focused) 2f else 1f),
-                )
-            }
-        }
-        val wrapped = TvQrInputHelper.wrap(a, input, "搜索直播频道") ?: input
-        box.addView(wrapped, LinearLayout.LayoutParams(-1, -2))
-
-        AppDialog.Builder(a)
-            .setTitle("搜索直播频道")
-            .setView(box)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("搜索") { _, _ ->
-                searchQuery = input.text?.toString()?.trim() ?: ""
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "搜索直播频道",
+            subtitle = "支持按频道名或当前节目名称检索：",
+            fieldLabel = "搜索关键词",
+            placeholder = "例如：CCTV / 卫视 / 4K / 体育",
+            positiveLabel = "搜索",
+            negativeLabel = "取消",
+            onConfirm = { q ->
+                searchQuery = q
                 resetGroupSelection()
                 rebuildGroups()
-            }
-            .show()
+                true
+            },
+        )
     }
 
     private fun openGroupVisibilityDialog() {

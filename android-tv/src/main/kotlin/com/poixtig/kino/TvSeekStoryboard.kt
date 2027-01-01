@@ -61,7 +61,7 @@ internal class TvSeekStoryboard private constructor(@JvmField val index: URI) {
         return -1
     }
 
-    fun cue(index: Int): Cue = parsedCues!![index]
+    fun cue(index: Int): Cue = checkNotNull(parsedCues) { "Storyboard cues not loaded" }[index]
 
     @Throws(IOException::class)
     fun sheet(cue: Cue, budget: TvPreviewRangeFile.Budget): ByteArray {

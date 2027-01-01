@@ -99,9 +99,12 @@ internal object TvDetailHostSearchAndSwitchSupport {
             }
 
             val targetOverride = SeriesScrapeStore.load(a, cand.site.key, loaded.id, loaded.title)
-            if (targetOverride != null) {
-                TvSeriesScrapeDialog.applyOverrideToVideo(loaded, targetOverride)
+            val effectiveOverride = targetOverride ?: previousOverride
+            if (effectiveOverride != null) {
+                TvSeriesScrapeDialog.applyOverrideToVideo(loaded, effectiveOverride)
+                ui.lockedScrapeOverride = effectiveOverride
             }
+            TvDetailHost.cacheResolvedDetail(a, cand.site, loaded)
             cand.resolvedDetail = loaded
             val selectedCandidate =
                 TvDetailHost.SourceCandidate(
@@ -159,7 +162,7 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     TvSeriesScraper.findMatchingEpisodeAcrossSources(
                         loaded.title,
                         targetLine,
-                        targetOverride,
+                        effectiveOverride,
                         previousLine,
                         previousEpisode,
                         previousOverride,
@@ -294,12 +297,29 @@ internal object TvDetailHostSearchAndSwitchSupport {
         val excludeKey = if (bindFirstPlayable) "" else activeKey
         val primaryKey =
             activeKey.ifEmpty { a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: "" }
+        val primarySiteKeys = LinkedHashSet<String>()
+        for (s in candidateSources) {
+            val k = s.key?.trim().orEmpty()
+            if (k.isNotEmpty() && SourcePreferences.isPrimary(a, s)) {
+                primarySiteKeys.add(k)
+            }
+        }
+        if (primaryKey.isNotEmpty()) {
+            primarySiteKeys.add(primaryKey)
+        }
 
         if (bindFirstPlayable) {
             val rawSources = candidateSources
             val prioritized = TvDetailHost.cardSearchSites(a, rawSources, primaryKey)
             val merged = ArrayList<Cms.Site>(rawSources.size)
             val seenKeys = HashSet<String>(rawSources.size * 2)
+            // Always keep user-pinned primary sources at the very front before speed-sorted peers
+            for (site in rawSources) {
+                val k = site.key
+                if (k != null && SourcePreferences.isPrimary(a, site) && seenKeys.add(k)) {
+                    merged.add(site)
+                }
+            }
             for (site in prioritized) {
                 if (site != null && site.key != null && seenKeys.add(site.key)) merged.add(site)
             }
@@ -310,9 +330,9 @@ internal object TvDetailHostSearchAndSwitchSupport {
         }
 
         val orderedSites =
-            TvDetailHost.selectPreSearchSources(
+            KinoDetailSourceSelectionAndRecovery.selectPreSearchSources(
                 candidateSources,
-                primaryKey,
+                primarySiteKeys,
                 excludeKey,
                 if (bindFirstPlayable) {
                     candidateSources.size

@@ -107,6 +107,38 @@ object TvDetailHost {
             ): Boolean = size > SESSION_CACHE_MAX_ENTRIES
         }
 
+    private val RECENT_DETAIL_CACHE: LinkedHashMap<String, Cms.Video> =
+        object : LinkedHashMap<String, Cms.Video>(24, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Cms.Video>?): Boolean =
+                size > 24
+        }
+
+    private fun recentDetailKey(epoch: Int, siteKey: String?, vodId: String?): String =
+        "$epoch|${siteKey.orEmpty()}|${vodId.orEmpty()}"
+
+    @JvmStatic
+    fun cacheResolvedDetail(a: MainActivity?, site: Cms.Site?, detail: Cms.Video?) {
+        if (a == null || site == null || detail == null) return
+        val sk = site.key?.trim().orEmpty()
+        val vid = detail.id?.trim().orEmpty()
+        if (sk.isEmpty() || vid.isEmpty() || !Cms.hasReadyLines(detail)) return
+        synchronized(SESSION_CACHE_LOCK) {
+            RECENT_DETAIL_CACHE[recentDetailKey(a.engineEpoch, sk, vid)] = detail
+        }
+    }
+
+    @JvmStatic
+    fun peekCachedDetail(a: MainActivity?, site: Cms.Site?, vodId: String?): Cms.Video? {
+        if (a == null || site == null) return null
+        val sk = site.key?.trim().orEmpty()
+        val vid = vodId?.trim().orEmpty()
+        if (sk.isEmpty() || vid.isEmpty()) return null
+        synchronized(SESSION_CACHE_LOCK) {
+            val hit = RECENT_DETAIL_CACHE[recentDetailKey(a.engineEpoch, sk, vid)]
+            return if (hit != null && Cms.hasReadyLines(hit)) hit else null
+        }
+    }
+
     @JvmStatic
     fun trimMemory(level: Int) {
         val severe =
@@ -116,6 +148,7 @@ object TvDetailHost {
         if (severe) {
             synchronized(SESSION_CACHE_LOCK) {
                 SESSION_SOURCE_CACHE.clear()
+                RECENT_DETAIL_CACHE.clear()
             }
         }
     }
@@ -342,6 +375,7 @@ object TvDetailHost {
     @JvmStatic
     fun markDetailResolved(a: MainActivity?, title: String?, site: Cms.Site?, detail: Cms.Video?) {
         if (site == null || detail == null) return
+        cacheResolvedDetail(a, site, detail)
         val effectiveTitle =
             if (!title.isNullOrBlank()) title else detail.title
         if (effectiveTitle.trim().isEmpty()) return
@@ -610,67 +644,7 @@ object TvDetailHost {
             return
         }
         val safeLine = initialLine.coerceIn(0, video.lines.size - 1)
-        if (a.isTvDevice()) {
-            TvNativeEpisodeSheet.show(a, site, video, safeLine, onDismiss)
-            return
-        }
-        val targetLine = video.lines[safeLine]
-        val epCount = targetLine?.episodes?.size ?: 0
-        val safePage = EpisodeSelection.boundPage(initialPage, epCount)
-
-        val picker = TvEpisodePickerView(a)
-        val host = picker.grid
-        host.tag = "detail-episodes"
-        host.clipChildren = false
-        host.clipToPadding = false
-        host.setPadding(0, a.dp(2f), 0, a.dp(6f))
-        if (epCount > 16) {
-            host.minimumHeight = minOf(a.dp(260f), (a.windowHeight() * 0.45f).toInt())
-        }
-
-        val playingLine =
-            a.playbackControls != null &&
-                a.playbackControls!!.video === video &&
-                targetLine != null &&
-                targetLine === a.activeLine
-        val playingIndex = if (playingLine) a.playbackControls!!.episodeIndex() else -1
-        val savedEpisodeTag =
-            when {
-                playingIndex >= 0 && targetLine != null ->
-                    "episode:${targetLine.name}:$playingIndex"
-                a.current != null &&
-                    targetLine != null &&
-                    targetLine.name == a.current!!.episodeFocusLine ->
-                    "episode:${targetLine.name}:${a.current!!.episodeFocus}"
-                else -> null
-            }
-        val hidPlayerHud = a.player != null && a.controlsVisible
-        if (hidPlayerHud) {
-            a.showControls(false)
-        }
-        val dialog =
-            AppDialog.Builder(a)
-                .setTitle("选线路与选集")
-                .setWide(true)
-                .setDisableContentScroll(true)
-                .setView(picker)
-                .setNegativeButton("关闭", null)
-                .create()
-        dialog.setOnDismissListener {
-            if (hidPlayerHud && a.player != null && !a.isFinishing) {
-                a.showControls(true)
-            }
-            onDismiss?.run()
-        }
-        dialog.show()
-        picker.whenGridMeasured {
-            DetailScreen.renderEpisodes(a, site, video, safeLine, safePage, host, savedEpisodeTag)
-            var firstEp: View? =
-                if (savedEpisodeTag == null) null else host.findViewWithTag(savedEpisodeTag)
-            if (firstEp == null) firstEp = picker.firstEpisodeButton(host)
-            if (firstEp == null) firstEp = host.findViewWithTag("detail-line:$safeLine")
-            firstEp?.requestFocus()
-        }
+        TvNativeEpisodeSheet.show(a, site, video, safeLine, onDismiss)
     }
 
     private fun showEpisodesPopup(
@@ -1309,14 +1283,14 @@ object TvDetailHost {
     ) {
         val paintStart = TvEpisodeFirstPaint.start()
         a.renderPage(listing.title.ifEmpty { "详情" }, "")
-        val screen = a.current!!
+        val screen = a.current ?: return
         val ticket = a.generation
         val detailRoot = a.root
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
             a.current === screen &&
                 (ticket == a.generation || (detailRoot != null && a.root === detailRoot)) &&
-                !a.isFinishing &&
+                !a.isFinishing && !a.isDestroyed &&
                 contextRef[0].matches(a.config, a.privateMode, a.engineEpoch)
         }
 
@@ -1356,7 +1330,7 @@ object TvDetailHost {
                     initialVideo,
                     activeBookmark[0],
                     a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                    screen!!.selection,
+                    screen.selection,
                     a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                 )
             } else {
@@ -1432,7 +1406,7 @@ object TvDetailHost {
                                 v,
                                 bm,
                                 a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                                screen!!.selection,
+                                screen.selection,
                                 a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                             )
                         val line = v.lines[sel[0]]
@@ -1553,7 +1527,7 @@ object TvDetailHost {
             if (initiallyPlayable) {
                 markDetailResolved(a, initialVideo.title, site, initialVideo)
             }
-            ui.updateSourceCandidates(sessionRef[0]!!.snapshot(site.key))
+            sessionRef[0]?.let { ui.updateSourceCandidates(it.snapshot(site.key)) }
         }
 
         // Mount immediately so entering detail is instant
@@ -1561,35 +1535,42 @@ object TvDetailHost {
 
         if (!initiallyPlayable) {
             ui.setSourceLoading("正在获取播放线路…")
-            if (screen!!.focus == null || screen!!.focus == "detail-back") {
-                screen!!.focus = "detail-favorite"
+            if (screen.focus == null || screen.focus == "detail-back") {
+                screen.focus = "detail-favorite"
             }
         } else {
             bindSeasonPopupDiscovery(a, site, initialVideo, ui)
-            if (screen!!.focus == null || screen!!.focus == "detail-back") {
-                screen!!.focus = "detail-play"
+            if (screen.focus == null || screen.focus == "detail-back") {
+                screen.focus = "detail-play"
             }
         }
         a.restore(screen)
 
-        if (query.isNotEmpty()) {
+        val deferPreSearchForHistory = !initiallyPlayable && activeBookmark[0] != null
+        val preSearchStarted = booleanArrayOf(false)
+        val launchPreSearchIfNeeded = Runnable {
+            if (preSearchStarted[0] || query.isEmpty() || !valid.get()) return@Runnable
+            preSearchStarted[0] = true
             startConcurrentPreSearch(
                 a,
                 ui,
                 valid,
                 contextRef[0],
-                initialVideo,
+                activeVideo[0],
                 query,
-                sessionRef[0]!!,
+                requireNotNull(sessionRef[0]),
                 activeSite,
                 activeVideo,
                 activeBookmark,
                 screen,
                 false,
-                booleanArrayOf(initiallyPlayable),
+                booleanArrayOf(Cms.hasReadyLines(activeVideo[0])),
                 activeSourceRequestSerial,
                 null,
             )
+        }
+        if (!deferPreSearchForHistory) {
+            launchPreSearchIfNeeded.run()
         }
 
         lateinit var bindInPlace: MainActivity.Done<Cms.Video>
@@ -1626,7 +1607,7 @@ object TvDetailHost {
                         resolved,
                         bm,
                         a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                        screen!!.selection,
+                        screen.selection,
                         a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                     )
                 } else {
@@ -1641,6 +1622,7 @@ object TvDetailHost {
                 if (sess != null) {
                     sess.upsert(SourceCandidate(site, resolved, resolved, 1000, 0L))
                     markDetailResolved(a, resolved.title, site, resolved)
+                    launchPreSearchIfNeeded.run()
                     val snap = sess.snapshot(site.key)
                     if (resolved.title.trim().isNotEmpty() &&
                         buildSessionSourceKey(a, resolved.title) != buildSessionSourceKey(a, query)
@@ -1822,7 +1804,7 @@ object TvDetailHost {
             isGenericPlaceholderVodId(listing.id)
         ) {
             sameSiteHistoryRetried[0] = true
-            val placeholderBm = activeBookmark[0]!!
+            val placeholderBm = activeBookmark[0] ?: return
             tryRecoverSameSiteHistoryDetail(
                 a,
                 site,
@@ -1992,14 +1974,14 @@ object TvDetailHost {
         val paintStart = TvEpisodeFirstPaint.start()
         val query = curated.title.trim()
         a.renderPage(query.ifEmpty { "热门推荐" }, "")
-        val screen = a.current!!
+        val screen = a.current ?: return
         val ticket = a.generation
         val detailRoot = a.root
         val contextRef = arrayOf(TvSearchContext(a.config, a.privateMode, a.engineEpoch))
         val valid = Valid {
             a.current === screen &&
                 (ticket == a.generation || (detailRoot != null && a.root === detailRoot)) &&
-                !a.isFinishing &&
+                !a.isFinishing && !a.isDestroyed &&
                 contextRef[0].matches(a.config, a.privateMode, a.engineEpoch)
         }
 
@@ -2061,7 +2043,7 @@ object TvDetailHost {
                                 v,
                                 bm,
                                 a.prefs.getString(Prefs.PREFERRED_LINE, ""),
-                                screen!!.selection,
+                                screen.selection,
                                 a.prefs.getBoolean(Prefs.EPISODES_DESCENDING, false),
                             )
                         val line = v.lines[sel[0]]
@@ -2168,7 +2150,7 @@ object TvDetailHost {
         )
 
         mountDetail(a, ui, paintStart, false)
-        screen!!.focus = "detail-favorite"
+        screen.focus = "detail-favorite"
         a.restore(screen)
 
         val allSources = collectUserSearchableSites(a)
@@ -2187,7 +2169,7 @@ object TvDetailHost {
             contextRef[0],
             curated,
             query,
-            sessionRef[0]!!,
+            requireNotNull(sessionRef[0]),
             activeSite,
             activeVideo,
             activeBookmark,
@@ -2204,13 +2186,14 @@ object TvDetailHost {
         started: Long,
         playable: Boolean,
     ) {
-        a.root!!.removeView(a.scroll)
+        val rootView = a.root ?: return
+        rootView.removeView(a.scroll)
         if (!a.reduced) {
             ui.view.alpha = 0f
             ui.view.scaleX = 0.985f
             ui.view.scaleY = 0.985f
         }
-        a.root!!.addView(ui.view, FrameLayout.LayoutParams(-1, -1))
+        rootView.addView(ui.view, FrameLayout.LayoutParams(-1, -1))
         if (!a.reduced) {
             ui.view
                 .animate()

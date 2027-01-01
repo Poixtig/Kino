@@ -3,9 +3,6 @@
 package com.poixtig.kino
 
 import android.content.Context
-import android.graphics.Typeface
-import android.view.Gravity
-import android.widget.LinearLayout
 import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.source.KinoSourceHealthPolicySupport
 import java.util.Collections
@@ -364,82 +361,64 @@ internal object TvSourceHealthTools {
             a.toast("当前暂无可核验的线路")
             return
         }
-        val body = a.vertical().apply { setPadding(a.dp(4f), a.dp(4f), a.dp(4f), a.dp(4f)) }
-        val statusTv = a.text("正在并发核验全部线路可用性…", 14.5f, MainActivity.WHITE).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
-        body.addView(statusTv)
-
-        val summaryTv = a.text("", 12.5f, 0xFFB8C5D9.toInt()).apply {
-            setPadding(0, a.dp(6f), 0, a.dp(10f))
-        }
-        body.addView(summaryTv)
-
-        val listBox = a.vertical()
-        body.addView(listBox, LinearLayout.LayoutParams(-1, -2))
-
-        val holder = arrayOfNulls<AppDialog>(1)
-        val render = Runnable {
-            val dlg = holder[0]
-            if (a.isFinishing || a.isDestroyed || dlg == null || !dlg.isShowing) return@Runnable
+        fun toUiSnapshot(): com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyUiSnapshot {
             val s = snapshot()
-            statusTv.text = if (s.running) "正在核验 ${s.checked} / ${s.total} 条线路…" else "核验完成（共 ${s.total} 条线路）"
-            summaryTv.text = "正常 ${s.okCount}   ·   空数据 ${s.emptyCount}   ·   失效/超时 ${s.failCount}   ·   不可用 ${s.unsupportedCount}"
-            listBox.removeAllViews()
-            var shown = 0
+            val rows = ArrayList<com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyRowUi>(s.items.size)
             for (it in s.items) {
                 if (it.status == STATUS_PENDING) continue
-                if (shown >= 36) break
-                shown++
-                val row = a.row().apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(a.dp(10f), a.dp(6f), a.dp(10f), a.dp(6f))
-                    background = a.bg(0x18FFFFFF, 8f)
+                val (badge, tone) = when (it.status) {
+                    STATUS_OK -> "${it.latencyMs}ms" to 0
+                    STATUS_EMPTY -> "空内容" to 1
+                    STATUS_UNSUPPORTED -> "暂不支持" to 2
+                    else -> "失效" to 3
                 }
-                val (badge, col) = when (it.status) {
-                    STATUS_OK -> "${it.latencyMs}ms" to 0xFFE8ECF2.toInt()
-                    STATUS_EMPTY -> "空内容" to 0xFFFCD34D.toInt()
-                    STATUS_UNSUPPORTED -> "暂不支持" to 0xFF94A3B8.toInt()
-                    else -> "失效" to 0xFFFCA5A5.toInt()
-                }
-                val nameTv = a.text(it.name, 13f, MainActivity.WHITE).apply { setSingleLine(true) }
-                row.addView(nameTv, LinearLayout.LayoutParams(0, -2, 1f))
-                val badgeTv = a.text(badge, 12f, col).apply { setSingleLine(true) }
-                row.addView(badgeTv, LinearLayout.LayoutParams(-2, -2))
-                listBox.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(4f) })
+                rows.add(
+                    com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyRowUi(
+                        key = it.key,
+                        name = it.name,
+                        badge = badge,
+                        tone = tone,
+                    ),
+                )
             }
-            if (s.checked > 36) {
-                val hint = a.text("（仅展示前 36 条，手机扫码可查看完整明细并筛选）", 11.5f, 0xFF94A3B8.toInt()).apply {
-                    setPadding(a.dp(4f), a.dp(4f), 0, 0)
-                }
-                listBox.addView(hint)
-            }
+            return com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyUiSnapshot(
+                running = s.running,
+                total = s.total,
+                checked = s.checked,
+                okCount = s.okCount,
+                emptyCount = s.emptyCount,
+                failCount = s.failCount,
+                unsupportedCount = s.unsupportedCount,
+                rows = rows,
+            )
         }
 
-        val handedOff = booleanArrayOf(false)
-        val dialog = AppDialog.Builder(a)
-            .setTitle("一键核验线路")
-            .setWide(true)
-            .setView(body)
-            .setPositiveButton("一键清理失效源") { _, _ ->
+        val uiState = androidx.compose.runtime.mutableStateOf(toUiSnapshot())
+        val dlg = com.poixtig.kino.compose.KinoComposeOpsToolModals.showSourceVerifyModal(
+            a = a,
+            state = uiState,
+            onCleanFailed = {
                 cancelVerify()
                 a.toast(cleanFailedSites(a, false, true).message)
                 onChanged?.run()
-            }
-            .setNeutralButton("手机扫码看明细") { _, _ ->
-                handedOff[0] = true
+            },
+            onOpenRemoteHealth = {
                 TvRemoteConfigDialog.show(a, onChanged, "health")
+            },
+            onDismissed = { handedOff ->
+                if (!handedOff) {
+                    cancelVerify()
+                    onChanged?.run()
+                }
+            },
+        )
+        startVerify(a) {
+            a.ui?.post {
+                if (!a.isFinishing && !a.isDestroyed && dlg.isShowing) {
+                    uiState.value = toUiSnapshot()
+                }
             }
-            .setNegativeButton("关闭") { _, _ ->
-                cancelVerify()
-                onChanged?.run()
-            }
-            .create()
-        holder[0] = dialog
-        dialog.setOnDismissListener { if (!handedOff[0]) cancelVerify() }
-        dialog.show()
-        render.run()
-        startVerify(a) { a.ui?.post(render) }
+        }
     }
 
     @JvmStatic

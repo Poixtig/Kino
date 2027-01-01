@@ -59,7 +59,7 @@ object KinoMainStartupAndCrashGuard {
                 if (activity != null && activity.prefs != null) {
                     activity.prefs.edit().putString(Prefs.LOADING_SITE, "").apply()
                     activity.ui?.post {
-                        if (!activity.isFinishing) {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
                             activity.toast("扩展操作未能完成，请重试")
                         }
                     }
@@ -239,8 +239,7 @@ object KinoMainStartupAndCrashGuard {
         if (key.isNullOrEmpty() ||
             a.isFinishing ||
             a.isDestroyed ||
-            a.current == null ||
-            !a.current!!.home ||
+            a.current?.home != true ||
             a.isOwnModalDialogShowing()
         ) {
             return
@@ -342,8 +341,7 @@ object KinoMainStartupAndCrashGuard {
                         a.isDestroyed ||
                         !a.hasWindowFocus() ||
                         a.isOwnModalDialogShowing() ||
-                        a.current == null ||
-                        !a.current!!.home ||
+                        a.current?.home != true ||
                         a.playbackLoading != null ||
                         a.isRecentlyInteracting(1000L)
                     ) {
@@ -420,15 +418,17 @@ object KinoMainStartupAndCrashGuard {
             try {
                 val dictionary: PhoneticSearchIndex
                 synchronized(KinoMainStartupAndCrashGuard::class.java) {
-                    if (sharedPhoneticDictionary == null) {
-                        sharedPhoneticDictionary =
+                    val existingDict = sharedPhoneticDictionary
+                    dictionary =
+                        if (existingDict != null) {
+                            existingDict
+                        } else {
                             PhoneticSearchIndex(
                                 a.assets.open("search/pinyin-characters.tsv"),
                                 a.assets.open("search/pinyin-phrases.dict.yaml"),
                                 a.assets.open("search/title-phrases.txt"),
-                            )
-                    }
-                    dictionary = sharedPhoneticDictionary!!
+                            ).also { sharedPhoneticDictionary = it }
+                        }
                 }
                 val index = dictionary.newSession(publicSpace)
                 if (publicSpace && target != null) {

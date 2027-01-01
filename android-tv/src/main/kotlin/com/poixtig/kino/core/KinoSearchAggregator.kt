@@ -69,6 +69,8 @@ object KinoSearchAggregator {
         controlScope.launch {
             try {
                 action.run()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
             }
         }

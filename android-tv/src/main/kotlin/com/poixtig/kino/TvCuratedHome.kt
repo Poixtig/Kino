@@ -29,6 +29,9 @@ internal object TvCuratedHome {
     private val SLASH_SEP_PAT: Pattern = Pattern.compile("\\s*/\\s*")
     private val RX_DOUBAN_ID: Pattern = Pattern.compile("^\\d{5,12}$")
     private val YEAR_PATTERN: Pattern = Pattern.compile("\\b((?:19|20)\\d{2})\\b")
+    private val RX_ANIME_EP_COUNT: Pattern = Pattern.compile("(\\d{2,5})\\s*[话集]")
+    private val RX_CJK_CHAR: Pattern = Pattern.compile("[\u4e00-\u9fff]")
+    private val RX_KANA_CHAR: Pattern = Pattern.compile("[\u3040-\u30ff]")
 
     const val CURATED_SITE_KEY = "__tv_curated_home__"
     const val TAG_MOVIE = "电影"
@@ -207,7 +210,7 @@ internal object TvCuratedHome {
 
     @JvmStatic
     fun loadAsync(a: MainActivity?, listener: Listener?) {
-        if (a == null || a.privateMode || a.isFinishing) return
+        if (a == null || a.privateMode || a.isFinishing || a.isDestroyed) return
         val now = System.currentTimeMillis()
         val mem = memoryCatalog
         if (mem != null && mem.live && !mem.stale && (now - memoryLoadedAtMs) < CACHE_TTL_MS) {
@@ -222,7 +225,7 @@ internal object TvCuratedHome {
                 if (disk != null) {
                     memoryCatalog = disk
                     memoryLoadedAtMs = now
-                    if (listener != null && !a.isFinishing && !a.privateMode) {
+                    if (listener != null && !a.isFinishing && !a.isDestroyed && !a.privateMode) {
                         a.ui.post { listener.onReady(disk) }
                     }
                     return@execute
@@ -535,7 +538,7 @@ internal object TvCuratedHome {
                         tmdbHeroPool
                     )
                     learnCuratedTitles(a, finalDramas, finalMovies, finalAnime, finalVariety)
-                    if (listener != null && !a.isFinishing && !a.privateMode) {
+                    if (listener != null && !a.isFinishing && !a.isDestroyed && !a.privateMode) {
                         a.ui.post { listener.onReady(fresh) }
                     }
                 }
@@ -593,7 +596,7 @@ internal object TvCuratedHome {
             for (v in list) {
                 if (out.size >= limit) return out
                 val key = TvTitleNormalizer.normalizeTitleForBackdrop(v.title)
-                    .ifBlank { (v.title ?: "").trim().lowercase() }
+                    .ifBlank { (v.title ?: "").trim().lowercase(Locale.ROOT) }
                 if (key.isEmpty() || !seen.add(key)) continue
                 out.add(v)
             }
@@ -655,7 +658,7 @@ internal object TvCuratedHome {
                         val newEp = item.optJSONObject("new_ep")
                         val indexShow = newEp?.optString("index_show", "")?.trim() ?: ""
                         // Exclude multi-decade legacy franchises (e.g. 1284话 Conan / 1100话 One Piece) from recent-hot anime
-                        val epNumMatch = java.util.regex.Pattern.compile("(\\d{2,5})\\s*[话集]").matcher(indexShow)
+                        val epNumMatch = RX_ANIME_EP_COUNT.matcher(indexShow)
                         if (epNumMatch.find()) {
                             val epCnt = epNumMatch.group(1)?.toIntOrNull() ?: 0
                             if (epCnt > 60) {
@@ -1611,8 +1614,6 @@ internal object TvCuratedHome {
     fun parseAniListAnimeJson(json: String?): MutableList<Cms.Video> {
         val out = ArrayList<Cms.Video>()
         if (json.isNullOrBlank() || !json.trim().startsWith("{")) return out
-        val cjkPat = Pattern.compile("[\u4e00-\u9fff]")
-        val kanaPat = Pattern.compile("[\u3040-\u30ff]")
         try {
             val root = JSONObject(json)
             val mediaArr = root.optJSONObject("data")?.optJSONObject("Page")?.optJSONArray("media") ?: return out
@@ -1626,7 +1627,7 @@ internal object TvCuratedHome {
                 if (synonyms != null) {
                     for (s in 0 until synonyms.length()) {
                         val cand = synonyms.optString(s, "").trim()
-                        if (cand.isNotEmpty() && cjkPat.matcher(cand).find() && !kanaPat.matcher(cand).find()) {
+                        if (cand.isNotEmpty() && RX_CJK_CHAR.matcher(cand).find() && !RX_KANA_CHAR.matcher(cand).find()) {
                             chosenTitle = cand
                             break
                         }

@@ -27,7 +27,7 @@ internal object KinoPlaybackSessionLifecycle {
         automatic: Boolean,
     ) {
         val quiet =
-            automatic && a.isTvDevice() && !a.miniMode && a.current != null && a.current!!.player
+            automatic && a.isTvDevice() && !a.miniMode && a.current?.player == true
         val chrome = a.playerChrome
         if (chrome != null && quiet) {
             chrome.quietStartup = true
@@ -45,7 +45,7 @@ internal object KinoPlaybackSessionLifecycle {
             showEpisodeDetails(a, site, video)
         } else {
             rememberEpisodeOnBackStack(a, line, episode)
-            if (a.current != null && a.current!!.player) {
+            if (a.current?.player == true) {
                 prepareInPlaceSwitch(a, line, episode)
             }
         }
@@ -97,7 +97,7 @@ internal object KinoPlaybackSessionLifecycle {
     @JvmStatic
     fun showEpisodeDetails(a: MainActivity, site: Cms.Site?, video: Cms.Video?) {
         PlaybackController.releasePlayer(a)
-        if (a.current != null && a.current!!.player) {
+        if (a.current?.player == true) {
             a.current =
                 if (a.back.isEmpty()) MainActivity.Screen { a.detail(site, video) }
                 else a.back.pop()
@@ -112,9 +112,8 @@ internal object KinoPlaybackSessionLifecycle {
     @JvmStatic
     fun suspendStoppedPlayback(a: MainActivity) {
         val controls = a.playbackControls
-        if (a.isFinishing ||
-            a.current == null ||
-            !a.current!!.player ||
+        if (a.isFinishing || a.isDestroyed ||
+            a.current?.player != true ||
             controls == null ||
             a.isCast()
         ) {
@@ -137,7 +136,7 @@ internal object KinoPlaybackSessionLifecycle {
     fun restoreStoppedPlayback(a: MainActivity) {
         val saved = a.stoppedTvPlayback ?: return
         a.stoppedTvPlayback = null
-        if (a.current !== saved.screen || a.isFinishing || a.player != null) return
+        if (a.current !== saved.screen || a.isFinishing || a.isDestroyed || a.player != null) return
         // Honor a timer that expired while another app owned the screen.
         val timerExpired =
             PlaybackControls.SESSION_SLEEP_TIMER.tick(SystemClock.elapsedRealtime())
@@ -254,8 +253,9 @@ internal object KinoPlaybackSessionLifecycle {
         }
         if (a.deferPlayingBookmarkUntilMigrationCommit) return
         PlaybackController.updateInMemoryBookmark(a)
-        a.lastBookmarkSave = a.playingBookmark!!.updated
-        val snapshot = PlaybackController.cloneBookmark(a.playingBookmark)
+        val bookmark = a.playingBookmark ?: return
+        a.lastBookmarkSave = bookmark.updated
+        val snapshot = PlaybackController.cloneBookmark(bookmark)
         if (a.prefs == null || snapshot == null) return
         WatchHistory.enqueueUpsert(a.historyPersistence(), snapshot)
         CloudSyncDialog.scheduleAutoPush(a, false)
@@ -279,7 +279,8 @@ internal object KinoPlaybackSessionLifecycle {
         }
         if (a.deferPlayingBookmarkUntilMigrationCommit) return
         PlaybackController.updateInMemoryBookmark(a)
-        if (a.playingBookmark!!.position < 1000 && a.playingBookmark!!.position == 0) return
+        val bookmark = a.playingBookmark ?: return
+        if (bookmark.position < 1000 && bookmark.position == 0) return
         val now = System.currentTimeMillis()
         if (!force && now - a.lastBookmarkSave < PlaybackController.DISK_SAVE_INTERVAL_MS) return
         a.lastBookmarkSave = now

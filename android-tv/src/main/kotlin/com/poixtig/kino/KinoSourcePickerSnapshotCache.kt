@@ -90,8 +90,7 @@ internal object KinoSourcePickerSnapshotCache {
                     a.config == null ||
                     a.player != null ||
                     a.sourceDialog != null ||
-                    a.current == null ||
-                    !a.current!!.home
+                    a.current?.home != true
                 ) {
                     return@postDelayed
                 }

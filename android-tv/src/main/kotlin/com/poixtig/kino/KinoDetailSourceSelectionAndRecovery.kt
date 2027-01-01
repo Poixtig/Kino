@@ -185,6 +185,17 @@ internal object KinoDetailSourceSelectionAndRecovery {
         excludeSiteKey: String?,
         maxCount: Int,
     ): List<Cms.Site> {
+        val keys = if (!primarySiteKey.isNullOrEmpty()) setOf(primarySiteKey) else emptySet()
+        return selectPreSearchSources(prioritizedSources, keys, excludeSiteKey, maxCount)
+    }
+
+    @JvmStatic
+    fun selectPreSearchSources(
+        prioritizedSources: List<Cms.Site>?,
+        primarySiteKeys: Set<String>?,
+        excludeSiteKey: String?,
+        maxCount: Int,
+    ): List<Cms.Site> {
         val out = ArrayList<Cms.Site>()
         if (prioritizedSources.isNullOrEmpty() || maxCount <= 0) return out
         val primaryTier = ArrayList<Cms.Site>()
@@ -198,7 +209,7 @@ internal object KinoDetailSourceSelectionAndRecovery {
             if (SearchCoordinator.isSiteWedged(site.key)) continue
             if (!seenKeys.add(site.key)) continue
             when {
-                primarySiteKey != null && primarySiteKey == site.key -> primaryTier.add(site)
+                primarySiteKeys != null && primarySiteKeys.contains(site.key) -> primaryTier.add(site)
                 isLightweightSite(site) -> lightTier.add(site)
                 isHeavyRuntimeSite(site) -> heavyTier.add(site)
                 else -> standardTier.add(site)
@@ -221,8 +232,8 @@ internal object KinoDetailSourceSelectionAndRecovery {
     @JvmStatic
     fun collectUserSearchableSites(a: MainActivity?): List<Cms.Site> {
         val sources = ArrayList<Cms.Site>()
-        if (a == null || a.config == null || a.config!!.sites == null) return sources
-        for (site in SourcePreferences.prioritized(a, a.config!!.sites)) {
+        val sites = a?.config?.sites ?: return sources
+        for (site in SourcePreferences.prioritized(a, sites)) {
             if (site == null || !site.searchable || !a.available(site)) continue
             if (SourceController.isConfigOrNetdiskSite(site)) continue
             sources.add(site)
@@ -248,12 +259,13 @@ internal object KinoDetailSourceSelectionAndRecovery {
         for (site in sites) {
             if (TvSourceCheck.eligible(a, site)) eligible.add(site)
         }
+        val cfg = a.config ?: return eligible
         val checker = a.tvSourceCheck ?: return eligible
         return checker.prioritizeSearch(
-            a.config!!,
+            cfg,
             a.privateMode,
             a.engineEpoch,
-            checker.included(a.config!!, eligible, TvSourceCheck.skipped(a.prefs)),
+            checker.included(cfg, eligible, TvSourceCheck.skipped(a.prefs)),
             preferredKey,
             SystemClock.elapsedRealtime(),
         )

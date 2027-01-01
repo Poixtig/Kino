@@ -81,7 +81,7 @@ internal object TvWatchedEpisodeStill {
             !a.isTvDevice() ||
             a.privateMode ||
             a.switchingPrivacy ||
-            a.isFinishing
+            a.isFinishing || a.isDestroyed
         ) {
             return false
         }

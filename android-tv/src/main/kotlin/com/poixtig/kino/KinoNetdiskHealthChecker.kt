@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import java.util.Locale
 import android.content.Context
 import com.poixtig.kino.core.KinoHttpClient
 import com.poixtig.kino.core.NetdiskResolveCache
@@ -84,7 +85,7 @@ object KinoNetdiskHealthChecker {
                 val status = root.optInt("status", 200)
                 val data = root.optJSONObject("data")
                 if (status == 200 && data != null) {
-                    val memberType = data.optString("member_type", "").uppercase()
+                    val memberType = data.optString("member_type", "").uppercase(Locale.ROOT)
                     val tier = when {
                         memberType.contains("SUPER") || memberType.contains("88") -> "SVIP / 88VIP"
                         memberType.contains("VIP") -> "VIP"
@@ -115,7 +116,7 @@ object KinoNetdiskHealthChecker {
                 val root = JSONObject(res.body)
                 val data = root.optJSONObject("data")
                 if (root.optInt("status", 200) == 200 && data != null) {
-                    val memberType = data.optString("member_type", "").uppercase()
+                    val memberType = data.optString("member_type", "").uppercase(Locale.ROOT)
                     val tier = if (memberType.contains("VIP")) "VIP" else "普通账号"
                     DriveReport("uc", "UC 网盘", true, true, tier, res.latencyMs, "$modeTag · 首字节 ${res.latencyMs} ms")
                 } else {

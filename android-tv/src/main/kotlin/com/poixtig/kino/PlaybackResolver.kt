@@ -559,12 +559,13 @@ internal object PlaybackResolver {
         origEpName: String?,
         origEpIdx: Int,
     ): PlaybackController.FreshOriginalTarget {
-        if (freshVideo?.lines.isNullOrEmpty()) {
+        val freshLines = freshVideo?.lines
+        if (freshLines.isNullOrEmpty()) {
             return PlaybackController.FreshOriginalTarget(null, null)
         }
         val failedFam = extractCloudDriveFamily(origLineName)
         if (failedFam.isEmpty()) return PlaybackController.FreshOriginalTarget(null, null)
-        for (candLine in freshVideo!!.lines) {
+        for (candLine in freshLines) {
             if (candLine?.episodes.isNullOrEmpty()) continue
             if (isQrOrAuthPromptLine(candLine, null)) continue
             if (isGoProxyLineName(candLine.name)) continue
@@ -832,11 +833,12 @@ internal object PlaybackResolver {
         if (freshVideo?.lines.isNullOrEmpty()) {
             return PlaybackController.FreshOriginalTarget(null, null)
         }
+        val freshLines = freshVideo?.lines ?: emptyList()
         val cleanLineName = origLineName?.trim() ?: ""
         val normOrigLine = normalizeLineIdentity(cleanLineName)
         var freshLine: Cms.Line? = null
         if (cleanLineName.isNotEmpty()) {
-            for (candLine in freshVideo!!.lines) {
+            for (candLine in freshLines) {
                 if (candLine != null &&
                     cleanLineName == candLine.name &&
                     candLine.episodes.isNotEmpty()
@@ -847,7 +849,7 @@ internal object PlaybackResolver {
             }
         }
         if (freshLine == null && normOrigLine.isNotEmpty()) {
-            for (candLine in freshVideo!!.lines) {
+            for (candLine in freshLines) {
                 if (candLine != null &&
                     normOrigLine == normalizeLineIdentity(candLine.name) &&
                     candLine.episodes.isNotEmpty()
@@ -1240,7 +1242,7 @@ internal object PlaybackResolver {
                             } finally {
                                 DanmuOwnership.GLOBAL.restoreThreadScope(prevScope)
                             }
-                            resolvedCandidate = pluginEpisode(targetSite, chosenEp, result!!)
+                            resolvedCandidate = pluginEpisode(targetSite, chosenEp, result ?: JSONObject())
                             if (resolvedCandidate.url.regionMatches(0, "push://", 0, 7, ignoreCase = true)) {
                                 val pushSite = PlaybackController.findPushSite(a)
                                 if (pushSite != null) {
@@ -1589,7 +1591,7 @@ internal object PlaybackResolver {
                                 if (switchedLine) {
                                     a.activeLine = finalLine
                                     a.activeEpisode = finalEp
-                                    a.toast("当前线路响应异常，已自动切换至 ${finalLine!!.name}")
+                                    a.toast("当前线路响应异常，已自动切换至 ${finalLine?.name ?: "新线路"}")
                                 }
                                 var url = resolved.url?.trim() ?: ""
                                 val sourceMessage = MediaOptions.playerMessage(finalResult)
@@ -1612,8 +1614,7 @@ internal object PlaybackResolver {
                                 ) {
                                     val playPrefix = finalResult.optString("playUrl", s.playUrl)
                                     if (playPrefix.isNullOrEmpty() &&
-                                        a.config != null &&
-                                        a.config!!.parses.isNotEmpty()
+                                        !a.config?.parses.isNullOrEmpty()
                                     ) {
                                         PlaybackController.clearPlaybackLoading(a)
                                         resolveCmsWithParser(a, s, v, resolved, "")
@@ -1804,8 +1805,9 @@ internal object PlaybackResolver {
                         direct.headers.putAll(s.headers)
                         candidates.add(direct)
                     }
-                    if (a.config?.parses != null) {
-                        for (p in a.config!!.parses) {
+                    val parses = a.config?.parses
+                    if (parses != null) {
+                        for (p in parses) {
                             if (p != null && Cms.isHttp(p.url)) candidates.add(p)
                         }
                     }

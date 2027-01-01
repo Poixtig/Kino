@@ -171,8 +171,8 @@ class ConfigLibrary(configDirectory: File?) {
                     throw IOException("还原事务编号不匹配，无法进入偏好写入阶段")
                 }
                 val hasPrefs = !newPrefsJson.isNullOrEmpty()
-                if (hasPrefs) {
-                    var persistedPrefsJson = newPrefsJson!!
+                if (hasPrefs && newPrefsJson != null) {
+                    var persistedPrefsJson = newPrefsJson
                     try {
                         val snapObj = JSONObject(newPrefsJson)
                         snapObj.put(RESTORE_TX_META_KEY, txId)
@@ -529,7 +529,7 @@ class ConfigLibrary(configDirectory: File?) {
                             hasDerived = rawJsonHasDerivedRuntimeSiteKeys(loaded)
                         }
                     } else {
-                        val rawStr = input.raw!!
+                        val rawStr = input.raw ?: throw IOException("订阅正文为空，无法保存")
                         rawBytes = rawStr.toByteArray(StandardCharsets.UTF_8)
                         if (rawBytes.size > MAX_SUBSCRIPTION_BYTES) {
                             throw IOException("保存的订阅文件过大（超过 16 MB 限制），原订阅已保留")
@@ -574,7 +574,7 @@ class ConfigLibrary(configDirectory: File?) {
                             if (rawFile != null) {
                                 copyFileAtomicInDir(directory, rawFile, contentFile)
                             } else {
-                                writeBytes(contentFile, rawBytes!!)
+                                writeBytes(contentFile, rawBytes ?: throw IOException("订阅正文缺失，无法写入"))
                             }
                             verifyContentFile(contentFile, digest, MAX_SUBSCRIPTION_BYTES)
                         }
@@ -582,7 +582,7 @@ class ConfigLibrary(configDirectory: File?) {
                         if (rawFile != null) {
                             copyFileAtomicInDir(directory, rawFile, contentFile)
                         } else {
-                            writeBytes(contentFile, rawBytes!!)
+                            writeBytes(contentFile, rawBytes ?: throw IOException("订阅正文缺失，无法写入"))
                         }
                         createdFiles.add(contentFile)
                         verifyContentFile(contentFile, digest, MAX_SUBSCRIPTION_BYTES)
@@ -1143,7 +1143,7 @@ class ConfigLibrary(configDirectory: File?) {
                         throw IOException("缺少待重放的偏好快照文件")
                     }
                     val newPrefs = JSONObject(read(newPrefsFile, MAX_RESTORE_PREFS_BYTES))
-                    prefsReplay!!.replayPrefs(newPrefs)
+                    prefsReplay?.replayPrefs(newPrefs)
                 }
                 manifestFile.delete()
                 deleteDirectoryRecursive(txDir)

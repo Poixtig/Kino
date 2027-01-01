@@ -88,6 +88,7 @@ object Prefs {
     const val LIVE_LAST_SOURCE_URL = "live_last_source_url"
     const val SELECTED_SITE = "selected_site"
     const val PREFERRED_SITE = "preferred_site_identity"
+    const val PRIMARY_SOURCES = "primary_source_identities"
     const val PREFERRED_LINE = "preferred_line"
     const val LOADING_SITE = "loading_site"
     const val EXPERIMENTAL_CSP = "experimental_csp"

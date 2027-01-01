@@ -108,7 +108,11 @@ internal object KinoPlaybackMoreMenu {
         if (a.isTvDevice()) {
             a.toast(if (nextClock) "已开启右上角进度与时间" else "已关闭右上角进度与时间")
             if (nextClock && a.ui != null) {
-                a.ui.post { PlaybackController.showControls(a, false) }
+                a.ui.post {
+                    if (!a.isFinishing && !a.isDestroyed) {
+                        PlaybackController.showControls(a, false)
+                    }
+                }
             }
         }
     }
@@ -132,6 +136,7 @@ internal object KinoPlaybackMoreMenu {
                 "节目单与回看 (EPG)",
                 "播放器与解码（以后播放沿用）",
                 "画面色彩（以后播放沿用）",
+                "音量增益 · ${controls.volumeBoostSummary()}（以后播放沿用）",
                 "定时关闭：$sleepSummary",
                 (if (isTv) "右上角进度与时间：" else "播放页常显时间：") +
                     (if (alwaysClock) "开启" else "关闭") +
@@ -154,13 +159,14 @@ internal object KinoPlaybackMoreMenu {
                         3 -> LiveController.showEpgAndCatchupDialog(a)
                         4 -> controls.decoderMenu(Runnable { more(controls, i) })
                         5 -> controls.pictureEffect(Runnable { more(controls, i) })
-                        6 -> controls.sleepTimerMenu(Runnable { more(controls, i) })
-                        7 -> toggleTopRightHudPref(controls, clockKey, !alwaysClock)
-                        8 -> controls.message(
+                        6 -> controls.volumeBoost(Runnable { more(controls, i) })
+                        7 -> controls.sleepTimerMenu(Runnable { more(controls, i) })
+                        8 -> toggleTopRightHudPref(controls, clockKey, !alwaysClock)
+                        9 -> controls.message(
                             playbackInfoText(controls),
                             Runnable { more(controls, i) },
                         )
-                        9 -> {
+                        10 -> {
                             PlaybackControls.clearSleepTimerOnLeave()
                             a.leavePlayback()
                         }
@@ -290,6 +296,16 @@ internal object KinoPlaybackMoreMenu {
         val soundIdx = idx++
         rows.add(PlayerBubble.Row.item(soundIdx, "音效（以后播放沿用）", false))
         actions.add(Runnable { controls.soundEffect(Runnable { more(controls, soundIdx) }) })
+
+        val boostIdx = idx++
+        rows.add(
+            PlayerBubble.Row.item(
+                boostIdx,
+                "音量增益 · ${controls.volumeBoostSummary()}（以后播放沿用）",
+                com.poixtig.kino.core.KinoSettingsRepository.current(a).loudnessBoost > 0,
+            ),
+        )
+        actions.add(Runnable { controls.volumeBoost(Runnable { more(controls, boostIdx) }) })
 
         // 3. 播放故障
         rows.add(PlayerBubble.Row.header("播放故障"))

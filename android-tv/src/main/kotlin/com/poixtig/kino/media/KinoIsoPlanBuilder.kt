@@ -797,8 +797,9 @@ internal object KinoIsoPlanBuilder {
         val chosen = mutableListOf<FsEntry>()
         val chosenTimings = mutableListOf<MplsClip?>()
         val allowAnySize = normalizedReq.isNotEmpty()
-        if (bestClips != null && (allowAnySize || bestBytes >= halfLargestBytes)) {
-            for (clip in bestClips!!) {
+        val clips = bestClips
+        if (clips != null && (allowAnySize || bestBytes >= halfLargestBytes)) {
+            for (clip in clips) {
                 streamMap["${clip.name}.M2TS"]?.let {
                     chosen.add(it)
                     chosenTimings.add(clip)

@@ -37,7 +37,7 @@ internal class WallpaperUploadDialog(
     fun expire() {
         val current = dialog
         if (current != null && current.isShowing) {
-            current.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(current)
             a.toast("壁纸上传二维码已过期，请重新打开")
         }
     }
@@ -53,7 +53,7 @@ internal class WallpaperUploadDialog(
                     try {
                         val srv = server
                         val prefs = a.prefs
-                        if (srv == null || srv.closed || a.isFinishing || prefs == null) {
+                        if (srv == null || srv.closed || a.isFinishing || a.isDestroyed || prefs == null) {
                             throw IOException("Session closed")
                         }
                         prefs.edit()
@@ -61,7 +61,7 @@ internal class WallpaperUploadDialog(
                             .putBoolean(Prefs.WALLPAPER_ENABLED, true)
                             .apply()
                         finished = true
-                        dialog?.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dialog)
                         if (onUploaded != null) onUploaded.run() else a.refresh()
                         a.toast("壁纸已上传并替换成功")
                     } catch (e: Exception) {

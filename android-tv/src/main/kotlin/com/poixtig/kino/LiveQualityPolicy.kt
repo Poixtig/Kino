@@ -638,7 +638,7 @@ object LiveQualityPolicy {
                                 }
                             }
                         }
-                        val seenUrls = seenUrlsByCanonical[canon]!!
+                        val seenUrls = seenUrlsByCanonical.getOrPut(canon) { HashSet() }
                         val rawBadgeHint = extractStaticQualityTag(srcCh.name, "")
                         for (s in srcCh.streams) {
                             val sUrl = s?.url?.trim().orEmpty()

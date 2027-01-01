@@ -72,7 +72,7 @@ import com.poixtig.kino.core.KinoSourceHost
 import com.poixtig.kino.SourcePicker
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
-import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRestorer
 
 /**
  * Unified Split-Pane Apple TV+ x Infuse Obsidian Glass Source Workbench for [SourcePicker].
@@ -98,11 +98,29 @@ internal object KinoComposeSourcePickerModal {
         val batchModeState = mutableStateOf(false)
         val selectedKeysState = mutableStateOf<Set<String>>(emptySet())
         val pickingBatchGroupState = mutableStateOf(false)
+        val trashModeState = mutableStateOf(false)
+        val trashBatchModeState = mutableStateOf(false)
+        val selectedTrashIdsState = mutableStateOf<Set<String>>(emptySet())
+        val removedSitesState = mutableStateOf(a.listRemovedSources())
+        val deviceProfileState = mutableStateOf(com.poixtig.kino.KinoDeviceProfiler.probeCached())
+        if (deviceProfileState.value == null) {
+            com.poixtig.kino.KinoDeviceProfiler.probeAsync(a) { probed ->
+                deviceProfileState.value = probed
+            }
+        }
 
         fun reloadSnapshotInPlace() {
             KinoSourcePickerSnapshotCache.invalidatePickerCache()
             val fresh = a.obtainSourcePickerSnapshot()
             snapState.value = fresh
+            val freshRemoved = a.listRemovedSources()
+            removedSitesState.value = freshRemoved
+            val validTrashIds = freshRemoved.map { it.first }.toSet()
+            selectedTrashIdsState.value = selectedTrashIdsState.value.intersect(validTrashIds)
+            if (freshRemoved.isEmpty() && trashModeState.value) {
+                trashModeState.value = false
+                trashBatchModeState.value = false
+            }
             val validKeys = fresh.allRows.map { it.key }.toSet()
             selectedKeysState.value = selectedKeysState.value.intersect(validKeys)
             if (selectedGroupState.value != "全部" && !fresh.rowsByGroup.containsKey(selectedGroupState.value)) {
@@ -122,6 +140,10 @@ internal object KinoComposeSourcePickerModal {
             val batchMode = batchModeState.value
             val selectedKeys = selectedKeysState.value
             val pickingBatchGroup = pickingBatchGroupState.value
+            val trashMode = trashModeState.value
+            val trashBatchMode = trashBatchModeState.value
+            val selectedTrashIds = selectedTrashIdsState.value
+            val removedSites = removedSitesState.value
             val rows = remember(snap, activeGroup) {
                 if (activeGroup == "全部") {
                     snap.allRows
@@ -137,8 +159,10 @@ internal object KinoComposeSourcePickerModal {
                 base
             }
             val warehouseName = a.currentConfig?.warehouse?.trim().orEmpty()
+            val deviceProfile = deviceProfileState.value
             SourceWorkbenchContent(
                 activity = a,
+                deviceProfile = deviceProfile,
                 warehouseName = warehouseName,
                 siteCount = snap.siteCount,
                 groups = snap.filterGroups,
@@ -148,9 +172,16 @@ internal object KinoComposeSourcePickerModal {
                 batchMode = batchMode,
                 selectedKeys = selectedKeys,
                 pickingBatchGroup = pickingBatchGroup,
+                trashMode = trashMode,
+                trashBatchMode = trashBatchMode,
+                selectedTrashIds = selectedTrashIds,
+                removedSites = removedSites,
                 rows = rows,
                 multiGroupAllView = activeGroup == "全部" && snap.multiGroupAllView,
                 onSelectGroup = {
+                    trashModeState.value = false
+                    trashBatchModeState.value = false
+                    selectedTrashIdsState.value = emptySet()
                     selectedGroupState.value = it
                     pickingBatchGroupState.value = false
                 },
@@ -232,44 +263,114 @@ internal object KinoComposeSourcePickerModal {
                     }
                 },
                 onOpenReorder = {
-                    if (a.currentConfig == null || a.currentConfig!!.sites.isEmpty()) {
+                    if (a.currentConfig?.sites.isNullOrEmpty()) {
                         a.showToast("暂无可调序的线路")
                     } else {
-                        dlg.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dlg)
                         a.showSourceReorderDialog()
                     }
                 },
                 onOpenClean = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.showSourceCleanDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
                         a.refreshActiveScreen()
                     }
                 },
                 onOpenVerify = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.showSourceVerifyDialog {
                         KinoSourcePickerSnapshotCache.invalidatePickerCache()
                         a.refreshActiveScreen()
                     }
                 },
                 onOpenImport = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.openImportSourceModal()
                 },
                 onOpenWarehouses = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.showSourceWarehousesDialog()
                 },
                 onOpenSavedConfigs = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     a.showLegacySavedConfigsDialog()
                 },
                 onOpenRestore = {
-                    dlg.dismiss()
-                    a.showRestoreRemovedSourcesDialog()
+                    val freshRemoved = a.listRemovedSources()
+                    removedSitesState.value = freshRemoved
+                    if (freshRemoved.isEmpty()) {
+                        a.showToast("回收站为空，没有已删除的片源")
+                        trashModeState.value = false
+                    } else {
+                        batchModeState.value = false
+                        pickingBatchGroupState.value = false
+                        trashModeState.value = !trashModeState.value
+                    }
                 },
-                onDismiss = { dlg.dismiss() },
+                onToggleTrashBatchMode = {
+                    val next = !trashBatchModeState.value
+                    trashBatchModeState.value = next
+                    if (!next) selectedTrashIdsState.value = emptySet()
+                },
+                onToggleTrashSelectAll = {
+                    val allIds = removedSitesState.value.map { it.first }.toSet()
+                    selectedTrashIdsState.value =
+                        if (allIds.isNotEmpty() && allIds.all { it in selectedTrashIdsState.value }) {
+                            emptySet()
+                        } else {
+                            allIds
+                        }
+                },
+                onRestoreSelectedTrash = {
+                    val picked = selectedTrashIdsState.value.toList()
+                    if (picked.isEmpty()) {
+                        a.showToast("请先勾选要恢复的片源")
+                    } else {
+                        var restoredTotal = 0
+                        for (id in picked) {
+                            restoredTotal += a.restoreRemovedSource(id)
+                        }
+                        if (restoredTotal > 0) {
+                            a.showToast("已批量恢复 $restoredTotal 个片源")
+                            selectedTrashIdsState.value = emptySet()
+                            trashBatchModeState.value = false
+                            reloadSnapshotInPlace()
+                        } else {
+                            a.showToast("未能恢复所选片源")
+                        }
+                    }
+                },
+                onRestoreSite = { siteId, title ->
+                    if (trashBatchModeState.value) {
+                        val cur = selectedTrashIdsState.value
+                        selectedTrashIdsState.value = if (siteId in cur) cur - siteId else cur + siteId
+                    } else {
+                        val restored = a.restoreRemovedSource(siteId)
+                        if (restored > 0) {
+                            a.showToast("已恢复片源：$title")
+                            reloadSnapshotInPlace()
+                        } else {
+                            a.showToast("未能恢复该片源")
+                        }
+                    }
+                },
+                onRestoreAll = {
+                    val restored = a.restoreRemovedSource(null)
+                    if (restored > 0) {
+                        a.showToast("已全部恢复 $restored 个片源")
+                        trashModeState.value = false
+                        trashBatchModeState.value = false
+                        selectedTrashIdsState.value = emptySet()
+                        reloadSnapshotInPlace()
+                    }
+                },
+                onExitTrashMode = {
+                    trashModeState.value = false
+                    trashBatchModeState.value = false
+                    selectedTrashIdsState.value = emptySet()
+                },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -282,7 +383,7 @@ internal object KinoComposeSourcePickerModal {
         }
         a.registerActiveSourceDialog(dlg)
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, dlg, null, "source-picker-compose")
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         dlg.window?.let { win ->
             win.decorView.tag = "app-dialog"
             win.setWindowAnimations(0)
@@ -292,11 +393,8 @@ internal object KinoComposeSourcePickerModal {
                 @Suppress("DEPRECATION")
                 win.decorView.systemUiVisibility = 5894
             }
-            win.decorView.post {
-                cv.isFocusable = true
-                cv.isFocusableInTouchMode = false
-                cv.requestFocus()
-            }
+            // Let Compose's window-focused LaunchedEffect focus the active source card directly
+            // without stealing initial View focus onto the left sidebar.
         }
         return dlg
     }
@@ -312,6 +410,7 @@ private val BatchBarShape = RoundedCornerShape(12.dp)
 @Composable
 private fun SourceWorkbenchContent(
     activity: KinoAppHost,
+    deviceProfile: com.poixtig.kino.KinoDeviceProfiler.DeviceProfile?,
     warehouseName: String,
     siteCount: Int,
     groups: List<String>,
@@ -321,6 +420,10 @@ private fun SourceWorkbenchContent(
     batchMode: Boolean,
     selectedKeys: Set<String>,
     pickingBatchGroup: Boolean,
+    trashMode: Boolean,
+    trashBatchMode: Boolean,
+    selectedTrashIds: Set<String>,
+    removedSites: List<Pair<String, String>>,
     rows: List<SourcePicker.SiteRow>,
     multiGroupAllView: Boolean,
     onSelectGroup: (String) -> Unit,
@@ -339,69 +442,92 @@ private fun SourceWorkbenchContent(
     onOpenWarehouses: () -> Unit,
     onOpenSavedConfigs: () -> Unit,
     onOpenRestore: () -> Unit,
+    onToggleTrashBatchMode: () -> Unit,
+    onToggleTrashSelectAll: () -> Unit,
+    onRestoreSelectedTrash: () -> Unit,
+    onRestoreSite: (String, String) -> Unit,
+    onRestoreAll: () -> Unit,
+    onExitTrashMode: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val activeIdx = remember(rows) { rows.indexOfFirst { it.current }.coerceAtLeast(0) }
     val initialScrollIdx = remember(activeIdx) { (activeIdx - 3).coerceAtLeast(0) }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = initialScrollIdx)
     val initialRequester = remember { FocusRequester() }
+    val firstTrashRequester = remember { FocusRequester() }
     val firstGroupRequester = remember { FocusRequester() }
     val batchBarRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
+    var initialCardFocused by remember { mutableStateOf(false) }
     var anyChildFocused by remember { mutableStateOf(false) }
     var gridReady by remember { mutableStateOf(false) }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val enterProgress = 1f
 
-    // Wait for the Dialog window to actually gain window focus and the grid to finish its first
-    // layout pass before requesting Compose focus (eliminates dead initial D-pad presses).
-    LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady) {
+    // Wait for the Dialog window to gain focus and the grid to lay out, then land focus
+    // directly on the active source card so the very first Left/Right press moves immediately.
+    LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady, trashMode) {
         if (!windowFocused) return@LaunchedEffect
-        if (!focusedOnce || !anyChildFocused) {
+        if (trashMode) {
+            if (removedSites.isNotEmpty()) {
+                firstTrashRequester.requestFocusFrameSynced(maxFrames = 6)
+            } else {
+                firstGroupRequester.requestFocusFrameSynced(maxFrames = 4)
+            }
+            return@LaunchedEffect
+        }
+        if (!focusedOnce) {
             if (rows.isNotEmpty()) {
-                runCatching { gridState.scrollToItem((activeIdx - 3).coerceAtLeast(0)) }
-                withFrameNanos { }
-                for (attempt in 0 until 8) {
-                    if (anyChildFocused) {
-                        focusedOnce = true
-                        break
-                    }
-                    if (attempt > 0) delay(16L)
-                    runCatching { initialRequester.requestFocus() }
-                    withFrameNanos { }
-                    if (anyChildFocused) {
-                        focusedOnce = true
-                        break
-                    }
+                gridState.kinoSnapToItem((activeIdx - 3).coerceAtLeast(0))
+                val landed = initialRequester.requestFocusFrameSynced(maxFrames = 6)
+                if (landed || initialCardFocused) {
+                    focusedOnce = true
                 }
             }
-            if (!anyChildFocused) {
-                runCatching { firstGroupRequester.requestFocus() }
-                withFrameNanos { }
-                if (anyChildFocused) focusedOnce = true
+            if (!focusedOnce && !anyChildFocused) {
+                if (firstGroupRequester.requestFocusFrameSynced(maxFrames = 4)) {
+                    focusedOnce = true
+                }
             }
         }
     }
 
     val allInGroupSelected = rows.isNotEmpty() && rows.all { it.key in selectedKeys }
+    val compatByKey = remember(deviceProfile, rows) {
+        if (deviceProfile == null) {
+            emptyMap()
+        } else {
+            val map = HashMap<String, com.poixtig.kino.KinoSmartAdvisor.SourceCompatBadge>(rows.size)
+            for (r in rows) {
+                com.poixtig.kino.KinoSmartAdvisor.classifySourceCompatibility(deviceProfile, r)?.let { badge ->
+                    map[r.key] = badge
+                }
+            }
+            map
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.LiquidGlassScrim.copy(alpha = 0.82f * enterProgress))
             .onFocusChanged { anyChildFocused = it.hasFocus }
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && !anyChildFocused &&
-                    (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
-                        ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
-                ) {
-                    // Recover focus without swallowing the user's first directional press so
-                    // navigation responds immediately on the very first click.
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                if (trashMode && removedSites.isNotEmpty()) {
+                    runCatching { firstTrashRequester.requestFocus() }
+                        .onFailure { runCatching { firstGroupRequester.requestFocus() } }
+                } else {
                     runCatching { initialRequester.requestFocus() }
                         .onFailure { runCatching { firstGroupRequester.requestFocus() } }
                 }
+            }
+            .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
-                    if (pickingBatchGroup) {
+                    if (trashMode && trashBatchMode) {
+                        onToggleTrashBatchMode()
+                    } else if (trashMode) {
+                        onExitTrashMode()
+                    } else if (pickingBatchGroup) {
                         onToggleBatchGroupPicker()
                     } else if (batchMode) {
                         onToggleBatchMode()
@@ -483,7 +609,7 @@ private fun SourceWorkbenchContent(
 
                 // Vertical Group List
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     itemsIndexed(groups, key = { _, g -> "side-grp-$g" }, contentType = { _, _ -> "source-side-group" }) { idx, g ->
@@ -520,7 +646,11 @@ private fun SourceWorkbenchContent(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         SidebarMiniAction("订阅列表", Modifier.weight(1f), onOpenSavedConfigs)
-                        SidebarMiniAction("回收站", Modifier.weight(1f), onOpenRestore)
+                        SidebarMiniAction(
+                            label = if (removedSites.isNotEmpty()) "回收站 (${removedSites.size})" else "回收站",
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenRestore,
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -547,7 +677,11 @@ private fun SourceWorkbenchContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         BasicText(
-                            text = if (activeGroup == "全部") "全部片源 (${rows.size})" else "$activeGroup (${rows.size})",
+                            text = when {
+                                trashMode -> "回收站 (${removedSites.size})"
+                                activeGroup == "全部" -> "全部片源 (${rows.size})"
+                                else -> "$activeGroup (${rows.size})"
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
@@ -558,15 +692,16 @@ private fun SourceWorkbenchContent(
                             ),
                         )
                         BasicText(
-                            text = if (batchMode) {
-                                "已勾选 ${selectedKeys.size} 个 · 点卡片勾选，按菜单键直达操作栏，按返回键退出"
-                            } else {
-                                "选择片源切换，或进入「批量操作」多选管理"
+                            text = when {
+                                trashMode && trashBatchMode -> "已勾选 ${selectedTrashIds.size} 个 · 点卡片勾选，再点「恢复所选」批量还原"
+                                trashMode -> "单点片源立即恢复，或点「批量勾选」/「全部恢复」"
+                                batchMode -> "已勾选 ${selectedKeys.size} 个 · 点卡片勾选，按菜单键直达操作栏，按返回键退出"
+                                else -> "选择片源切换，或进入「批量操作」多选管理"
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = if (batchMode) Color(0xFFE2E8F0) else KinoComposeTokens.TextSecondary,
+                                color = if (batchMode || trashMode) KinoComposeTokens.TextIce else KinoComposeTokens.TextSecondary,
                                 fontSize = 12.sp,
                             ),
                         )
@@ -576,24 +711,63 @@ private fun SourceWorkbenchContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CompactModePill(
-                            label = if (batchMode) "完成批量" else "批量操作",
-                            active = batchMode,
-                            activeBg = Color(0x2EFFFFFF),
-                            onClick = onToggleBatchMode,
-                        )
-                        CompactModePill(
-                            label = "自由调序",
-                            active = false,
-                            activeBg = KinoComposeTokens.GlassHigh,
-                            onClick = onOpenReorder,
-                        )
-                        CompactModePill(
-                            label = "关闭",
-                            active = false,
-                            activeBg = KinoComposeTokens.GlassHigh,
-                            onClick = onDismiss,
-                        )
+                        if (trashMode) {
+                            if (removedSites.isNotEmpty()) {
+                                CompactModePill(
+                                    label = if (trashBatchMode) "取消勾选" else "批量勾选",
+                                    active = trashBatchMode,
+                                    activeBg = KinoComposeTokens.BorderMedium,
+                                    onClick = onToggleTrashBatchMode,
+                                )
+                                if (trashBatchMode) {
+                                    val allTrashPicked = removedSites.all { it.first in selectedTrashIds }
+                                    CompactModePill(
+                                        label = if (allTrashPicked) "取消全选" else "全选",
+                                        active = allTrashPicked,
+                                        activeBg = KinoComposeTokens.GlassHigh,
+                                        onClick = onToggleTrashSelectAll,
+                                    )
+                                    CompactModePill(
+                                        label = "↺ 恢复所选 (${selectedTrashIds.size})",
+                                        active = selectedTrashIds.isNotEmpty(),
+                                        activeBg = KinoComposeTokens.StatusEmeraldSurface,
+                                        onClick = onRestoreSelectedTrash,
+                                    )
+                                } else {
+                                    CompactModePill(
+                                        label = "↺ 全部恢复 (${removedSites.size})",
+                                        active = true,
+                                        activeBg = KinoComposeTokens.StatusEmeraldSurface,
+                                        onClick = onRestoreAll,
+                                    )
+                                }
+                            }
+                            CompactModePill(
+                                label = "← 返回片源",
+                                active = false,
+                                activeBg = KinoComposeTokens.GlassHigh,
+                                onClick = onExitTrashMode,
+                            )
+                        } else {
+                            CompactModePill(
+                                label = if (batchMode) "完成批量" else "批量操作",
+                                active = batchMode,
+                                activeBg = KinoComposeTokens.BorderMedium,
+                                onClick = onToggleBatchMode,
+                            )
+                            CompactModePill(
+                                label = "自由调序",
+                                active = false,
+                                activeBg = KinoComposeTokens.GlassHigh,
+                                onClick = onOpenReorder,
+                            )
+                            CompactModePill(
+                                label = "关闭",
+                                active = false,
+                                activeBg = KinoComposeTokens.GlassHigh,
+                                onClick = onDismiss,
+                            )
+                        }
                     }
                 }
 
@@ -604,11 +778,12 @@ private fun SourceWorkbenchContent(
                             .fillMaxWidth()
                             .clip(BatchBarShape)
                             .background(KinoComposeTokens.GlassLow)
-                            .border(1.dp, Color(0x40FFFFFF), BatchBarShape)
+                            .border(1.dp, KinoComposeTokens.BorderStrong, BatchBarShape)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         LazyRow(
+                            modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -625,7 +800,7 @@ private fun SourceWorkbenchContent(
                                 CompactModePill(
                                     label = if (selectedKeys.isNotEmpty()) "批量置顶 (${selectedKeys.size})" else "批量置顶",
                                     active = false,
-                                    activeBg = Color(0x28FFFFFF),
+                                    activeBg = KinoComposeTokens.SurfaceChipSelected,
                                     onClick = onBatchPin,
                                 )
                             }
@@ -660,6 +835,7 @@ private fun SourceWorkbenchContent(
                         // Inline target group picker when "批量分组" is tapped
                         if (pickingBatchGroup) {
                             LazyRow(
+                                modifier = Modifier.focusRestorer(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -686,9 +862,40 @@ private fun SourceWorkbenchContent(
                     }
                 }
 
-                // 3-Column Lightweight Rich Source Cards
+                // 3-Column Lightweight Rich Source Cards (or Unified Native Trash Grid)
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    if (rows.isEmpty()) {
+                    if (trashMode) {
+                        if (removedSites.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                BasicText(
+                                    text = "回收站已清空，按返回键回到片源列表",
+                                    style = TextStyle(color = KinoComposeTokens.TextSecondary, fontSize = 14.sp),
+                                )
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxSize().focusRestorer(),
+                            ) {
+                                itemsIndexed(removedSites, key = { _, pair -> "trash_${pair.first}" }, contentType = { _, _ -> "source-trash-card" }) { idx, (siteId, title) ->
+                                    TrashSourceCard(
+                                        title = title,
+                                        siteId = siteId,
+                                        batchMode = trashBatchMode,
+                                        checked = siteId in selectedTrashIds,
+                                        focusRequester = if (idx == 0) firstTrashRequester else null,
+                                        onClick = {
+                                            TvFocusSound.onConfirmKey(activity)
+                                            onRestoreSite(siteId, title)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else if (rows.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             BasicText(
                                 text = "当前分组暂无片源，请在左侧点击「导入片源」或「切换仓库」",
@@ -704,15 +911,19 @@ private fun SourceWorkbenchContent(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxSize()
+                                .focusRestorer()
                                 .onGloballyPositioned { if (!gridReady) gridReady = true },
                         ) {
                             itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, _ -> "source-picker-row" }) { idx, row ->
+                                val compatBadge = compatByKey[row.key]
                                 SourceWorkbenchCard(
                                     row = row,
                                     subtitle = if (multiGroupAllView) row.subtitleMultiGroup else row.subtitleSingleGroup,
+                                    compatBadge = compatBadge,
                                     batchMode = batchMode,
                                     checked = row.key in selectedKeys,
                                     focusRequester = if (idx == activeIdx) initialRequester else null,
+                                    onFocused = { if (idx == activeIdx) initialCardFocused = true },
                                     onClick = {
                                         TvFocusSound.onConfirmKey(activity)
                                         onClickSite(row)
@@ -869,29 +1080,31 @@ private fun CompactModePill(
 private fun SourceWorkbenchCard(
     row: SourcePicker.SiteRow,
     subtitle: String,
+    compatBadge: com.poixtig.kino.KinoSmartAdvisor.SourceCompatBadge?,
     batchMode: Boolean,
     checked: Boolean,
     focusRequester: FocusRequester?,
+    onFocused: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val bgColor = when {
         focused -> KinoComposeTokens.FocusFillPearl
-        checked -> Color(0x28FFFFFF)
+        checked -> KinoComposeTokens.SurfaceChipSelected
         row.current -> Color(0x28F5C451)
         else -> KinoComposeTokens.GlassLow
     }
     val borderColor = when {
         focused -> KinoComposeTokens.FocusRimWhite
-        checked -> Color(0xCCFFFFFF)
+        checked -> KinoComposeTokens.TextWhite80
         row.current -> KinoComposeTokens.CinemaGold
         else -> KinoComposeTokens.StrokeHairline
     }
     val dotColor = when {
         focused -> KinoComposeTokens.TextOnFocus
         row.current -> KinoComposeTokens.CinemaGold
-        else -> Color(0xFF34D399)
+        else -> KinoComposeTokens.StatusEmerald
     }
 
     val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
@@ -912,7 +1125,10 @@ private fun SourceWorkbenchCard(
             .background(bgColor, SourceCardShape)
             .border(if (focused) 2.4.dp else if (checked || row.current) 1.5.dp else 1.dp, if (focused) KinoComposeTokens.FocusRimWhite else borderColor, SourceCardShape)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onFocused()
+            }
             .tvConfirmKey(enabled = true, onClick = onClick)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
@@ -931,13 +1147,13 @@ private fun SourceWorkbenchCard(
                         .background(
                             when {
                                 checked && focused -> KinoComposeTokens.TextOnFocus
-                                checked -> Color(0xFFEAEFF7)
+                                checked -> KinoComposeTokens.SwitchTrackOn
                                 else -> Color.Transparent
                             },
                         )
                         .border(
                             1.2.dp,
-                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) Color(0xFFEAEFF7) else KinoComposeTokens.StrokeSpecular,
+                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) KinoComposeTokens.SwitchTrackOn else KinoComposeTokens.StrokeSpecular,
                             RoundedCornerShape(KinoComposeTokens.RadiusBadge),
                         ),
                     contentAlignment = Alignment.Center,
@@ -980,6 +1196,20 @@ private fun SourceWorkbenchCard(
                         fontWeight = FontWeight.Bold,
                     ),
                 )
+            } else if (!batchMode && compatBadge != null) {
+                val badgeColor = when (compatBadge.level) {
+                    com.poixtig.kino.KinoSmartAdvisor.SourceCompatLevel.RECOMMENDED -> KinoComposeTokens.StatusEmerald
+                    com.poixtig.kino.KinoSmartAdvisor.SourceCompatLevel.HEAVY -> KinoComposeTokens.CinemaGold
+                }
+                BasicText(
+                    text = compatBadge.label,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (focused) KinoComposeTokens.TextOnFocus.copy(alpha = 0.85f) else badgeColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
             }
         }
         BasicText(
@@ -991,5 +1221,132 @@ private fun SourceWorkbenchCard(
                 fontSize = 12.sp,
             ),
         )
+    }
+}
+
+
+@Composable
+private fun TrashSourceCard(
+    title: String,
+    siteId: String,
+    batchMode: Boolean,
+    checked: Boolean,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val weakGpu = com.poixtig.kino.TvGlassTier.isWeakTvGpu()
+    val cardScaleState = animateFloatAsState(
+        targetValue = if (focused) 1.032f else 1f,
+        animationSpec = if (weakGpu) snap() else tween(durationMillis = MotionTokens.DURATION_MICRO_MS, easing = FastOutSlowInEasing),
+        label = "trashCardScale",
+    )
+    val bgColor = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        checked -> KinoComposeTokens.SurfaceChipSelected
+        else -> KinoComposeTokens.GlassLow
+    }
+    val borderColor = when {
+        focused -> KinoComposeTokens.FocusRimWhite
+        checked -> KinoComposeTokens.FocusRimWhite
+        else -> KinoComposeTokens.StrokeHairline
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val sc = cardScaleState.value
+                scaleX = sc
+                scaleY = sc
+            }
+            .clip(SourceCardShape)
+            .background(bgColor, SourceCardShape)
+            .border(if (focused) 2.4.dp else 1.dp, borderColor, SourceCardShape)
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focused = it.hasFocus }
+            .tvConfirmKey(enabled = true, onClick = onClick)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            if (batchMode) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(KinoComposeTokens.RadiusBadge))
+                        .background(
+                            when {
+                                checked && focused -> KinoComposeTokens.TextOnFocus
+                                checked -> KinoComposeTokens.SwitchTrackOn
+                                else -> Color.Transparent
+                            },
+                        )
+                        .border(
+                            1.2.dp,
+                            if (focused) KinoComposeTokens.TextOnFocus else if (checked) KinoComposeTokens.SwitchTrackOn else KinoComposeTokens.StrokeSpecular,
+                            RoundedCornerShape(KinoComposeTokens.RadiusBadge),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (checked) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.TextOnFocus),
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.StatusWarningAmber),
+                )
+            }
+            BasicText(
+                text = title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            BasicText(
+                text = if (siteId != title) siteId else "已移除片源",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted,
+                    fontSize = 12.sp,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            BasicText(
+                text = if (batchMode) (if (checked) "✓ 已选" else "点击勾选") else "↺ 恢复",
+                maxLines = 1,
+                style = TextStyle(
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.StatusEmerald,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
     }
 }

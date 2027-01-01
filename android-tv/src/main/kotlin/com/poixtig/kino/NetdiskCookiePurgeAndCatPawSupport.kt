@@ -22,7 +22,7 @@ object NetdiskCookiePurgeAndCatPawSupport {
         driveKey: String?,
         onDone: Runnable?,
     ) {
-        if (a == null || a.isFinishing || driveKey == null || driveKey.trim().isEmpty()) return
+        if (a == null || a.isFinishing || a.isDestroyed || driveKey == null || driveKey.trim().isEmpty()) return
         val dk = driveKey.trim().lowercase(Locale.ROOT)
         val worker = a.worker ?: return
         worker.execute {
@@ -69,7 +69,7 @@ object NetdiskCookiePurgeAndCatPawSupport {
                 }
                 SourceController.evictIdleVodEnginesForCookieSync(a)
                 a.ui.post {
-                    if (a.isFinishing) return@post
+                    if (a.isFinishing || a.isDestroyed) return@post
                     val replaced = NetdiskCookieSync.hasVaultCredential(a, dk)
                     AccountPanel.markDriveLoggedIn(a, dk, replaced)
                     a.toast(if (replaced) "已清除旧登录，已保留新保存的账号" else "已清除该网盘登录凭据")

@@ -24,13 +24,17 @@ internal object KinoPlaybackSeekController {
             siteApi.startsWith(com.poixtig.kino.emby.EmbyLibrary.PREFIX)
         ) {
             a.resumeAt = -1
-            PlaybackController.resolvePlayer(
-                a,
-                site,
-                controls.video!!,
-                a.activeLine,
-                a.activeEpisode!!
-            )
+            val targetVideo = controls.video
+            val targetEpisode = a.activeEpisode
+            if (targetVideo != null && targetEpisode != null) {
+                PlaybackController.resolvePlayer(
+                    a,
+                    site,
+                    targetVideo,
+                    a.activeLine,
+                    targetEpisode
+                )
+            }
             return
         }
         try {

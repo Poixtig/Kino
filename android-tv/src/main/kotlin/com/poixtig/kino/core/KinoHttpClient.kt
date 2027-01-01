@@ -318,7 +318,7 @@ object KinoHttpClient {
         } else if (method.equals("HEAD", ignoreCase = true) && reqBody == null) {
             rb.head()
         } else {
-            rb.method(method.uppercase(), reqBody ?: ByteArray(0).toRequestBody(mediaType))
+            rb.method(method.uppercase(Locale.ROOT), reqBody ?: ByteArray(0).toRequestBody(mediaType))
         }
         applyHeaders(rb, headers)
         val client = withTimeouts(connectMs, readMs, 0, followRedirects)

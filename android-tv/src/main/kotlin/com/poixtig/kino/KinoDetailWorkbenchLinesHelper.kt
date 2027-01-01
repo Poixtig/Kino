@@ -199,8 +199,9 @@ internal object KinoDetailWorkbenchLinesHelper {
         val line = video.lines[s.activeInlineLineIdx]
         val safeLineName = line?.name ?: ""
         val epCount = line?.episodes?.size ?: 0
-        if (host.current != null) {
-            host.current!!.selection.select(
+        val cur = host.current
+        if (cur != null) {
+            cur.selection.select(
                 safeLineName,
                 EpisodeSelection.boundPage(s.activeInlinePage, epCount),
                 epCount

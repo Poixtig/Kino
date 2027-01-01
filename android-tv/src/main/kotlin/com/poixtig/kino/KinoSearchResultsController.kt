@@ -178,14 +178,11 @@ object KinoSearchResultsController {
                     s.userMovedRightPaneFocus = true
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (s.groupScopeBtn != null && s.groupScopeBtn!!.visibility == View.VISIBLE) {
-                        s.groupScopeBtn!!.requestFocus()
-                    }
+                    s.groupScopeBtn?.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
                     return@setOnKeyListener true
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    if (s.suggestionScroll != null &&
-                        s.suggestionScroll!!.visibility == View.VISIBLE &&
+                    if (s.suggestionScroll?.visibility == View.VISIBLE &&
                         s.titleSuggestions != null
                     ) {
                         val firstSug = GlobalSearchScreen.findFirstFocusable(s.titleSuggestions)
@@ -252,9 +249,9 @@ object KinoSearchResultsController {
         if (s.resultScroll != null) {
             val scrollY = s.sourceScroll[key] ?: 0
             val serial = s.searchSerial
-            s.resultScroll!!.post {
+            s.resultScroll?.post {
                 if (s.current() && serial == s.searchSerial && key == s.activeFilter) {
-                    s.resultScroll!!.scrollTo(0, scrollY)
+                    s.resultScroll?.scrollTo(0, scrollY)
                 }
             }
         }
@@ -264,14 +261,14 @@ object KinoSearchResultsController {
     fun focusSelectedResultsInternal(s: GlobalSearchScreen): Boolean {
         if (!s.current()) return false
         val tag = s.sourceFocus[s.activeFilter]
-        var target: View? = if (tag == null) null else s.a.root!!.findViewWithTag(tag)
+        var target: View? = if (tag == null) null else s.a.root?.findViewWithTag(tag)
         if (target == null && s.displayed.isNotEmpty()) {
             target = s.posterCards[s.displayed.iterator().next()]
         }
         if (target != null && target.isShown && target.requestFocus()) return true
-        if (s.retryAllBtn != null && s.retryAllBtn!!.isShown && s.retryAllBtn!!.requestFocus()) return true
-        if (s.retrySource != null && s.retrySource!!.isShown && s.retrySource!!.requestFocus()) return true
-        return s.moreResults != null && s.moreResults!!.isShown && s.moreResults!!.requestFocus()
+        if (s.retryAllBtn?.let { it.isShown && it.requestFocus() } == true) return true
+        if (s.retrySource?.let { it.isShown && it.requestFocus() } == true) return true
+        return s.moreResults?.let { it.isShown && it.requestFocus() } == true
     }
 
     @JvmStatic
@@ -475,31 +472,31 @@ object KinoSearchResultsController {
         var showRetryOne = false
 
         when {
-            s.sourceCount == 0 -> s.emptyResult!!.text = s.noSearchSourcesMessage()
+            s.sourceCount == 0 -> s.emptyResult?.text = s.noSearchSourcesMessage()
             s.activeFilter.isNotEmpty() -> {
                 when {
-                    selected == null -> s.emptyResult!!.text = "正在等待此来源的搜索结果…"
-                    selectedDeferred -> s.emptyResult!!.text =
+                    selected == null -> s.emptyResult?.text = "正在等待此来源的搜索结果…"
+                    selectedDeferred -> s.emptyResult?.text =
                         if (s.pageRequests.get() != null) "正在读取此来源的后续分页…" else "当前页已过滤无关项，此来源仍有后续分页可继续查找。"
                     selected.outcome == SearchCoordinator.Outcome.VERIFICATION_REQUIRED -> {
-                        s.emptyResult!!.text = "此片源搜索需要完成网站验证码，暂时无法返回结果。可切换其他来源或重试。"
+                        s.emptyResult?.text = "此片源搜索需要完成网站验证码，暂时无法返回结果。可切换其他来源或重试。"
                         showRetryOne = true
                     }
                     selected.outcome == SearchCoordinator.Outcome.FAILED -> {
-                        s.emptyResult!!.text = "此源请求失败或返回无效响应，并非确认无内容。可重试或切换其他来源。"
+                        s.emptyResult?.text = "此源请求失败或返回无效响应，并非确认无内容。可重试或切换其他来源。"
                         showRetryOne = true
                     }
                     selected.outcome == SearchCoordinator.Outcome.TIMEOUT -> {
-                        s.emptyResult!!.text = "此源搜索超时，可单独重试。"
+                        s.emptyResult?.text = "此源搜索超时，可单独重试。"
                         showRetryOne = true
                     }
                     selected.outcome == SearchCoordinator.Outcome.BUSY -> {
-                        s.emptyResult!!.text = "此源尚未完成，可单独重试。"
+                        s.emptyResult?.text = "此源尚未完成，可单独重试。"
                         showRetryOne = true
                     }
                     else -> {
                         val rawSiteCount = selected.videos?.size ?: 0
-                        s.emptyResult!!.text =
+                        s.emptyResult?.text =
                             if (s.exactMatchMode && rawSiteCount > 0) {
                                 "精确模式下此来源无匹配“${s.submitted}”的结果（已过滤 $rawSiteCount 条模糊项），可在左侧切换「模糊搜索」查看。"
                             } else {
@@ -510,18 +507,18 @@ object KinoSearchResultsController {
                 }
             }
             !doneAll -> {
-                s.emptyResult!!.text = "正在搜索全部 ${s.sourceCount} 个来源（已完成 ${s.finished}/${s.sourceCount}）…"
+                s.emptyResult?.text = "正在搜索全部 ${s.sourceCount} 个来源（已完成 ${s.finished}/${s.sourceCount}）…"
             }
             allFailed -> {
-                s.emptyResult!!.text = "全部可用来源请求失败或超时，并非确认没有内容。请检查网络后重试。"
+                s.emptyResult?.text = "全部可用来源请求失败或超时，并非确认没有内容。请检查网络后重试。"
                 showRetryAll = true
             }
             s.nextPageSource() != null -> {
-                s.emptyResult!!.text = "当前页没有可展示的结果，可继续查看后续分页。"
+                s.emptyResult?.text = "当前页没有可展示的结果，可继续查看后续分页。"
             }
             else -> {
                 val rawTotal = TvSearchMatcher.sourceHits(s.results.values, "").size
-                s.emptyResult!!.text =
+                s.emptyResult?.text =
                     if (s.exactMatchMode && rawTotal > 0) {
                         "精确模式下未找到完全匹配“${s.submitted}”的结果（已过滤 $rawTotal 条模糊结果），可在左侧切换「模糊搜索」查看。"
                     } else {
@@ -531,9 +528,9 @@ object KinoSearchResultsController {
         }
 
         s.retryAllBtn?.visibility = if (showRetryAll) View.VISIBLE else View.GONE
-        if (s.retrySource != null) {
-            s.retrySource!!.visibility = if (showRetryOne) View.VISIBLE else View.GONE
-            s.retrySource!!.isEnabled = s.retryCoordinator == null
+        s.retrySource?.let { btn ->
+            btn.visibility = if (showRetryOne) View.VISIBLE else View.GONE
+            btn.isEnabled = s.retryCoordinator == null
         }
     }
 

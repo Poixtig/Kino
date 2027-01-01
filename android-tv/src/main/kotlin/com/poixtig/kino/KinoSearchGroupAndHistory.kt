@@ -85,9 +85,10 @@ internal object KinoSearchGroupAndHistory {
             return
         }
         val labels = arrayOfNulls<String>(groups.size + 1)
+        val cfg = a.config
         val included =
-            if (a.tvSourceCheck != null && a.prefs != null) {
-                a.tvSourceCheck.included(a.config!!, allAvailable, TvSourceCheck.skipped(a.prefs))
+            if (cfg != null && a.tvSourceCheck != null && a.prefs != null) {
+                a.tvSourceCheck.included(cfg, allAvailable, TvSourceCheck.skipped(a.prefs))
             } else {
                 allAvailable
             }
@@ -130,8 +131,8 @@ internal object KinoSearchGroupAndHistory {
     @JvmStatic
     fun saveHistory(a: MainActivity?, isCurrent: Boolean, rawQuery: String?) {
         if (a == null || !isCurrent || a.privateMode) return
-        if (TvSearchMatcher.isBlankQuery(rawQuery)) return
-        com.poixtig.kino.data.KinoSearchHistoryRepository.record(a, rawQuery!!.trim())
+        if (rawQuery == null || TvSearchMatcher.isBlankQuery(rawQuery)) return
+        com.poixtig.kino.data.KinoSearchHistoryRepository.record(a, rawQuery.trim())
     }
 
     @JvmStatic

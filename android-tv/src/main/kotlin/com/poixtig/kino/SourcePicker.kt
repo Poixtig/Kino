@@ -50,11 +50,7 @@ object SourcePicker {
 
     @JvmStatic
     fun manage(a: MainActivity) {
-        if (a.isTvDevice()) {
-            show(a)
-            return
-        }
-        SourceSiteManager.manage(a)
+        show(a)
     }
 
     @JvmStatic
@@ -200,7 +196,7 @@ object SourcePicker {
             a != null && a.current == screen && a.generation == homeGeneration
 
         fun restoreFocus(a: MainActivity?) {
-            if (a == null || a.isFinishing) return
+            if (a == null || a.isFinishing || a.isDestroyed) return
             val target = triggerViewRef?.get()
             if (target != null && target.isAttachedToWindow && target.isShown && target.isFocusable) {
                 target.requestFocus()
@@ -538,9 +534,10 @@ object SourcePicker {
 
     @JvmStatic
     fun dismissActivePickerForHandoff(a: MainActivity?) {
-        if (a?.sourceDialog != null && a.sourceDialog!!.isShowing) {
+        val dialog = a?.sourceDialog
+        if (dialog != null && dialog.isShowing) {
             try {
-                a.sourceDialog!!.dismiss()
+                dialog.dismiss()
             } catch (_: Throwable) {
             }
         }

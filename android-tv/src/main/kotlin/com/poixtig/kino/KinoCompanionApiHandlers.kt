@@ -91,7 +91,7 @@ internal object KinoCompanionApiHandlers {
         route: KinoCompanionServer.ActiveRoute?,
     ): JSONObject {
         val obj = JSONObject()
-        if (a == null || a.isFinishing) {
+        if (a == null || a.isFinishing || a.isDestroyed) {
             return obj.put("ok", false).put("screen", "offline")
         }
         val screenName = when {
@@ -200,7 +200,7 @@ internal object KinoCompanionApiHandlers {
         }
         if (kw.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_query")
         a.runOnUiThread {
-            if (!a.isFinishing) {
+            if (!a.isFinishing && !a.isDestroyed) {
                 a.openSearch(kw)
                 a.toast("手机推送搜索：$kw")
             }
@@ -224,7 +224,7 @@ internal object KinoCompanionApiHandlers {
         if (!clear && text.isEmpty()) return JSONObject().put("ok", false).put("error", "empty_text")
         if (prompt != null) {
             a.runOnUiThread {
-                if (!a.isFinishing) {
+                if (!a.isFinishing && !a.isDestroyed) {
                     prompt.handler.onText(text, clear)
                 }
             }
@@ -232,7 +232,7 @@ internal object KinoCompanionApiHandlers {
         }
         if (clear) return JSONObject().put("ok", false).put("error", "no_active_prompt")
         a.runOnUiThread {
-            if (a.isFinishing) return@runOnUiThread
+            if (a.isFinishing || a.isDestroyed) return@runOnUiThread
             val focused = a.currentFocus
             if (focused is EditText) {
                 focused.setText(text)
@@ -266,7 +266,7 @@ internal object KinoCompanionApiHandlers {
         }
         if (keyCode == 0) return JSONObject().put("ok", false).put("error", "unknown_key")
         a.runOnUiThread {
-            if (!a.isFinishing) {
+            if (!a.isFinishing && !a.isDestroyed) {
                 a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
                 a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
             }
@@ -285,7 +285,7 @@ internal object KinoCompanionApiHandlers {
             return JSONObject().put("ok", false).put("error", "请输入有效的 http/https 影视配置源地址")
         }
         a.runOnUiThread {
-            if (a.isFinishing) return@runOnUiThread
+            if (a.isFinishing || a.isDestroyed) return@runOnUiThread
             a.toast("正在加载手机推送的影视源…")
             a.load(
                 "连接手机推送的影视配置源…",
@@ -313,7 +313,7 @@ internal object KinoCompanionApiHandlers {
             return JSONObject().put("ok", false).put("error", "请输入直播订阅链接或频道内容")
         }
         a.runOnUiThread {
-            if (!a.isFinishing) {
+            if (!a.isFinishing && !a.isDestroyed) {
                 a.toast("正在导入手机推送的直播源…")
                 SourceController.importLiveTextOrUrl(a, raw)
             }

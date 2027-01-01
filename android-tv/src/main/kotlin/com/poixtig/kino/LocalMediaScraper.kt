@@ -3,6 +3,7 @@
  */
 package com.poixtig.kino
 
+import android.os.Build
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
@@ -47,7 +48,7 @@ internal object LocalMediaScraper {
         val done = AtomicInteger(0)
         for (item in items) {
             SCRAPE_POOL.execute {
-                if (a != null && (a.asActivity().isFinishing || a.hostGeneration != generationToken)) {
+                if (a != null && (a.asActivity().isFinishing || a.asActivity().isDestroyed || a.hostGeneration != generationToken)) {
                     return@execute
                 }
                 var updated = false
@@ -58,7 +59,7 @@ internal object LocalMediaScraper {
                 val completed = done.incrementAndGet()
                 if (updated && callback != null && a != null) {
                     a.uiHandler.post {
-                        if (!a.asActivity().isFinishing && a.hostGeneration == generationToken) {
+                        if (!a.asActivity().isFinishing && !a.asActivity().isDestroyed && a.hostGeneration == generationToken) {
                             callback.onItemScraped(item, completed, total)
                         }
                     }
@@ -68,7 +69,7 @@ internal object LocalMediaScraper {
                     pruneThumbCache(File(context.cacheDir, "local-thumbs"), 300)
                     if (callback != null && a != null) {
                         a.uiHandler.post {
-                            if (!a.asActivity().isFinishing && a.hostGeneration == generationToken) {
+                            if (!a.asActivity().isFinishing && !a.asActivity().isDestroyed && a.hostGeneration == generationToken) {
                                 callback.onAllComplete(items)
                             }
                         }
@@ -227,11 +228,24 @@ internal object LocalMediaScraper {
                     ?.toLongOrNull() ?: 0L
             val timeUs =
                 if (durationMs > 30000L) minOf(180_000_000L, durationMs * 150L) else 5_000_000L
-            val frame =
-                retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    ?: retriever.getFrameAtTime(0L)
-                    ?: return ""
             val maxDim = 480
+            val frame =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    retriever.getScaledFrameAtTime(
+                        timeUs,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        maxDim,
+                        maxDim,
+                    ) ?: retriever.getScaledFrameAtTime(
+                        0L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        maxDim,
+                        maxDim,
+                    )
+                } else {
+                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(0L)
+                } ?: return ""
             val w = frame.width
             val h = frame.height
             var scaled = frame

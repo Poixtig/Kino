@@ -329,9 +329,10 @@ object LiveCatalog {
         if (source.inline != null) {
             return parse(source.inline.toString(), source.origin, source.headers)
         }
-        if (source.plugin != null) {
+        val plugin = source.plugin
+        if (plugin != null) {
             if (loader == null) throw IOException("此直播目录需要来源扩展引擎")
-            return parse(loader.load(source.plugin!!, source.url), source.origin, source.headers)
+            return parse(loader.load(plugin, source.url), source.origin, source.headers)
         }
         val sourceUrl = liveDirectoryUrl(source.url, source.origin)
         if (sourceUrl != null && sourceUrl.startsWith("file://")) {
@@ -547,12 +548,12 @@ object LiveCatalog {
         if (rawText == null || rawText.length > MAX_BYTES) {
             throw IOException("直播列表为空或超过大小限制")
         }
-        var text = stripBom(rawText)!!.trim()
+        var text = (stripBom(rawText) ?: "").trim()
         if (text.length >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
             try {
                 val unwrapped = JSONTokener(text).nextValue()
                 if (unwrapped is String) {
-                    text = stripBom(unwrapped)!!.trim()
+                    text = (stripBom(unwrapped) ?: "").trim()
                 }
             } catch (_: Exception) {
             }
@@ -566,7 +567,7 @@ object LiveCatalog {
             (!text.contains("://") || text.contains("**"))
         ) {
             try {
-                val doc = stripBom(Cms.document(text.toByteArray(StandardCharsets.UTF_8)))!!.trim()
+                val doc = (stripBom(Cms.document(text.toByteArray(StandardCharsets.UTF_8))) ?: "").trim()
                 if (doc != text &&
                     (doc.startsWith("{") ||
                         doc.startsWith("[") ||
@@ -604,7 +605,7 @@ object LiveCatalog {
                         }
                     }
                     val str =
-                        stripBom(String(decoded.toByteArray(), StandardCharsets.UTF_8))!!.trim()
+                        (stripBom(String(decoded.toByteArray(), StandardCharsets.UTF_8)) ?: "").trim()
                     if (str.startsWith("#EXTM3U") ||
                         str.contains("#EXTINF:") ||
                         str.contains(",#genre#") ||
@@ -1185,7 +1186,7 @@ object LiveCatalog {
         val out = LinkedHashMap<String, String>()
         val m = M3U_ATTR.matcher(value)
         while (m.find()) {
-            val key = m.group(1)!!.lowercase(Locale.ROOT)
+            val key = (m.group(1) ?: continue).lowercase(Locale.ROOT)
             val v = m.group(2) ?: m.group(3) ?: m.group(4) ?: ""
             out[key] = v
         }

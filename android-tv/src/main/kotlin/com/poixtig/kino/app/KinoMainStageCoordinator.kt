@@ -140,7 +140,7 @@ internal object KinoMainStageCoordinator {
         val keepSearch = if (preserveRetainedHome) retainedSearchRootInBackStack(a) else null
         val keepDetail = retainedDetailRootInBackStack(a)
         val keepHistoryAllowed =
-            !a.privateMode && a.retainedHistoryRoot != null && (a.current == null || !a.current!!.player)
+            !a.privateMode && a.retainedHistoryRoot != null && a.current?.player != true
         val keepHistory = if (keepHistoryAllowed) a.retainedHistoryRoot else null
         if (nextRoot.parent === stage) {
             occludeOrRemoveStageSiblings(stage, nextRoot, keepHome, keepSearch, keepHistory, keepDetail)

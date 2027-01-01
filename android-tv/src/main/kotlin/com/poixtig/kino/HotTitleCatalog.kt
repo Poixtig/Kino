@@ -82,7 +82,7 @@ internal object HotTitleCatalog {
      */
     @JvmStatic
     fun ensureLoadedAsync(a: MainActivity?, onUpdatedUi: Runnable?) {
-        if (a == null || a.privateMode || a.isFinishing) return
+        if (a == null || a.privateMode || a.isFinishing || a.isDestroyed) return
         val now = System.currentTimeMillis()
         val cached = memoryCache
         if (cached.isNotEmpty() && (now - lastLoadedMs) < CACHE_TTL_MS) {
@@ -165,7 +165,7 @@ internal object HotTitleCatalog {
                         idx.learnHotTitles(titles)
                         if (onUpdatedUi != null) {
                             a.ui.post {
-                                if (!a.isFinishing && !a.privateMode) {
+                                if (!a.isFinishing && !a.isDestroyed && !a.privateMode) {
                                     onUpdatedUi.run()
                                 }
                             }

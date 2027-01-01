@@ -447,8 +447,9 @@ object SettingsBackupEngine {
     @Throws(Exception::class)
     fun exportBackupToUri(a: MainActivity, uri: Uri?): BackupExportOutcome {
         if (uri == null) throw IOException("未选择备份保存位置")
-        val directLocal = if ("file".equals(uri.scheme, ignoreCase = true) && uri.path != null) {
-            File(uri.path!!)
+        val uriPath = uri.path
+        val directLocal = if ("file".equals(uri.scheme, ignoreCase = true) && uriPath != null) {
+            File(uriPath)
         } else {
             null
         }
@@ -1160,7 +1161,7 @@ object SettingsBackupEngine {
                         if (n > 0) {
                             total += n
                             if (total > MAX_BACKUP_BYTES) {
-                                mirror!!.delete()
+                                mirror?.delete()
                                 return DestinationProbe(DestinationProbeState.UNREADABLE_OR_UNKNOWN, null, 0L)
                             }
                             out.write(buf, 0, n)
@@ -1169,7 +1170,7 @@ object SettingsBackupEngine {
                     out.fd.sync()
                 }
                 if (total == 0L) {
-                    mirror!!.delete()
+                    mirror?.delete()
                     DestinationProbe(DestinationProbeState.CONFIRMED_EMPTY, null, 0L)
                 } else {
                     DestinationProbe(DestinationProbeState.CAPTURED_EXISTING, mirror, total)
@@ -1415,10 +1416,11 @@ object SettingsBackupEngine {
             if (rawFile == null || !rawFile.isFile || rawFile.length() <= 0L) {
                 throw IOException("订阅正文为空：$label")
             }
-            var rawBytes: ByteArray? =
+            val readBytes =
                 KinoBackupFileIoSupport.readFileBytesBounded(rawFile, ConfigLibrary.MAX_SUBSCRIPTION_BYTES)
-            var rawText: String? = String(rawBytes!!, StandardCharsets.UTF_8)
-            val digest = ConfigLibrary.hashBytes(rawBytes)
+            var rawBytes: ByteArray? = readBytes
+            var rawText: String? = String(readBytes, StandardCharsets.UTF_8)
+            val digest = ConfigLibrary.hashBytes(readBytes)
             rawBytes = null
             KinoBackupJsonAndValidationSupport.validateSavedSubscriptionPayload(rawText, subOrigin, label)
             val canonicalId = ConfigLibrary.identity(subOrigin, rawText)

@@ -51,7 +51,7 @@ internal object PlaybackSkipCoordinator {
             val seasonNum = PlaybackControls.resolveEffectiveSeasonForPlayback(video, activeEpSnap, title)
             val win = TvCommunitySkipClient.resolve(a, siteKey, video, title, year, seasonNum, epNumber, durSec, chapterWin)
             a.ui.post {
-                if (a.isFinishing || a.playbackControls !== c || a.player !== owner || !a.prepared || seq != c.communitySkipSerial) {
+                if (a.isFinishing || a.isDestroyed || a.playbackControls !== c || a.player !== owner || !a.prepared || seq != c.communitySkipSerial) {
                     return@post
                 }
                 c.communitySkipQuerying = false
@@ -124,7 +124,7 @@ internal object PlaybackSkipCoordinator {
         val pill = c.skipCountdownPill
         if (!a.miniMode && pill != null && useCountdown && c.canRunSkipCountdown()) {
             c.pendingIntroSkipMs = targetMs
-            val modalOpen = c.activeDialog != null && c.activeDialog!!.isShowing
+            val modalOpen = c.activeDialog?.isShowing == true
             pill.start(true, targetMs, !a.controlsVisible, modalOpen)
         } else if (!c.communitySkipManualOnly) {
             c.recordUserSeek(targetMs)
@@ -265,7 +265,7 @@ internal object PlaybackSkipCoordinator {
         val task = Runnable {
             c.pendingSkipTapRunnable = null
             c.pendingSkipTapActive = false
-            if (a.isFinishing || a.playbackControls !== c) return@Runnable
+            if (a.isFinishing || a.isDestroyed || a.playbackControls !== c) return@Runnable
             applyDirectSkipCurrentTime(c, intro)
         }
         c.pendingSkipTapRunnable = task
@@ -423,7 +423,7 @@ internal object PlaybackSkipCoordinator {
                     }
                     a.showControls(false)
                     a.ui.post {
-                        if (a.isFinishing || a.playbackControls !== c) return@post
+                        if (a.isFinishing || a.isDestroyed || a.playbackControls !== c) return@post
                         val now = SystemClock.uptimeMillis()
                         val synthetic = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP, 0)
                         if (!c.markers().open(synthetic)) a.toast("当前暂无法打开精准打点")
@@ -462,7 +462,7 @@ internal object PlaybackSkipCoordinator {
             c.transitioning = true
             player.pause()
             a.playing = false
-            a.playStatus!!.text = "已跳过片尾"
+            a.playStatus?.text = "已跳过片尾"
             a.showControls(true)
         }
     }

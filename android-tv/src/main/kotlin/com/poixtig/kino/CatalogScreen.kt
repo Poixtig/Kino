@@ -217,7 +217,7 @@ internal object CatalogScreen {
 
     @JvmStatic
     fun collectAlternativeHistorySites(a: MainActivity?, failedSiteKey: String?): List<Cms.Site> {
-        if (a == null || a.config == null || a.config!!.sites == null) {
+        if (a?.config?.sites == null) {
             return emptyList()
         }
         val selectedKey = a.prefs.getString(Prefs.SELECTED_SITE, "")
@@ -497,7 +497,12 @@ internal object CatalogScreen {
             }) ?: ""
         listing.title = e.title ?: ""
         listing.poster = e.poster ?: ""
-        a.open(MainActivity.Screen { a.detail(selected, listing) }, true)
+        val cached = TvDetailHost.peekCachedDetail(a, selected, listing.id)
+        if (cached != null) {
+            a.open(MainActivity.Screen { a.detail(selected, listing, cached) }, true)
+        } else {
+            a.open(MainActivity.Screen { a.detail(selected, listing) }, true)
+        }
     }
 
     private fun interface HistoryDetailResult {
@@ -518,7 +523,7 @@ internal object CatalogScreen {
         reason: String?,
         replaceCurrentScreen: Boolean,
     ) {
-        if (a == null || rawBookmark == null || a.isFinishing) return
+        if (a == null || rawBookmark == null || a.isFinishing || a.isDestroyed) return
         val bookmark = WatchHistory.cloneEntry(rawBookmark) ?: return
         val title = bookmark.title?.trim() ?: ""
         if (title.isEmpty()) {
@@ -547,29 +552,25 @@ internal object CatalogScreen {
         val resolvedOk = AtomicBoolean(false)
         val coordRef = arrayOfNulls<SearchCoordinator>(1)
 
-        val statusText =
-            a.text(
+        val statusState =
+            androidx.compose.runtime.mutableStateOf(
                 "$reason，正在从其他 ${candidates.size} 个片源自动匹配《$title》…",
-                14.5f,
-                MainActivity.WHITE,
             )
-        statusText.setLineSpacing(a.dp(4f).toFloat(), 1f)
-        val progressDialog =
-            AppDialog.Builder(a)
-                .setTitle("自动切换可用片源")
-                .setView(statusText)
-                .setNegativeButton("取消") { _, _ ->
-                    cancelled.set(true)
-                    a.historyFallbackInFlight = false
-                    coordRef[0]?.close()
-                }
-                .create()
-        progressDialog.setOnDismissListener {
+        val cancelFallback = {
             cancelled.set(true)
             a.historyFallbackInFlight = false
             coordRef[0]?.close()
         }
-        progressDialog.show()
+        val progressDialog =
+            com.poixtig.kino.compose.KinoComposeUtilityModals.showSourceCheckProgress(
+                a = a,
+                title = "自动切换可用片源",
+                subtitle = "",
+                progressState = statusState,
+                buttonLabel = "取消",
+                onStopAndView = cancelFallback,
+                onDismiss = cancelFallback,
+            )
 
         val hits = ArrayList<AltHistoryHit>()
         val finishedCount = intArrayOf(0)
@@ -577,10 +578,10 @@ internal object CatalogScreen {
         val tryNextHitRef = arrayOfNulls<Runnable>(1)
 
         val handleAllExhausted = Runnable {
-            if (cancelled.get() || resolvedOk.get() || a.isFinishing) return@Runnable
+            if (cancelled.get() || resolvedOk.get() || a.isFinishing || a.isDestroyed) return@Runnable
             a.historyFallbackInFlight = false
             coordRef[0]?.close()
-            if (progressDialog.isShowing) progressDialog.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(progressDialog)
             AppDialog.Builder(a)
                 .setTitle("未找到可直接续播的备用源")
                 .setMessage("已尝试当前订阅中的其他片源，暂未匹配到《$title》的可播剧集。是否打开全网搜索手动挑选？")
@@ -593,7 +594,7 @@ internal object CatalogScreen {
             if (cancelled.get() ||
                 resolvedOk.get() ||
                 detailChecking[0] ||
-                a.isFinishing ||
+                a.isFinishing || a.isDestroyed ||
                 !ctx.matches(a.config, a.privateMode, a.engineEpoch)
             ) {
                 return@Runnable
@@ -604,13 +605,13 @@ internal object CatalogScreen {
             }
             detailChecking[0] = true
             val hit = hits.removeAt(0)
-            statusText.text =
+            statusState.value =
                 "已匹配到「${SourceDisplayName.format(a, hit.site.name)}」，正在拉取剧集并恢复上次进度…"
             val verifyDetail = HistoryDetailResult { detail ->
                 detailChecking[0] = false
-                if (cancelled.get() || resolvedOk.get() || a.isFinishing) return@HistoryDetailResult
+                if (cancelled.get() || resolvedOk.get() || a.isFinishing || a.isDestroyed) return@HistoryDetailResult
                 if (ticket != a.generation || !ctx.matches(a.config, a.privateMode, a.engineEpoch)) {
-                    progressDialog.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(progressDialog)
                     return@HistoryDetailResult
                 }
                 val sameWork =
@@ -630,7 +631,7 @@ internal object CatalogScreen {
                     }
                     resolvedOk.set(true)
                     coordRef[0]?.close()
-                    if (progressDialog.isShowing) progressDialog.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(progressDialog)
                     val resumePos = bookmark.resume()
                     val oldKey = bookmark.key()
                     val migration =
@@ -643,12 +644,12 @@ internal object CatalogScreen {
                         }
                     a.historyFallbackBookmark = null
                     a.resumeAt = resumePos
-                    if (replaceCurrentScreen && a.current != null && !a.current!!.player) {
+                    if (replaceCurrentScreen && a.current != null && a.current?.player != true) {
                         a.open(
                             MainActivity.Screen { a.detail(hit.site, readyVideo, readyVideo) },
                             false,
                         )
-                    } else if (a.current == null || !a.current!!.player) {
+                    } else if (a.current?.player != true) {
                         a.open(
                             MainActivity.Screen { a.detail(hit.site, readyVideo, readyVideo) },
                             true,
@@ -684,11 +685,11 @@ internal object CatalogScreen {
                 { site, q -> TvDetailHost.searchCardMatches(a, ctx, site, work, q) },
                 { site, videos, _ ->
                     a.ui.post {
-                        if (cancelled.get() || resolvedOk.get() || a.isFinishing) return@post
+                        if (cancelled.get() || resolvedOk.get() || a.isFinishing || a.isDestroyed) return@post
                         if (ticket != a.generation ||
                             !ctx.matches(a.config, a.privateMode, a.engineEpoch)
                         ) {
-                            progressDialog.dismiss()
+                            TvDialogFocusCoordinator.safeDismiss(progressDialog)
                             return@post
                         }
                         finishedCount[0]++
@@ -703,7 +704,7 @@ internal object CatalogScreen {
                         }
                         hits.sortWith { x, y -> Integer.compare(y.score, x.score) }
                         if (!detailChecking[0]) {
-                            statusText.text =
+                            statusState.value =
                                 KinoCatalogScreenPolicySupport.formatAlternativeSearchStatus(
                                     title,
                                     finishedCount[0],

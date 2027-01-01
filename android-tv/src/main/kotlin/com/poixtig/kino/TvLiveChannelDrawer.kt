@@ -437,7 +437,7 @@ class TvLiveChannelDrawer private constructor() {
 
         @JvmStatic
         fun show(a: MainActivity?) {
-            if (a == null || a.isFinishing || a.liveSession == null) return
+            if (a == null || a.isFinishing || a.isDestroyed || a.liveSession == null) return
             dismissIfShowing()
             KinoComposeLiveChannelDrawer.show(a)
         }
@@ -500,63 +500,18 @@ class TvLiveChannelDrawer private constructor() {
             a: MainActivity?,
             groupName: String?,
             channels: List<LiveCatalog.Channel>?,
-            onChanged: Runnable?,
-        ) {
-            showOrderQrDialog(
-                a,
-                groupName,
-                channels,
-                defaultGroupChannels(a, a?.liveSession?.catalog, groupName),
-                onChanged,
-            )
-        }
-
-        @JvmStatic
-        fun showOrderQrDialog(
-            a: MainActivity?,
-            groupName: String?,
-            channels: List<LiveCatalog.Channel>?,
             defaultChannels: List<LiveCatalog.Channel>?,
             onChanged: Runnable?,
         ) {
-            if (a == null || a.isFinishing || channels.isNullOrEmpty()) return
+            if (a == null || a.isFinishing || a.isDestroyed || channels.isNullOrEmpty()) return
             val label = groupName ?: ""
-            val container = a.vertical().apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(a.dp(8f), a.dp(6f), a.dp(8f), a.dp(6f))
-            }
-
-            val hintView =
-                a.text(
-                    "手机与电视连接同一 Wi-Fi 后扫码，即可在手机网页拖动排序「$label」并实时同步到电视。",
-                    12.5f,
-                    TvTheme.MUTED,
-                ).apply { gravity = Gravity.CENTER }
-            container.addView(hintView, LinearLayout.LayoutParams(-1, -2))
-            a.gap(container, 12)
-
             val qrSize = a.dp(172f)
-            val qrView = ImageView(a).apply {
-                background = GradientDrawable().apply {
-                    setColor(Color.WHITE)
-                    cornerRadius = a.dp(12f).toFloat()
-                }
-                setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
-            }
-            container.addView(qrView, LinearLayout.LayoutParams(qrSize, qrSize))
-
-            val urlView = a.text("", 11f, 0xFFF5F5F7.toInt()).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, a.dp(8f), 0, a.dp(4f))
-            }
-            container.addView(urlView, LinearLayout.LayoutParams(-1, -2))
-
-            val statusView = a.text("等待手机连接…", 12f, 0xFFF5F5F7.toInt()).apply {
-                gravity = Gravity.CENTER
-            }
-            container.addView(statusView, LinearLayout.LayoutParams(-1, -2))
-
             var activeServer: LiveOrderServer? = null
+            var companionToken: String? = null
+            var qrBitmap: android.graphics.Bitmap? = null
+            var targetUrl = ""
+            var footerTip = "等待手机连接…"
+
             try {
                 val lanIp = PhoneConfigDialog.lanAddress()
                 if (!lanIp.isNullOrEmpty()) {
@@ -572,7 +527,7 @@ class TvLiveChannelDrawer private constructor() {
                                     a.ui.post {
                                         if (a.isFinishing || a.isDestroyed) return@post
                                         LivePreferences.setGroupCustomOrderKeys(a, label, orderedKeys)
-                                        statusView.text = "已同步手机排台"
+                                        a.toast("已同步手机排台")
                                         onChanged?.run()
                                     }
                                 }
@@ -587,14 +542,14 @@ class TvLiveChannelDrawer private constructor() {
                                             0,
                                             LivePreferences.ORDER_RESET,
                                         )
-                                        statusView.text = "已恢复本组默认排序"
+                                        a.toast("已恢复本组默认排序")
                                         onChanged?.run()
                                     }
                                 }
                             },
                         )
                     activeServer = server
-                    val companionToken =
+                    companionToken =
                         KinoCompanionServer.registerActiveRoute("live", "直播频道管理", server.port())
                     val companionUrl =
                         if (KinoCompanionServer.isRunning()) {
@@ -602,38 +557,35 @@ class TvLiveChannelDrawer private constructor() {
                         } else {
                             ""
                         }
-                    val targetUrl = companionUrl.ifEmpty { server.url() }
-                    qrView.tag = companionToken
-                    TvQrInputHelper.renderQrBitmap(targetUrl, qrSize)?.let { qrView.setImageBitmap(it) }
-                    urlView.text = targetUrl
+                    targetUrl = companionUrl.ifEmpty { server.url() }
+                    qrBitmap = TvQrInputHelper.renderQrBitmap(targetUrl, qrSize)
                 } else {
-                    qrView.visibility = View.GONE
-                    urlView.text = "未检测到局域网连接"
-                    statusView.text = "请先连接 Wi-Fi 或网线"
-                    statusView.setTextColor(TvTheme.MUTED)
+                    targetUrl = "未检测到局域网连接"
+                    footerTip = "请先连接 Wi-Fi 或网线"
                 }
             } catch (_: Exception) {
-                qrView.visibility = View.GONE
-                urlView.text = "扫码服务启动失败"
-                statusView.text = "请使用遥控器上下键排台"
-                statusView.setTextColor(TvTheme.MUTED)
+                targetUrl = "扫码服务启动失败"
+                footerTip = "请使用遥控器上下键排台"
             }
 
-            val dialog =
-                AppDialog.Builder(a)
-                    .setTitle("手机扫码排台 · $label")
-                    .setView(container)
-                    .setPositiveButton("完成", null)
-                    .create()
-            dialog.setOnDismissListener {
-                val token = qrView.tag
-                if (token is String) {
-                    KinoCompanionServer.clearActiveRoute(token)
-                }
-                activeServer?.close()
-                activeServer = null
-            }
-            dialog.show()
+            com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
+                a = a,
+                title = "手机扫码排台 · $label",
+                subtitle = "手机与电视连接同一 Wi-Fi 后扫码，即可在手机网页拖动排序「$label」并实时同步到电视。",
+                qrBitmap = qrBitmap,
+                urlDisplay = targetUrl,
+                footerTip = footerTip,
+                negativeLabel = "完成",
+                focusPositive = false,
+                onDismiss = {
+                    val tok = companionToken
+                    if (tok != null) {
+                        KinoCompanionServer.clearActiveRoute(tok)
+                    }
+                    activeServer?.close()
+                    activeServer = null
+                },
+            )
         }
     }
 }

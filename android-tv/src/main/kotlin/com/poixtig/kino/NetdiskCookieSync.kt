@@ -1797,8 +1797,15 @@ object NetdiskCookieSync {
         try {
             a.worker.execute {
                 try {
-                    if (a.isFinishing || a.isDestroyed || a.config !== confirmedConfig) {
-                        a.ui.post { a.toast("片源配置已切换，请重新确认同步") }
+                    if (a.isFinishing || a.isDestroyed) {
+                        return@execute
+                    }
+                    if (a.config !== confirmedConfig) {
+                        a.ui.post {
+                            if (!a.isFinishing && !a.isDestroyed) {
+                                a.toast("片源配置已切换，请重新确认同步")
+                            }
+                        }
                         return@execute
                     }
                     if (ProxyAddress.port <= 0 && confirmedConfig != null) {
@@ -1826,7 +1833,11 @@ object NetdiskCookieSync {
                     if (a.config !== confirmedConfig
                         || AccountPanel.findConfigCenterSite(a) !== center
                     ) {
-                        a.ui.post { a.toast("片源配置已切换，请重新确认同步") }
+                        a.ui.post {
+                            if (!a.isFinishing && !a.isDestroyed) {
+                                a.toast("片源配置已切换，请重新确认同步")
+                            }
+                        }
                         return@execute
                     }
                     val summary = syncAllSources(a, confirmedConfig, confirmed)
@@ -1865,7 +1876,7 @@ object NetdiskCookieSync {
                 } catch (err: Throwable) {
                     AppLog.w("NetdiskCookieSync", "Cross-source cookie sync failed", err)
                     a.ui.post {
-                        if (!a.isFinishing) {
+                        if (!a.isFinishing && !a.isDestroyed) {
                             a.toast("同步失败：" + a.message(err))
                         }
                     }

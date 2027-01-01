@@ -277,10 +277,14 @@ internal object ProxyAddress {
     @JvmOverloads
     @Throws(IOException::class)
     fun openHttpConnection(url: URL, forceDirect: Boolean = false): HttpURLConnection {
-        if (forceDirect || isLoopbackHost(url.host)) {
-            return url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        val conn = if (forceDirect || isLoopbackHost(url.host)) {
+            url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        } else {
+            url.openConnection() as HttpURLConnection
         }
-        return url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 15_000
+        return conn
     }
 
     @JvmStatic

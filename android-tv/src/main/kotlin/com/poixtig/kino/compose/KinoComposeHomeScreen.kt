@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -78,6 +79,8 @@ import com.poixtig.kino.WatchHistory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.focusRestorer
 
 private val HERO_BOTTOM_FEATHER_BRUSH = Brush.verticalGradient(
     0.0f to Color.Transparent,
@@ -276,9 +279,8 @@ internal fun KinoComposeHomeScreen(
         } else if (!state.privateMode && state.heroItems.isNotEmpty() && !heroInitialSnapped) {
             heroInitialSnapped = true
             initialFocusGranted = true
-            runCatching { listState.scrollToItem(0, 0) }
-            delay(36L)
-            runCatching { heroCtaRequester.requestFocus() }
+            listState.kinoSnapToItem(0, 0)
+            heroCtaRequester.requestFocusFrameSynced()
         } else if (!initialFocusGranted && state.privateMode) {
             val target = when {
                 state.categories.isNotEmpty() -> requesterFor("cat-${state.categories.first().id}")
@@ -323,21 +325,22 @@ internal fun KinoComposeHomeScreen(
                         } else {
                             libraryWorkbenchIndex
                         }
-                        runCatching { listState.scrollToItem(targetIndex) }
-                        delay(28L)
+                        listState.kinoSnapToItem(targetIndex)
+                        withFrameNanos { }
                     } else if (savedKey.startsWith("cat-") || savedKey.startsWith("flt-")) {
-                        runCatching { listState.scrollToItem(libraryWorkbenchIndex) }
-                        delay(28L)
+                        listState.kinoSnapToItem(libraryWorkbenchIndex)
+                        withFrameNanos { }
                     } else if (savedKey == "hero-cta") {
-                        runCatching { listState.scrollToItem(0, 0) }
-                        delay(24L)
+                        listState.kinoSnapToItem(0, 0)
+                        withFrameNanos { }
                     }
                     restored = focusRegistry[savedKey]?.let { req ->
                         runCatching { req.requestFocus(); true }.getOrDefault(false)
                     } ?: false
                 }
                 if (!restored) {
-                    delay(48L)
+                    withFrameNanos { }
+                    withFrameNanos { }
                     restored = focusRegistry[savedKey]?.let { req ->
                         runCatching { req.requestFocus(); true }.getOrDefault(false)
                     } ?: false
@@ -354,10 +357,10 @@ internal fun KinoComposeHomeScreen(
                     if (!restored) {
                         val fallbackReq = if (state.privateMode) sourceBtnRequester else heroCtaRequester
                         if (!state.privateMode) {
-                            runCatching { listState.scrollToItem(0, 0) }
-                            delay(24L)
+                            listState.kinoSnapToItem(0, 0)
+                            withFrameNanos { }
                         }
-                        restored = runCatching { fallbackReq.requestFocus(); true }.getOrDefault(false)
+                        restored = fallbackReq.requestFocusFrameSynced(maxFrames = 3)
                     }
                     if (!restored) {
                         for (req in focusRegistry.values) {
@@ -491,6 +494,7 @@ internal fun KinoComposeHomeScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
+                .focusRestorer()
                 .onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     if (ev.nativeKeyEvent.repeatCount > 0) {
@@ -526,21 +530,18 @@ internal fun KinoComposeHomeScreen(
                                 if (inLibraryGrid || curIdx > libraryWorkbenchIndex) {
                                     navTracker.lastTripleJumpMs = now
                                     coroutineScope.launch {
-                                        listState.animateScrollToItem(libraryWorkbenchIndex, 0)
-                                        delay(50L)
+                                        listState.kinoScrollToItem(libraryWorkbenchIndex, 0)
+                                        withFrameNanos { }
                                         val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
-                                        val ok = focusRegistry[activeCatKey]?.let {
-                                            runCatching { it.requestFocus(); true }.getOrDefault(false)
-                                        } ?: false
-                                        if (!ok) runCatching { sourceBtnRequester.requestFocus() }
+                                        val ok = focusRegistry[activeCatKey]?.requestFocusFrameSynced(maxFrames = 3) ?: false
+                                        if (!ok) sourceBtnRequester.requestFocusFrameSynced(maxFrames = 3)
                                     }
                                     true
                                 } else if (inLibraryHeader || curIdx > 0 || listState.firstVisibleItemScrollOffset > 0) {
                                     navTracker.lastTripleJumpMs = now
                                     coroutineScope.launch {
-                                        listState.animateScrollToItem(0, 0)
-                                        delay(50L)
-                                        runCatching { heroCtaRequester.requestFocus() }
+                                        listState.kinoScrollToItem(0, 0)
+                                        heroCtaRequester.requestFocusFrameSynced(maxFrames = 3)
                                     }
                                     true
                                 } else {
@@ -567,13 +568,11 @@ internal fun KinoComposeHomeScreen(
                                 navTracker.downTapCount = 0
                                 navTracker.lastTripleJumpMs = now
                                 coroutineScope.launch {
-                                    listState.animateScrollToItem(libraryWorkbenchIndex, 0)
-                                    delay(50L)
+                                    listState.kinoScrollToItem(libraryWorkbenchIndex, 0)
+                                    withFrameNanos { }
                                     val activeCatKey = if (state.activeCategoryId.isNotBlank()) "cat-${state.activeCategoryId}" else ""
-                                    val ok = focusRegistry[activeCatKey]?.let {
-                                        runCatching { it.requestFocus(); true }.getOrDefault(false)
-                                    } ?: false
-                                    if (!ok) runCatching { sourceBtnRequester.requestFocus() }
+                                    val ok = focusRegistry[activeCatKey]?.requestFocusFrameSynced(maxFrames = 3) ?: false
+                                    if (!ok) sourceBtnRequester.requestFocusFrameSynced(maxFrames = 3)
                                 }
                                 true
                             } else {
@@ -712,7 +711,7 @@ internal fun KinoComposeHomeScreen(
                                         if (!isRestoringFocus) {
                                             notifyFocus("hero-cta")
                                             if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-                                                coroutineScope.launch { listState.animateScrollToItem(0, 0) }
+                                                coroutineScope.launch { listState.kinoScrollToItem(0, 0) }
                                             }
                                         }
                                     },
@@ -761,18 +760,22 @@ internal fun KinoComposeHomeScreen(
                                         val count = state.heroItems.size.coerceAtMost(10)
                                         for (i in 0 until count) {
                                             val isSelected = i == safeHeroIndex
-                                            val pillW by animateDpAsState(
+                                            val pillWState = animateDpAsState(
                                                 targetValue = if (isSelected) 22.dp else 6.dp,
                                                 animationSpec = if (com.poixtig.kino.TvGlassTier.isWeakTvGpu()) snap() else tween(durationMillis = MotionTokens.DURATION_STANDARD_MS, easing = FastOutSlowInEasing),
                                                 label = "heroIndicatorW",
                                             )
                                             Box(
                                                 modifier = Modifier
-                                                    .width(pillW)
+                                                    .layout { measurable, constraints ->
+                                                        val wPx = pillWState.value.roundToPx().coerceAtLeast(1)
+                                                        val placeable = measurable.measure(constraints.copy(minWidth = wPx, maxWidth = wPx))
+                                                        layout(wPx, placeable.height) { placeable.place(0, 0) }
+                                                    }
                                                     .height(5.dp)
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(
-                                                        if (isSelected) KinoComposeTokens.FocusFillPearl else Color(0x55FFFFFF),
+                                                        if (isSelected) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.BorderFocusMuted,
                                                     ),
                                             )
                                         }
@@ -804,9 +807,8 @@ internal fun KinoComposeHomeScreen(
                                     hasHeroItem
                                 ) {
                                     coroutineScope.launch {
-                                        listState.animateScrollToItem(0, 0)
-                                        delay(24L)
-                                        runCatching { heroCtaRequester.requestFocus() }
+                                        listState.kinoScrollToItem(0, 0)
+                                        heroCtaRequester.requestFocusFrameSynced(maxFrames = 3)
                                     }
                                     true
                                 } else {
@@ -868,7 +870,7 @@ internal fun KinoComposeHomeScreen(
                                 val dramaRowState = rememberLazyListState()
                                 LazyRow(
                                     state = dramaRowState,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().focusRestorer(),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
@@ -920,7 +922,7 @@ internal fun KinoComposeHomeScreen(
                             val shelfRowState = rememberLazyListState()
                             LazyRow(
                                 state = shelfRowState,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().focusRestorer(),
                                 contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
@@ -1015,7 +1017,7 @@ internal fun KinoComposeHomeScreen(
                     // Row A (Directly below 片库 title, ALL left-aligned on one seamless D-pad strip):
                     // [ 切换来源 ] [ 筛选 ▾ ] | Source-native primary categories (最新, top250, 剧集, 电影, ...)
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRestorer(),
                         contentPadding = PaddingValues(start = leftPad, end = rightPad, top = 6.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1300,10 +1302,9 @@ private fun KinoLibraryFilterOverlay(
     val draftCount = draftSelections.values.count { it.isNotBlank() }
 
     LaunchedEffect(filterGroups.isNotEmpty()) {
-        delay(24L)
-        val ok = runCatching { firstChipRequester.requestFocus(); true }.getOrDefault(false)
+        val ok = firstChipRequester.requestFocusFrameSynced(maxFrames = 4)
         if (!ok) {
-            runCatching { applyBtnRequester.requestFocus() }
+            applyBtnRequester.requestFocusFrameSynced(maxFrames = 3)
         }
     }
 
@@ -1394,7 +1395,8 @@ private fun KinoLibraryFilterOverlay(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp),
+                    .height(320.dp)
+                    .focusRestorer(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
@@ -1421,7 +1423,7 @@ private fun KinoLibraryFilterOverlay(
                             modifier = Modifier.width(56.dp),
                         )
                         LazyRow(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).focusRestorer(),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -1580,7 +1582,7 @@ private fun CinemaColdStartCurtain() {
                     radius = size.minDimension * 0.56f,
                 )
                 drawArc(
-                    color = Color(0x28FFFFFF),
+                    color = KinoComposeTokens.SurfaceChipSelected,
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -1599,7 +1601,7 @@ private fun CinemaColdStartCurtain() {
                 style = TextStyle(
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xB8DCE3F0),
+                    color = KinoComposeTokens.TextMutedCool,
                 ),
             )
         }

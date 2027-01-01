@@ -157,13 +157,13 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun openScreenNow(host: MainActivity, s: MainActivity.Screen, history: Boolean) {
-        if (host.layoutReady && history && host.current != null && host.current!!.home) {
+        if (host.layoutReady && history && host.current?.home == true) {
             clearStartupBootGuard(host.cacheDir)
         }
         capture(host)
         if (history && host.current != null) host.back.push(host.current)
         host.current = s
-        s.render!!.run()
+        s.render?.run()
         restore(host, s)
     }
 
@@ -171,23 +171,26 @@ object KinoMainNavigationController {
     fun open(host: MainActivity, s: MainActivity.Screen?, history: Boolean) {
         host.codecWarmupAllowed = false
         host.cancelActiveTransition()
+        val rootView = host.root
         val detailToPlayer =
             s != null &&
                 s.player &&
                 host.current != null &&
-                !host.current!!.player &&
+                host.current?.player != true &&
                 !host.miniMode &&
                 host.layoutReady &&
-                host.root != null &&
-                host.root!!.width > 0 &&
-                host.root!!.height > 0
-        if (!detailToPlayer || (host.isTvDevice() && (host.reduced || TvGlassTier.isWeakTvGpu()))) {
+                rootView != null &&
+                rootView.width > 0 &&
+                rootView.height > 0
+        if (!detailToPlayer || s == null || rootView == null ||
+            (host.isTvDevice() && (host.reduced || TvGlassTier.isWeakTvGpu()))
+        ) {
             if (s != null) openScreenNow(host, s, history)
             return
         }
 
-        val targetScreen = s!!
-        val detailLayer: View = host.root!!
+        val targetScreen = s
+        val detailLayer: View = rootView
         val portal = resolveDetailPortalSelection(detailLayer)
         val posterOriginPx = portal.posterOriginPx
         val posterRadiusPx = if (portal.posterBitmap != null) host.dp(16f).toFloat() else 0f
@@ -233,9 +236,7 @@ object KinoMainNavigationController {
         if (f != null && f.tag is String) {
             cur.focus = f.tag as String
         }
-        if (host.scroll != null) {
-            cur.scroll = host.scroll!!.scrollY
-        }
+        host.scroll?.let { cur.scroll = it.scrollY }
     }
 
     @JvmStatic
@@ -243,8 +244,9 @@ object KinoMainNavigationController {
         host.ui.post {
             if (host.isFinishing || host.isDestroyed || host.current !== s) return@post
             val rootView = host.root ?: return@post
-            if (s.home && s.retainedHome?.composeBridge?.isMounted() == true) {
-                s.retainedHome!!.composeBridge.requestFocusOnResume()
+            val composeBridge = if (s.home) s.retainedHome?.composeBridge else null
+            if (composeBridge != null && composeBridge.isMounted()) {
+                composeBridge.requestFocusOnResume()
                 return@post
             }
             val composeDetail = rootView.findViewWithTag<View>("tv-v17-detail-compose")
@@ -253,14 +255,16 @@ object KinoMainNavigationController {
                 host.autoFocus = composeDetail
                 return@post
             }
-            if (host.scroll != null && host.scroll!!.scrollY != s.scroll) {
-                host.scroll!!.scrollTo(0, s.scroll)
-                if (host.homeDock != null && s.home) {
-                    host.homeDock!!.syncScrollYImmediate(s.scroll)
+            val scrollView = host.scroll
+            if (scrollView != null && scrollView.scrollY != s.scroll) {
+                scrollView.scrollTo(0, s.scroll)
+                if (s.home) {
+                    host.homeDock?.syncScrollYImmediate(s.scroll)
                 }
             }
+            val rootView = host.root
             var target: View? =
-                if (s.focus == null) null else host.root!!.findViewWithTag(s.focus)
+                if (s.focus == null) null else rootView?.findViewWithTag(s.focus)
             if (target != null &&
                 (!target.isShown ||
                     !target.isFocusable ||
@@ -282,17 +286,17 @@ object KinoMainNavigationController {
                 ) {
                     first = null
                 }
-                if (first == null) first = host.root!!.findViewWithTag("primary")
-                if (first == null) first = host.root!!.findViewWithTag("detail-play")
+                if (first == null) first = rootView?.findViewWithTag("primary")
+                if (first == null) first = rootView?.findViewWithTag("detail-play")
                 if (first == null && s.home) {
                     first = s.retainedHome?.topTarget()
-                    if (first == null) first = host.root!!.findViewWithTag("home-tab:0")
-                    if (first == null) first = host.root!!.findViewWithTag("source-switcher")
+                    if (first == null) first = rootView?.findViewWithTag("home-tab:0")
+                    if (first == null) first = rootView?.findViewWithTag("source-switcher")
                 }
                 if (first != null && (!first.isShown || !first.isFocusable || !first.isEnabled)) {
                     first = null
                 }
-                if (first == null) first = host.root!!.findViewWithTag("nav-home")
+                if (first == null) first = rootView?.findViewWithTag("nav-home")
                 if (first == null) {
                     val bodyView = host.body
                     if (bodyView != null) {
@@ -348,7 +352,7 @@ object KinoMainNavigationController {
             PlaybackControls.resetTvSessionSpeed()
         }
         if (screen == null) return
-        if (host.isTvDevice() && screen.retainedHome != null && screen.retainedHome!!.resume()) {
+        if (host.isTvDevice() && screen.retainedHome?.resume() == true) {
             return
         }
         val retainedDetail = if (host.isTvDevice()) screen.retainedDetailRoot else null
@@ -367,7 +371,7 @@ object KinoMainNavigationController {
             }
             return
         }
-        screen.render!!.run()
+        screen.render?.run()
     }
 
     /**
@@ -379,7 +383,7 @@ object KinoMainNavigationController {
         if (!host.layoutReady && host.current == null) {
             return false
         }
-        if (host.searchScreen != null && host.searchScreen!!.handleBackPressed()) {
+        if (host.searchScreen?.handleBackPressed() == true) {
             return true
         }
         val activeSettings = activeSettingsRef?.get()
@@ -391,11 +395,11 @@ object KinoMainNavigationController {
             return true
         }
         host.cancelActiveTransition()
-        if (host.markerHost != null) {
-            host.markerHost!!.cancel()
+        host.markerHost?.let {
+            it.cancel()
             return true
         }
-        if (host.current != null && host.current!!.player && !host.miniMode && host.playerLocked) {
+        if (host.current?.player == true && !host.miniMode && host.playerLocked) {
             PlaybackController.revealLockedHint(host)
             return true
         }
@@ -405,16 +409,16 @@ object KinoMainNavigationController {
             host.clearPlaybackLoading()
             host.cancelPageRequests()
             host.stopWeb()
-            if (host.current != null && host.current!!.player && !host.prepared) {
+            if (host.current?.player == true && !host.prepared) {
                 host.playerChrome?.setLoading(false)
                 host.playStatus?.text = "已取消加载"
                 host.showControls(true)
             }
             return true
         }
-        if (host.current != null && host.current!!.player) {
+        if (host.current?.player == true) {
             if (!host.miniMode && host.playbackControls != null) {
-                if (host.playerChrome != null && host.playerChrome!!.terminalError) {
+                if (host.playerChrome?.terminalError == true) {
                     host.leavePlayback()
                     return true
                 }
@@ -455,9 +459,10 @@ object KinoMainNavigationController {
                     host.back.pop()
                 }
                 if (!host.back.isEmpty()) {
-                    host.current = host.back.pop()
-                    renderReturn(host, host.current)
-                    restore(host, host.current!!)
+                    val prev = host.back.pop()
+                    host.current = prev
+                    renderReturn(host, prev)
+                    if (prev != null) restore(host, prev)
                 } else {
                     host.current = MainActivity.Screen(Runnable { host.home() })
                     renderReturn(host, host.current)
@@ -465,12 +470,13 @@ object KinoMainNavigationController {
                 return true
             }
         }
-        if (host.current != null && host.current!!.home) {
-            if (host.isTvDevice() && host.current!!.retainedHome != null) {
-                if (host.current!!.retainedHome!!.returnLibraryToCategories()) {
+        if (host.current?.home == true) {
+            val retainedHome = if (host.isTvDevice()) host.current?.retainedHome else null
+            if (retainedHome != null) {
+                if (retainedHome.returnLibraryToCategories()) {
                     return true
                 }
-                if (host.current!!.retainedHome!!.returnCuratedToTop()) {
+                if (retainedHome.returnCuratedToTop()) {
                     return true
                 }
             }
@@ -484,9 +490,10 @@ object KinoMainNavigationController {
         }
         if (!host.back.isEmpty()) {
             capture(host)
-            host.current = host.back.pop()
-            renderReturn(host, host.current)
-            restore(host, host.current!!)
+            val prev = host.back.pop()
+            host.current = prev
+            renderReturn(host, prev)
+            if (prev != null) restore(host, prev)
         } else if (host.isTvDevice()) {
             host.confirmExitApp()
         } else {
@@ -713,17 +720,19 @@ object KinoMainNavigationController {
 
     @JvmStatic
     fun jumpHomeTop(host: MainActivity) {
-        if (host.current == null || !host.current!!.home || host.scroll == null || host.root == null) return
-        var target: View? = host.current!!.retainedHome?.topTarget()
-        if (target == null) target = host.root!!.findViewWithTag("home-history:0")
-        if (target == null) target = host.root!!.findViewWithTag("home-tab:0")
-        if (target == null) target = host.root!!.findViewWithTag("source-switcher")
-        if (target == null) target = host.root!!.findViewWithTag("primary")
+        val cur = host.current
+        val rootView = host.root
+        if (cur == null || !cur.home || host.scroll == null || rootView == null) return
+        var target: View? = cur.retainedHome?.topTarget()
+        if (target == null) target = rootView.findViewWithTag("home-history:0")
+        if (target == null) target = rootView.findViewWithTag("home-tab:0")
+        if (target == null) target = rootView.findViewWithTag("source-switcher")
+        if (target == null) target = rootView.findViewWithTag("primary")
         if (target != null && target.isShown && target.isFocusable && target.isEnabled) {
             target.requestFocus()
-            host.current!!.focus = target.tag.toString()
+            cur.focus = target.tag.toString()
         }
-        host.current!!.scroll = 0
+        cur.scroll = 0
         host.smoothHomeScroll(0)
     }
 
@@ -753,8 +762,7 @@ object KinoMainNavigationController {
                     k == KeyEvent.KEYCODE_DPAD_LEFT ||
                     k == KeyEvent.KEYCODE_DPAD_RIGHT
             val isPlayerSeek =
-                host.current != null &&
-                    host.current!!.player &&
+                host.current?.player == true &&
                     !host.miniMode &&
                     (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT)
             if (isDpad && !isPlayerSeek) {
@@ -773,42 +781,42 @@ object KinoMainNavigationController {
                 }
             }
         }
-        if (event != null && event.action == KeyEvent.ACTION_DOWN && host.playbackControls != null) {
-            host.playbackControls!!.cancelCommittedSeekPreview()
+        if (event != null && event.action == KeyEvent.ACTION_DOWN) {
+            host.playbackControls?.cancelCommittedSeekPreview()
         }
         if (host.handleQuickExit(event)) return true
         if (event != null && event.action == KeyEvent.ACTION_DOWN) {
             host.markUserInteraction()
         }
-        if (host.current != null && host.current!!.player && !host.miniMode && host.playerLocked) {
+        if (host.current?.player == true && !host.miniMode && host.playerLocked) {
             if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 PlaybackController.revealLockedHint(host)
             }
             return true
         }
 
-        if (host.markerHost != null && host.markerHost!!.key(event)) return true
+        if (host.markerHost?.key(event) == true) return true
 
         if (host.shortcutScreen !== host.current) {
             host.homeKeys.reset()
             host.shortcutScreen = host.current
         }
         if (event != null &&
-            host.searchScreen != null &&
-            host.searchScreen!!.current() &&
+            host.searchScreen?.current() == true &&
             !host.isOwnModalDialogShowing() &&
             event.keyCode == KeyEvent.KEYCODE_MENU
         ) {
             host.homeKeys.reset()
-            return host.searchScreen!!.handleMenuKey(event)
+            return host.searchScreen?.handleMenuKey(event) == true
         }
-        if (event != null && host.current != null && host.current!!.home) {
+        if (event != null && host.current?.home == true) {
             val key = event.keyCode
             if (key == KeyEvent.KEYCODE_MENU) {
                 host.homeKeys.reset()
                 if (isMenuShortPress(event.action, event.isCanceled, event.flags)) {
-                    if (host.isTvDevice() && host.homeDock != null && host.homeDock!!.topMode) {
-                        host.homeDock!!.focusFromMenuKey()
+                    val dock = host.homeDock
+                    if (host.isTvDevice() && dock != null && dock.topMode) {
+                        dock.focusFromMenuKey()
                     } else {
                         host.chooseSources()
                     }
@@ -816,7 +824,7 @@ object KinoMainNavigationController {
                 return true
             }
             if (host.isTvDevice() && event.action == KeyEvent.ACTION_DOWN) {
-                val home = host.current!!.retainedHome
+                val home = host.current?.retainedHome
                 if (home != null && home.composeBridge.isMounted()) {
                     host.homeKeys.reset()
                 } else if (key == KeyEvent.KEYCODE_DPAD_UP && home != null) {
@@ -871,14 +879,13 @@ object KinoMainNavigationController {
         ) {
             TvFocusSound.onBackKey(host)
         }
-        if (host.current != null && host.current!!.home && host.homeDock != null && host.homeDock!!.key(event)) {
+        if (host.current?.home == true && host.homeDock?.key(event) == true) {
             return true
         }
-        if (host.current != null && host.current!!.home && HomeScreen.navigationKey(host, event)) {
+        if (host.current?.home == true && HomeScreen.navigationKey(host, event)) {
             return true
         }
-        if (host.current != null &&
-            host.current!!.player &&
+        if (host.current?.player == true &&
             !host.miniMode &&
             PlaybackController.dispatchPlaybackKey(host, event)
         ) {
@@ -889,7 +896,7 @@ object KinoMainNavigationController {
             event.action == KeyEvent.ACTION_DOWN &&
             !host.isOwnModalDialogShowing() &&
             host.current != null &&
-            (!host.current!!.player || host.miniMode)
+            (host.current?.player != true || host.miniMode)
         ) {
             val k = event.keyCode
             val isNavKey =
@@ -898,8 +905,9 @@ object KinoMainNavigationController {
                     k == KeyEvent.KEYCODE_DPAD_LEFT ||
                     k == KeyEvent.KEYCODE_DPAD_RIGHT
             val curFocus = host.currentFocus
-            if (isNavKey && (curFocus == null || !curFocus.isShown || !curFocus.isFocusable)) {
-                restore(host, host.current!!)
+            val curScreen = host.current
+            if (curScreen != null && isNavKey && (curFocus == null || !curFocus.isShown || !curFocus.isFocusable)) {
+                restore(host, curScreen)
                 if (host.currentFocus != null) {
                     return true
                 }

@@ -3,10 +3,7 @@
 package com.poixtig.kino
 
 import android.content.Context
-import android.text.InputType
-import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
+import com.poixtig.kino.compose.KinoComposeDialogInputs
 import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.core.KinoJsonCodec
 import org.json.JSONArray
@@ -20,19 +17,6 @@ import org.json.JSONObject
 internal object AlistAccounts {
     const val PREFS_FILE: String = "alist_mounts"
     const val KEY_MOUNTS: String = "mounts_json"
-
-    private const val COLOR_STATUS_INFO: Int = 0xFF7AC0FF.toInt()
-    private const val COLOR_STATUS_ERROR: Int = 0xFFFF6961.toInt()
-    private const val COLOR_INPUT_HINT: Int = 0xFF8E98A8.toInt()
-    private const val COLOR_INPUT_BG: Int = 0x3A000000
-
-    private data class FieldSpec(
-        val label: String,
-        val initialValue: String,
-        val hint: String,
-        val password: Boolean,
-        val qrTitle: String,
-    )
 
     @JvmStatic
     fun parseMounts(rawJson: String?): MutableList<AlistEngine.MountConfig> =
@@ -129,106 +113,119 @@ internal object AlistAccounts {
         onUpdated: Runnable?,
     ) {
         if (a == null) return
-        val form = a.vertical().apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-
-        val introText = a.text(
-            "支持 AList v3（公网/局域网、游客模式、账号密码或 Token 登录），挂载后自动加入片源并支持目录浏览、搜索和外挂字幕。",
-            13f,
-            MainActivity.MUTED,
-        ).apply { setLineSpacing(a.dp(3f).toFloat(), 1f) }
-        form.addView(introText)
-        a.gap(form, 10)
-
-        val urlInput = addField(
-            a,
-            form,
-            FieldSpec(
+        val fields = listOf(
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "url",
                 label = "AList 服务地址（必填）",
                 initialValue = existing?.baseUrl.orEmpty(),
-                hint = "http://alist.example:5244",
+                placeholder = "http://alist.example:5244",
                 password = false,
-                qrTitle = "AList 地址",
+                halfWidth = false,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "name",
+                label = "显示名称（可选）",
+                initialValue = existing?.name.orEmpty(),
+                placeholder = "例如：家庭影音 AList",
+                password = false,
+                halfWidth = true,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "rootPath",
+                label = "挂载根目录（默认 /）",
+                initialValue = existing?.rootPath ?: "/",
+                placeholder = "/ 或 /电影",
+                password = false,
+                halfWidth = true,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "username",
+                label = "用户名（游客或 Token 可留空）",
+                initialValue = existing?.username.orEmpty(),
+                placeholder = "admin（可选）",
+                password = false,
+                halfWidth = true,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "password",
+                label = "登录密码（可选）",
+                initialValue = existing?.password.orEmpty(),
+                placeholder = "登录密码（可选）",
+                password = true,
+                halfWidth = true,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "token",
+                label = "永久 Token（可选，优先于密码）",
+                initialValue = existing?.token.orEmpty(),
+                placeholder = "alist-xxxx（可选）",
+                password = true,
+                halfWidth = true,
+            ),
+            KinoComposeDialogInputs.FormFieldSpec(
+                key = "folderPassword",
+                label = "目录访问密码（可选）",
+                initialValue = existing?.folderPassword.orEmpty(),
+                placeholder = "文件夹密码（可选）",
+                password = true,
+                halfWidth = true,
             ),
         )
-        val (nameInput, pathInput) = addFieldPair(
-            a,
-            form,
-            FieldSpec("显示名称（可选）", existing?.name.orEmpty(), "例如：家庭影音 AList", false, "AList 名称"),
-            FieldSpec("挂载根目录（默认 /）", existing?.rootPath ?: "/", "/ 或 /电影", false, "AList 根目录"),
-        )
-        val (userInput, passInput) = addFieldPair(
-            a,
-            form,
-            FieldSpec("用户名（游客或 Token 可留空）", existing?.username.orEmpty(), "admin（可选）", false, "AList 用户名"),
-            FieldSpec("登录密码（可选）", existing?.password.orEmpty(), "登录密码（可选）", true, "AList 密码"),
-        )
-        val (tokenInput, dirPassInput) = addFieldPair(
-            a,
-            form,
-            FieldSpec("永久 Token（可选，优先于密码）", existing?.token.orEmpty(), "alist-xxxx（可选）", true, "AList Token"),
-            FieldSpec("目录访问密码（可选）", existing?.folderPassword.orEmpty(), "文件夹密码（可选）", true, "AList 目录密码"),
-        )
 
-        val statusLabel = a.text("", 13f, COLOR_STATUS_INFO).apply { visibility = View.GONE }
-        form.addView(statusLabel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6f) })
+        var dialogRef: android.app.Dialog? = null
+        dialogRef = KinoComposeDialogInputs.showMultiFieldFormModal(
+            a = a,
+            title = if (existing == null) "挂载 AList 网盘 / 媒体库" else "编辑 AList 挂载",
+            subtitle = "支持 AList v3（公网/局域网、游客模式、账号密码或 Token 登录），挂载后自动加入片源并支持目录浏览、搜索和外挂字幕。",
+            fields = fields,
+            positiveLabel = "测试并挂载",
+            negativeLabel = "取消",
+            onSubmit = { values, handle ->
+                val rawUrl = (values["url"] ?: "").trim()
+                if (rawUrl.isEmpty()) {
+                    handle.setError("请先填写 AList 服务地址")
+                    return@showMultiFieldFormModal
+                }
+                val normalizedUrl = AlistEngine.normalizeBaseUrl(rawUrl)
+                if (!Cms.isHttp(normalizedUrl)) {
+                    handle.setError("服务地址格式不正确，请输入 http:// 或 https:// 地址")
+                    return@showMultiFieldFormModal
+                }
 
-        val dialog = AppDialog.Builder(a)
-            .setTitle(if (existing == null) "挂载 AList 网盘 / 媒体库" else "编辑 AList 挂载")
-            .setView(form)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("测试并挂载", null)
-            .create()
-        dialog.show()
+                val candidate = AlistEngine.MountConfig(
+                    existing?.id.orEmpty(),
+                    (values["name"] ?: "").trim(),
+                    normalizedUrl,
+                    (values["rootPath"] ?: "").trim(),
+                    (values["username"] ?: "").trim(),
+                    values["password"] ?: "",
+                    (values["token"] ?: "").trim(),
+                    values["folderPassword"] ?: "",
+                )
+                handle.setLoading("正在连接 AList 并校验目录…")
 
-        val saveBtn = dialog.getButton(-1)
-        saveBtn?.setOnClickListener {
-            val rawUrl = urlInput.text.toString().trim()
-            if (rawUrl.isEmpty()) {
-                showStatus(statusLabel, "请先填写 AList 服务地址", COLOR_STATUS_ERROR)
-                return@setOnClickListener
-            }
-            val normalizedUrl = AlistEngine.normalizeBaseUrl(rawUrl)
-            if (!Cms.isHttp(normalizedUrl)) {
-                showStatus(statusLabel, "服务地址格式不正确，请输入 http:// 或 https:// 地址", COLOR_STATUS_ERROR)
-                return@setOnClickListener
-            }
-
-            val candidate = AlistEngine.MountConfig(
-                existing?.id.orEmpty(),
-                nameInput.text.toString().trim(),
-                normalizedUrl,
-                pathInput.text.toString().trim(),
-                userInput.text.toString().trim(),
-                passInput.text.toString(),
-                tokenInput.text.toString().trim(),
-                dirPassInput.text.toString(),
-            )
-            saveBtn.isEnabled = false
-            showStatus(statusLabel, "正在连接 AList 并校验目录…", COLOR_STATUS_INFO)
-
-            KinoExecutors.executeIo {
-                try {
-                    val itemCount = AlistEngine.Client(candidate).testConnection()
-                    a.ui.post {
-                        if (a.isFinishing || a.isDestroyed || !dialog.isShowing) return@post
-                        save(a, candidate)
-                        mergeMountIntoConfig(a, candidate)
-                        if (dialog.isShowing) dialog.dismiss()
-                        a.toast("AList「${candidate.name}」挂载成功（$itemCount 项内容）")
-                        if (onUpdated != null) onUpdated.run() else openMountInApp(a, candidate)
-                    }
-                } catch (err: Exception) {
-                    a.ui.post {
-                        if (a.isFinishing || a.isDestroyed || !dialog.isShowing) return@post
-                        saveBtn.isEnabled = true
-                        showStatus(statusLabel, a.message(err), COLOR_STATUS_ERROR)
+                KinoExecutors.executeIo {
+                    try {
+                        val itemCount = AlistEngine.Client(candidate).testConnection()
+                        a.ui.post {
+                            val dlg = dialogRef
+                            if (a.isFinishing || a.isDestroyed || dlg == null || !dlg.isShowing) return@post
+                            save(a, candidate)
+                            mergeMountIntoConfig(a, candidate)
+                            handle.dismiss()
+                            a.toast("AList「${candidate.name}」挂载成功（$itemCount 项内容）")
+                            if (onUpdated != null) onUpdated.run() else openMountInApp(a, candidate)
+                        }
+                    } catch (err: Exception) {
+                        a.ui.post {
+                            val dlg = dialogRef
+                            if (a.isFinishing || a.isDestroyed || dlg == null || !dlg.isShowing) return@post
+                            handle.setError(a.message(err))
+                        }
                     }
                 }
-            }
-        }
+            },
+        )
     }
 
     private fun openMountActions(
@@ -252,68 +249,6 @@ internal object AlistAccounts {
             }
             .setNegativeButton("返回") { _, _ -> openManager(a, onUpdated) }
             .show()
-    }
-
-    private fun showStatus(view: android.widget.TextView, message: String, color: Int) {
-        view.text = message
-        view.setTextColor(color)
-        view.visibility = View.VISIBLE
-    }
-
-    private fun addFieldPair(
-        a: MainActivity,
-        parent: LinearLayout,
-        leftSpec: FieldSpec,
-        rightSpec: FieldSpec,
-    ): Pair<EditText, EditText> {
-        val row = a.row().apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        val leftCol = a.vertical().apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        val rightCol = a.vertical().apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        val leftInput = addField(a, leftCol, leftSpec)
-        val rightInput = addField(a, rightCol, rightSpec)
-        row.addView(leftCol, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = a.dp(10f) })
-        row.addView(rightCol, LinearLayout.LayoutParams(0, -2, 1f))
-        parent.addView(row, LinearLayout.LayoutParams(-1, -2))
-        return leftInput to rightInput
-    }
-
-    private fun addField(a: MainActivity, parent: LinearLayout, spec: FieldSpec): EditText {
-        val title = a.text(spec.label, 12.5f, MainActivity.MUTED)
-        parent.addView(
-            title,
-            LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = a.dp(6f)
-                bottomMargin = a.dp(4f)
-            },
-        )
-        val input = EditText(a).apply {
-            setText(spec.initialValue)
-            hint = spec.hint
-            setTextColor(MainActivity.WHITE)
-            setHintTextColor(COLOR_INPUT_HINT)
-            isSingleLine = true
-            textSize = 14f
-            setPadding(a.dp(12f), a.dp(8f), a.dp(12f), a.dp(8f))
-            background = a.bg(COLOR_INPUT_BG, 12f)
-            inputType =
-                if (spec.password) {
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                } else {
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-                }
-        }
-        val wrapped = TvQrInputHelper.wrap(a, input, spec.qrTitle, false, spec.password, false, null)
-        parent.addView(wrapped, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(2f) })
-        return input
     }
 
     private fun mergeMountIntoConfig(a: MainActivity, mount: AlistEngine.MountConfig) {

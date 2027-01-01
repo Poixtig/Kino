@@ -425,6 +425,7 @@ object KinoCmsVideoParser {
             )
         }
         readStructuredPlayLines(v, j.optJSONArray("vod_play_list"), v.lines.isNotEmpty())
+        KinoLineSpecSplitter.splitMixedSpecLines(v)
         prioritizeDirectStreamLines(v)
         return v
     }
@@ -473,6 +474,7 @@ object KinoCmsVideoParser {
                 }
             parsePlayLines(v, subFrom, subUrls)
         }
+        KinoLineSpecSplitter.splitMixedSpecLines(v)
         prioritizeDirectStreamLines(v)
         return v
     }

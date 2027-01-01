@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.compose
 
+import java.util.Locale
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -40,6 +41,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Favorites
 import com.poixtig.kino.LocalMediaLibrary
 import com.poixtig.kino.core.KinoAppHost
+import androidx.compose.ui.focus.focusRestorer
 
 /**
  * Full Jetpack Compose Android TV Favorites wall.
@@ -65,14 +69,14 @@ internal fun KinoComposeFavoritesScreen(
     val firstCardRequester = remember { FocusRequester() }
     val backRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
+    var anyChildFocused by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
 
-    LaunchedEffect(entries.isNotEmpty()) {
-        if (!focusedOnce) {
-            val target = if (entries.isNotEmpty()) firstCardRequester else backRequester
-            runCatching {
-                target.requestFocus()
-                focusedOnce = true
-            }
+    LaunchedEffect(windowFocused, entries.isNotEmpty()) {
+        if (!windowFocused || focusedOnce || anyChildFocused) return@LaunchedEffect
+        val target = if (entries.isNotEmpty()) firstCardRequester else backRequester
+        if (target.requestFocusFrameSynced(maxFrames = 6)) {
+            focusedOnce = true
         }
     }
 
@@ -80,6 +84,12 @@ internal fun KinoComposeFavoritesScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val target = if (entries.isNotEmpty()) firstCardRequester else backRequester
+                runCatching { target.requestFocus() }
+                    .onFailure { runCatching { backRequester.requestFocus() } }
+            }
             .padding(horizontal = 48.dp, vertical = 26.dp)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
@@ -175,7 +185,8 @@ internal fun KinoComposeFavoritesScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
                 modifier = Modifier
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .focusRestorer(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -225,6 +236,8 @@ internal fun KinoComposeLocalDriveScreen(
     val firstCardRequester = remember { FocusRequester() }
     val scanRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
+    var anyChildFocused by remember { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
 
     val filtered = remember(state.items, state.selectedDrive) {
         if (state.selectedDrive.isBlank()) {
@@ -234,13 +247,11 @@ internal fun KinoComposeLocalDriveScreen(
         }
     }
 
-    LaunchedEffect(filtered.isNotEmpty()) {
-        if (!focusedOnce) {
-            val target = if (filtered.isNotEmpty()) firstCardRequester else scanRequester
-            runCatching {
-                target.requestFocus()
-                focusedOnce = true
-            }
+    LaunchedEffect(windowFocused, filtered.isNotEmpty()) {
+        if (!windowFocused || focusedOnce || anyChildFocused) return@LaunchedEffect
+        val target = if (filtered.isNotEmpty()) firstCardRequester else scanRequester
+        if (target.requestFocusFrameSynced(maxFrames = 6)) {
+            focusedOnce = true
         }
     }
 
@@ -248,6 +259,12 @@ internal fun KinoComposeLocalDriveScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoComposeTokens.BgCanvas)
+            .onFocusChanged { anyChildFocused = it.hasFocus }
+            .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
+                val target = if (filtered.isNotEmpty()) firstCardRequester else scanRequester
+                runCatching { target.requestFocus() }
+                    .onFailure { runCatching { scanRequester.requestFocus() } }
+            }
             .padding(horizontal = 48.dp, vertical = 26.dp)
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
@@ -339,7 +356,8 @@ internal fun KinoComposeLocalDriveScreen(
         if (state.driveLabels.size > 1) {
             LazyRow(
                 modifier = Modifier
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .focusRestorer(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "drive-all") {
@@ -386,7 +404,8 @@ internal fun KinoComposeLocalDriveScreen(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
                 modifier = Modifier
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .focusRestorer(),
                 contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp, start = 4.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -397,7 +416,7 @@ internal fun KinoComposeLocalDriveScreen(
                     contentType = { _, _ -> "local-poster-card" },
                 ) { idx, item ->
                     val badge = when {
-                        item.doubanScore > 0.0 -> "豆瓣 ${String.format("%.1f", item.doubanScore)}"
+                        item.doubanScore > 0.0 -> "豆瓣 ${String.format(Locale.ROOT, "%.1f", item.doubanScore)}"
                         item.remarks.isNotBlank() -> item.remarks
                         item.isSeries && item.episodes.isNotEmpty() -> "共 ${item.episodes.size} 集"
                         else -> ""

@@ -230,9 +230,9 @@ internal object SourceController {
     }
 
     private fun accountEngineInUse(a: MainActivity, key: String): Boolean {
-        if (a.player != null || (a.current != null && a.current!!.player)) {
-            val playingKey = if (a.playbackControls != null && a.playbackControls!!.site != null) {
-                a.playbackControls!!.site.key
+        if (a.player != null || a.current?.player == true) {
+            val playingKey = if (a.playbackControls?.site != null) {
+                a.playbackControls?.site?.key
             } else if (a.prefs != null) {
                 a.prefs.getString(Prefs.SELECTED_SITE, "")
             } else {
@@ -240,12 +240,13 @@ internal object SourceController {
             }
             if (key == playingKey) return true
         }
-        if (a.accountDialog == null || !a.accountDialog!!.isShowing) return false
+        if (a.accountDialog?.isShowing != true) return false
         if (a.prefs != null && key == a.prefs.getString(Prefs.ACCOUNT_CONFIG_CENTER_KEY, "")) {
             return true
         }
-        if (a.config != null && a.config!!.sites != null) {
-            for (site in a.config!!.sites) {
+        val cfgSites = a.config?.sites
+        if (cfgSites != null) {
+            for (site in cfgSites) {
                 if (site != null && key == site.key) return isDedicatedConfigSite(site)
             }
         }
@@ -280,9 +281,7 @@ internal object SourceController {
             snapshot = a.config
             epoch = a.engineEpoch
         }
-        if (retired != null) {
-            closeEnginesAsync(Collections.singletonList(retired!!))
-        }
+        retired?.let { closeEnginesAsync(Collections.singletonList(it)) }
         return a.engineInitializations.get("$epoch:${s.key}") {
             synchronized(a) {
                 if (epoch != a.engineEpoch) throw IOException("配置已更改，请重新选择来源")
@@ -319,7 +318,8 @@ internal object SourceController {
                         val selectedKey = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
                         val configCenterKey =
                             a.prefs?.getString(Prefs.ACCOUNT_CONFIG_CENTER_KEY, "") ?: ""
-                        evicted = ArrayList()
+                        val evictedList = ArrayList<SourceEngine>()
+                        evicted = evictedList
                         val it = a.engines.entries.iterator()
                         while (a.engines.size > cap && it.hasNext()) {
                             val entry = it.next()
@@ -328,7 +328,7 @@ internal object SourceController {
                                 continue
                             }
                             SpiderRuntime.recordEviction(ek, "lru")
-                            evicted!!.add(entry.value)
+                            evictedList.add(entry.value)
                             it.remove()
                         }
                     }
@@ -347,10 +347,11 @@ internal object SourceController {
     @Throws(IOException::class)
     fun ensureProxy(a: MainActivity, snapshot: Cms.Config?) {
         synchronized(PROXY_LOCK) {
-            if (a.localProxy == null || a.localProxy!!.closed) {
+            val proxy = a.localProxy
+            if (proxy == null || proxy.closed) {
                 a.localProxy = LocalProxy(a.application, snapshot)
             } else if (snapshot != null) {
-                a.localProxy!!.config = snapshot
+                proxy.config = snapshot
             }
         }
     }
@@ -364,10 +365,8 @@ internal object SourceController {
         a.detailPrefetch?.cancel(true)
         a.detailCache.clear()
         a.homeData.clear()
-        if (a.localProxy != null) {
-            a.localProxy!!.close()
-            a.localProxy = null
-        }
+        a.localProxy?.close()
+        a.localProxy = null
         val old: List<SourceEngine>
         synchronized(a) {
             a.engineEpoch++
@@ -472,7 +471,7 @@ internal object SourceController {
         // Already-initialized engines (including TV CSP/JS sites) may safely prefetch while
         // idle so pressing OK opens the detail page immediately.
         val source: SourceEngine = synchronized(a) { a.engines[site.key] } ?: return
-        if (a.detailPrefetch != null && !a.detailPrefetch!!.isDone) return
+        if (a.detailPrefetch?.isDone == false) return
         if (Cms.hasReadyLines(video) && !video.description.isNullOrBlank()) return
         val epoch = a.engineEpoch
         val privateAtStart = a.privateMode
@@ -589,12 +588,12 @@ internal object SourceController {
                     }
                 }
                 a.ui.post {
-                    if (a.isFinishing || ticket != a.generation ||
+                    if (a.isFinishing || a.isDestroyed || ticket != a.generation ||
                         !detailContext.matches(a.config, a.privateMode, a.engineEpoch)
                     ) return@post
                     try {
                         done.accept(video)
-                        a.root!!.postOnAnimation { timing.ready() }
+                        a.root?.postOnAnimation { timing.ready() }
                     } catch (_: Throwable) {
                         a.paragraph("详情数据无法显示，请返回后重试。")
                     }
@@ -603,7 +602,7 @@ internal object SourceController {
                 if (Thread.currentThread().isInterrupted) return@submit
                 KinoSiteHealthTracker.recordFailure(site.key, error.message)
                 a.ui.post {
-                    if (a.isFinishing || ticket != a.generation ||
+                    if (a.isFinishing || a.isDestroyed || ticket != a.generation ||
                         !detailContext.matches(a.config, a.privateMode, a.engineEpoch)
                     ) return@post
                     if (onError != null) {
@@ -613,7 +612,7 @@ internal object SourceController {
                         } catch (_: Throwable) {
                         }
                     }
-                    val state = a.root!!.findViewWithTag<View>("detail-loading")
+                    val state = a.root?.findViewWithTag<View>("detail-loading")
                     if (state is TextView) {
                         state.visibility = View.VISIBLE
                         state.text = a.message(error)
@@ -642,15 +641,15 @@ internal object SourceController {
     ) {
         val ticket = a.generation
         val loading = a.text(label, 17f, MainActivity.MUTED)
-        a.body!!.addView(loading)
+        a.body?.addView(loading)
         KinoSourceRuntime.launchPage(
             ticket,
             null,
             25_000L,
             { task.run() },
             { value ->
-                if (a.isFinishing || ticket != a.generation) return@launchPage
-                a.body!!.removeView(loading)
+                if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@launchPage
+                a.body?.removeView(loading)
                 try {
                     done.accept(value)
                 } catch (_: Throwable) {
@@ -658,10 +657,13 @@ internal object SourceController {
                 }
             },
             { e ->
-                if (a.isFinishing || ticket != a.generation) return@launchPage
-                a.body!!.removeView(loading)
+                if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@launchPage
+                val bodyView = a.body
+                bodyView?.removeView(loading)
                 a.paragraph(a.message(e))
-                a.addButton(a.body!!, a.button("重试", "primary") { a.refresh() })
+                if (bodyView != null) {
+                    a.addButton(bodyView, a.button("重试", "primary") { a.refresh() })
+                }
             }
         )
     }
@@ -737,12 +739,14 @@ internal object SourceController {
 
     @JvmStatic
     fun refreshCurrentConfigCategory(a: MainActivity?, targetSite: Cms.Site?) {
-        if (a == null || a.isFinishing || a.current == null || !a.current!!.home || a.config == null) {
+        val screen = a?.current
+        val cfg = a?.config
+        if (a == null || a.isFinishing || a.isDestroyed || screen == null || !screen.home || cfg == null) {
             return
         }
         val selKey = a.prefs.getString(Prefs.SELECTED_SITE, "")
         var currentSite: Cms.Site? = null
-        for (s in a.config!!.sites) {
+        for (s in cfg.sites) {
             if (s.key == selKey) {
                 currentSite = s
                 break
@@ -754,7 +758,7 @@ internal object SourceController {
         }
         a.detailCache.clear()
         a.homeData.remove(currentSite.key)
-        a.current!!.retainedHome?.reloadCurrentCategory()
+        screen.retainedHome?.reloadCurrentCategory()
     }
 
     @JvmStatic
@@ -799,9 +803,9 @@ internal object SourceController {
                 CspEngine.syncAllPluginActivities(a)
                 val resp = eng.player(flag, id)
                 a.ui.post {
-                    if (ticket != a.generation || a.isFinishing) return@post
+                    if (ticket != a.generation || a.isFinishing || a.isDestroyed) return@post
                     a.ui.postDelayed({
-                        if (a.isFinishing || ticket != a.generation) return@postDelayed
+                        if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@postDelayed
                         if (!a.hasWindowFocus()) {
                             pendingConfigRefreshOnFocus = true
                         } else {
@@ -877,9 +881,9 @@ internal object SourceController {
                 val response = actResp
                 val usedDetailFallback = detailFallback
                 a.ui.post {
-                    if (ticket != a.generation || a.isFinishing) return@post
+                    if (ticket != a.generation || a.isFinishing || a.isDestroyed) return@post
                     a.ui.postDelayed({
-                        if (a.isFinishing || ticket != a.generation) return@postDelayed
+                        if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@postDelayed
                         if (!a.hasWindowFocus()) {
                             pendingConfigRefreshOnFocus = true
                         } else if (usedDetailFallback) {
@@ -1015,38 +1019,30 @@ internal object SourceController {
     fun addressImportDialog(a: MainActivity) {
         var existingOrigin = a.prefs.getString(Prefs.ORIGIN, "") ?: ""
         if (SubscriptionManager.isMergedOrigin(existingOrigin)) existingOrigin = ""
-        val input = AddressInput(a, "https://…/config.json（支持每行一个，多源自动分组）", existingOrigin, true)
-        val container = a.vertical()
-        container.addView(input, LinearLayout.LayoutParams(-1, -2))
-        val appendCheck = CheckBox(a)
-        val hasExisting = (a.config != null && a.config!!.sites.isNotEmpty()) ||
+        val hasExisting = (a.config?.sites?.isNotEmpty() == true) ||
             (a.isTvDevice() && !a.privateMode && a.multiSourceStore != null &&
                 a.multiSourceStore.readState().subscriptions.isNotEmpty())
-        if (hasExisting) {
-            appendCheck.text = "追加到现有片源并按源自动分组（多源线路同时显示；取消勾选则替换）"
-            appendCheck.setTextColor(MainActivity.WHITE)
-            appendCheck.textSize = 13f
-            appendCheck.isChecked = true
-            val chkLp = LinearLayout.LayoutParams(-1, -2)
-            chkLp.topMargin = a.dp(8f)
-            container.addView(appendCheck, chkLp)
-        }
-        val d = AppDialog.Builder(a)
-            .setTitle("导入配置")
-            .setView(container)
-            .setNegativeButton("取消", null)
-            .setNeutralButton("选择本地文件") { _, _ -> a.pickConfig() }
-            .setPositiveButton("导入地址", null)
-            .create()
         val existingOriginFinal = existingOrigin
-        d.setOnShowListener {
-            d.getButton(-1)?.setOnClickListener {
-                val rawAddress = input.value()
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "导入配置",
+            subtitle = "支持每行一个配置地址，多源导入后自动分组管理",
+            fieldLabel = "配置地址",
+            initialValue = existingOrigin,
+            placeholder = "https://…/config.json（支持每行一个，多源自动分组）",
+            singleLine = false,
+            positiveLabel = "导入地址",
+            negativeLabel = "取消",
+            neutralLabel = "选择本地文件",
+            onNeutral = { a.pickConfig() },
+            toggleLabel = if (hasExisting) "追加到现有片源并按源自动分组（多源线路同时显示；取消勾选则替换）" else null,
+            toggleInitialChecked = true,
+            onConfirmWithToggle = { rawAddress, appendChecked ->
                 val specs: List<SubscriptionManager.ImportSpec> = try {
                     SubscriptionManager.parseImportSpecsStrict(rawAddress)
                 } catch (err: Exception) {
-                    input.invalid(err.message ?: "请输入 HTTP(S) 配置地址")
-                    return@setOnClickListener
+                    a.toast(err.message ?: "请输入 HTTP(S) 配置地址")
+                    return@showTextInputModal false
                 }
                 val useTvMultiSource = !a.privateMode &&
                     a.multiSourceStore != null &&
@@ -1055,8 +1051,7 @@ internal object SourceController {
                     specs.size == 1 &&
                     existingOriginFinal.isNotEmpty() &&
                     existingOriginFinal == specs[0].url.trim()
-                val appendMerge = hasExisting && appendCheck.isChecked && !refreshingSameSingle
-                d.dismiss()
+                val appendMerge = hasExisting && appendChecked && !refreshingSameSingle
                 if (specs.size == 1 && !appendMerge && !useTvMultiSource) {
                     val onlyUrl = specs[0].url
                     a.open(
@@ -1073,7 +1068,7 @@ internal object SourceController {
                         }),
                         true
                     )
-                    return@setOnClickListener
+                    return@showTextInputModal true
                 }
                 val pageTitle = if (appendMerge) "多源分组导入" else "导入并替换片源"
                 val pageSub = if (appendMerge) "MULTI-SOURCE IMPORT" else "IMPORT CONFIGURATION"
@@ -1098,9 +1093,9 @@ internal object SourceController {
                     }),
                     true
                 )
-            }
-        }
-        d.show()
+                true
+            },
+        )
     }
 
     @JvmStatic
@@ -1256,8 +1251,9 @@ internal object SourceController {
         }
         val ordered = LinkedHashMap<String, SubscriptionManager.SourceBundle>()
 
-        if (appendToExisting && a.config != null && !a.config!!.raw.isNullOrBlank()) {
-            val existingMeta = SubscriptionManager.readMultiSourceMeta(a.config!!.raw)
+        val existingRaw = a.config?.raw
+        if (appendToExisting && !existingRaw.isNullOrBlank()) {
+            val existingMeta = SubscriptionManager.readMultiSourceMeta(existingRaw)
             if (existingMeta.isNotEmpty()) {
                 val byOrigin = HashMap<String, ConfigLibrary.Entry>()
                 try {
@@ -1296,7 +1292,7 @@ internal object SourceController {
                 val prevName = configName(a.config)
                 val mapKey = if (prevOrigin.isEmpty()) "existing:0" else prevOrigin
                 ordered[mapKey] = SubscriptionManager.SourceBundle(
-                    prevName, prevOrigin, a.config!!.raw, now
+                    prevName, prevOrigin, existingRaw, now
                 )
             }
         }
@@ -1389,7 +1385,7 @@ internal object SourceController {
                 }
             } catch (err: Exception) {
                 a.ui.post {
-                    if (!a.isFinishing) {
+                    if (!a.isFinishing && !a.isDestroyed) {
                         a.notice("合并订阅失败：" + a.message(err))
                     }
                 }
@@ -1433,10 +1429,11 @@ internal object SourceController {
             }
             return
         }
-        if (request == 43 && result == Activity.RESULT_OK && data?.data != null) {
+        val pickedUri = if (result == Activity.RESULT_OK) data?.data else null
+        if (request == 43 && pickedUri != null) {
             val controls = a.playbackControls
             if (controls != null) {
-                val file = data.data!!
+                val file = pickedUri
                 a.worker.execute {
                     try {
                         a.contentResolver.openInputStream(file).use { input ->
@@ -1455,9 +1452,10 @@ internal object SourceController {
             }
             return
         }
-        if (request == 42 && result == Activity.RESULT_OK && data?.data != null) {
-            val subtitle = data.data!!
-            if (a.player != null && a.prepared) {
+        if (request == 42 && pickedUri != null) {
+            val subtitle = pickedUri
+            val activePlayer = if (a.prepared) a.player else null
+            if (activePlayer != null) {
                 var name = "外挂字幕"
                 try {
                     a.contentResolver.query(
@@ -1472,7 +1470,7 @@ internal object SourceController {
                 } catch (_: Exception) {
                 }
                 try {
-                    a.player!!.addExternalSubtitle(subtitle, name, MediaOptions.subtitleMime(name, ""))
+                    activePlayer.addExternalSubtitle(subtitle, name, MediaOptions.subtitleMime(name, ""))
                     a.toast("已导入字幕")
                 } catch (error: Exception) {
                     AppLog.w("SourceController", "load subtitle file failed", error)

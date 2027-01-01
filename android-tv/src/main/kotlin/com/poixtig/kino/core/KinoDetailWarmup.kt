@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,8 @@ object KinoDetailWarmup {
         scope.launch {
             try {
                 callback.warmupLine(chosen)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
             }
         }

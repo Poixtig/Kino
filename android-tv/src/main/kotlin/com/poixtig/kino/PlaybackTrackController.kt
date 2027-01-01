@@ -18,8 +18,9 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
     private val a: MainActivity = host.a
 
     fun subtitleQuickMenu() {
+        val activePlayer = a.player
         val rawTracks: List<String> =
-            if (a.player != null && a.prepared) a.player!!.trackLabels(3) else Collections.emptyList()
+            if (activePlayer != null && a.prepared) activePlayer.trackLabels(3) else Collections.emptyList()
         val labels = ArrayList<String>()
         labels.add("关闭字幕")
         var selectedIdx = 0
@@ -37,11 +38,16 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         val curVideoKey = VideoSkipStore.videoKeyFrom(host.video, a.activeEpisode)
         val activeExt = readExternalSubtitleBinding(curSiteKey, curVideoKey)
         val hasExtDelayOption = activeExt != null && !activeExt.localPath.isNullOrEmpty()
+        val mpvPlayer = a.player as? MpvPlayer
+        val hasMpvDelayOption = !hasExtDelayOption && mpvPlayer != null && a.prepared
 
         labels.add("在线搜索 / 扫码传字幕…（4 源聚合）")
         if (hasExtDelayOption && activeExt != null) {
             val delayStr = formatDelayLabel(activeExt.delayMs)
-            labels.add("外挂字幕时间轴微调 · 当前 $delayStr（提前 / 延后）")
+            labels.add("字幕时间轴微调 · 当前 $delayStr（±0.5s）")
+        } else if (hasMpvDelayOption && mpvPlayer != null) {
+            val delayStr = formatDelayLabel(mpvPlayer.getSubtitleDelayMs())
+            labels.add("字幕时间轴微调 · 当前 $delayStr（±0.5s 实时）")
         }
         labels.add("导入字幕文件…（本集）")
         var menuTitle = "字幕（本剧记忆）"
@@ -70,7 +76,9 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                 i == trackEnd -> PlaybackControls.showSubtitleAdjuster(a, host.subtitle) { host.applySubtitleStyle() }
                 i == trackEnd + 1 -> searchOnlineSubtitles { subtitleQuickMenu() }
                 hasExtDelayOption && i == trackEnd + 2 ->
-                    showExternalSubtitleDelayMenu(curSiteKey, curVideoKey, activeExt)
+                    showExternalSubtitleDelayMenu(curSiteKey, curVideoKey, activeExt, 2)
+                hasMpvDelayOption && mpvPlayer != null && i == trackEnd + 2 ->
+                    showMpvSubtitleDelayStepper(mpvPlayer, 2)
                 else -> a.pickSubtitle()
             }
         }
@@ -117,6 +125,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         labels.add("自动选轨策略：$audioPrefText（以后播放沿用）")
         val swAudio = a.prefs?.getBoolean(Prefs.SOFTWARE_AUDIO, false) ?: false
         labels.add("兼容音频解码：${if (swAudio) "已开启" else "关闭"}（以后播放沿用）")
+        labels.add("音量增益 · ${host.volumeBoostSummary()}（以后播放沿用）")
         labels.add("音效模式 · 设置（以后播放沿用）")
         host.choose(
             "音轨（本剧记忆）",
@@ -161,6 +170,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                     a.prefs?.edit()?.putBoolean(Prefs.SOFTWARE_AUDIO, !swAudio)?.apply()
                     host.reload(true)
                 }
+                i == trackOptionCount + 2 -> host.volumeBoost { tracks(type) }
                 else -> host.soundEffect { tracks(type) }
             }
         }
@@ -197,8 +207,9 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
 
     fun selectAndRememberSubtitle(trackIndex: Int, rawLabel: String?) {
         host.subtitlePrefAppliedForEpisode = true
-        if (a.player != null && a.prepared) {
-            a.player!!.selectTrack(3, trackIndex)
+        val activePlayer = a.player
+        if (activePlayer != null && a.prepared) {
+            activePlayer.selectTrack(3, trackIndex)
         }
         saveSeriesSubtitlePreference(trackIndex, rawLabel)
     }
@@ -238,8 +249,9 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
     fun selectAndRememberAudio(trackIndex: Int, rawLabel: String?) {
         host.audioPrefAppliedForEpisode = true
         saveSeriesAudioPreference(trackIndex, rawLabel)
-        if (a.player != null && a.prepared) {
-            a.player!!.selectTrack(1, trackIndex)
+        val activePlayer = a.player
+        if (activePlayer != null && a.prepared) {
+            activePlayer.selectTrack(1, trackIndex)
             if (trackIndex < 0) {
                 host.audioPrefAppliedForEpisode = false
                 applyPreferredAudioIfNeeded()
@@ -360,8 +372,9 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         val rawTitle = host.video?.title?.trim() ?: ""
         var query = TvSeriesScraper.cleanWorkTitle(rawTitle)
         if (query.isEmpty()) query = rawTitle
-        if (query.isEmpty() && a.activeEpisode?.name != null) {
-            query = TvSeriesScraper.cleanWorkTitle(a.activeEpisode!!.name.trim())
+        val epName = a.activeEpisode?.name
+        if (query.isEmpty() && epName != null) {
+            query = TvSeriesScraper.cleanWorkTitle(epName.trim())
         }
         var imdbId = ""
         var season = 0
@@ -435,7 +448,7 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                     fromPhoneUpload: Boolean,
                 ) {
                     val curPlayer = a.player
-                    if (curPlayer == null || a.isFinishing) return
+                    if (curPlayer == null || a.isFinishing || a.isDestroyed) return
                     autoMountedExternalKey = cacheKey
                     host.subtitlePrefAppliedForEpisode = true
                     curPlayer.addExternalSubtitle(subUri, picked.title, mime)
@@ -571,11 +584,12 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                             saved.updatedAt,
                         )
                     a.ui.post {
-                        if (a.isFinishing || a.isDestroyed || a.player == null) {
+                        val activePlayer = a.player
+                        if (a.isFinishing || a.isDestroyed || activePlayer == null) {
                             return@post
                         }
                         saveExternalSubtitleBinding(siteKey, videoKey, refreshed)
-                        a.player!!.addExternalSubtitle(subUri, saved.title, mime)
+                        activePlayer.addExternalSubtitle(subUri, saved.title, mime)
                         notifyAutoTrackSelection("云同步字幕", saved.title)
                     }
                 } catch (_: Throwable) {
@@ -590,32 +604,25 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
         siteKey: String,
         videoKey: String,
         binding: SubtitlePreferenceStore.ExternalBinding?,
+        initialFocus: Int = 2,
     ) {
         if (binding == null || binding.localPath.isNullOrEmpty() || a.player == null) return
-        val offsets = longArrayOf(-2000L, -1000L, -500L, 0L, 500L, 1000L, 2000L)
+        val deltas = longArrayOf(-2000L, -500L, 0L, 500L, 2000L)
         val opts =
             arrayOf(
                 "提前 2.0 秒（-2.0s）",
-                "提前 1.0 秒（-1.0s）",
-                "提前 0.5 秒（-0.5s）",
-                "恢复原始时间轴（0.0s）",
-                "延后 0.5 秒（+0.5s）",
-                "延后 1.0 秒（+1.0s）",
+                "提前 0.5 秒（-0.5s · 连续微调）",
+                "归零恢复原始时间轴（0.0s）",
+                "延后 0.5 秒（+0.5s · 连续微调）",
                 "延后 2.0 秒（+2.0s）",
             )
-        var curIdx = 3
-        for (i in offsets.indices) {
-            if (offsets[i] == binding.delayMs) {
-                curIdx = i
-                break
-            }
-        }
         host.choose(
-            "外挂字幕时间轴微调（当前 ${formatDelayLabel(binding.delayMs)}）",
+            "外挂字幕时间轴微调 · 当前 ${formatDelayLabel(binding.delayMs)}",
             opts,
-            curIdx,
+            initialFocus.coerceIn(0, opts.lastIndex),
             { idx ->
-                val targetDelay = offsets[idx]
+                val targetDelay =
+                    if (idx == 2) 0L else (binding.delayMs + deltas[idx]).coerceIn(-10000L, 10000L)
                 val updated = binding.withDelay(targetDelay)
                 saveExternalSubtitleBinding(siteKey, videoKey, updated)
                 KinoExecutors.executeIo {
@@ -629,16 +636,49 @@ internal class PlaybackTrackController(private val host: PlaybackControls) {
                             )
                         val mime = KinoOnlineSubtitleClient.mimeForFormat(binding.format)
                         a.ui.post {
-                            if (a.isFinishing || a.isDestroyed || a.player == null) {
+                            val activePlayer = a.player
+                            if (a.isFinishing || a.isDestroyed || activePlayer == null) {
                                 return@post
                             }
-                            a.player!!.addExternalSubtitle(shiftedUri, binding.title, mime)
-                            a.toast("字幕时间轴已调整：${formatDelayLabel(targetDelay)}")
+                            activePlayer.addExternalSubtitle(shiftedUri, binding.title, mime)
+                            a.toast("字幕时间轴：${formatDelayLabel(targetDelay)}")
+                            showExternalSubtitleDelayMenu(siteKey, videoKey, updated, idx)
                         }
                     } catch (err: Throwable) {
-                        a.ui.post { a.toast("字幕时间轴调整失败：${err.message}") }
+                        a.ui.post {
+                            if (!a.isFinishing && !a.isDestroyed) {
+                                a.toast("字幕时间轴调整失败：${err.message}")
+                            }
+                        }
                     }
                 }
+            },
+            { subtitleQuickMenu() },
+        )
+    }
+
+    private fun showMpvSubtitleDelayStepper(mpv: MpvPlayer, initialFocus: Int = 2) {
+        if (a.player !== mpv || !a.prepared) return
+        val curDelay = mpv.getSubtitleDelayMs()
+        val deltas = longArrayOf(-2000L, -500L, 0L, 500L, 2000L)
+        val opts =
+            arrayOf(
+                "提前 2.0 秒（-2.0s）",
+                "提前 0.5 秒（-0.5s · 连续微调）",
+                "归零恢复原始时间轴（0.0s）",
+                "延后 0.5 秒（+0.5s · 连续微调）",
+                "延后 2.0 秒（+2.0s）",
+            )
+        host.choose(
+            "字幕时间轴实时微调 · 当前 ${formatDelayLabel(curDelay)}",
+            opts,
+            initialFocus.coerceIn(0, opts.lastIndex),
+            { idx ->
+                val targetDelay =
+                    if (idx == 2) 0L else (curDelay + deltas[idx]).coerceIn(-10000L, 10000L)
+                mpv.setSubtitleDelayMs(targetDelay)
+                a.toast("字幕时间轴：${formatDelayLabel(targetDelay)}")
+                showMpvSubtitleDelayStepper(mpv, idx)
             },
             { subtitleQuickMenu() },
         )

@@ -29,7 +29,11 @@ internal object KinoMainStartupCoordinator {
         }
         WatchHistory.historyCorrupted = sp.getBoolean(WatchHistory.CORRUPTED_PREF, false)
         if (WatchHistory.historyCorrupted) {
-            a.ui.post { a.toast("检测到观看历史数据损坏，已自动备份至本地。为保护数据，已暂停历史更新与云端覆盖。") }
+            a.ui.post {
+                if (!a.isFinishing && !a.isDestroyed) {
+                    a.toast("检测到观看历史数据损坏，已自动备份至本地。为保护数据，已暂停历史更新与云端覆盖。")
+                }
+            }
         }
         a.reduced = sp.getBoolean(Prefs.REDUCED, false)
         try {
@@ -73,10 +77,11 @@ internal object KinoMainStartupCoordinator {
                 MainActivity.clearRecoveredCrashSite(sp)
             }
         }
-        if (!a.reduced && !recoveredFromCrash && priorBootCrashes == 0 && a.config != null) {
+        val activeConfig = a.config
+        if (!a.reduced && !recoveredFromCrash && priorBootCrashes == 0 && activeConfig != null) {
             val savedKey = sp.getString(Prefs.SELECTED_SITE, "")
             if (!savedKey.isNullOrEmpty()) {
-                for (s in a.config!!.sites) {
+                for (s in activeConfig.sites) {
                     if (s != null &&
                         savedKey == s.key &&
                         a.available(s) &&
@@ -142,11 +147,13 @@ internal object KinoMainStartupCoordinator {
                     if (a.startupFirstFrameAt == 0L) {
                         a.startupFirstFrameAt = SystemClock.elapsedRealtime()
                     }
-                    val modal = a.appDialog != null && a.appDialog!!.isShowing
-                    val focus = if (modal) a.appDialog!!.currentFocus else a.currentFocus
+                    val dialog = a.appDialog
+                    val modal = dialog != null && dialog.isShowing
+                    val focus = if (modal) dialog?.currentFocus else a.currentFocus
+                    val cur = a.current
                     if (!a.layoutReady ||
                         !a.foreground ||
-                        a.current == null ||
+                        cur == null ||
                         focus == null ||
                         !focus.isShown ||
                         !focus.isFocusable
@@ -156,21 +163,23 @@ internal object KinoMainStartupCoordinator {
                     if (a.startupNavigationAt == 0L) {
                         a.startupNavigationAt = SystemClock.elapsedRealtime()
                     }
-                    val cur = a.current!!
                     if (!cur.home && !modal) return true
-                    if (cur.homeState != null && !modal) {
+                    val homeState = cur.homeState
+                    if (homeState != null && !modal) {
                         val home = cur.retainedHome
+                        val libAction = home?.libraryAction
                         val libraryOnDemand =
                             home != null &&
-                                home.libraryAction != null &&
-                                home.libraryAction!!.isShown &&
-                                home.libraryAction!!.isEnabled
+                                libAction != null &&
+                                libAction.isShown &&
+                                libAction.isEnabled
                         if (!MainActivity.startupHomeReady(
-                                cur.homeState!!.ready,
+                                homeState.ready,
                                 libraryOnDemand,
-                                !cur.homeState!!.ready &&
+                                !homeState.ready &&
                                     libraryOnDemand &&
-                                    visibleStartupRecommendation(home!!, visible)
+                                    home != null &&
+                                    visibleStartupRecommendation(home, visible)
                             )
                         ) {
                             return true

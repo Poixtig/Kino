@@ -130,7 +130,11 @@ internal object PlayerChromeHudAndLogoSupport {
         val metaTitle = TvEpisodeMetadata.fromSource(episode)?.title?.trim().orEmpty().ifEmpty { boundEpTitle }
 
         if (multi) {
-            val countSuffix = "共 ${totalEps} 集"
+            val officialTotal = maxOf(
+                boundRec?.totalEpisodes ?: 0,
+                ImmersivePoster.peekResolvedArtwork(c.a, c.artworkSiteKey, video)?.seasonEpisodeCount ?: 0,
+            )
+            val countSuffix = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(officialTotal, totalEps)
             val numPrefix = if (lookupKey > 0) "第 ${lookupKey} 集" else ""
             val subTitle =
                 if (metaTitle.isNotEmpty() &&
@@ -225,7 +229,7 @@ internal object PlayerChromeHudAndLogoSupport {
                     a.ui.post {
                         if (serial != c.hudLogoSerial ||
                             ticket != a.generation ||
-                            a.isFinishing ||
+                            a.isFinishing || a.isDestroyed ||
                             a.playerChrome !== c
                         ) {
                             return@post

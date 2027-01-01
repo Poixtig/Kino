@@ -48,7 +48,7 @@ object KinoAudioPolicy {
 
     @JvmStatic
     fun isSameLanguage(selectedLang: String?, candidateLang: String?): Boolean {
-        if (!hasKnownLanguage(selectedLang) || candidateLang == null) return false
-        return selectedLang!!.trim().equals(candidateLang.trim(), ignoreCase = true)
+        if (selectedLang == null || !hasKnownLanguage(selectedLang) || candidateLang == null) return false
+        return selectedLang.trim().equals(candidateLang.trim(), ignoreCase = true)
     }
 }

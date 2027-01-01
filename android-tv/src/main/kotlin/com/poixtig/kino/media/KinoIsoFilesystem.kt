@@ -568,8 +568,13 @@ internal class LocalFileIsoReader(private val file: File) : IsoReader {
 
     override fun openStream(offset: Long, length: Long, tierSizeHint: Long): InputStream {
         val fis = FileInputStream(file)
-        if (offset > 0L) {
-            fis.channel.position(offset)
+        try {
+            if (offset > 0L) {
+                fis.channel.position(offset)
+            }
+        } catch (t: Throwable) {
+            runCatching { fis.close() }
+            throw t
         }
         val bis = BufferedInputStream(fis, 256 * 1024)
         return object : InputStream() {

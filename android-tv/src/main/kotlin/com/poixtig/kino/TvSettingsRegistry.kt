@@ -143,6 +143,8 @@ internal object TvSettingsRegistry {
                     "setting-" + Prefs.ONLY_ALLOW_HTTPS_PLUGINS,
                     "settings-live-udpxy",
                     "setting-" + Prefs.LIVE_HIGH_QUALITY,
+            "setting-" + Prefs.LIVE_UDPXY_URL,
+            "setting-" + Prefs.LIVE_EPG_URL,
                     "setting-" + Prefs.LIVE_MERGE_SOURCES,
                     "setting-" + Prefs.LIVE_DEINTERLACE_1080I,
                     "setting-" + Prefs.TV_LIVE_TOP_RIGHT_CLOCK,
@@ -151,7 +153,10 @@ internal object TvSettingsRegistry {
                 }
                 // Playback
                 for (tag in arrayOf(
-                    "setting-" + Prefs.PLAY_SPEED,
+                    "setting-" + Prefs.TV_MPV_PASSTHROUGH,
+            "setting-" + Prefs.CLEAN_SOURCE_NAMES,
+            "setting-" + Prefs.TV_PLAYBACK_TITLE_LOGO_MODE,
+            "setting-" + Prefs.PLAY_SPEED,
                     "setting-" + Prefs.PLAYER_PREWARM,
                     "setting-" + Prefs.AUTO_PLAY_DETAIL,
                     "setting-" + Prefs.AUTO_NEXT,
@@ -182,6 +187,7 @@ internal object TvSettingsRegistry {
                     "setting-" + Prefs.BUFFER_SECONDS,
                     "setting-" + Prefs.SOFTWARE_AUDIO,
                     "setting-" + Prefs.PREFER_AAC,
+                    "settings-playback-advisor",
                     "settings-decoders",
                 )) {
                     put(tag, CAT_PLAYBACK)
@@ -202,6 +208,11 @@ internal object TvSettingsRegistry {
                 // Appearance & Remote
                 for (tag in arrayOf(
                     "setting-" + Prefs.TV_DOCK_POSITION,
+            "setting-" + Prefs.TV_NAVIGATION_MODE,
+            "setting-" + Prefs.TV_BG_MODE,
+            "setting-" + Prefs.HOME_AMBIENT,
+            "setting-" + Prefs.WALLPAPER_ENABLED,
+            "setting-" + Prefs.TV_DETAIL_ARTWORK,
                     "setting-" + Prefs.TV_EPISODE_CARDS,
                     "setting-" + Prefs.TV_EPISODE_METADATA,
                     "setting-episode-credits",
@@ -242,6 +253,7 @@ internal object TvSettingsRegistry {
                 }
                 // Updates & Diagnostics
                 for (tag in arrayOf(
+                    "settings-device-health",
                     "settings-update-action",
                     "settings-update-mode",
                     "settings-logs",

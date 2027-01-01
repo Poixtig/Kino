@@ -203,7 +203,7 @@ internal object KinoComposeAppRoot {
 
         fun triggerActive() {
             val isPositive = if (hasNegative) activeBtn.intValue == 1 else true
-            dlg.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(dlg)
             if (isPositive) {
                 onConfirm?.invoke()
             }
@@ -231,7 +231,7 @@ internal object KinoComposeAppRoot {
                 }
                 KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> {
                     if (ev.action == KeyEvent.ACTION_UP) {
-                        dlg.dismiss()
+                        TvDialogFocusCoordinator.safeDismiss(dlg)
                     }
                     true
                 }
@@ -248,10 +248,10 @@ internal object KinoComposeAppRoot {
                 negativeLabel = negativeLabel,
                 activeBtnIndex = activeBtn.intValue,
                 onConfirm = {
-                    dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                     onConfirm?.invoke()
                 },
-                onDismiss = { dlg.dismiss() },
+                onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
         dlg.setContentView(
@@ -274,7 +274,7 @@ internal object KinoComposeAppRoot {
             TvDialogFocusCoordinator.release(focusToken)
         }
         focusToken = TvDialogFocusCoordinator.acquire(activity, dlg)
-        dlg.show()
+        TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
     }
 }
@@ -333,9 +333,9 @@ private fun ComposeAlertModalContent(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasNegative) {
+                negativeLabel?.takeIf { it.isNotBlank() }?.let { negLabel ->
                     DeterministicModalPill(
-                        label = negativeLabel!!,
+                        label = negLabel,
                         focused = negFocused,
                         onClick = onDismiss,
                         modifier = Modifier.padding(end = 10.dp),
@@ -358,8 +358,8 @@ private fun DeterministicModalPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (focused) KinoComposeTokens.FocusFillPearl else Color(0x14FFFFFF)
-    val border = if (focused) KinoComposeTokens.FocusRimWhite else Color(0x16FFFFFF)
+    val bg = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.SurfaceChipRest
+    val border = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.SurfaceChipSoft
     val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary
     Box(
         modifier = modifier

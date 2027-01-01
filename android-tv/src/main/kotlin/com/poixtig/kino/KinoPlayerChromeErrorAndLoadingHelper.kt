@@ -31,8 +31,8 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
         var detail =
             if (statusText != null && statusText.trim().isNotEmpty()) {
                 statusText.trim()
-            } else if (a.playStatus != null && a.playStatus!!.text != null) {
-                a.playStatus!!.text.toString().trim()
+            } else if (a.playStatus?.text != null) {
+                a.playStatus?.text?.toString()?.trim() ?: "播放异常，请重试或切换线路"
             } else {
                 "播放异常，请重试或切换线路"
             }
@@ -114,8 +114,7 @@ internal object KinoPlayerChromeErrorAndLoadingHelper {
         }
         chrome.errorDetailView.text = detail
 
-        val hasAltLines =
-            a.playbackControls != null && a.playbackControls!!.hasAlternativeLines()
+        val hasAltLines = a.playbackControls?.hasAlternativeLines() == true
         val showLogQr = a.isTvDevice()
         chrome.errorRetryBtn.visibility = View.VISIBLE
         chrome.errorSwitchLineBtn.visibility = if (hasAltLines) View.VISIBLE else View.GONE

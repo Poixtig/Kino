@@ -10,7 +10,6 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -58,7 +57,7 @@ internal object TvSearchDiscoverySupport {
                         val kw = if (clear || text == null) "" else text.trim()
                         if (!clear && kw.isNotEmpty()) {
                             val dlg = host.qrDialog
-                            if (dlg != null && dlg.isShowing) dlg.dismiss()
+                            TvDialogFocusCoordinator.safeDismiss(dlg)
                             TvQrInputHelper.dismissActive()
                         }
                         host.imeDraft.clear()
@@ -92,7 +91,7 @@ internal object TvSearchDiscoverySupport {
                             }
                             if (submitNow) {
                                 val dlg = host.qrDialog
-                                if (dlg != null && dlg.isShowing) dlg.dismiss()
+                                TvDialogFocusCoordinator.safeDismiss(dlg)
                                 TvQrInputHelper.dismissActive()
                             }
                             host.imeDraft.clear()
@@ -172,42 +171,20 @@ internal object TvSearchDiscoverySupport {
         }
         try {
             val address = ensureQrServer(host, forceRefresh)
-            val panel = a.vertical()
-            panel.gravity = Gravity.CENTER_HORIZONTAL
-            val note = a.text(
-                "手机与电视连接同一局域网，用手机相机或浏览器扫码即可直接输入中文、英文或拼音并推送到电视全站搜索。",
-                14f,
-                0xffa1a1aa.toInt(),
-            )
-            note.setLineSpacing(a.dp(4f).toFloat(), 1f)
-            panel.addView(note)
-            a.gap(panel, 12)
             val qrSize = a.dp(186f)
-            val qr = ImageView(a)
-            qr.tag = "search-qr-dialog-image"
-            qr.contentDescription = "手机扫码输入搜索词二维码"
-            qr.setImageBitmap(createQrBitmap(host, address, qrSize))
-            qr.setPadding(a.dp(8f), a.dp(8f), a.dp(8f), a.dp(8f))
-            qr.background = a.bg(Color.WHITE, 12f)
-            panel.addView(
-                qr,
-                LinearLayout.LayoutParams(qrSize + a.dp(16f), qrSize + a.dp(16f)),
+            val bmp = createQrBitmap(host, address, qrSize)
+            host.qrDialog = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
+                a = a,
+                title = "手机扫码输入搜索词",
+                subtitle = "手机与电视连接同一局域网，用手机相机或浏览器扫码即可直接输入中文、英文或拼音并推送到电视全站搜索。",
+                qrBitmap = bmp,
+                urlDisplay = address,
+                footerTip = "二维码 10 分钟内有效 · 退出搜索页后自动停止监听",
+                positiveLabel = "刷新二维码",
+                onPositive = { showQrDialog(host, true) },
+                negativeLabel = "关闭",
+                onDismiss = { host.qrDialog = null },
             )
-            val url = a.text(address, 12f, 0xff7cb8ff.toInt())
-            url.tag = "search-qr-dialog-address"
-            url.gravity = Gravity.CENTER
-            url.setPadding(0, a.dp(10f), 0, a.dp(4f))
-            panel.addView(url)
-            panel.addView(a.text("二维码 10 分钟内有效 · 退出搜索页后自动停止监听", 12f, 0xffa1a1aa.toInt()))
-            val dlg = AppDialog.Builder(a)
-                .setTitle("手机扫码输入搜索词")
-                .setView(panel)
-                .setPositiveButton("刷新二维码") { _, _ -> showQrDialog(host, true) }
-                .setNegativeButton("关闭", null)
-                .create()
-            host.qrDialog = dlg
-            dlg.show()
-            dlg.getButton(-2)?.requestFocus()
         } catch (_: Exception) {
             a.toast("未检测到局域网连接，请确认电视已连接 Wi-Fi 或有线网络")
         }

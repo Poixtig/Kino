@@ -153,7 +153,7 @@ internal object TvNavCustomizeDialog {
                     rebuildList(modules.firstOrNull()?.key, "down")
                 }
                 val doneBtn = TvNativeDialogKit.createPillButton(a, "完成", primary = true) {
-                    if (dlg.isShowing) dlg.dismiss()
+                    TvDialogFocusCoordinator.safeDismiss(dlg)
                 }
                 footer.addView(
                     resetBtn,

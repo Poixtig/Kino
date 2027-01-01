@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino.app
 
+import com.poixtig.kino.TvDialogFocusCoordinator
+
 import android.content.ComponentCallbacks2
 import android.os.SystemClock
 import com.poixtig.kino.*
@@ -28,8 +30,7 @@ internal object KinoMainLifecycleCoordinator {
         UpdateManager.get(a).listen {
             a.updateScreen?.refresh()
             if (a.foreground &&
-                a.current != null &&
-                a.current!!.home &&
+                a.current?.home == true &&
                 a.appDialog == null &&
                 UpdateManager.get(a).consumeNotice()
             ) {
@@ -88,7 +89,7 @@ internal object KinoMainLifecycleCoordinator {
         a.ui.removeCallbacks(a.automaticUpdate)
         a.phoneConfig?.let { session ->
             session.close()
-            session.dialog?.dismiss()
+            TvDialogFocusCoordinator.safeDismiss(session.dialog)
         }
         CrashReportDialog.closeActiveShareSession()
         if (a.isFinishing || a.privateMode) {
@@ -97,9 +98,7 @@ internal object KinoMainLifecycleCoordinator {
         TvQrInputHelper.dismissActive()
         a.searchScreen?.let { ss ->
             ss.closeQrServer()
-            if (ss.qrDialog != null && ss.qrDialog!!.isShowing) {
-                ss.qrDialog!!.dismiss()
-            }
+            TvDialogFocusCoordinator.safeDismiss(ss.qrDialog)
         }
         LiveController.cancelLiveStep(a)
         a.clearLiveNumber()

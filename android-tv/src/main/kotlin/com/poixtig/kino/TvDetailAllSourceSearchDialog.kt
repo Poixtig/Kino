@@ -86,7 +86,7 @@ internal object TvDetailAllSourceSearchDialog {
         rawTitle: String?,
         callback: OnResultSelected?,
     ): Dialog? {
-        if (a == null || a.asActivity().isFinishing) return null
+        if (a == null || a.asActivity().isFinishing || a.asActivity().isDestroyed) return null
         val cleanedQuery = cleanPopupSearchQuery(rawTitle)
         if (cleanedQuery.isEmpty()) {
             a.showToast("缺少片名，无法发起全源搜索")

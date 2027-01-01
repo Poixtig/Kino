@@ -18,6 +18,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.CancellationException
 
 /**
  * Single-flight Kotlin coroutine cache for netdisk & spider playback URL resolution.
@@ -269,14 +270,15 @@ object NetdiskResolveCache {
             try {
                 val raw = resolver.call()
                 val stored =
-                    if (isPlayableJson(raw) && epochCounter(key).get() == epoch) {
-                        putPlayable(key, raw!!)
+                    if (raw != null && isPlayableJson(raw) && epochCounter(key).get() == epoch) {
+                        putPlayable(key, raw)
                     } else {
                         raw
                     }
                 deferred.complete(stored)
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
                 deferred.complete(null)
+                if (t is CancellationException) throw t
             } finally {
                 inFlight.remove(key, deferred)
             }
@@ -340,8 +342,8 @@ object NetdiskResolveCache {
         try {
             val fresh = resolver.call()
             val stored =
-                if (isPlayableJson(fresh) && counter.get() == myEpoch) {
-                    putPlayable(key, fresh!!)
+                if (fresh != null && isPlayableJson(fresh) && counter.get() == myEpoch) {
+                    putPlayable(key, fresh)
                 } else {
                     fresh
                 }

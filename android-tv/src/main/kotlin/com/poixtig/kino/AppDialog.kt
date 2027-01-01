@@ -650,7 +650,15 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             AccountPanel.setTvOverlaySuspended(a, true)
         }
         focusToken = TvDialogFocusCoordinator.captureAndRegister(a, this, null, null)
-        super.show()
+        try {
+            super.show()
+        } catch (t: Throwable) {
+            AppLog.w("AppDialog", "AppDialog.show failed safely", t)
+            TvDialogFocusCoordinator.release(focusToken)
+            focusToken = null
+            AccountPanel.setTvOverlaySuspended(a, false)
+            return
+        }
         a.setActiveAppDialog(this)
         if (!securityDialog) activeNonSecurityDialogRef = this
         window?.let { w ->
@@ -748,7 +756,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
     }
 
     override fun dismiss() {
-        super.dismiss()
+        try {
+            super.dismiss()
+        } catch (t: Throwable) {
+            AppLog.w("AppDialog", "AppDialog.dismiss failed safely", t)
+        }
         a.clearActiveAppDialog(this)
         if (activeNonSecurityDialogRef === this) activeNonSecurityDialogRef = null
         if (a.isTvMode()) {

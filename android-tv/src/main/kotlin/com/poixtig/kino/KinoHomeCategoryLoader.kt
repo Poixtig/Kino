@@ -233,9 +233,7 @@ internal object KinoHomeCategoryLoader {
                     ) {
                         screen.alignSwitchAnchorIfActive(true)
                     } else if (first &&
-                        a.current != null &&
-                        a.current!!.focus != null &&
-                        a.current!!.focus!!.startsWith("home-video:")
+                        a.current?.focus?.startsWith("home-video:") == true
                     ) {
                         screen.restoreFocus()
                     }

@@ -6,9 +6,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.widget.ArrayAdapter
-import android.widget.LinearLayout
-import android.widget.ListView
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -150,7 +147,7 @@ internal object LocalConfigBrowser {
                 entries.clear()
             }
             a.ui.post {
-                if (a.isFinishing || generation != a.generation) return@post
+                if (a.isFinishing || a.isDestroyed || generation != a.generation) return@post
                 page(a, root, current, entries, 0, liveOnly)
             }
         }
@@ -224,30 +221,27 @@ internal object LocalConfigBrowser {
 
     private fun chooseFiles(a: MainActivity, files: List<File>) {
         val names = files.map { it.name }
-        val list = ListView(a)
-        list.layoutParams =
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                minOf(a.dp(240f), maxOf(a.dp(80f), a.windowHeight() / 3)),
-            )
-        list.choiceMode = ListView.CHOICE_MODE_MULTIPLE
-        list.adapter =
-            ArrayAdapter(a, android.R.layout.simple_list_item_multiple_choice, names)
-        AppDialog.Builder(a)
-            .setTitle("选择要添加的本地文件")
-            .setView(list)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("添加所选") { _, _ ->
+        val checked = BooleanArray(files.size) { false }
+        com.poixtig.kino.compose.KinoComposeSourceToolsModal.showMultiSelectModal(
+            a = a,
+            title = "选择要添加的本地文件",
+            subtitle = "共 ${files.size} 个本地文件，勾选后批量导入",
+            labels = names,
+            initialChecked = checked,
+            positiveLabel = "添加所选",
+            negativeLabel = "取消",
+            onConfirm = { picked ->
                 val uris = ArrayList<Uri>()
                 for (i in files.indices) {
-                    if (list.isItemChecked(i)) uris.add(Uri.fromFile(files[i]))
+                    if (i < picked.size && picked[i]) uris.add(Uri.fromFile(files[i]))
                 }
                 if (uris.isEmpty()) {
                     a.toast("未选择文件")
                 } else {
                     TvLocalSourceImporter.importUris(a, uris, false)
                 }
-            }
-            .show()
+            },
+            onCancel = {},
+        )
     }
 }

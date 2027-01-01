@@ -33,18 +33,18 @@ internal class MiniDetails(host: MainActivity) {
     @JvmField val content: LinearLayout
     @JvmField val topBar: LinearLayout
     @JvmField val hit: View
-    @JvmField val controls: PlaybackControls = a.playbackControls!!
+    @JvmField val controls: PlaybackControls = checkNotNull(a.playbackControls) { "MiniDetails requires active PlaybackControls" }
 
     init {
-        if (a.playerChrome != null && a.playerChrome!!.startSpecBanner != null) {
-            a.playerChrome!!.startSpecBanner.setMiniModeSuppressed(true)
-        }
+        a.playerChrome?.startSpecBanner?.setMiniModeSuppressed(true)
         val video = controls.video
         val site = controls.site
 
         UiCompat.setClipToOutline(a.playbackLayer, false)
-        a.playbackLayer!!.setBackgroundColor(Color.BLACK)
-        a.playbackLayer!!.layoutParams = FrameLayout.LayoutParams(-1, -1)
+        a.playbackLayer?.let { layer ->
+            layer.setBackgroundColor(Color.BLACK)
+            layer.layoutParams = FrameLayout.LayoutParams(-1, -1)
+        }
 
         page = FrameLayout(a)
         page.tag = "mini-details"
@@ -150,7 +150,9 @@ internal class MiniDetails(host: MainActivity) {
         favorite.id = View.generateViewId()
         back.nextFocusRightId = favorite.id
         favorite.nextFocusLeftId = back.id
-        DetailScreen.bindFavoriteAction(a, site, video!!, favorite)
+        if (video != null) {
+            DetailScreen.bindFavoriteAction(a, site, video, favorite)
+        }
         favorite.minHeight = a.dp(40f)
         topBar.addView(favorite, LinearLayout.LayoutParams(-2, -2))
         page.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
@@ -207,12 +209,7 @@ internal class MiniDetails(host: MainActivity) {
         hero.setPadding(a.dp((side).toFloat()), a.dp(4f), a.dp((side).toFloat()), a.dp(28f))
         content.addView(hero, LinearLayout.LayoutParams(-1, -2))
 
-        val currentEpName =
-            when {
-                controls.resolved?.name != null -> controls.resolved!!.name
-                a.activeEpisode?.name != null -> a.activeEpisode!!.name
-                else -> ""
-            }
+        val currentEpName = controls.resolved?.name ?: a.activeEpisode?.name ?: 
         if (currentEpName.isNotEmpty()) {
             val liveBadge =
                 a.text((if (a.playing) "正在播放 · " else "已暂停 · ") + currentEpName, 12f, 0xfff5f5f7.toInt())
@@ -249,12 +246,12 @@ internal class MiniDetails(host: MainActivity) {
 
         val metaRow = MediaBadgeView.createRow(a, "mini-meta-row", false)
         metaRow.setGapPx(a.dp(8f))
-        val pills = DetailScreen.collectMetaPills(video!!)
+        val pills = if (video != null) DetailScreen.collectMetaPills(video) else emptyList()
         for (i in pills.indices) {
             val pill = DetailScreen.makeGlassMetaPill(a, pills[i])
             metaRow.addView(pill, LinearLayout.LayoutParams(-2, -2))
         }
-        val miniSpecs = MediaBadgeView.extractForHero(a, video.remarks, a.activeLine, a.activeEpisode)
+        val miniSpecs = if (video != null) MediaBadgeView.extractForHero(a, video.remarks, a.activeLine, a.activeEpisode) else null
         if (miniSpecs != null) {
             val badgeH = a.dp(22f)
             KinoObsidianBadges.populateSpecsIntoRow(a, metaRow, miniSpecs, 5, badgeH)
@@ -327,8 +324,9 @@ internal class MiniDetails(host: MainActivity) {
         actionRow.addView(expand, LinearLayout.LayoutParams(-2, a.dp(46f)))
         hit = expand
 
-        val hasEpisodes = video?.lines != null && video.lines.isNotEmpty()
-        val activeLineIdx = if (hasEpisodes) max(0, video!!.lines.indexOf(a.activeLine)) else 0
+        val videoLines = video?.lines
+        val hasEpisodes = !videoLines.isNullOrEmpty()
+        val activeLineIdx = if (hasEpisodes && videoLines != null) max(0, videoLines.indexOf(a.activeLine)) else 0
         val episodesBtn =
             DetailScreen.glassNavButton(
                 a,
@@ -420,10 +418,12 @@ internal class MiniDetails(host: MainActivity) {
             seasonsBtn.visibility = View.VISIBLE
         }
 
-        val layerIdx = a.root!!.indexOfChild(a.playbackLayer)
-        a.root!!.addView(page, if (layerIdx >= 0) layerIdx + 1 else 0, FrameLayout.LayoutParams(-1, -1))
+        a.root?.let { rootView ->
+            val layerIdx = rootView.indexOfChild(a.playbackLayer)
+            rootView.addView(page, if (layerIdx >= 0) layerIdx + 1 else 0, FrameLayout.LayoutParams(-1, -1))
+        }
 
-        a.playbackLayer!!.post {
+        a.playbackLayer?.post {
             if (a.miniMode) {
                 controls.resize(controls.videoWidth, controls.videoHeight)
                 hit.requestFocus()
@@ -437,12 +437,15 @@ internal class MiniDetails(host: MainActivity) {
     fun getTopBar(): LinearLayout = topBar
 
     fun remove() {
-        a.root!!.removeView(page)
-        if (hit.parent === a.playbackLayer) {
-            a.playbackLayer!!.removeView(hit)
+        a.root?.removeView(page)
+        val layer = a.playbackLayer
+        if (layer != null) {
+            if (hit.parent === layer) {
+                layer.removeView(hit)
+            }
+            val hint = layer.findViewWithTag<View>("mini-hint")
+            if (hint != null) layer.removeView(hint)
         }
-        val hint = a.playbackLayer!!.findViewWithTag<View>("mini-hint")
-        if (hint != null) a.playbackLayer!!.removeView(hint)
     }
 
     private inner class LiveVideoScrimView : View(a) {
@@ -659,7 +662,7 @@ internal class MiniDetails(host: MainActivity) {
                         val mdb = TvMdbListClient.fetchRatings(a, v.title, v.year, isTv, ov)
                         if (mdb == null || !mdb.hasAnyScore()) return@execute
                         a.ui.post {
-                            if (a.isFinishing || a.generation != ticket) return@post
+                            if (a.isFinishing || a.isDestroyed || a.generation != ticket) return@post
                             if (mdb.imdb >= 1.0) scores[0] = mdb.imdb
                             if (mdb.tmdb >= 1.0) scores[1] = mdb.tmdb
                             if (mdb.rtTomato in 1..100) percents[0] = mdb.rtTomato

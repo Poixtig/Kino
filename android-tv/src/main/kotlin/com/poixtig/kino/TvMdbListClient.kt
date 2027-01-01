@@ -3,10 +3,7 @@ package com.poixtig.kino
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.text.InputType
 import android.util.LruCache
-import android.widget.EditText
-import android.widget.LinearLayout
 import org.json.JSONObject
 import com.poixtig.kino.core.KinoHttpClient
 import java.net.URLEncoder
@@ -104,45 +101,33 @@ internal object TvMdbListClient {
     fun showSettingsDialog(a: KinoAppHost?, onSaved: Runnable?) {
         if (a == null || !a.isHostAlive()) return
         val ctx = a.asActivity()
-        val box = LinearLayout(ctx)
-        box.orientation = LinearLayout.VERTICAL
-        box.setPadding(a.dpPx(20f), a.dpPx(8f), a.dpPx(20f), a.dpPx(6f))
-
-        val input = EditText(ctx)
-        input.isSingleLine = true
-        input.inputType =
-            InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        input.hint = "输入 MDBList API Key（留空即关闭）"
-        input.setText(apiKey(ctx))
-        input.setSelection(input.text.length)
-        box.addView(
-            TvQrInputHelper.wrap(a, input, "MDBList API Key", false, true, false, null),
-            LinearLayout.LayoutParams(-1, -2)
-        )
-
-        AppDialog.Builder(a)
-            .setTitle("MDBList 多元评分")
-            .setMessage(
-                "详情页默认支持豆瓣评分。在 mdblist.com 登录后于 Preferences 免费申请 API Key" +
-                    " 填在这里，即可额外显示 IMDb、TMDB、烂番茄、爆米花与 Metacritic" +
-                    " 评分。仅保存在本机，可手机扫码快速填字。"
-            )
-            .setView(box)
-            .setPositiveButton("保存") { _, _ ->
-                val value = input.text.toString().trim()
+        val currentKey = apiKey(ctx)
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "MDBList 多元评分",
+            subtitle = "详情页默认支持豆瓣评分。在 mdblist.com 登录后于 Preferences 免费申请 API Key 填在这里，即可额外显示 IMDb、TMDB、烂番茄、爆米花与 Metacritic 评分（仅保存在本机）。",
+            fieldLabel = "MDBList API Key",
+            initialValue = currentKey,
+            placeholder = "输入 MDBList API Key（留空即关闭）",
+            positiveLabel = "保存",
+            negativeLabel = "取消",
+            neutralLabel = if (currentKey.isNotEmpty()) "清除" else null,
+            onNeutral = if (currentKey.isNotEmpty()) {
+                {
+                    saveApiKey(ctx, "")
+                    a.showToast("已清除 MDBList API Key")
+                    onSaved?.run()
+                }
+            } else {
+                null
+            },
+            onConfirm = { value ->
                 saveApiKey(ctx, value)
                 a.showToast(if (value.isEmpty()) "已清除 MDBList API Key" else "已保存 MDBList API Key")
                 onSaved?.run()
-            }
-            .setNeutralButton("清除") { _, _ ->
-                saveApiKey(ctx, "")
-                a.showToast("已清除 MDBList API Key")
-                onSaved?.run()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+                true
+            },
+        )
     }
 
     @JvmStatic
@@ -202,10 +187,11 @@ internal object TvMdbListClient {
     ): RatingsResult? {
         val key = apiKey(ctx)
         if (key.isEmpty() || title.isNullOrBlank()) return null
-        val effectiveTitle =
-            if (!override?.matchedTitle.isNullOrBlank()) override!!.matchedTitle.trim() else title
+        val ovTitle = override?.matchedTitle?.trim()
+        val effectiveTitle = if (!ovTitle.isNullOrEmpty()) ovTitle else title
+        val ovYear = override?.year?.trim()
         val effectiveYear = when {
-            !override?.year.isNullOrBlank() -> override!!.year.trim()
+            !ovYear.isNullOrEmpty() -> ovYear
             anchor != null && anchor.year.isNotEmpty() -> anchor.year
             else -> year
         }
@@ -215,9 +201,10 @@ internal object TvMdbListClient {
         var cleanYear =
             if (effectiveYear == null) "" else NON_DIGIT_PAT.matcher(effectiveYear).replaceAll("")
         if (cleanYear.length > 4) cleanYear = cleanYear.substring(0, 4)
+        val ovSubjectId = override?.subjectId?.trim()
         val ovTag =
-            if (!override?.subjectId.isNullOrBlank()) {
-                "|${override!!.metadataSource}:${override.subjectId.trim()}"
+            if (override != null && !ovSubjectId.isNullOrEmpty()) {
+                "|${override.metadataSource}:$ovSubjectId"
             } else {
                 ""
             }

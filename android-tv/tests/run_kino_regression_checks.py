@@ -1338,6 +1338,32 @@ def check_v176_kcache_fallback_speed_and_diag() -> None:
         and "com.poixtig.kino.media.**NativeBridge" in proguard_pro,
     )
 
+def check_v256_ux_and_line_splitter() -> None:
+    splitter_kt = read(KOTLIN_KINO / "KinoLineSpecSplitter.kt")
+    cms_parse_kt = read(KOTLIN_KINO / "KinoCmsVideoParser.kt")
+    ep_fmt_kt = read(KOTLIN_KINO / "core/KinoEpisodeCountFormatter.kt")
+    detail_host_kt = read(KOTLIN_KINO / "TvDetailHost.kt")
+    detail_compose_kt = read(KOTLIN_KINO / "compose/KinoComposeDetailScreen.kt")
+    prefs_kt = read(KOTLIN_KINO / "Prefs.kt")
+    check(
+        "v0.2.56 lossless spec-window splitting & multi-season chronological episode sorting",
+        "fun appendLosslessTierLines(" in splitter_kt
+        and "fun sortClassifiedItems(" in splitter_kt
+        and "fun parseChineseInt(" in splitter_kt
+        and "(版本${t + 1})" in splitter_kt
+        and "inferUntaggedAsSeasonOne" in splitter_kt
+        and cms_parse_kt.count("KinoLineSpecSplitter.splitMixedSpecLines(v)") >= 2,
+    )
+    check(
+        "v0.2.56 history instant-resume cache, multi-primary sources, source basket & official episode formatter",
+        "RECENT_DETAIL_CACHE" in detail_host_kt
+        and "PRIMARY_SOURCES" in prefs_kt
+        and "DetailSourceBasketOverlay" in detail_compose_kt
+        and "object KinoEpisodeCountFormatter" in ep_fmt_kt
+        and "本源更新至" in ep_fmt_kt,
+    )
+
+
 def main() -> int:
     check_playback_stability()
     check_iptv_1080i_and_live_tuning()
@@ -1359,6 +1385,7 @@ def main() -> int:
     check_v174_ui_fluidity_and_log_hardening()
     check_v175_playback_startup_detail_return()
     check_v176_kcache_fallback_speed_and_diag()
+    check_v256_ux_and_line_splitter()
 
     if failures:
         print(f"\nKINO REGRESSION CHECKS FAILED ({len(failures)} failure(s)):")

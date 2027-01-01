@@ -404,7 +404,8 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
         if (tvImproved) currentLikelyTv = true
         if (altsImproved) setArtworkAltTitles(nextAlts)
 
-        val needsBackdrop = backdrop.wideBitmap == null || backdrop.wideBitmap!!.isRecycled
+        val curWide = backdrop.wideBitmap
+        val needsBackdrop = curWide == null || curWide.isRecycled
         if (!needsBackdrop && !needsLogo) return
         if (!yearImproved && !tvImproved && !altsImproved && !subjectImproved) return
 
@@ -575,8 +576,9 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
             }
             return
         }
-        if (backdrop.wideBitmap != null &&
-            !backdrop.wideBitmap!!.isRecycled &&
+        val wideBmp = backdrop.wideBitmap
+        if (wideBmp != null &&
+            !wideBmp.isRecycled &&
             (rawTitle?.trim() ?: "") == currentTitle
         ) {
             if (onLogoResolved != null) {
@@ -783,9 +785,10 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
     ) {
         if (tmdbId.isNullOrBlank()) return
         val expectedTag = "tmdb:${tmdbId.trim()}"
+        val existingWide = backdrop.wideBitmap
         if (expectedTag == currentBackdropSourceTag &&
-            backdrop.wideBitmap != null &&
-            !backdrop.wideBitmap!!.isRecycled
+            existingWide != null &&
+            !existingWide.isRecycled
         ) {
             return
         }
@@ -853,8 +856,9 @@ class ImmersivePoster(host: KinoAppHost, tag: String?) : FrameLayout(host.asActi
                         if (token != hdRevision || generation != a.hostGeneration || !a.isHostAlive()) {
                             return@post
                         }
-                        if (backdrop.wideBitmap == null ||
-                            backdrop.wideBitmap!!.isRecycled ||
+                        val curWideBmp = backdrop.wideBitmap
+                        if (curWideBmp == null ||
+                            curWideBmp.isRecycled ||
                             expectedTag != currentBackdropSourceTag
                         ) {
                             backdrop.wideBitmap = null

@@ -136,7 +136,7 @@ internal object SettingsScreenDriveAndWallpaperSupport {
                     if (matched != null) {
                         val card = matched
                         a.ui.post {
-                            if (a.isFinishing || ticket != a.generation) return@post
+                            if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@post
                             PluginDialogStyler.watch(a)
                             a.openListing(targetSite, card)
                         }
@@ -151,7 +151,7 @@ internal object SettingsScreenDriveAndWallpaperSupport {
                 val isMyDriveSpider = targetApi.contains("mydrive") || targetKey.contains("mydrive")
                 val openHomeOnFallback = failed
                 a.ui.post {
-                    if (a.isFinishing || ticket != a.generation) return@post
+                    if (a.isFinishing || a.isDestroyed || ticket != a.generation) return@post
                     if (!toggleEnableOnly && NetdiskQrBubble.isArmedOrShowing()) {
                         PluginDialogStyler.clearDirectDriveForward()
                         NetdiskQrBubble.fallbackActiveToLanCookieBubble(a)
@@ -177,52 +177,57 @@ internal object SettingsScreenDriveAndWallpaperSupport {
     @JvmStatic
     fun wallpaperUrl(s: SettingsScreen) {
         val a = s.a
-        val input = AddressInput(a, "https://…/wallpaper.jpg", "")
-        AppDialog.Builder(a)
-            .setTitle("壁纸图片地址")
-            .setView(input)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("导入") { _, _ ->
-                val address = input.value()
+        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+            a = a,
+            title = "壁纸图片地址",
+            subtitle = "输入在线图片链接，导入后将自动应用为电视背景壁纸",
+            fieldLabel = "图片地址",
+            initialValue = "",
+            placeholder = "https://…/wallpaper.jpg",
+            positiveLabel = "导入",
+            negativeLabel = "取消",
+            onConfirm = { address ->
                 if (!Cms.isHttp(address)) {
                     a.notice("请输入 HTTP 或 HTTPS 图片地址。")
-                    return@setPositiveButton
-                }
-                try {
-                    a.worker.execute {
-                        try {
-                            Cms.ensureApi23RootTrust()
-                            val resp = com.poixtig.kino.core.KinoHttpClient.get(
-                                url = Cms.normalizeHttp(address),
-                                connectMs = 15000,
-                                readMs = 15000,
-                                maxBytes = MAX_WALLPAPER_BYTES.toInt(),
-                                followRedirects = true,
-                                includeErrorBody = false,
-                                throwOnOverflow = true,
-                            )
-                            if (!resp.isSuccessful) {
-                                throw IOException("HTTP ${resp.code}")
-                            }
-                            ByteArrayInputStream(resp.body).use { stream ->
-                                saveWallpaper(a, stream)
-                            }
-                            a.ui.post {
-                                if (a.isFinishing || a.isDestroyed) return@post
-                                a.refresh()
-                                a.toast("壁纸已更新")
-                            }
-                        } catch (_: Exception) {
-                            a.ui.post {
-                                if (a.isFinishing || a.isDestroyed) return@post
-                                a.notice("图片无法读取，请检查图片地址和格式。")
+                    false
+                } else {
+                    try {
+                        a.worker.execute {
+                            try {
+                                Cms.ensureApi23RootTrust()
+                                val resp = com.poixtig.kino.core.KinoHttpClient.get(
+                                    url = Cms.normalizeHttp(address),
+                                    connectMs = 15000,
+                                    readMs = 15000,
+                                    maxBytes = MAX_WALLPAPER_BYTES.toInt(),
+                                    followRedirects = true,
+                                    includeErrorBody = false,
+                                    throwOnOverflow = true,
+                                )
+                                if (!resp.isSuccessful) {
+                                    throw IOException("HTTP ${resp.code}")
+                                }
+                                ByteArrayInputStream(resp.body).use { stream ->
+                                    saveWallpaper(a, stream)
+                                }
+                                a.ui.post {
+                                    if (a.isFinishing || a.isDestroyed) return@post
+                                    a.refresh()
+                                    a.toast("壁纸已更新")
+                                }
+                            } catch (_: Exception) {
+                                a.ui.post {
+                                    if (a.isFinishing || a.isDestroyed) return@post
+                                    a.notice("图片无法读取，请检查图片地址和格式。")
+                                }
                             }
                         }
+                    } catch (_: RejectedExecutionException) {
                     }
-                } catch (_: RejectedExecutionException) {
+                    true
                 }
-            }
-            .show()
+            },
+        )
     }
 
     /**

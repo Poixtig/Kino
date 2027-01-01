@@ -969,13 +969,14 @@ internal class PlayerChrome @JvmOverloads constructor(
         return sp
     }
 
-    private fun activeSiteName(): String =
+    private fun activeSiteName(): String {
         val siteName = a.playbackControls?.site?.name
-        if (siteName != null) {
+        return if (siteName != null) {
             SourceDisplayName.format(a, siteName)
         } else {
             ""
         }
+    }
 
     private fun formatCardTitle(video: Cms.Video?, episode: Cms.Episode?): String =
         PlayerChromeHudAndLogoSupport.formatCardTitle(this, video, episode)

@@ -32,10 +32,11 @@ internal object KinoSearchGroupAndHistory {
         }
         val selected = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
         Collections.sort(sources) { x, y ->
-            java.lang.Boolean.compare(
-                !(SourcePreferences.isPreferred(a, x) || x.key == selected),
-                !(SourcePreferences.isPreferred(a, y) || y.key == selected),
-            )
+            val rx = SourcePreferences.primaryRank(a, x)
+            val ry = SourcePreferences.primaryRank(a, y)
+            val cRank = Integer.compare(rx, ry)
+            if (cRank != 0) cRank
+            else java.lang.Boolean.compare(x.key != selected, y.key != selected)
         }
         return sources
     }

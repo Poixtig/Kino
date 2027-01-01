@@ -279,7 +279,8 @@ object SourcePicker {
         @JvmField val available: Boolean,
         @JvmField val current: Boolean,
         @JvmField val preferred: Boolean,
-        showGroupSuffix: Boolean
+        showGroupSuffix: Boolean,
+        @JvmField val primaryRank: Int = Int.MAX_VALUE
     ) {
         @JvmField val key: String = site.key ?: ""
         @JvmField val name: String = displayName ?: ""
@@ -355,7 +356,8 @@ object SourcePicker {
             val all = ArrayList<SiteRow>(siteCount)
             var sup = 0
             var hasLong = false
-            val preferredSet = KinoSourcePickerSnapshotCache.parsePreferredSet(this.preferredRaw)
+            val legacyPrefRaw = this.preferredRaw.substringBefore('\u001F')
+            val preferredSet = KinoSourcePickerSnapshotCache.parsePreferredSet(legacyPrefRaw)
             if (cfg?.sites != null) {
                 for (s in cfg.sites) {
                     if (s == null) continue
@@ -363,12 +365,13 @@ object SourcePicker {
                     val avail = a.available(s)
                     if (avail) sup++
                     val cur = this.selectedKey == s.key
-                    val pref = preferredSet.contains(s.key)
+                    val pRank = SourcePreferences.primaryRank(a, s)
+                    val pref = pRank != Int.MAX_VALUE || preferredSet.contains(s.key)
                     val displayName =
                         if (cleanNames) SourceDisplayName.clean(s.name)
                         else s.name?.trim() ?: ""
                     if (displayName.length > 16) hasLong = true
-                    val row = SiteRow(s, displayName, g, avail, cur, pref, showGroupSuffix)
+                    val row = SiteRow(s, displayName, g, avail, cur, pref, showGroupSuffix, pRank)
                     all.add(row)
                     var list = byGrp[g]
                     if (list == null) {

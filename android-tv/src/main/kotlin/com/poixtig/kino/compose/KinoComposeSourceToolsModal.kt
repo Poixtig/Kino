@@ -105,6 +105,8 @@ internal object KinoComposeSourceToolsModal {
 
     private fun configureDialogWindow(dlg: Dialog, needsIme: Boolean = false) {
         dlg.window?.let { win ->
+            win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             if (needsIme) {
@@ -351,7 +353,7 @@ internal object KinoComposeSourceToolsModal {
         LaunchedEffect(isWindowFocused) {
             if (!isWindowFocused) return@LaunchedEffect
             if (startIndex > 0) {
-                listState.scrollToItem(startIndex)
+                listState.kinoSnapToItem(startIndex)
             }
             val target = rowRequesters.getOrNull(startIndex) ?: initialRequester
             target.requestFocusFrameSynced(maxFrames = 6)
@@ -367,7 +369,7 @@ internal object KinoComposeSourceToolsModal {
             dirty = true
             onSoundMove()
             scope.launch {
-                listState.scrollToItem((clamped - 2).coerceAtLeast(0))
+                listState.kinoSnapToItem((clamped - 2).coerceAtLeast(0))
                 rowRequesters.getOrNull(clamped)?.requestFocusFrameSynced(maxFrames = 3)
             }
         }
@@ -378,12 +380,13 @@ internal object KinoComposeSourceToolsModal {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.ScrimDeep)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     (rowRequesters.getOrNull(startIndex) ?: initialRequester).requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         if (grabbedIndex >= 0) {
                             grabbedIndex = -1
                             onSoundConfirm()
@@ -625,12 +628,13 @@ internal object KinoComposeSourceToolsModal {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.ScrimDeep)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     firstRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onCancel()
                         true
                     } else {
@@ -854,12 +858,13 @@ internal object KinoComposeSourceToolsModal {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.ScrimDeep)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     firstRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onCancel()
                         true
                     } else {

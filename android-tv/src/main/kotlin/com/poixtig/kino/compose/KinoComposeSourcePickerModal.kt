@@ -95,6 +95,7 @@ internal object KinoComposeSourcePickerModal {
             "全部"
         }
         val selectedGroupState = mutableStateOf(initialGroup)
+        val primaryModeState = mutableStateOf(false)
         val batchModeState = mutableStateOf(false)
         val selectedKeysState = mutableStateOf<Set<String>>(emptySet())
         val pickingBatchGroupState = mutableStateOf(false)
@@ -137,7 +138,9 @@ internal object KinoComposeSourcePickerModal {
         val cv = KinoComposeHostBridge.createComposeView(a) {
             val snap = snapState.value
             val activeGroup = selectedGroupState.value
+            val primaryMode = primaryModeState.value
             val batchMode = batchModeState.value
+            val primaryCount = remember(snap) { snap.allRows.count { it.primaryRank != Int.MAX_VALUE } }
             val selectedKeys = selectedKeysState.value
             val pickingBatchGroup = pickingBatchGroupState.value
             val trashMode = trashModeState.value
@@ -169,6 +172,8 @@ internal object KinoComposeSourcePickerModal {
                 groupCounts = snap.groupCounts,
                 targetGroups = targetGroups,
                 activeGroup = activeGroup,
+                primaryMode = primaryMode,
+                primaryCount = primaryCount,
                 batchMode = batchMode,
                 selectedKeys = selectedKeys,
                 pickingBatchGroup = pickingBatchGroup,
@@ -185,10 +190,45 @@ internal object KinoComposeSourcePickerModal {
                     selectedGroupState.value = it
                     pickingBatchGroupState.value = false
                 },
+                onTogglePrimaryMode = {
+                    val next = !primaryModeState.value
+                    primaryModeState.value = next
+                    if (next) {
+                        batchModeState.value = false
+                        pickingBatchGroupState.value = false
+                        selectedKeysState.value = emptySet()
+                        trashModeState.value = false
+                        trashBatchModeState.value = false
+                    }
+                },
+                onClearPrimarySources = {
+                    val cleared = a.clearPrimarySourceSites()
+                    if (cleared > 0) {
+                        a.showToast("已清空 $cleared 个优先主源（将跟随上次选择）")
+                        reloadSnapshotInPlace()
+                    } else {
+                        a.showToast("当前尚未设置优先主源")
+                    }
+                },
+                onBatchSetPrimary = {
+                    val picked = selectedKeysState.value.toList()
+                    if (picked.isEmpty()) {
+                        a.showToast("请先勾选要设为优先主源的片源")
+                    } else {
+                        val added = a.addPrimarySourceSites(picked)
+                        if (added > 0) {
+                            a.showToast("已将 $added 个片源设为优先主源（热门/点片最先匹配）")
+                            selectedKeysState.value = emptySet()
+                            pickingBatchGroupState.value = false
+                            reloadSnapshotInPlace()
+                        }
+                    }
+                },
                 onToggleBatchMode = {
                     val next = !batchModeState.value
                     batchModeState.value = next
                     pickingBatchGroupState.value = false
+                    if (next) primaryModeState.value = false
                     if (!next) selectedKeysState.value = emptySet()
                 },
                 onSelectAllInGroup = {
@@ -255,7 +295,14 @@ internal object KinoComposeSourcePickerModal {
                     }
                 },
                 onClickSite = { row ->
-                    if (batchMode) {
+                    if (primaryMode) {
+                        val nowPrimary = a.togglePrimarySourceSite(row.site)
+                        a.showToast(
+                            if (nowPrimary) "已将「${row.name}」设为优先主源（点片/热门最先匹配）"
+                            else "已取消「${row.name}」的优先主源",
+                        )
+                        reloadSnapshotInPlace()
+                    } else if (batchMode) {
                         val cur = selectedKeysState.value
                         selectedKeysState.value = if (row.key in cur) cur - row.key else cur + row.key
                     } else {
@@ -303,6 +350,7 @@ internal object KinoComposeSourcePickerModal {
                         a.showToast("回收站为空，没有已删除的片源")
                         trashModeState.value = false
                     } else {
+                        primaryModeState.value = false
                         batchModeState.value = false
                         pickingBatchGroupState.value = false
                         trashModeState.value = !trashModeState.value
@@ -417,6 +465,8 @@ private fun SourceWorkbenchContent(
     groupCounts: Map<String, Int>,
     targetGroups: List<String>,
     activeGroup: String,
+    primaryMode: Boolean,
+    primaryCount: Int,
     batchMode: Boolean,
     selectedKeys: Set<String>,
     pickingBatchGroup: Boolean,
@@ -427,6 +477,9 @@ private fun SourceWorkbenchContent(
     rows: List<SourcePicker.SiteRow>,
     multiGroupAllView: Boolean,
     onSelectGroup: (String) -> Unit,
+    onTogglePrimaryMode: () -> Unit,
+    onClearPrimarySources: () -> Unit,
+    onBatchSetPrimary: () -> Unit,
     onToggleBatchMode: () -> Unit,
     onSelectAllInGroup: () -> Unit,
     onClearSelection: () -> Unit,
@@ -531,6 +584,8 @@ private fun SourceWorkbenchContent(
                         onExitTrashMode()
                     } else if (pickingBatchGroup) {
                         onToggleBatchGroupPicker()
+                    } else if (primaryMode) {
+                        onTogglePrimaryMode()
                     } else if (batchMode) {
                         onToggleBatchMode()
                     } else {
@@ -697,13 +752,14 @@ private fun SourceWorkbenchContent(
                             text = when {
                                 trashMode && trashBatchMode -> "已勾选 ${selectedTrashIds.size} 个 · 点卡片勾选，再点「恢复所选」批量还原"
                                 trashMode -> "单点片源立即恢复，或点「批量勾选」/「全部恢复」"
+                                primaryMode -> "已设 $primaryCount 个优先主源 · 点卡片切换 ★ 优先顺位（点片/热门最先匹配），按返回退出"
                                 batchMode -> "已勾选 ${selectedKeys.size} 个 · 点卡片勾选，按菜单键直达操作栏，按返回键退出"
-                                else -> "选择片源切换，或进入「批量操作」多选管理"
+                                else -> "点片源切换；点「★ 优先主源」可设点击影视时最先匹配的源"
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = if (batchMode || trashMode) KinoComposeTokens.TextIce else KinoComposeTokens.TextSecondary,
+                                color = if (primaryMode) KinoComposeTokens.CinemaGold else if (batchMode || trashMode) KinoComposeTokens.TextIce else KinoComposeTokens.TextSecondary,
                                 fontSize = 12.sp,
                             ),
                         )
@@ -752,6 +808,24 @@ private fun SourceWorkbenchContent(
                             )
                         } else {
                             CompactModePill(
+                                label = when {
+                                    primaryMode -> "完成主源 ($primaryCount)"
+                                    primaryCount > 0 -> "★ 优先主源 ($primaryCount)"
+                                    else -> "★ 优先主源"
+                                },
+                                active = primaryMode || primaryCount > 0,
+                                activeBg = KinoComposeTokens.CinemaGold.copy(alpha = if (primaryMode) 0.34f else 0.18f),
+                                onClick = onTogglePrimaryMode,
+                            )
+                            if (primaryMode && primaryCount > 0) {
+                                CompactModePill(
+                                    label = "清空主源",
+                                    active = false,
+                                    activeBg = KinoComposeTokens.GlassHigh,
+                                    onClick = onClearPrimarySources,
+                                )
+                            }
+                            CompactModePill(
                                 label = if (batchMode) "完成批量" else "批量操作",
                                 active = batchMode,
                                 activeBg = KinoComposeTokens.BorderMedium,
@@ -796,6 +870,14 @@ private fun SourceWorkbenchContent(
                                     activeBg = KinoComposeTokens.GlassHigh,
                                     focusRequester = batchBarRequester,
                                     onClick = onSelectAllInGroup,
+                                )
+                            }
+                            item("b-primary") {
+                                CompactModePill(
+                                    label = if (selectedKeys.isNotEmpty()) "★ 设为优先主源 (${selectedKeys.size})" else "★ 设为优先主源",
+                                    active = selectedKeys.isNotEmpty(),
+                                    activeBg = KinoComposeTokens.CinemaGold.copy(alpha = 0.28f),
+                                    onClick = onBatchSetPrimary,
                                 )
                             }
                             item("b-pin") {
@@ -922,6 +1004,7 @@ private fun SourceWorkbenchContent(
                                     row = row,
                                     subtitle = if (multiGroupAllView) row.subtitleMultiGroup else row.subtitleSingleGroup,
                                     compatBadge = compatBadge,
+                                    primaryMode = primaryMode,
                                     batchMode = batchMode,
                                     checked = row.key in selectedKeys,
                                     focusRequester = if (idx == activeIdx) initialRequester else null,
@@ -1083,6 +1166,7 @@ private fun SourceWorkbenchCard(
     row: SourcePicker.SiteRow,
     subtitle: String,
     compatBadge: com.poixtig.kino.KinoSmartAdvisor.SourceCompatBadge?,
+    primaryMode: Boolean,
     batchMode: Boolean,
     checked: Boolean,
     focusRequester: FocusRequester?,
@@ -1091,21 +1175,23 @@ private fun SourceWorkbenchCard(
 ) {
     var focused by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val isPrimary = row.primaryRank != Int.MAX_VALUE
     val bgColor = when {
         focused -> KinoComposeTokens.FocusFillPearl
         checked -> KinoComposeTokens.SurfaceChipSelected
         row.current -> Color(0x28F5C451)
+        isPrimary -> KinoComposeTokens.CinemaGold.copy(alpha = 0.14f)
         else -> KinoComposeTokens.GlassLow
     }
     val borderColor = when {
         focused -> KinoComposeTokens.FocusRimWhite
         checked -> KinoComposeTokens.TextWhite80
-        row.current -> KinoComposeTokens.CinemaGold
+        row.current || isPrimary -> KinoComposeTokens.CinemaGold
         else -> KinoComposeTokens.StrokeHairline
     }
     val dotColor = when {
         focused -> KinoComposeTokens.TextOnFocus
-        row.current -> KinoComposeTokens.CinemaGold
+        row.current || isPrimary -> KinoComposeTokens.CinemaGold
         else -> KinoComposeTokens.StatusEmerald
     }
 
@@ -1125,7 +1211,7 @@ private fun SourceWorkbenchCard(
             }
             .clip(SourceCardShape)
             .background(bgColor, SourceCardShape)
-            .border(if (focused) 2.4.dp else if (checked || row.current) 1.5.dp else 1.dp, if (focused) KinoComposeTokens.FocusRimWhite else borderColor, SourceCardShape)
+            .border(if (focused) 2.4.dp else if (checked || row.current || isPrimary) 1.5.dp else 1.dp, if (focused) KinoComposeTokens.FocusRimWhite else borderColor, SourceCardShape)
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged {
                 focused = it.hasFocus
@@ -1188,7 +1274,27 @@ private fun SourceWorkbenchCard(
                 ),
                 modifier = Modifier.weight(1f),
             )
-            if (!batchMode && row.current) {
+            if (!batchMode && isPrimary) {
+                BasicText(
+                    text = if (row.current) "★ 主源${row.primaryRank + 1}·当前" else "★ 主源${row.primaryRank + 1}",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.CinemaGold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            } else if (!batchMode && primaryMode) {
+                BasicText(
+                    text = "☆ 设主源",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                )
+            } else if (!batchMode && row.current) {
                 BasicText(
                     text = "当前",
                     maxLines = 1,

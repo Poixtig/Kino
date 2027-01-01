@@ -764,6 +764,7 @@ internal object KinoComposePlaybackToolModals {
                     } ?: false
                 }
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onPreviewKeyEvent { ev ->
                     if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onDismiss()

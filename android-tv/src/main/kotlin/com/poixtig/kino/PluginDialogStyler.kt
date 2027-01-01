@@ -774,6 +774,7 @@ object PluginDialogStyler {
 
     private fun stylePluginDecor(a: MainActivity, decor: ViewGroup, content: ViewGroup) {
         try {
+            if (KinoPluginDialogWindowHelpers.containsAppOwnedMarker(decor, 0)) return
             val firstPass = STYLED_DECORS.add(decor)
             val dm = a.resources.displayMetrics
             val winW = if (a.windowWidth() > 0) a.windowWidth() else dm.widthPixels

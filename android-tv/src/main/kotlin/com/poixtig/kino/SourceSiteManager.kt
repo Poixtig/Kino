@@ -573,13 +573,9 @@ internal object SourceSiteManager {
         if (a == null || a.config == null || a.prefs == null) return false
         val site = findSiteByKeyOrId(a.config, siteKey)
         if (site == null || !a.available(site)) return false
-        val wasPref = SourcePreferences.isPreferred(a, site)
-        a.prefs
-            .edit()
-            .putString(Prefs.PREFERRED_SITE, if (wasPref) "" else SourcePreferences.identity(site))
-            .apply()
+        val nowPref = SourcePreferences.togglePrimary(a, site)
         invalidatePickerCache()
-        return !wasPref
+        return nowPref
     }
 
     @JvmStatic

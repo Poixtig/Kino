@@ -255,12 +255,12 @@ private fun PlaybackSideDrawerContent(
         if (activeTab == 0) {
             val localIdx = visibleEpisodes.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
             if (visibleEpisodes.isNotEmpty()) {
-                epListState.scrollToItem(localIdx)
+                epListState.kinoSnapToItem(localIdx)
             }
         } else if (lines.isNotEmpty()) {
-            lineListState.scrollToItem(currentLinePos)
+            lineListState.kinoSnapToItem(currentLinePos)
         }
-        activeItemRequester.requestFocusFrameSynced(maxFrames = 4)
+        activeItemRequester.requestFocusFrameSynced(maxFrames = 6)
     }
 
     Box(
@@ -277,7 +277,7 @@ private fun PlaybackSideDrawerContent(
                 onClick = onClose,
             )
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Back || ev.key == Key.Escape)) {
+                if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onClose()
                     true
                 } else {

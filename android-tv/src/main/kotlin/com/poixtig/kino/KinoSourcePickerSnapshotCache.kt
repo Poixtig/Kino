@@ -40,7 +40,7 @@ internal object KinoSourcePickerSnapshotCache {
     fun obtainSnapshot(a: MainActivity): SourcePicker.PickerSnapshot {
         val rev = a.multiSourceRevision()
         val sel = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
-        val pref = a.prefs?.getString(Prefs.PREFERRED_SITE, "") ?: ""
+        val pref = (a.prefs?.getString(Prefs.PREFERRED_SITE, "") ?: "") + "\u001F" + (a.prefs?.getString(Prefs.PRIMARY_SOURCES, "") ?: "")
         val cleanNames = SourceDisplayName.isEnabled(a)
         val existing = cachedPickerSnapshot
         if (existing != null && existing.matches(a.config, rev, sel, pref, cleanNames)) {
@@ -57,7 +57,7 @@ internal object KinoSourcePickerSnapshotCache {
         val cfg = a.config
         val rev = a.multiSourceRevision()
         val sel = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
-        val pref = a.prefs?.getString(Prefs.PREFERRED_SITE, "") ?: ""
+        val pref = (a.prefs?.getString(Prefs.PREFERRED_SITE, "") ?: "") + "\u001F" + (a.prefs?.getString(Prefs.PRIMARY_SOURCES, "") ?: "")
         val cleanNames = SourceDisplayName.isEnabled(a)
         val existing = cachedPickerSnapshot
         if (existing != null && existing.matches(cfg, rev, sel, pref, cleanNames)) return

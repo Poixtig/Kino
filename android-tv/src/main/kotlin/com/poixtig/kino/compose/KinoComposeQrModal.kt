@@ -66,10 +66,7 @@ internal class ComposeQrModalHandle(
     }
 
     fun dismiss() {
-        try {
-            dialog.dismiss()
-        } catch (_: Throwable) {
-        }
+        TvDialogFocusCoordinator.safeDismiss(dialog)
     }
 }
 

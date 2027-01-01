@@ -47,7 +47,7 @@ internal fun Modifier.kinoModalFocusRecovery(
         (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
             ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
     ) {
-        onRecover()
+        runCatching { onRecover() }
     }
     false
 }

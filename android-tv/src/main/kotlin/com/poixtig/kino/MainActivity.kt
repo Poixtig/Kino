@@ -268,6 +268,30 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
     override fun setSourceSitesGroup(sites: List<String>, group: String): Int =
         SourcePicker.setSiteGroupProgrammatic(this, sites, group)
 
+    override fun togglePrimarySourceSite(site: Cms.Site): Boolean {
+        val nowPrimary = SourcePreferences.togglePrimary(this, site)
+        KinoSourcePickerSnapshotCache.invalidatePickerCache()
+        return nowPrimary
+    }
+
+    override fun addPrimarySourceSites(siteKeys: List<String>): Int {
+        val cfg = config ?: return 0
+        val keySet = HashSet(siteKeys)
+        val matched = ArrayList<Cms.Site>()
+        for (s in cfg.sites) {
+            if (s != null && keySet.contains(s.key)) matched.add(s)
+        }
+        val count = SourcePreferences.addPrimarySources(this, matched)
+        if (count > 0) KinoSourcePickerSnapshotCache.invalidatePickerCache()
+        return count
+    }
+
+    override fun clearPrimarySourceSites(): Int {
+        val count = SourcePreferences.clearPrimarySources(this)
+        KinoSourcePickerSnapshotCache.invalidatePickerCache()
+        return count
+    }
+
     override fun handleSourceSiteSelected(
         dlg: Dialog,
         origin: SourcePicker.Origin?,

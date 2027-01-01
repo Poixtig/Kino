@@ -454,17 +454,24 @@ internal object KinoComposeDeviceHealthModal {
     @Composable
     private fun HardwareSpecsBlock(profile: KinoDeviceProfiler.DeviceProfile) {
         val ramText = String.format(
-            Locale.US,
-            "%.1f GB（可用 %.1f GB · 堆 %d MB）",
+            Locale.ROOT,
+            "%s（内核 %.1f GB · 堆 %d MB）",
+            profile.nominalRamLabel,
             profile.totalRamMb / 1024.0,
-            profile.availRamMb / 1024.0,
             profile.dalvikHeapMb,
         )
         val gpuText = if (profile.weakGpu) "轻量 GPU（自动降低玻璃开销）" else "常规 GPU 渲染"
         val cacheText = if (profile.cacheFreeMb >= 1024) {
-            String.format(Locale.US, "%.1f GB 可用", profile.cacheFreeMb / 1024.0)
+            String.format(Locale.ROOT, "%.1f GB 可用", profile.cacheFreeMb / 1024.0)
         } else {
             "${profile.cacheFreeMb} MB 可用"
+        }
+        val displayLine = buildString {
+            if (profile.displaySpec.isNotEmpty()) append(profile.displaySpec)
+            if (profile.displayHdrTypes.isNotEmpty()) {
+                if (isNotEmpty()) append(" · ")
+                append(profile.displayHdrTypes.joinToString("/"))
+            }
         }
         Column(
             modifier = Modifier
@@ -477,6 +484,9 @@ internal object KinoComposeDeviceHealthModal {
             SpecLine("架构与核心", "${profile.abiLabel} · ${profile.cpuCores} 核 · Android ${profile.androidRelease}")
             SpecLine("内存与堆上限", ramText)
             SpecLine("图形与缓存", "$gpuText · 缓存余量 $cacheText")
+            if (displayLine.isNotEmpty()) {
+                SpecLine("屏幕与 HDR", displayLine)
+            }
         }
     }
 
@@ -513,13 +523,29 @@ internal object KinoComposeDeviceHealthModal {
     private fun CodecCapabilitiesRow(profile: KinoDeviceProfiler.DeviceProfile) {
         val badges = remember(profile) {
             val out = ArrayList<Pair<String, Boolean>>(6)
-            out.add((if (profile.hwHevc10Bit) "HEVC 10-bit" else "HEVC") to profile.hwHevc)
-            out.add("AV1" to profile.hwAv1)
+            val hevcLabel = when {
+                profile.hwHevc4k60 && profile.hwHevc10Bit -> "HEVC 4K60"
+                profile.hwHevc4k && profile.hwHevc10Bit -> "HEVC 4K"
+                profile.hwHevc10Bit -> "HEVC 10-bit"
+                else -> "HEVC"
+            }
+            val audioLabel = when {
+                profile.audioAtmos || profile.audioTrueHd -> "全景声/TrueHD"
+                profile.audioDts && (profile.hwAc3 || profile.hwEac3) -> "杜比/DTS"
+                else -> "AC3/EAC3"
+            }
+            out.add(hevcLabel to profile.hwHevc)
+            out.add((if (profile.hwAv14k) "AV1 4K" else "AV1") to profile.hwAv1)
             out.add("VP9" to profile.hwVp9)
             out.add("杜比视界" to (profile.hwDolbyVision || profile.displayHdrTypes.contains("Dolby Vision")))
-            out.add("AC3/EAC3" to (profile.hwAc3 || profile.hwEac3))
-            if (profile.displayHdrTypes.isNotEmpty()) {
-                out.add("HDR屏" to true)
+            out.add(audioLabel to (profile.hwAc3 || profile.hwEac3 || profile.audioDts || profile.audioTrueHd))
+            if (profile.displayHdrTypes.isNotEmpty() || profile.displayIs4k) {
+                val screenLabel = when {
+                    profile.displayIs4k && profile.displayHdrTypes.isNotEmpty() -> "4K HDR屏"
+                    profile.displayIs4k -> "4K屏"
+                    else -> "HDR屏"
+                }
+                out.add(screenLabel to true)
             }
             out
         }

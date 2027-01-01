@@ -87,20 +87,20 @@ internal object KinoSmartAdvisor {
 
         when (profile.tier) {
             KinoDeviceProfiler.PerformanceTier.FLAGSHIP -> {
-                decoderMode = 0 // 自动（硬解优先 + 软解兜底）
-                bufferSeconds = if (profile.totalRamMb >= 4096) 100 else 50
+                decoderMode = 0 // 自动（硬解优先 + 异常自动回退软解）
+                bufferSeconds = if (profile.nominalRamGb >= 4.0f) 100 else 50
                 mediaCacheMb = if (profile.cacheFreeMb >= 2048) 512 else 256
                 netdiskTransportMode = 2 // 冲刺（8 通道）
                 searchThreads = 8
                 tvGlassTier = TvGlassTier.PREF_AUTO
                 reducedTransparency = false
                 playerPrewarm = true
-                isoDvP7ToP81 = true
+                isoDvP7ToP81 = hasDvSupport
                 nativePythonEnabled = true
                 tierSummary = "高配硬件环境：适合开启 4K HDR / 蓝光原盘、高并发多源搜索与冲刺网盘传输。"
             }
             KinoDeviceProfiler.PerformanceTier.BALANCED -> {
-                decoderMode = if (profile.hwHevc) 1 else 0
+                decoderMode = 0 // 自动（硬解优先 + 非硬解编码自动兜底）
                 bufferSeconds = 50
                 mediaCacheMb = if (profile.cacheFreeMb >= 1024) 256 else 128
                 netdiskTransportMode = 0 // 自动自适应
@@ -108,12 +108,12 @@ internal object KinoSmartAdvisor {
                 tvGlassTier = if (profile.weakGpu) TvGlassTier.PREF_MINIMAL else TvGlassTier.PREF_BALANCED
                 reducedTransparency = false
                 playerPrewarm = true
-                isoDvP7ToP81 = hasDvSupport || profile.hwHevc10Bit
+                isoDvP7ToP81 = hasDvSupport
                 nativePythonEnabled = profile.is64Bit
-                tierSummary = "均衡电视硬件：推荐硬解优先、适度并发与自适应网盘传输，兼顾画质与流畅度。"
+                tierSummary = "均衡电视硬件：推荐自动硬解优先、适度并发与自适应网盘传输，兼顾画质与流畅度。"
             }
             KinoDeviceProfiler.PerformanceTier.LITE -> {
-                decoderMode = if (profile.hwHevc) 1 else 0
+                decoderMode = 0 // 自动（硬解优先 + 兼容兜底）
                 bufferSeconds = 50
                 mediaCacheMb = if (profile.cacheFreeMb >= 512) 128 else 0
                 netdiskTransportMode = 1 // 稳健（6 通道 · 512 KiB）
@@ -161,15 +161,21 @@ internal object KinoSmartAdvisor {
                 level = AdviceLevel.RECOMMENDED,
             ),
         )
-        if (profile.hwHevc10Bit && profile.totalRamMb >= 2560) {
+        if (profile.hwHevc4k && profile.hwHevc10Bit && profile.nominalRamGb >= 3.0f) {
+            val badge4k = when {
+                hasDvSupport && profile.hwHevc4k60 -> "4K60 · 杜比视界"
+                hasDvSupport -> "支持杜比视界"
+                profile.hwHevc4k60 -> "适配 4K60"
+                else -> "适配 4K"
+            }
             list.add(
                 PluginAdviceItem(
                     category = "4K HDR / 网盘原画源",
-                    badge = if (hasDvSupport) "支持杜比视界" else "适配 4K",
+                    badge = badge4k,
                     detail = if (hasDvSupport) {
-                        "检测到 HEVC 10-bit 与杜比视界能力，可流畅播放高码率网盘与蓝光原盘。"
+                        "检测到 4K HEVC 10-bit 与杜比视界能力，可流畅播放高码率网盘与蓝光原盘。"
                     } else {
-                        "检测到 HEVC 10-bit 硬解，适合 4K SDR/HDR10 网盘片源。"
+                        "检测到 4K HEVC 10-bit 硬解能力，适合 4K SDR/HDR10 网盘片源。"
                     },
                     level = AdviceLevel.RECOMMENDED,
                 ),
@@ -423,14 +429,14 @@ internal object KinoSmartAdvisor {
                 else -> null
             }
             KinoDeviceProfiler.PerformanceTier.BALANCED -> when {
-                is4kOrRemux && profile.hwHevc10Bit ->
+                is4kOrRemux && profile.hwHevc4k && profile.hwHevc10Bit ->
                     SourceCompatBadge("适配4K", SourceCompatLevel.RECOMMENDED)
                 isHeavyScript && !profile.is64Bit ->
                     SourceCompatBadge("高内存", SourceCompatLevel.HEAVY)
                 else -> null
             }
             KinoDeviceProfiler.PerformanceTier.FLAGSHIP -> when {
-                (is4kOrRemux || isNetdisk) && profile.hwHevc10Bit ->
+                (is4kOrRemux || isNetdisk) && profile.hwHevc4k && profile.hwHevc10Bit ->
                     SourceCompatBadge("适配4K", SourceCompatLevel.RECOMMENDED)
                 else -> null
             }

@@ -1392,6 +1392,76 @@ def main() -> int:
         for f in failures:
             print("  -", f)
         return 1
+    global passed
+    # v0.2.58: PluginDialogStyler Compose immunity & TvNativeDialogKit bottom-item clipping guard
+    _helper_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPluginDialogWindowHelpers.kt").read_text(encoding="utf-8")
+    assert "androidx.compose.ui.platform." in _helper_src, "KinoPluginDialogWindowHelpers must exempt ComposeView windows"
+    assert "tv-playback-side-drawer" in _helper_src, "KinoPluginDialogWindowHelpers must include tv-playback-side-drawer"
+    assert "kino-compose-view" in _helper_src, "KinoPluginDialogWindowHelpers must include kino-compose-view"
+    _styler_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/PluginDialogStyler.kt").read_text(encoding="utf-8")
+    assert "if (KinoPluginDialogWindowHelpers.containsAppOwnedMarker(decor, 0)) return" in _styler_src, "stylePluginDecor must guard against app-owned/Compose decors"
+    _bridge_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHostBridge.kt").read_text(encoding="utf-8")
+    assert 'tag = "kino-compose-view"' in _bridge_src, "KinoComposeHostBridge must tag created ComposeView instances"
+    _native_kit_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvNativeDialogKit.kt").read_text(encoding="utf-8")
+    assert "effectiveMaxScrollH" in _native_kit_src, "TvNativeDialogKit.showRightDrawer must prevent half-row bottom clipping"
+    passed += 1
+    print("PASS v0.2.58 PluginDialogStyler Compose immunity & right-drawer bottom clipping guard")
+    # v0.2.58 batch 2: safe kinoModalFocusRecovery, KeyUp Back/Escape modal contract, 10-Foot safe padding & Search LazyRow focusRestorer
+    _focus_prim = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeFocusPrimitives.kt").read_text(encoding="utf-8")
+    assert "runCatching { onRecover() }" in _focus_prim, "kinoModalFocusRecovery must guard onRecover() with runCatching"
+    for _modal_fn in (
+        "KinoComposePlaybackDrawer.kt",
+        "KinoComposeDialogInputs.kt",
+        "KinoComposeOpsToolModals.kt",
+        "KinoComposeSourceToolsModal.kt",
+    ):
+        _msrc = (ROOT / f"android-tv/src/main/kotlin/com/poixtig/kino/compose/{_modal_fn}").read_text(encoding="utf-8")
+        assert "ev.type == KeyEventType.KeyDown && ev.key == Key.Back" not in _msrc, f"{_modal_fn} must handle Back on KeyUp"
+        assert "ev.type == KeyEventType.KeyDown && (ev.key == Key.Back" not in _msrc, f"{_modal_fn} must handle Back/Escape on KeyUp"
+    _search_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSearchScreen.kt").read_text(encoding="utf-8")
+    assert _search_src.count("Modifier.fillMaxWidth().focusRestorer()") >= 3, "KinoComposeSearchScreen interactive LazyRows must use focusRestorer()"
+    passed += 1
+    print("PASS v0.2.58 modal focus-recovery safety, KeyUp Back/Escape contract & Search focusRestorer")
+    # v0.2.58 batch 3: KinoDeviceProfiler single-flight waiter fan-out, largeHeap, sysfs CPU, /proc/meminfo & DisplayManager HDR/mode
+    _prof_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDeviceProfiler.kt").read_text(encoding="utf-8")
+    assert "pendingWaiters" in _prof_src, "KinoDeviceProfiler.probeAsync must fan out to all concurrent waiters"
+    assert "am.largeMemoryClass" in _prof_src, "KinoDeviceProfiler must read largeMemoryClass for android:largeHeap=true"
+    assert "/sys/devices/system/cpu/possible" in _prof_src, "KinoDeviceProfiler must probe physical CPU cores via sysfs"
+    assert "/proc/meminfo" in _prof_src, "KinoDeviceProfiler must include /proc/meminfo RAM fallback"
+    assert "Context.DISPLAY_SERVICE" in _prof_src and "Display.DEFAULT_DISPLAY" in _prof_src, "KinoDeviceProfiler must use DisplayManager (API 30+ safe) for display/HDR probing"
+    assert "MediaCodecList.ALL_CODECS" in _prof_src, "KinoDeviceProfiler must scan ALL_CODECS for TV hardware decoders"
+    passed += 1
+    assert "areSizeAndRateSupported(3840, 2160" in _prof_src, "KinoDeviceProfiler must verify 4K VideoCapabilities"
+    assert "GET_DEVICES_OUTPUTS" in _prof_src and "ENCODING_E_AC3_JOC" in _prof_src, "KinoDeviceProfiler must probe AudioManager output passthrough encodings"
+    assert "display.supportedModes" in _prof_src, "KinoDeviceProfiler must inspect supportedModes for 4K TV panels"
+    assert "fun inferNominalRamGb(" in _prof_src, "KinoDeviceProfiler must infer nominal physical RAM accounting for TV CMA carveout"
+    print("PASS v0.2.58 KinoDeviceProfiler hardware probing accuracy & concurrent waiter fan-out")
+    # v0.2.58 batch 4: pinned primary source priority on detail auto-bind, late primary upgrade & unified toggle
+    _detail_sw = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvDetailHostSearchAndSwitchSupport.kt").read_text(encoding="utf-8")
+    assert "PRIMARY_BIND_GRACE_MS" in _detail_sw, "Detail auto-bind must wait briefly for pinned primary sources before binding non-primary fallback"
+    assert "pickBestAutoCandidate" in _detail_sw, "Detail auto-bind must rank candidates by SourcePreferences.primaryRank"
+    assert "canUpgradeToPrimary" in _detail_sw, "Detail auto-bind must support seamless upgrade when a pinned primary source arrives slightly later"
+    _ssm_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/SourceSiteManager.kt").read_text(encoding="utf-8")
+    assert "SourcePreferences.togglePrimary(a, site)" in _ssm_src, "togglePreferredSiteProgrammatic must stay synchronized with PRIMARY_SOURCES"
+    _dsel_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDetailSourceSelectionAndRecovery.kt").read_text(encoding="utf-8")
+    assert "SourcePreferences.primaryRank(a, x)" in _dsel_src, "KinoDetailSourceSelectionAndRecovery must sort strictly by primaryRank"
+    _sgh_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSearchGroupAndHistory.kt").read_text(encoding="utf-8")
+    assert "SourcePreferences.primaryRank(a, x)" in _sgh_src, "KinoSearchGroupAndHistory must sort strictly by primaryRank"
+    passed += 1
+    print("PASS v0.2.58 pinned primary source priority on movie click & primaryRank ordering")
+    # v0.2.58 batch 5: SourcePicker UI primary-source management mode, batch promote & snapshot cache sync
+    _sp_modal = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt").read_text(encoding="utf-8")
+    assert "★ 优先主源" in _sp_modal, "KinoComposeSourcePickerModal must expose ★ 优先主源 management mode"
+    assert "★ 设为优先主源" in _sp_modal, "KinoComposeSourcePickerModal batch bar must support promoting selected sources to primary"
+    assert "清空主源" in _sp_modal, "KinoComposeSourcePickerModal must allow clearing pinned primary sources"
+    assert "★ 主源${row.primaryRank + 1}" in _sp_modal, "SourceWorkbenchCard must display ★ 主源N priority rank badge"
+    _host_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/core/KinoFeatureHost.kt").read_text(encoding="utf-8")
+    assert "togglePrimarySourceSite" in _host_src and "addPrimarySourceSites" in _host_src and "clearPrimarySourceSites" in _host_src, "KinoSourceHost must expose primary-source management hooks"
+    _cache_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSourcePickerSnapshotCache.kt").read_text(encoding="utf-8")
+    assert "Prefs.PRIMARY_SOURCES" in _cache_src, "KinoSourcePickerSnapshotCache must key snapshot invalidation on Prefs.PRIMARY_SOURCES"
+    passed += 1
+    print("PASS v0.2.58 SourcePicker UI primary-source management mode, batch promote & snapshot cache sync")
+
     print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
     return 0
 

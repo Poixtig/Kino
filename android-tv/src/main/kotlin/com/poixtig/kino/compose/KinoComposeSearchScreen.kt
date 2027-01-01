@@ -409,7 +409,7 @@ internal fun KinoComposeSearchScreen(
             ) {
                 if (state.candidates.isNotEmpty()) {
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRestorer(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -466,7 +466,7 @@ internal fun KinoComposeSearchScreen(
                 ) {
                     if (state.t9Syllables.size > 1) {
                         LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -676,7 +676,7 @@ internal fun KinoComposeSearchScreen(
                         ),
                     )
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().focusRestorer(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         itemsIndexed(

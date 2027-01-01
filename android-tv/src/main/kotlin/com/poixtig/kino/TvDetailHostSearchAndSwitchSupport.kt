@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.poixtig.kino
 
+import android.os.SystemClock
 import com.poixtig.kino.data.KinoFavoritesRepository
 import java.util.HashSet
 import java.util.Objects
@@ -14,6 +15,7 @@ import kotlin.math.min
  * [TvDetailHost].
  */
 internal object TvDetailHostSearchAndSwitchSupport {
+    private const val PRIMARY_BIND_GRACE_MS = 1_200L
     @JvmStatic
     fun switchToSourceCandidateInPlace(
         a: MainActivity?,
@@ -367,14 +369,65 @@ internal object TvDetailHostSearchAndSwitchSupport {
         val autoBindNextRef = arrayOfNulls<Runnable>(1)
         val expandSearchRef = arrayOfNulls<Runnable>(1)
         val expanded = booleanArrayOf(false)
+        val pendingPrimaryKeys = HashSet<String>()
+        if (bindFirstPlayable) {
+            for (s in firstBatch) {
+                val k = s.key?.trim().orEmpty()
+                if (k.isNotEmpty() && SourcePreferences.isPrimary(a, s)) {
+                    pendingPrimaryKeys.add(k)
+                }
+            }
+        }
+        val searchStartMs = SystemClock.elapsedRealtime()
+        val primaryGraceExpired = booleanArrayOf(pendingPrimaryKeys.isEmpty())
+        val autoBoundPrimaryRank = intArrayOf(Int.MAX_VALUE)
+        val manualSwitchSeen = booleanArrayOf(false)
 
         fun isBindBusy(): Boolean {
+            if (session.inFlightManualSerial >= 0) {
+                manualSwitchSeen[0] = true
+            }
             val autoBusy =
                 inFlightAutoSerial[0] >= 0 && activeSourceRequestSerial[0] == inFlightAutoSerial[0]
             val manualBusy =
                 session.inFlightManualSerial >= 0 &&
                     activeSourceRequestSerial[0] == session.inFlightManualSerial
             return autoBusy || manualBusy
+        }
+
+        fun pickBestAutoCandidate(
+            candidates: List<TvDetailHost.SourceCandidate?>,
+            maxAllowedRank: Int,
+        ): Pair<TvDetailHost.SourceCandidate, Int>? {
+            var bestPrimary: TvDetailHost.SourceCandidate? = null
+            var bestPrimaryRank = Int.MAX_VALUE
+            var selectedFallback: TvDetailHost.SourceCandidate? = null
+            var fallbackCandidate: TvDetailHost.SourceCandidate? = null
+            for (cand in candidates) {
+                if (cand == null || cand.site == null || cand.site.key == null) continue
+                if (failedBindKeys.contains(cand.key())) continue
+                val rank = SourcePreferences.primaryRank(a, cand.site)
+                if (rank < bestPrimaryRank) {
+                    bestPrimaryRank = rank
+                    bestPrimary = cand
+                }
+                if (selectedFallback == null && primaryKey.isNotEmpty() && cand.site.key == primaryKey) {
+                    selectedFallback = cand
+                }
+                if (fallbackCandidate == null) {
+                    fallbackCandidate = cand
+                }
+            }
+            if (bestPrimary != null && bestPrimaryRank < maxAllowedRank) {
+                return bestPrimary to bestPrimaryRank
+            }
+            if (maxAllowedRank < Int.MAX_VALUE) {
+                // Only upgrade an already-bound detail page when a strictly higher-priority pinned primary source arrives.
+                return null
+            }
+            val chosen = bestPrimary ?: selectedFallback ?: fallbackCandidate ?: return null
+            val chosenRank = if (chosen === bestPrimary) bestPrimaryRank else Int.MAX_VALUE
+            return chosen to chosenRank
         }
 
         val onAutoBound = Runnable {
@@ -395,37 +448,44 @@ internal object TvDetailHostSearchAndSwitchSupport {
             ) {
                 inFlightAutoSerial[0] = -1
             }
-            if (session.inFlightManualSerial >= 0 &&
-                activeSourceRequestSerial[0] != session.inFlightManualSerial
-            ) {
-                session.inFlightManualSerial = -1
+            if (session.inFlightManualSerial >= 0) {
+                manualSwitchSeen[0] = true
+                if (activeSourceRequestSerial[0] != session.inFlightManualSerial) {
+                    session.inFlightManualSerial = -1
+                }
             }
             if (!bindFirstPlayable ||
-                detailBoundFlag[0] ||
                 isBindBusy() ||
+                manualSwitchSeen[0] ||
                 !valid.get() ||
-                session.cancelled.get() ||
-                !TvCuratedHome.isCuratedSite(activeSite[0])
+                session.cancelled.get()
             ) {
+                return@Runnable
+            }
+            val upgradingBound = detailBoundFlag[0]
+            if (!upgradingBound && !TvCuratedHome.isCuratedSite(activeSite[0])) {
+                return@Runnable
+            }
+            if (upgradingBound && autoBoundPrimaryRank[0] <= 0) {
                 return@Runnable
             }
 
             val candidates = session.candidates(activeSite[0]?.key)
-            var fallbackCandidate: TvDetailHost.SourceCandidate? = null
-            var primaryCandidate: TvDetailHost.SourceCandidate? = null
-            for (cand in candidates) {
-                if (cand == null || cand.site == null || cand.site.key == null) continue
-                if (failedBindKeys.contains(cand.key())) continue
-                if (primaryKey.isNotEmpty() && cand.site.key == primaryKey) {
-                    primaryCandidate = cand
-                    break
+            val maxAllowedRank = if (upgradingBound) autoBoundPrimaryRank[0] else Int.MAX_VALUE
+            val picked = pickBestAutoCandidate(candidates, maxAllowedRank)
+
+            if (picked != null) {
+                val (chosen, chosenRank) = picked
+                val waitingForPrimary =
+                    !upgradingBound &&
+                        chosenRank == Int.MAX_VALUE &&
+                        pendingPrimaryKeys.isNotEmpty() &&
+                        !primaryGraceExpired[0] &&
+                        (SystemClock.elapsedRealtime() - searchStartMs) < PRIMARY_BIND_GRACE_MS
+                if (waitingForPrimary) {
+                    ui.setPreSearchStatus("正在优先等待已设定的主源响应…")
+                    return@Runnable
                 }
-                if (fallbackCandidate == null) {
-                    fallbackCandidate = cand
-                }
-            }
-            val chosen = primaryCandidate ?: fallbackCandidate
-            if (chosen != null) {
                 val attemptSerial = activeSourceRequestSerial[0] + 1
                 inFlightAutoSerial[0] = attemptSerial
                 switchToSourceCandidateInPlace(
@@ -444,6 +504,9 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     {
                         if (inFlightAutoSerial[0] == attemptSerial) inFlightAutoSerial[0] = -1
                         detailBoundFlag[0] = true
+                        if (chosenRank < autoBoundPrimaryRank[0]) {
+                            autoBoundPrimaryRank[0] = chosenRank
+                        }
                         onAutoBound.run()
                     },
                     {
@@ -475,6 +538,21 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     },
                 )
             }
+        }
+
+        if (pendingPrimaryKeys.isNotEmpty()) {
+            a.ui.postDelayed(
+                {
+                    if (a.isFinishing || a.isDestroyed || !valid.get() || session.cancelled.get()) {
+                        return@postDelayed
+                    }
+                    primaryGraceExpired[0] = true
+                    if (!detailBoundFlag[0] && !isBindBusy()) {
+                        autoBindNextRef[0]?.run()
+                    }
+                },
+                PRIMARY_BIND_GRACE_MS,
+            )
         }
 
         session.bindFirstPlayable = bindFirstPlayable
@@ -518,6 +596,8 @@ internal object TvDetailHostSearchAndSwitchSupport {
                 }
                 if (expanded[0] && detailBoundFlag[0]) return@post
                 session.completedCount++
+                val completedKey = site?.key?.trim().orEmpty()
+                val wasPendingPrimary = completedKey.isNotEmpty() && pendingPrimaryKeys.remove(completedKey)
 
                 if (!videos.isNullOrEmpty()) {
                     val latencyMs = session.latencyBySiteKey[site.key] ?: 0L
@@ -543,10 +623,16 @@ internal object TvDetailHostSearchAndSwitchSupport {
                     }
                     if (firstInserted != null) {
                         ui.updateSourceCandidates(session.snapshot(activeSite[0]?.key))
+                        val incomingRank = SourcePreferences.primaryRank(a, site)
+                        val canInitialBind =
+                            !detailBoundFlag[0] && TvCuratedHome.isCuratedSite(activeSite[0])
+                        val canUpgradeToPrimary =
+                            detailBoundFlag[0] &&
+                                !manualSwitchSeen[0] &&
+                                incomingRank < autoBoundPrimaryRank[0]
                         if (bindFirstPlayable &&
-                            !detailBoundFlag[0] &&
+                            (canInitialBind || canUpgradeToPrimary) &&
                             !isBindBusy() &&
-                            TvCuratedHome.isCuratedSite(activeSite[0]) &&
                             (site == null ||
                                 site.key == null ||
                                 !failedBindKeys.contains(firstInserted.key()))
@@ -568,6 +654,13 @@ internal object TvDetailHostSearchAndSwitchSupport {
                                 activeSite,
                             )
                         }
+                    }
+                }
+
+                if (wasPendingPrimary && pendingPrimaryKeys.isEmpty()) {
+                    primaryGraceExpired[0] = true
+                    if (bindFirstPlayable && !detailBoundFlag[0] && !isBindBusy()) {
+                        autoBindNextRef[0]?.run()
                     }
                 }
 

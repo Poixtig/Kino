@@ -89,7 +89,7 @@ internal class TvFirstPlayGuideOverlay(
     }
 
     private val isChinese: Boolean =
-        Locale.getDefault().language?.lowercase(Locale.US)?.startsWith("zh") == true
+        Locale.getDefault().language?.lowercase(Locale.ROOT)?.startsWith("zh") == true
 
     private val cardContainer: LinearLayout
     private val eyebrowLabel: TextView

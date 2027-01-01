@@ -671,7 +671,7 @@ internal object TvNativeDialogKit {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             clipToPadding = false
-            setPadding(a.dpPx(2f), a.dpPx(4f), a.dpPx(2f), a.dpPx(10f))
+            setPadding(a.dpPx(2f), a.dpPx(4f), a.dpPx(2f), a.dpPx(20f))
         }
         val preferredFocus = contentBuilder(dlg, listCol)
         scroll.addView(listCol, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -679,12 +679,22 @@ internal object TvNativeDialogKit {
             View.MeasureSpec.makeMeasureSpec(panelW - a.dpPx(40f), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
-        val scrollable = listCol.measuredHeight > scrollMaxH
+        val screenCeilingH = max(a.dpPx(240f), a.hostWindowHeight() - a.dpPx(176f))
+        val effectiveMaxScrollH = if (
+            listCol.measuredHeight > scrollMaxH &&
+            listCol.measuredHeight <= scrollMaxH + a.dpPx(72f) &&
+            listCol.measuredHeight <= screenCeilingH
+        ) {
+            listCol.measuredHeight
+        } else {
+            min(scrollMaxH, screenCeilingH)
+        }
+        val scrollable = listCol.measuredHeight > effectiveMaxScrollH
         scroll.isVerticalScrollBarEnabled = scrollable
         if (scrollable) {
             scroll.isScrollbarFadingEnabled = false
         }
-        val desiredScrollH = min(listCol.measuredHeight + a.dpPx(4f), scrollMaxH)
+        val desiredScrollH = min(listCol.measuredHeight + a.dpPx(6f), effectiveMaxScrollH)
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 
         root.addView(
@@ -693,7 +703,7 @@ internal object TvNativeDialogKit {
                 gravity = Gravity.END or Gravity.BOTTOM
                 rightMargin = a.dpPx(36f)
                 topMargin = a.dpPx(24f)
-                bottomMargin = a.dpPx(96f)
+                bottomMargin = a.dpPx(56f)
             },
         )
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

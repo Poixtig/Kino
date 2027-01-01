@@ -215,7 +215,7 @@ internal object KinoComposeHistoryScreen {
             }
             navJob = coroutineScope.launch {
                 val rowStart = (target / cols) * cols
-                state.scrollToItem(rowStart)
+                state.kinoSnapToItem(rowStart)
                 withFrameNanos { }
                 val ok = runCatching { requesterFor(target).requestFocus(); true }.getOrDefault(false)
                 if (!ok) {

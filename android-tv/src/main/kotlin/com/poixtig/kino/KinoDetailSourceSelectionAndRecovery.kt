@@ -240,10 +240,16 @@ internal object KinoDetailSourceSelectionAndRecovery {
         }
         val selected = a.prefs?.getString(Prefs.SELECTED_SITE, "") ?: ""
         Collections.sort(sources) { x, y ->
-            java.lang.Boolean.compare(
-                !(SourcePreferences.isPreferred(a, x) || Objects.equals(x.key, selected)),
-                !(SourcePreferences.isPreferred(a, y) || Objects.equals(y.key, selected)),
-            )
+            val rx = SourcePreferences.primaryRank(a, x)
+            val ry = SourcePreferences.primaryRank(a, y)
+            if (rx != ry) {
+                rx.compareTo(ry)
+            } else {
+                java.lang.Boolean.compare(
+                    !Objects.equals(x.key, selected),
+                    !Objects.equals(y.key, selected),
+                )
+            }
         }
         return sources
     }

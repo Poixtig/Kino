@@ -20,6 +20,9 @@ object KinoPluginDialogWindowHelpers {
         "source-picker",
         "detail-all-source-search-dialog",
         "tv-live-channel-drawer",
+        "tv-playback-side-drawer",
+        "kino-compose-view",
+        "kino-launch-splash",
         "player-bubble",
         "mobile-drawer",
         "account-panel",
@@ -29,7 +32,12 @@ object KinoPluginDialogWindowHelpers {
     @JvmStatic
     fun isAppOwnedTagValue(tag: Any?): Boolean {
         if (tag == null) return false
-        return tag in APP_OWNED_TAGS || TvQrInputHelper.TAG_QR_BUBBLE == tag
+        if (tag in APP_OWNED_TAGS || TvQrInputHelper.TAG_QR_BUBBLE == tag) return true
+        return tag is String && (
+            tag.startsWith("kino-") ||
+                tag.startsWith("compose-") ||
+                tag.startsWith("tv-")
+            )
     }
 
     @JvmStatic
@@ -47,7 +55,7 @@ object KinoPluginDialogWindowHelpers {
         if (isAppOwnedTagValue(tag)) return true
         val className = v.javaClass.name
         if (isInjectedHelperClass(className, tag)) return false
-        if (className.startsWith("com.poixtig.kino.")) return true
+        if (className.startsWith("com.poixtig.kino.") || className.startsWith("androidx.compose.ui.platform.")) return true
         if (v is ViewGroup) {
             val n = v.childCount
             for (i in 0 until n) {

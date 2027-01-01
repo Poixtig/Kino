@@ -120,6 +120,8 @@ internal object KinoComposeOpsToolModals {
 
     private fun configureWindow(dlg: Dialog) {
         dlg.window?.let { win ->
+            win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -339,12 +341,13 @@ internal object KinoComposeOpsToolModals {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     primaryRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onDismiss()
                         true
                     } else {
@@ -611,12 +614,13 @@ internal object KinoComposeOpsToolModals {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     primaryRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onClose()
                         true
                     } else {
@@ -635,13 +639,12 @@ internal object KinoComposeOpsToolModals {
                     .padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         BasicText(
@@ -650,6 +653,8 @@ internal object KinoComposeOpsToolModals {
                             } else {
                                 "核验完成（共 ${snapshot.total} 条线路）"
                             },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
                                 color = KinoComposeTokens.TextPrimary,
                                 fontSize = 19.sp,
@@ -659,6 +664,8 @@ internal object KinoComposeOpsToolModals {
                         )
                         BasicText(
                             text = "正常 ${snapshot.okCount}  ·  空数据 ${snapshot.emptyCount}  ·  失效/超时 ${snapshot.failCount}  ·  不可用 ${snapshot.unsupportedCount}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
                                 color = KinoComposeTokens.TextSecondary,
                                 fontSize = 12.5.sp,
@@ -666,7 +673,11 @@ internal object KinoComposeOpsToolModals {
                             ),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         OpsPillButton(
                             label = "一键清理失效源",
                             accent = true,
@@ -940,12 +951,13 @@ internal object KinoComposeOpsToolModals {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     if (rows.isNotEmpty()) firstRowRequester.requestFocus() else closeRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onClose()
                         true
                     } else {

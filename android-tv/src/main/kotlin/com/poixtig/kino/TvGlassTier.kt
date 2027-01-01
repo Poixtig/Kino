@@ -87,7 +87,7 @@ internal object TvGlassTier {
             if (Build.VERSION.SDK_INT >= 31) {
                 append(' ').append(Build.SOC_MODEL)
             }
-        }.lowercase(Locale.US)
+        }.lowercase(Locale.ROOT)
         val has64Bit = Build.SUPPORTED_64_BIT_ABIS?.isNotEmpty() == true
         return isWeakTvGpuSignature(hwInfo, has64Bit).also { cachedWeakGpuFlag = it }
     }

@@ -50,10 +50,20 @@ object KinoBitmapPool {
                 // Format/config rejected by Skia for inBitmap reuse; return candidate and decode fresh.
                 options.inBitmap = null
                 recycleOrPool(candidate)
+            } catch (_: OutOfMemoryError) {
+                options.inBitmap = null
+                if (!candidate.isRecycled) candidate.recycle()
+                clear()
+                return null
             }
         }
         options.inBitmap = null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        return try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (_: OutOfMemoryError) {
+            clear()
+            null
+        }
     }
 
     @JvmStatic

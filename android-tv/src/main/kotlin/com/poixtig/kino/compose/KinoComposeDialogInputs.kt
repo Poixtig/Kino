@@ -83,6 +83,8 @@ internal object KinoComposeDialogInputs {
 
     private fun configureWindow(dlg: Dialog, needsIme: Boolean) {
         dlg.window?.let { win ->
+            win.decorView.tag = "app-dialog"
+            win.setWindowAnimations(0)
             win.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             if (needsIme) {
@@ -396,12 +398,13 @@ internal object KinoComposeDialogInputs {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     fieldRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onCancel()
                         true
                     } else {
@@ -651,12 +654,13 @@ internal object KinoComposeDialogInputs {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     firstRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onCancel()
                         true
                     } else {
@@ -883,12 +887,13 @@ internal object KinoComposeDialogInputs {
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
+                .padding(horizontal = 36.dp, vertical = 24.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     if (fields.isNotEmpty()) firstFieldRequester.requestFocus()
                 }
                 .onPreviewKeyEvent { ev ->
-                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.Back) {
+                    if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                         onCancel()
                         true
                     } else {

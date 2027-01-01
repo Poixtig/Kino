@@ -16,8 +16,8 @@ object AppLog {
     const val CAPACITY: Int = 4000
 
     private val ENTRIES: ArrayDeque<String> = ArrayDeque(CAPACITY)
-    private val TIME_FMT: SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
-    private val FULL_TIME_FMT: SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+    private val TIME_FMT: SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT)
+    private val FULL_TIME_FMT: SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
 
     @Volatile
     private var appVersion: String = ""

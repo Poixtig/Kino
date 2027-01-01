@@ -91,7 +91,7 @@ internal object PlayerBubble {
             banner = statusBanner?.trim().orEmpty(),
             anchor = anchor,
             widthDp = 430f,
-            maxScrollFraction = 0.66f,
+            maxScrollFraction = 0.74f,
             contentBuilder = { dlg, listCol ->
                 var preferredFocusBtn: Button? = null
                 var firstCheckedBtn: Button? = null

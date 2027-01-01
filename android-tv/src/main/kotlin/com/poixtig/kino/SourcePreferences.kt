@@ -95,6 +95,45 @@ internal object SourcePreferences {
     }
 
     @JvmStatic
+    fun addPrimarySources(a: MainActivity?, sites: List<Cms.Site>): Int {
+        val prefs = a?.prefs ?: return 0
+        if (sites.isEmpty()) return 0
+        val list = ArrayList(getPrimaryIdentities(a))
+        var addedOrMoved = 0
+        // Iterate in reverse so the first selected site lands at index 0 (★ 主源1).
+        for (i in sites.size - 1 downTo 0) {
+            val site = sites[i]
+            val id = identity(site)
+            if (id.isBlank()) continue
+            val alt = "${site.key}\n${site.api}"
+            val it = list.iterator()
+            while (it.hasNext()) {
+                val cur = it.next()
+                if (cur == id || cur == alt) it.remove()
+            }
+            list.add(0, id)
+            addedOrMoved++
+        }
+        if (addedOrMoved == 0) return 0
+        val ed = prefs.edit()
+        ed.putString(Prefs.PRIMARY_SOURCES, list.joinToString("\u001E"))
+        ed.putString(Prefs.PREFERRED_SITE, list.firstOrNull().orEmpty())
+        ed.apply()
+        return addedOrMoved
+    }
+
+    @JvmStatic
+    fun clearPrimarySources(a: MainActivity?): Int {
+        val prefs = a?.prefs ?: return 0
+        val count = getPrimaryIdentities(a).size
+        prefs.edit()
+            .putString(Prefs.PRIMARY_SOURCES, "")
+            .putString(Prefs.PREFERRED_SITE, "")
+            .apply()
+        return count
+    }
+
+    @JvmStatic
     fun isPreferred(a: MainActivity?, site: Cms.Site?): Boolean = isPrimary(a, site)
 
     @JvmStatic

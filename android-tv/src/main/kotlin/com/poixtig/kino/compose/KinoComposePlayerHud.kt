@@ -255,24 +255,11 @@ internal fun KinoComposePlayerHudOverlay(
                 "decoder" -> errorDecoderFocusRequester
                 else -> errorRetryFocusRequester
             }
-            try {
-                target.requestFocus()
-            } catch (_: Throwable) {
-            }
+            target.requestFocusFrameSynced(maxFrames = 5)
         } else if (chrome.controlsVisible && !chrome.progressOnlyMode) {
             when (chrome.focusTarget) {
-                "primary_action" -> {
-                    try {
-                        primaryToolbarFocusRequester.requestFocus()
-                    } catch (_: Throwable) {
-                    }
-                }
-                "timeline" -> {
-                    try {
-                        timelineFocusRequester.requestFocus()
-                    } catch (_: Throwable) {
-                    }
-                }
+                "primary_action" -> primaryToolbarFocusRequester.requestFocusFrameSynced(maxFrames = 5)
+                "timeline" -> timelineFocusRequester.requestFocusFrameSynced(maxFrames = 5)
             }
         }
     }

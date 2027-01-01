@@ -107,6 +107,12 @@ interface KinoSourceHost : KinoAppHost {
 
     fun setSourceSitesGroup(sites: List<String>, group: String): Int
 
+    fun togglePrimarySourceSite(site: Cms.Site): Boolean
+
+    fun addPrimarySourceSites(siteKeys: List<String>): Int
+
+    fun clearPrimarySourceSites(): Int
+
     fun handleSourceSiteSelected(
         dlg: Dialog,
         origin: SourcePicker.Origin?,

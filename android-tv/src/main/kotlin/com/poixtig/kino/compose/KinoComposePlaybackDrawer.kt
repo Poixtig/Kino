@@ -68,7 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.poixtig.kino.Cms
-import com.poixtig.kino.KinoArtworkRuntime
+import com.poixtig.kino.core.KinoArtworkRuntime
 import com.poixtig.kino.KinoEpisodeFocusCardTextSupport
 import com.poixtig.kino.MotionTokens
 import com.poixtig.kino.TvDialogFocusCoordinator

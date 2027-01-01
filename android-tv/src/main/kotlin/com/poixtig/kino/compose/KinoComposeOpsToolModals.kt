@@ -69,6 +69,9 @@ import com.poixtig.kino.core.KinoAppHost
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Pure-Compose TV Liquid Glass operations modals:
@@ -319,7 +322,7 @@ internal object KinoComposeOpsToolModals {
 
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                primaryRequester.requestFocusFrameSynced(maxFrames = 6)
+                primaryRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -356,13 +359,16 @@ internal object KinoComposeOpsToolModals {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
             Column(
                 modifier = Modifier
                     .widthIn(min = 680.dp, max = 840.dp)
+                    .heightIn(max = maxModalHeight)
                     .clip(ModalShape)
                     .background(surfaceBg)
                     .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
-                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
@@ -601,7 +607,7 @@ internal object KinoComposeOpsToolModals {
 
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                primaryRequester.requestFocusFrameSynced(maxFrames = 6)
+                primaryRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -935,9 +941,9 @@ internal object KinoComposeOpsToolModals {
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
                 if (rows.isNotEmpty()) {
-                    firstRowRequester.requestFocusFrameSynced(maxFrames = 6)
+                    firstRowRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
                 } else {
-                    closeRequester.requestFocusFrameSynced(maxFrames = 6)
+                    closeRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
                 }
             }
         }
@@ -966,13 +972,15 @@ internal object KinoComposeOpsToolModals {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
             Column(
                 modifier = Modifier
                     .widthIn(min = 660.dp, max = 820.dp)
+                    .heightIn(max = maxModalHeight)
                     .clip(modalShape)
                     .background(surfaceBg)
                     .border(1.dp, KinoComposeTokens.BorderElevated, modalShape)
-                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -999,7 +1007,7 @@ internal object KinoComposeOpsToolModals {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 410.dp)
+                        .weight(1f, fill = false)
                         .focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {

@@ -40,6 +40,10 @@ import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.core.KinoCoroutines
 import kotlinx.coroutines.Job
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Pure Jetpack Compose modal for netdisk account health & latency diagnostics.
@@ -152,13 +156,17 @@ private fun NetdiskHealthModalContent(
             .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
+        val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
         Column(
             modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(min = 500.dp, max = 580.dp)
+                .heightIn(max = maxModalHeight)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             BasicText(

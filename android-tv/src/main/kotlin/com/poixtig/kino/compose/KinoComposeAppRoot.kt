@@ -39,6 +39,10 @@ import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvRemoteDialog
 import java.util.WeakHashMap
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Unified Jetpack Compose TV application root coordinator, same-window overlay host,
@@ -293,19 +297,22 @@ private fun ComposeAlertModalContent(
     val negFocused = hasNegative && activeBtnIndex == 0
     val posFocused = if (hasNegative) activeBtnIndex == 1 else true
 
+    val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).coerceAtLeast(300f).dp
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(KinoComposeTokens.LiquidGlassScrim),
+            .background(KinoComposeTokens.LiquidGlassScrim)
+            .padding(horizontal = 28.dp, vertical = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 420.dp, max = 560.dp)
+                .widthIn(min = 420.dp, max = 580.dp)
+                .heightIn(max = maxModalHeight)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .padding(horizontal = 26.dp, vertical = 22.dp),
+                .padding(horizontal = 26.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (title.isNotEmpty()) {
@@ -319,14 +326,21 @@ private fun ComposeAlertModalContent(
                 )
             }
             if (message.isNotEmpty()) {
-                BasicText(
-                    text = message,
-                    style = TextStyle(
-                        color = KinoComposeTokens.TextSecondary,
-                        fontSize = 14.5.sp,
-                        lineHeight = 22.sp,
-                    ),
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    BasicText(
+                        text = message,
+                        style = TextStyle(
+                            color = KinoComposeTokens.TextSecondary,
+                            fontSize = 14.5.sp,
+                            lineHeight = 22.sp,
+                        ),
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

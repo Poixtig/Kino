@@ -66,6 +66,7 @@ import com.poixtig.kino.TvTmdbArtworkClient
 import com.poixtig.kino.core.KinoCoroutines
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Pure Jetpack Compose TV System & Config Tool Modals covering:
@@ -148,13 +149,16 @@ internal object KinoComposeSystemToolModals {
                 onDismiss = dismiss,
                 initialFocusRequester = saveFocus,
             ) {
+                val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
                 Column(
                     modifier = Modifier
                         .widthIn(min = 660.dp, max = 820.dp)
+                        .heightIn(max = maxModalHeight)
                         .clip(RoundedCornerShape(20.dp))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
-                        .padding(24.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     BasicText(
@@ -335,13 +339,16 @@ internal object KinoComposeSystemToolModals {
                 onDismiss = dismiss,
                 initialFocusRequester = key1Focus,
             ) {
+                val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
                 Column(
                     modifier = Modifier
                         .width(420.dp)
+                        .heightIn(max = maxModalHeight)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                        .padding(26.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {

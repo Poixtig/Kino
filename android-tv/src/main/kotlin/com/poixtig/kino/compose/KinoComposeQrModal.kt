@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import com.poixtig.kino.core.KinoAppHost
 import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalConfiguration
 
 @Immutable
 internal data class ComposeQrModalState(
@@ -153,13 +155,16 @@ private fun QrModalContent(
             .background(KinoComposeTokens.LiquidGlassScrim),
         contentAlignment = Alignment.Center,
     ) {
+        val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
         Row(
             modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 16.dp)
                 .widthIn(min = 520.dp, max = 720.dp)
+                .heightIn(max = maxModalHeight)
                 .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                 .background(KinoComposeTokens.LiquidGlassPanelBrush)
                 .border(1.dp, KinoComposeTokens.StrokeSpecular, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                .padding(horizontal = 28.dp, vertical = 24.dp),
+                .padding(horizontal = 26.dp, vertical = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

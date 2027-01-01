@@ -356,7 +356,7 @@ internal object KinoComposeSourceToolsModal {
                 listState.kinoSnapToItem(startIndex)
             }
             val target = rowRequesters.getOrNull(startIndex) ?: initialRequester
-            target.requestFocusFrameSynced(maxFrames = 6)
+            target.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
         }
 
         fun moveGrabbedTo(targetIdx: Int) {
@@ -618,7 +618,7 @@ internal object KinoComposeSourceToolsModal {
         val isWindowFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                firstRequester.requestFocusFrameSynced(maxFrames = 6)
+                firstRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -848,7 +848,7 @@ internal object KinoComposeSourceToolsModal {
         val isWindowFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                firstRequester.requestFocusFrameSynced(maxFrames = 6)
+                firstRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 

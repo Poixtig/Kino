@@ -66,6 +66,9 @@ import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvRemoteDialog
 import com.poixtig.kino.core.KinoAppHost
 import kotlin.math.roundToInt
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 
 /**
  * Reusable Pure-Compose TV Liquid Glass input & tuner modals:
@@ -388,7 +391,7 @@ internal object KinoComposeDialogInputs {
 
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                fieldRequester.requestFocusFrameSynced(maxFrames = 6)
+                fieldRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -413,13 +416,16 @@ internal object KinoComposeDialogInputs {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
             Column(
                 modifier = Modifier
                     .widthIn(min = 600.dp, max = 760.dp)
+                    .heightIn(max = maxModalHeight)
                     .clip(ModalShape)
                     .background(surfaceBg)
                     .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
-                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -641,7 +647,7 @@ internal object KinoComposeDialogInputs {
 
         LaunchedEffect(isWindowFocused) {
             if (isWindowFocused) {
-                firstRequester.requestFocusFrameSynced(maxFrames = 6)
+                firstRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -669,13 +675,16 @@ internal object KinoComposeDialogInputs {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
             Column(
                 modifier = Modifier
                     .widthIn(min = 620.dp, max = 760.dp)
+                    .heightIn(max = maxModalHeight)
                     .clip(ModalShape)
                     .background(surfaceBg)
                     .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
-                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -877,7 +886,7 @@ internal object KinoComposeDialogInputs {
 
         LaunchedEffect(isWindowFocused, fields.size) {
             if (isWindowFocused && fields.isNotEmpty()) {
-                firstFieldRequester.requestFocusFrameSynced(maxFrames = 6)
+                firstFieldRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             }
         }
 
@@ -902,13 +911,15 @@ internal object KinoComposeDialogInputs {
                 },
             contentAlignment = Alignment.Center,
         ) {
+            val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
             Column(
                 modifier = Modifier
                     .widthIn(min = if (hasTwoCol) 680.dp else 600.dp, max = if (hasTwoCol) 820.dp else 760.dp)
+                    .heightIn(max = maxModalHeight)
                     .clip(ModalShape)
                     .background(surfaceBg)
                     .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
-                    .padding(horizontal = 26.dp, vertical = 22.dp),
+                    .padding(horizontal = 26.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -935,7 +946,7 @@ internal object KinoComposeDialogInputs {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 390.dp)
+                        .weight(1f, fill = false)
                         .focusRestorer(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {

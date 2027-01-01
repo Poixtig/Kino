@@ -245,7 +245,7 @@ private fun LiveChannelDrawerContent(
         if (!windowFocused) return@LaunchedEffect
         if (channels.isNotEmpty()) {
             channelListState.kinoSnapToItem((playingIdxInGroup - 2).coerceAtLeast(0))
-            initialChannelFocus.requestFocusFrameSynced(maxFrames = 5)
+            initialChannelFocus.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
         }
     }
 

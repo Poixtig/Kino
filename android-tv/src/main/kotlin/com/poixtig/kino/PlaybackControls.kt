@@ -154,6 +154,9 @@ public class PlaybackControls internal constructor(
     @JvmField var introSkipUndoPill: LinearLayout?
     @JvmField var introSkipUndoLabel: TextView?
     @JvmField val hideIntroSkipUndoRunnable: Runnable = Runnable { hideIntroSkipUndoBanner() }
+    @JvmField var cloudSkipNoticePill: LinearLayout? = null
+    @JvmField var cloudSkipNoticeLabel: TextView? = null
+    @JvmField val hideCloudSkipNoticeRunnable: Runnable = Runnable { hideCloudSkipNoticePill() }
     private var lastControlsVisibleForSkip = false
     @JvmField @Volatile var communityIntroStartSec = 0
     @JvmField @Volatile var communityIntroSec = 0
@@ -311,9 +314,10 @@ public class PlaybackControls internal constructor(
                 }
             }
         )
-        val skipLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT)
-        skipLp.rightMargin = a.dp(36f)
-        skipLp.bottomMargin = a.dp(96f)
+        val initialSkipTopMargin = computeTopRightSkipMarginPx()
+        val skipLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)
+        skipLp.rightMargin = a.dp(28f)
+        skipLp.topMargin = initialSkipTopMargin
         a.playbackLayer?.addView(skipCountdownPill, skipLp)
 
         val undoPill = LinearLayout(a)
@@ -325,23 +329,50 @@ public class PlaybackControls internal constructor(
         undoPill.visibility = View.GONE
         undoPill.setPadding(a.dp(16f), a.dp(9f), a.dp(16f), a.dp(9f))
         val undoBg = GradientDrawable()
-        undoBg.setColor(if (reducedTransparency) 0xCC12161E.toInt() else 0x6610141C.toInt())
+        undoBg.setColor(if (reducedTransparency) 0xE612151C.toInt() else 0xD8151821.toInt())
         undoBg.cornerRadius = a.dp(20f).toFloat()
-        undoBg.setStroke(max(1, a.dp(0.85f)), 0x33FFFFFF)
+        undoBg.setStroke(max(1, a.dp(1f)), 0x30FFFFFF)
         undoPill.background = undoBg
         val undoLabel = TextView(a)
-        undoLabel.setTextColor(0xE8F5F7FA.toInt())
+        undoLabel.setTextColor(0xF2F5F7FA.toInt())
         undoLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
         undoLabel.isSingleLine = true
         undoLabel.text = if (a.isTvDevice()) "已跳过片头 · 按 OK 从头看" else "已跳过片头 · 点此从头看"
         undoPill.addView(undoLabel)
         undoPill.setOnClickListener { undoAutoIntroSkipToStart() }
-        val undoLp = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.RIGHT)
-        undoLp.rightMargin = a.dp(36f)
-        undoLp.bottomMargin = a.dp(96f)
+        val undoLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)
+        undoLp.rightMargin = a.dp(28f)
+        undoLp.topMargin = initialSkipTopMargin
         a.playbackLayer?.addView(undoPill, undoLp)
         introSkipUndoPill = undoPill
         introSkipUndoLabel = undoLabel
+
+        val noticePill = LinearLayout(a)
+        noticePill.orientation = LinearLayout.HORIZONTAL
+        noticePill.gravity = Gravity.CENTER_VERTICAL
+        noticePill.isFocusable = false
+        noticePill.isFocusableInTouchMode = false
+        noticePill.isClickable = false
+        noticePill.visibility = View.GONE
+        noticePill.setPadding(a.dp(15f), a.dp(8f), a.dp(15f), a.dp(8f))
+        val noticeBg = GradientDrawable()
+        noticeBg.setColor(if (reducedTransparency) 0xE612151C.toInt() else 0xD4151821.toInt())
+        noticeBg.cornerRadius = a.dp(20f).toFloat()
+        noticeBg.setStroke(max(1, a.dp(1f)), 0x55F5C451)
+        noticePill.background = noticeBg
+        val noticeLabel = TextView(a)
+        noticeLabel.setTextColor(0xF2F5F7FA.toInt())
+        noticeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        noticeLabel.isSingleLine = true
+        noticeLabel.ellipsize = TextUtils.TruncateAt.END
+        noticeLabel.maxWidth = a.dp(380f)
+        noticePill.addView(noticeLabel)
+        val noticeLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)
+        noticeLp.rightMargin = a.dp(28f)
+        noticeLp.topMargin = initialSkipTopMargin
+        a.playbackLayer?.addView(noticePill, noticeLp)
+        cloudSkipNoticePill = noticePill
+        cloudSkipNoticeLabel = noticeLabel
 
         sleepWarningPill =
             SleepTimerSheet.WarningPill(
@@ -620,6 +651,7 @@ public class PlaybackControls internal constructor(
         introSkipUndoReturnMs = 0
         communitySkipSerial++
         skipCountdownPill?.dismissSilently()
+        hideCloudSkipNoticePill()
         danmuLoadSerial++
         closeSegmentedDanmuSession()
         danmaku.clearAll()
@@ -1156,6 +1188,48 @@ public class PlaybackControls internal constructor(
     }
 
     fun isSkipCountdownActive(): Boolean = skipCountdownPill != null && skipCountdownPill.isActive()
+
+    fun computeTopRightSkipMarginPx(): Int {
+        val safeTop = a.playerChrome?.windowInsets?.top ?: 0
+        if (a.controlsVisible) {
+            return safeTop + a.dp(76f)
+        }
+        val topRightHudEnabled = a.prefs?.getBoolean(
+            if (a.isLive()) Prefs.TV_LIVE_TOP_RIGHT_CLOCK else Prefs.TV_PLAYER_TOP_RIGHT_HUD,
+            true,
+        ) ?: true
+        return safeTop + a.dp(if (topRightHudEnabled) 56f else 24f)
+    }
+
+    fun syncTopRightSkipOverlayMargins() {
+        val targetTop = computeTopRightSkipMarginPx()
+        fun applyTop(v: View?) {
+            val lp = v?.layoutParams as? FrameLayout.LayoutParams ?: return
+            if (lp.topMargin != targetTop) {
+                lp.topMargin = targetTop
+                v.layoutParams = lp
+            }
+        }
+        applyTop(skipCountdownPill)
+        applyTop(introSkipUndoPill)
+        applyTop(cloudSkipNoticePill)
+    }
+
+    fun showCloudSkipNoticePill(message: String) {
+        val pill = cloudSkipNoticePill ?: return
+        val label = cloudSkipNoticeLabel ?: return
+        if (a.miniMode || isSkipCountdownActive() || isIntroSkipUndoActive()) return
+        a.ui.removeCallbacks(hideCloudSkipNoticeRunnable)
+        syncTopRightSkipOverlayMargins()
+        label.text = "✦ $message"
+        pill.visibility = View.VISIBLE
+        a.ui.postDelayed(hideCloudSkipNoticeRunnable, 3400L)
+    }
+
+    fun hideCloudSkipNoticePill() {
+        a.ui.removeCallbacks(hideCloudSkipNoticeRunnable)
+        cloudSkipNoticePill?.visibility = View.GONE
+    }
 
     private fun showIntroSkipUndoBanner() {
         PlaybackSkipCoordinator.showIntroSkipUndoBanner(this)
@@ -1709,7 +1783,7 @@ public class PlaybackControls internal constructor(
                         pendingIntroSkipMs = seek
                         val hasModalDialog = activeDialog?.isShowing == true
                         if (canRunSkipCountdown()) {
-                            skipCountdownPill.start(true, seek, !a.controlsVisible, hasModalDialog)
+                            hideCloudSkipNoticePill(); syncTopRightSkipOverlayMargins(); skipCountdownPill.start(true, seek, !a.controlsVisible, hasModalDialog)
                         }
                     } else {
                         recordUserSeek(seek)
@@ -1899,7 +1973,7 @@ public class PlaybackControls internal constructor(
                 ) {
                     pendingIntroSkipMs = targetMs
                     val hasModalDialog = activeDialog?.isShowing == true
-                    skipCountdownPill.start(true, targetMs, !a.controlsVisible, hasModalDialog)
+                    hideCloudSkipNoticePill(); syncTopRightSkipOverlayMargins(); skipCountdownPill.start(true, targetMs, !a.controlsVisible, hasModalDialog)
                 } else if (!communitySkipManualOnly) {
                     recordUserSeek(targetMs)
                     player.seekTo(targetMs)
@@ -1916,7 +1990,7 @@ public class PlaybackControls internal constructor(
                 canRunSkipCountdown()
             ) {
                 val hasModalDialog = activeDialog?.isShowing == true
-                skipCountdownPill.start(true, pendingIntroSkipMs, !a.controlsVisible, hasModalDialog)
+                hideCloudSkipNoticePill(); syncTopRightSkipOverlayMargins(); skipCountdownPill.start(true, pendingIntroSkipMs, !a.controlsVisible, hasModalDialog)
             }
         }
         val tailNode = outroPosition(duration)
@@ -1936,7 +2010,7 @@ public class PlaybackControls internal constructor(
             ) {
                 if (!skipCountdownPill.isActive()) {
                     val hasModalDialog = activeDialog?.isShowing == true
-                    skipCountdownPill.start(
+                    hideCloudSkipNoticePill(); syncTopRightSkipOverlayMargins(); skipCountdownPill.start(
                         false,
                         tailNode.toInt(),
                         !a.controlsVisible,
@@ -1964,7 +2038,7 @@ public class PlaybackControls internal constructor(
             canRunSkipCountdown()
         ) {
             val hasModalDialog = activeDialog?.isShowing == true
-            skipCountdownPill.start(false, duration, !a.controlsVisible, hasModalDialog)
+            hideCloudSkipNoticePill(); syncTopRightSkipOverlayMargins(); skipCountdownPill.start(false, duration, !a.controlsVisible, hasModalDialog)
         }
     }
 
@@ -2063,6 +2137,7 @@ public class PlaybackControls internal constructor(
             val pos = displayPosition(player.getCurrentPosition())
             syncTimelineView(pos, dur)
         }
+        syncTopRightSkipOverlayMargins()
         if (visible && !lastControlsVisibleForSkip && skipCountdownPill != null && skipCountdownPill.isActive()) {
             skipCountdownPill.onExternalControlsShown()
         }

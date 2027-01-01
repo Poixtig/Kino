@@ -32,12 +32,32 @@ internal open class TvRemoteDialog : Dialog {
         TvGlassTier.frostWindow(host, window)
     }
 
+    private fun ensureDialogViewHasFocus() {
+        if (!isShowing || !host.isTvMode()) return
+        val content = window?.decorView?.findViewById<android.view.View>(android.R.id.content) ?: window?.decorView ?: return
+        if (currentFocus == null) {
+            val firstChild = (content as? android.view.ViewGroup)?.getChildAt(0) ?: content
+            if (!firstChild.requestFocus()) {
+                content.requestFocus()
+            }
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             val inTouch = runCatching { window?.decorView?.isInTouchMode }.getOrNull()
             AppLog.i("TvFocusDiag", "dialog_focus name=$diagName inTouch=$inTouch")
+            if (host.isTvMode() && currentFocus == null) {
+                ensureDialogViewHasFocus()
+            }
             onWindowFocusGained?.invoke()
+            window?.decorView?.post {
+                if (isShowing && host.isTvMode() && currentFocus == null) {
+                    ensureDialogViewHasFocus()
+                    onWindowFocusGained?.invoke()
+                }
+            }
         }
     }
 
@@ -63,10 +83,14 @@ internal open class TvRemoteDialog : Dialog {
         }
         if (host.isTvMode() &&
             event.action == KeyEvent.ACTION_DOWN &&
-            event.repeatCount == 0 &&
             FocusMotion.isDpadDirectionKey(event.keyCode)
         ) {
-            // Never nudge/shake the dialog root window at list boundaries (prevents fullscreen scrim jitter).
+            // If window focus was lost (e.g. touch-mode / nested modal return), snap focus into
+            // the dialog root BEFORE dispatching so the white focus pill appears on press #1.
+            if (currentFocus == null) {
+                ensureDialogViewHasFocus()
+                onWindowFocusGained?.invoke()
+            }
             return super.dispatchKeyEvent(event)
         }
         return super.dispatchKeyEvent(event)

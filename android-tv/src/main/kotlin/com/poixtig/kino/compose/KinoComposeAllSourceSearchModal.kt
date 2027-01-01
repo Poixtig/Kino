@@ -342,8 +342,9 @@ private fun AllSourceSearchModalContent(
     )
     LaunchedEffect(state.cards.isNotEmpty()) {
         if (state.cards.isNotEmpty() && !autoFocusedCard) {
-            autoFocusedCard = true
-            firstCardRequester.requestFocusFrameSynced(maxFrames = 4)
+            if (firstCardRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })) {
+                autoFocusedCard = true
+            }
         }
     }
 

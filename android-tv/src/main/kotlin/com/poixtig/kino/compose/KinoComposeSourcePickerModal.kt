@@ -523,22 +523,29 @@ private fun SourceWorkbenchContent(
         if (!windowFocused) return@LaunchedEffect
         if (trashMode) {
             if (removedSites.isNotEmpty()) {
-                firstTrashRequester.requestFocusFrameSynced(maxFrames = 6)
+                firstTrashRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
             } else {
-                firstGroupRequester.requestFocusFrameSynced(maxFrames = 4)
+                firstGroupRequester.requestFocusFrameSynced(maxFrames = 4, isFocused = { anyChildFocused })
             }
             return@LaunchedEffect
         }
         if (!focusedOnce) {
             if (rows.isNotEmpty()) {
                 gridState.kinoSnapToItem((activeIdx - 3).coerceAtLeast(0))
-                val landed = initialRequester.requestFocusFrameSynced(maxFrames = 6)
-                if (landed || initialCardFocused) {
+                val landed = initialRequester.requestFocusFrameSynced(
+                    maxFrames = 8,
+                    isFocused = { initialCardFocused || anyChildFocused },
+                )
+                if (landed || initialCardFocused || anyChildFocused) {
                     focusedOnce = true
                 }
             }
             if (!focusedOnce && !anyChildFocused) {
-                if (firstGroupRequester.requestFocusFrameSynced(maxFrames = 4)) {
+                val grpLanded = firstGroupRequester.requestFocusFrameSynced(
+                    maxFrames = 6,
+                    isFocused = { anyChildFocused },
+                )
+                if (grpLanded || anyChildFocused) {
                     focusedOnce = true
                 }
             }

@@ -312,8 +312,9 @@ private fun ScrapeModalContent(
     )
     LaunchedEffect(filtered.isNotEmpty()) {
         if (filtered.isNotEmpty() && !focusedOnce && !fieldFocused && !userEdited) {
-            focusedOnce = true
-            firstCandRequester.requestFocusFrameSynced(maxFrames = 4)
+            if (firstCandRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })) {
+                focusedOnce = true
+            }
         }
     }
 

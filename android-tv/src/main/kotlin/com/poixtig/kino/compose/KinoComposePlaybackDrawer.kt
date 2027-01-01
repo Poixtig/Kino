@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,11 +67,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.poixtig.kino.Cms
+import com.poixtig.kino.KinoArtworkRuntime
+import com.poixtig.kino.KinoEpisodeFocusCardTextSupport
 import com.poixtig.kino.MotionTokens
 import com.poixtig.kino.TvDialogFocusCoordinator
+import com.poixtig.kino.TvEpisodeMetadata
 import com.poixtig.kino.TvFocusSound
 import com.poixtig.kino.TvGlassTier
 import com.poixtig.kino.TvRemoteDialog
+import com.poixtig.kino.TvSeriesScraper
 import com.poixtig.kino.core.KinoAppHost
 import java.lang.ref.WeakReference
 
@@ -84,11 +91,17 @@ private val PLAYBACK_DRAWER_PANEL_BRUSH: Brush = Brush.horizontalGradient(
     ),
 )
 
-@Immutable
 internal data class PlaybackDrawerEpisodeItem(
     val index: Int,
     val label: String,
     val isCurrent: Boolean,
+    val episodeBadge: String = "",
+    val episode: Cms.Episode? = null,
+    val scrapedEpisode: TvSeriesScraper.ScrapedEpisode? = null,
+    val initialStillUrl: String = "",
+    val initialTitle: String = "",
+    val initialOverview: String = "",
+    val metaLabel: String = "",
 )
 
 @Immutable
@@ -101,8 +114,9 @@ internal data class PlaybackDrawerLineItem(
 
 /**
  * Lightweight right-edge Liquid Glass side drawer for in-player Episode & Line switching.
- * Keeps >60% of the playing video unobstructed and allows 1-click tab switching between
- * episodes and playback lines without leaving the player.
+ * Dynamically distinguishes per-episode thumbnail cards (when a genuine still image is available)
+ * from refined title-only Obsidian Glass cards (when only title metadata is present), sharing the
+ * exact same focus grammar, typography, and zero-jank weak-GPU motion across both layouts.
  */
 internal object KinoComposePlaybackDrawer {
 
@@ -128,6 +142,9 @@ internal object KinoComposePlaybackDrawer {
         episodes: List<PlaybackDrawerEpisodeItem>,
         lines: List<PlaybackDrawerLineItem>,
         initialTab: Int = 0,
+        site: Cms.Site? = null,
+        video: Cms.Video? = null,
+        showRichCards: Boolean = true,
         onSelectEpisode: (Int) -> Unit,
         onSelectLine: (Int) -> Unit,
         onDismiss: () -> Unit,
@@ -155,6 +172,9 @@ internal object KinoComposePlaybackDrawer {
                 episodes = episodes,
                 lines = lines,
                 initialTab = if (initialTab == 1 && lines.size > 1) 1 else 0,
+                site = site,
+                video = video,
+                showRichCards = showRichCards,
                 onSelectEpisode = { epIdx ->
                     TvDialogFocusCoordinator.safeDismiss(dlg)
                     onSelectEpisode(epIdx)
@@ -205,6 +225,9 @@ private fun PlaybackSideDrawerContent(
     episodes: List<PlaybackDrawerEpisodeItem>,
     lines: List<PlaybackDrawerLineItem>,
     initialTab: Int,
+    site: Cms.Site?,
+    video: Cms.Video?,
+    showRichCards: Boolean,
     onSelectEpisode: (Int) -> Unit,
     onSelectLine: (Int) -> Unit,
     onClose: () -> Unit,
@@ -260,7 +283,7 @@ private fun PlaybackSideDrawerContent(
         } else if (lines.isNotEmpty()) {
             lineListState.kinoSnapToItem(currentLinePos)
         }
-        activeItemRequester.requestFocusFrameSynced(maxFrames = 6)
+        activeItemRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
     }
 
     Box(
@@ -289,7 +312,7 @@ private fun PlaybackSideDrawerContent(
         Column(
             modifier = Modifier
                 .fillMaxHeight()
-                .width(440.dp)
+                .width(476.dp)
                 .background(PLAYBACK_DRAWER_PANEL_BRUSH)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RectangleShape)
                 .clickable(
@@ -379,18 +402,22 @@ private fun PlaybackSideDrawerContent(
                         .weight(1f)
                         .fillMaxWidth()
                         .focusRestorer(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     itemsIndexed(
                         items = visibleEpisodes,
                         key = { _, item -> "ep_${item.index}" },
-                        contentType = { _, _ -> "drawer-ep-row" },
+                        contentType = { _, item ->
+                            if (showRichCards && item.initialStillUrl.isNotBlank()) "drawer-ep-still" else "drawer-ep-adaptive"
+                        },
                     ) { localIdx, item ->
-                        DrawerRowItem(
-                            title = item.label.ifBlank { "第 ${item.index + 1} 集" },
-                            badge = if (item.isCurrent) "正在播放" else null,
-                            isCurrent = item.isCurrent,
+                        DrawerEpisodeAdaptiveCard(
+                            item = item,
+                            site = site,
+                            video = video,
+                            activeLineName = activeLineName,
+                            showRichCards = showRichCards,
                             requester = if (localIdx == targetFocusLocal) activeItemRequester else null,
                             host = host,
                             onClick = { onSelectEpisode(item.index) },
@@ -432,6 +459,333 @@ private fun PlaybackSideDrawerContent(
                     fontSize = 12.sp,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun DrawerEpisodeAdaptiveCard(
+    item: PlaybackDrawerEpisodeItem,
+    site: Cms.Site?,
+    video: Cms.Video?,
+    activeLineName: String,
+    showRichCards: Boolean,
+    requester: FocusRequester?,
+    host: KinoAppHost,
+    onClick: () -> Unit,
+) {
+    val epName = item.episode?.name.orEmpty()
+    val cachePrefix = "${site?.key.orEmpty()}|${video?.id.orEmpty()}|$activeLineName|$epName|"
+    val drawerCacheKey = "${cachePrefix}drawer|${item.index}"
+    var episodeMeta by remember(drawerCacheKey) {
+        mutableStateOf(
+            ComposeEpisodeMetaCache.findByPrefix(cachePrefix)
+                ?: ComposeEpisodeMetaCache.get(drawerCacheKey),
+        )
+    }
+
+    // Asynchronously resolve genuine per-episode still + official title + overview when rich cards are enabled
+    DisposableEffect(host, drawerCacheKey, showRichCards) {
+        var cancelled = false
+        val ep = item.episode
+        val existing = ComposeEpisodeMetaCache.findByPrefix(cachePrefix)
+            ?: ComposeEpisodeMetaCache.get(drawerCacheKey)
+        if (existing != null) {
+            episodeMeta = existing
+        } else if (showRichCards && site != null && video != null && ep != null && item.initialStillUrl.isBlank()) {
+            try {
+                KinoArtworkRuntime.submitEpisodeLookup {
+                    if (cancelled || !host.isHostAlive()) return@submitEpisodeLookup
+                    val resolved = TvEpisodeMetadata.resolve(
+                        host.asActivity(),
+                        site,
+                        video,
+                        ep,
+                        item.scrapedEpisode,
+                    )
+                    if (!resolved.temporarilyUnavailable &&
+                        (resolved.stillUrl.isNotBlank() || resolved.title.isNotBlank() || resolved.overview.isNotBlank())
+                    ) {
+                        ComposeEpisodeMetaCache.put(drawerCacheKey, resolved)
+                    }
+                    host.uiHandler.post {
+                        if (!cancelled && host.isHostAlive()) {
+                            episodeMeta = resolved
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Best-effort per-episode lookup
+            }
+        }
+        onDispose {
+            cancelled = true
+        }
+    }
+
+    val resolvedStillUrl = episodeMeta?.stillUrl?.takeIf { it.isNotBlank() } ?: item.initialStillUrl
+    var imageLoadFailed by remember(resolvedStillUrl) { mutableStateOf(false) }
+    val useStillCard = showRichCards && resolvedStillUrl.isNotBlank() && !imageLoadFailed
+
+    val fallbackLabel = item.label.ifBlank { "第 ${item.index + 1} 集" }
+    val officialTitle = episodeMeta?.title?.takeIf { it.isNotBlank() } ?: item.initialTitle
+    val displayTitle = when {
+        officialTitle.isNotBlank() && !officialTitle.equals(fallbackLabel, ignoreCase = true) -> officialTitle
+        else -> fallbackLabel
+    }
+    val durationLabel = remember(item.episode, episodeMeta) {
+        KinoEpisodeFocusCardTextSupport.extractDurationLabel(item.episode, episodeMeta)
+    }
+    val overviewSnippet = episodeMeta?.overview?.trim()?.takeIf { it.isNotBlank() } ?: item.initialOverview
+    val secondaryMeta = when {
+        overviewSnippet.isNotBlank() -> overviewSnippet
+        durationLabel.isNotBlank() -> durationLabel
+        item.metaLabel.isNotBlank() -> item.metaLabel
+        else -> ""
+    }
+    val badgeText = item.episodeBadge.ifBlank {
+        String.format(java.util.Locale.ROOT, "%02d", item.index + 1)
+    }
+
+    var focused by remember { mutableStateOf(false) }
+    val scaleState = animateFloatAsState(
+        targetValue = if (focused) 1.02f else 1f,
+        animationSpec = if (TvGlassTier.isWeakTvGpu()) {
+            snap()
+        } else {
+            tween(durationMillis = MotionTokens.DURATION_FAST_MS, easing = FastOutSlowInEasing)
+        },
+        label = "drawerEpScale",
+    )
+    val bg = when {
+        focused -> KinoComposeTokens.FocusFillPearl
+        item.isCurrent -> KinoComposeTokens.LiquidGlassButtonRest
+        else -> KinoComposeTokens.SurfaceChipRest
+    }
+    val borderColor = when {
+        focused -> KinoComposeTokens.FocusRimWhite
+        item.isCurrent -> KinoComposeTokens.CinemaGold.copy(alpha = 0.45f)
+        else -> Color.Transparent
+    }
+    val titleColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
+    val subColor = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted
+    val cardShape = RoundedCornerShape(KinoComposeTokens.RadiusControl)
+    val baseModifier = if (requester != null) Modifier.focusRequester(requester) else Modifier
+
+    Row(
+        modifier = baseModifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(cardShape)
+            .background(bg)
+            .border(if (focused) 2.dp else 1.dp, borderColor, cardShape)
+            .onFocusChanged { st ->
+                val now = st.isFocused
+                if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
+                focused = now
+            }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    TvFocusSound.onConfirmKey(host)
+                    onClick()
+                },
+            )
+            .padding(
+                horizontal = if (useStillCard) 10.dp else 12.dp,
+                vertical = if (useStillCard) 10.dp else 11.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (useStillCard) {
+            // Mode A: Rich 16:9 Still Frame Card (when genuine per-episode image is available)
+            val thumbShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(76.dp)
+                    .clip(thumbShape)
+                    .background(KinoComposeTokens.BgElevated),
+            ) {
+                KinoPosterImage(
+                    activity = host,
+                    url = resolvedStillUrl,
+                    targetWidthPx = 320,
+                    targetHeightPx = 180,
+                    highRes = false,
+                    modifier = Modifier.fillMaxSize(),
+                    onLoadResult = { ok ->
+                        if (!ok) imageLoadFailed = true
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, KinoComposeTokens.BgCanvas.copy(alpha = 0.84f)),
+                            ),
+                        ),
+                )
+                // Top-left frosted episode number pill
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(KinoComposeTokens.BgCanvas.copy(alpha = 0.80f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    BasicText(
+                        text = badgeText,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = KinoComposeTokens.FocusFillPearl,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+                if (item.isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(KinoComposeTokens.BgCanvas.copy(alpha = 0.84f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        BasicText(
+                            text = "▶ 播放中",
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = KinoComposeTokens.StatusEmerald,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                BasicText(
+                    text = displayTitle,
+                    maxLines = if (secondaryMeta.isNotBlank()) 2 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = titleColor,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = if (focused || item.isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                    ),
+                )
+                if (secondaryMeta.isNotBlank()) {
+                    BasicText(
+                        text = secondaryMeta,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            color = subColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+        } else {
+            // Mode B: Refined Title-Only Obsidian Glass Card (no empty image slot)
+            val pillBg = when {
+                focused -> KinoComposeTokens.BgCanvas.copy(alpha = 0.14f)
+                item.isCurrent -> KinoComposeTokens.CinemaGold.copy(alpha = 0.18f)
+                else -> KinoComposeTokens.SurfaceChipSelected
+            }
+            val pillBorder = when {
+                focused -> Color.Transparent
+                item.isCurrent -> KinoComposeTokens.CinemaGold.copy(alpha = 0.45f)
+                else -> KinoComposeTokens.BorderSubtle
+            }
+            val pillTextColor = when {
+                focused -> KinoComposeTokens.TextOnFocus
+                item.isCurrent -> KinoComposeTokens.CinemaGold
+                else -> KinoComposeTokens.TextSecondary
+            }
+            val badgeShape = RoundedCornerShape(8.dp)
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 44.dp)
+                    .clip(badgeShape)
+                    .background(pillBg)
+                    .border(1.dp, pillBorder, badgeShape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText(
+                    text = badgeText,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = pillTextColor,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                BasicText(
+                    text = displayTitle,
+                    maxLines = if (secondaryMeta.isNotBlank()) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(
+                        color = titleColor,
+                        fontSize = 14.sp,
+                        lineHeight = 19.sp,
+                        fontWeight = if (focused || item.isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                )
+                if (secondaryMeta.isNotBlank()) {
+                    BasicText(
+                        text = secondaryMeta,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            color = subColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                }
+            }
+            if (item.isCurrent) {
+                Spacer(modifier = Modifier.width(10.dp))
+                BasicText(
+                    text = "▶ 播放中",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.StatusEmerald,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
         }
     }
 }
@@ -580,7 +934,7 @@ private fun DrawerRowItem(
     }
     val borderColor = when {
         focused -> KinoComposeTokens.FocusRimWhite
-        isCurrent -> KinoComposeTokens.BorderElevated
+        isCurrent -> KinoComposeTokens.CinemaGold.copy(alpha = 0.45f)
         else -> Color.Transparent
     }
     val titleColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary

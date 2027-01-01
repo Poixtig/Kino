@@ -97,6 +97,7 @@ internal fun KinoPosterImage(
     placeholderColor: Color = KinoComposeTokens.BgElevated,
     contentAlignment: Alignment = Alignment.Center,
     highRes: Boolean = false,
+    onLoadResult: ((Boolean) -> Unit)? = null,
 ) {
     val clampedW = ImageLoader.clampTvDecodeWidth(targetWidthPx, highRes)
     val clampedH = ImageLoader.clampTvDecodeHeight(targetHeightPx, highRes)
@@ -114,13 +115,18 @@ internal fun KinoPosterImage(
     DisposableEffect(activity, url, clampedW, clampedH, highRes) {
         if (url.isBlank()) {
             bitmap = null
+            onLoadResult?.invoke(false)
         } else if (cachedInitial != null && !highRes) {
             bitmap = cachedInitial
+            onLoadResult?.invoke(true)
         } else {
             val cb = object : ImageLoader.BitmapCallback {
                 override fun onBitmap(loaded: Bitmap?) {
                     if (loaded != null && !loaded.isRecycled) {
                         bitmap = loaded
+                        onLoadResult?.invoke(true)
+                    } else {
+                        onLoadResult?.invoke(false)
                     }
                 }
             }

@@ -201,6 +201,9 @@ internal object KinoComposeHostBridge {
         val owner = ensureActivityOwner(activity)
         return ComposeView(activity).apply {
             tag = "kino-compose-view"
+            isFocusable = true
+            isFocusableInTouchMode = false
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,

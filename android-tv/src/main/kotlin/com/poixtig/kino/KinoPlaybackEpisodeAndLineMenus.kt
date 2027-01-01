@@ -291,14 +291,53 @@ object KinoPlaybackEpisodeAndLineMenus {
         val total = line.episodes.size
         val current = controls.episodeIndex()
         if (a.isTvDevice() && total > 0) {
-            val epLabels = buildEpisodePickerLabels(controls, line, 0, total)
+            val useEpisodeCards = a.prefs?.getBoolean(Prefs.TV_EPISODE_CARDS, true) ?: true
+            val ov = SeriesScrapeStore.load(
+                a,
+                controls.site?.key ?: "",
+                video.id ?: "",
+                video.title ?: "",
+            )
+            val scrapedLine = TvSeriesScraper.scrapeLine(
+                video.title ?: "",
+                line.name ?: "",
+                line.episodes,
+                ov,
+            )
+            val hasOverrideOrScrambled = ov != null || scrapedLine?.sourceOrderScrambled == true
             val drawerEpisodes = ArrayList<com.poixtig.kino.compose.PlaybackDrawerEpisodeItem>(total)
             for (i in 0 until total) {
+                val ep = line.episodes[i]
+                val scrapedEp = scrapedLine?.atSourceIndex(i)
+                val label = if (scrapedEp != null) {
+                    TvSeriesScraper.formatGridEpisodeLabel(scrapedEp, false, hasOverrideOrScrambled)
+                } else {
+                    ep?.name ?: "第 ${i + 1} 集"
+                }
+                val epBadge = when {
+                    scrapedEp != null && scrapedEp.episodeNumber > 0 ->
+                        String.format(java.util.Locale.ROOT, "%02d", scrapedEp.episodeNumber)
+                    scrapedEp != null && scrapedEp.isSpecial -> "SP"
+                    else -> String.format(java.util.Locale.ROOT, "%02d", i + 1)
+                }
+                val sourceMeta = TvEpisodeMetadata.fromSource(ep)
+                val durationLabel = KinoEpisodeFocusCardTextSupport.extractDurationLabel(ep, sourceMeta)
+                val sizeLabel = KinoEpisodeFocusCardTextSupport.extractFileSizeLabel(ep)
+                val metaParts = ArrayList<String>(2)
+                if (durationLabel.isNotBlank()) metaParts.add(durationLabel)
+                if (sizeLabel.isNotBlank()) metaParts.add(sizeLabel)
                 drawerEpisodes.add(
                     com.poixtig.kino.compose.PlaybackDrawerEpisodeItem(
                         index = i,
-                        label = epLabels[i],
+                        label = label,
                         isCurrent = (i == current),
+                        episodeBadge = epBadge,
+                        episode = ep,
+                        scrapedEpisode = scrapedEp,
+                        initialStillUrl = sourceMeta.stillUrl,
+                        initialTitle = sourceMeta.title,
+                        initialOverview = sourceMeta.overview,
+                        metaLabel = metaParts.joinToString(" · "),
                     ),
                 )
             }
@@ -322,6 +361,9 @@ object KinoPlaybackEpisodeAndLineMenus {
                 episodes = drawerEpisodes,
                 lines = drawerLines,
                 initialTab = 0,
+                site = controls.site,
+                video = video,
+                showRichCards = useEpisodeCards,
                 onSelectEpisode = { epIdx ->
                     if (epIdx in 0 until line.episodes.size) {
                         val nextEp = line.episodes[epIdx]

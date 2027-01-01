@@ -184,7 +184,7 @@ internal object KinoDeviceProfiler {
         val cacheFreeMb = probeCacheFreeMb(appCtx)
         val codecs = probeHardwareCodecs()
         val audioOut = probeAudioOutputCapabilities(appCtx)
-        val displayProbe = probeDisplayCapabilities(appCtx)
+        val displayProbe = probeDisplayCapabilities(appCtx, codecs)
 
         val hwAc3 = codecs.ac3 || audioOut.ac3
         val hwEac3 = codecs.eac3 || audioOut.eac3
@@ -603,7 +603,69 @@ internal object KinoDeviceProfiler {
         val is4k: Boolean,
     )
 
-    private fun probeDisplayCapabilities(context: Context): DisplayProbeResult {
+    private fun readSystemPropertySafe(key: String): String {
+        return try {
+            val spClass = Class.forName("android.os.SystemProperties")
+            val getMethod = spClass.getMethod("get", String::class.java, String::class.java)
+            (getMethod.invoke(null, key, "") as? String)?.trim().orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun parseDisplaySizePair(raw: String): Pair<Int, Int>? {
+        if (raw.isBlank()) return null
+        val cleaned = raw.trim().lowercase(Locale.ROOT).replace('×', 'x')
+        val sep = cleaned.indexOf('x')
+        if (sep <= 0 || sep >= cleaned.length - 1) return null
+        val w = cleaned.substring(0, sep).trim().toIntOrNull() ?: return null
+        val hPart = cleaned.substring(sep + 1).trim().takeWhile { it.isDigit() }
+        val h = hPart.toIntOrNull() ?: return null
+        if (w < 640 || h < 360 || w > 16384 || h > 16384) return null
+        return w to h
+    }
+
+    private fun probeSystemDisplaySize(): Pair<Int, Int>? {
+        // Aligned with Media3 Util.getCurrentDisplayModeSize & AndroidX DisplayCompat:
+        // Android TV commonly renders UI at 1080p while driving the physical video plane at 4K.
+        val propKeys = arrayOf(
+            "sys.display-size",
+            "vendor.display-size",
+            "vendor.nx.display-size",
+            "persist.sys.display-size",
+            "persist.vendor.display-size",
+        )
+        var best: Pair<Int, Int>? = null
+        for (key in propKeys) {
+            val parsed = parseDisplaySizePair(readSystemPropertySafe(key)) ?: continue
+            if (best == null || parsed.first.toLong() * parsed.second > best.first.toLong() * best.second) {
+                best = parsed
+            }
+        }
+        if (best != null && maxOf(best.first, best.second) >= 3840) {
+            return best
+        }
+        // Safe read-only sysfs display mode fallback when readable on TV kernels
+        val sysfsPaths = arrayOf(
+            "/sys/class/amhdmitx/amhdmitx0/disp_cap",
+            "/sys/class/display/mode",
+            "/sys/class/drm/card0-HDMI-A-1/modes",
+        )
+        for (path in sysfsPaths) {
+            try {
+                val f = File(path)
+                if (!f.canRead()) continue
+                val content = f.readText(Charsets.UTF_8).lowercase(Locale.ROOT)
+                if (content.contains("2160p") || content.contains("3840x2160") || content.contains("4k2k")) {
+                    return 3840 to 2160
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return best
+    }
+
+    private fun probeDisplayCapabilities(context: Context, codecs: CodecCapabilities): DisplayProbeResult {
         return try {
             // DisplayManager.getDisplay(DEFAULT_DISPLAY) is API 17+ and safe on applicationContext
             // across Android 11+ (where WindowManager.defaultDisplay throws UnsupportedOperationException).
@@ -612,10 +674,14 @@ internal object KinoDeviceProfiler {
             val display = dm.getDisplay(Display.DEFAULT_DISPLAY)
                 ?: return DisplayProbeResult("", emptyList(), false)
 
-            // Inspect supportedModes to detect 4K TV panels even when Android TV renders its UI at 1080p.
-            var bestW = 0
-            var bestH = 0
-            var bestHz = 0f
+            val curMode = display.mode
+            val uiW = curMode?.physicalWidth ?: 0
+            val uiH = curMode?.physicalHeight ?: 0
+            var bestW = uiW
+            var bestH = uiH
+            var bestHz = curMode?.refreshRate ?: 60f
+
+            // Layer 1: Inspect Display.supportedModes for higher physical output modes (e.g. 4K on 1080p UI)
             val supported = display.supportedModes
             if (supported != null && supported.isNotEmpty()) {
                 for (m in supported) {
@@ -628,20 +694,12 @@ internal object KinoDeviceProfiler {
                     }
                 }
             }
-            if (bestW <= 0 || bestH <= 0) {
-                val cur = display.mode
-                if (cur != null) {
-                    bestW = cur.physicalWidth
-                    bestH = cur.physicalHeight
-                    bestHz = cur.refreshRate
-                }
-            }
-            val is4k = maxOf(bestW, bestH) >= 3840 && minOf(bestW, bestH) >= 2160
-            val specLabel = if (bestW > 0 && bestH > 0) {
-                val hz = bestHz.roundToInt().coerceAtLeast(1)
-                "${bestW}×${bestH} @ ${hz}Hz"
-            } else {
-                ""
+
+            // Layer 2 & 3: System properties (sys.display-size / vendor.display-size / DisplayCompat) + sysfs
+            val sysSize = probeSystemDisplaySize()
+            if (sysSize != null && sysSize.first.toLong() * sysSize.second > bestW.toLong() * bestH.toLong()) {
+                bestW = sysSize.first
+                bestH = sysSize.second
             }
 
             val hdrList = ArrayList<String>(4)
@@ -664,6 +722,21 @@ internal object KinoDeviceProfiler {
                         }
                     }
                 }
+            }
+
+            val physical4k = maxOf(bestW, bestH) >= 3840 && minOf(bestW, bestH) >= 2160
+            val uiIs1080p = maxOf(uiW, uiH) in 1280..1920
+            // Layer 4: When TV OS / SELinux locks both Display.supportedModes and sys.display-size to 1080p UI,
+            // a TV reporting HDR10/Dolby Vision/HLG or 4K HEVC hardware decode still drives a 4K video plane.
+            val videoPlane4kInferred = !physical4k && uiIs1080p && (codecs.hevc4k || hdrList.isNotEmpty())
+            val is4k = physical4k || videoPlane4kInferred
+            val hz = bestHz.roundToInt().coerceAtLeast(1)
+            val specLabel = when {
+                physical4k && uiIs1080p -> "4K (${bestW}×${bestH}) @ ${hz}Hz（UI 1080p）"
+                physical4k -> "4K (${bestW}×${bestH}) @ ${hz}Hz"
+                videoPlane4kInferred -> "4K 视频直出 @ ${hz}Hz（UI 1080p）"
+                bestW > 0 && bestH > 0 -> "${bestW}×${bestH} @ ${hz}Hz"
+                else -> ""
             }
             DisplayProbeResult(specLabel = specLabel, hdrTypes = hdrList, is4k = is4k)
         } catch (_: Throwable) {

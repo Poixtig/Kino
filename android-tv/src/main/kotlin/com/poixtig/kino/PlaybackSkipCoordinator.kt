@@ -73,14 +73,14 @@ internal object PlaybackSkipCoordinator {
                     c.communityIntroSec = win.introEndSec
                 }
                 if (isFirstMatch && !a.miniMode) {
-                    val toast = buildString {
+                    val notice = buildString {
                         append("云端跳过已就绪 · ").append(c.communitySkipSource)
                         if (c.communityIntroSec > 5) {
                             append(" · 片头 ").append(TvCommunitySkipClient.formatRange(c.communityIntroStartSec, c.communityIntroSec))
                         }
-                        if (c.communitySkipManualOnly) append("（轻度偏差，仅手动提示）")
+                        if (c.communitySkipManualOnly) append("（手动确认）")
                     }
-                    a.toast(toast)
+                    c.showCloudSkipNoticePill(notice)
                 }
                 maybeTriggerCommunityIntro(c, a, site, video, durationMs)
                 if (PlaybackControls.getVideoOutro(a, site, video) <= 0 && win.outroLeadSec > 5) {
@@ -123,6 +123,8 @@ internal object PlaybackSkipCoordinator {
         val useCountdown = c.communitySkipManualOnly || PlayerHudPrefs.isSkipCountdownEnabled(a)
         val pill = c.skipCountdownPill
         if (!a.miniMode && pill != null && useCountdown && c.canRunSkipCountdown()) {
+            c.hideCloudSkipNoticePill()
+            c.syncTopRightSkipOverlayMargins()
             c.pendingIntroSkipMs = targetMs
             val modalOpen = c.activeDialog?.isShowing == true
             pill.start(true, targetMs, !a.controlsVisible, modalOpen)
@@ -175,6 +177,8 @@ internal object PlaybackSkipCoordinator {
         val pill = c.introSkipUndoPill ?: return
         val label = c.introSkipUndoLabel ?: return
         if (a.miniMode) return
+        c.hideCloudSkipNoticePill()
+        c.syncTopRightSkipOverlayMargins()
         a.ui?.removeCallbacks(c.hideIntroSkipUndoRunnable)
         val returnToColdOpen = c.introSkipUndoReturnMs > 0
         val suffix = if (c.communityIntroSec > c.communityIntroStartSec + 3 &&

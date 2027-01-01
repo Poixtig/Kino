@@ -61,6 +61,8 @@ import com.poixtig.kino.TvDialogFocusCoordinator
 import com.poixtig.kino.TvRemoteDialog
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 /**
  * Pure Jetpack Compose TV Utility, QR, Source-Check & Crash-Diagnostic Modals covering:
@@ -130,13 +132,16 @@ internal object KinoComposeUtilityModals {
                 },
                 initialFocusRequester = stopFocus,
             ) {
+                val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
                 Column(
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
+                        .heightIn(max = maxModalHeight)
                         .clip(RoundedCornerShape(20.dp))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, RoundedCornerShape(20.dp))
-                        .padding(24.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Row(
@@ -218,13 +223,16 @@ internal object KinoComposeUtilityModals {
                 onDismiss = dismiss,
                 initialFocusRequester = primaryFocus,
             ) {
+                val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
                 Column(
                     modifier = Modifier
                         .widthIn(min = if (wide) 720.dp else 540.dp, max = if (wide) 860.dp else 680.dp)
+                        .heightIn(max = maxModalHeight)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                        .padding(24.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     BasicText(
@@ -429,13 +437,16 @@ internal object KinoComposeUtilityModals {
                 onDismiss = dismiss,
                 initialFocusRequester = closeFocus,
             ) {
+                val maxModalHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).coerceAtLeast(320f).dp
                 Column(
                     modifier = Modifier
                         .widthIn(min = 520.dp, max = 660.dp)
+                        .heightIn(max = maxModalHeight)
                         .clip(RoundedCornerShape(KinoComposeTokens.RadiusModal))
                         .background(KinoComposeTokens.LiquidGlassPanelBrush)
                         .border(1.dp, KinoComposeTokens.SurfaceChipSelected, RoundedCornerShape(KinoComposeTokens.RadiusModal))
-                        .padding(26.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

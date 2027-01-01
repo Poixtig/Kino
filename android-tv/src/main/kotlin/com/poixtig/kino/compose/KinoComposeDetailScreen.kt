@@ -92,6 +92,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalConfiguration
 
 @Immutable
 internal data class ComposeDetailSourceItem(
@@ -188,10 +189,18 @@ internal class KinoComposeDetailActions(
     val onToggleSort: () -> Unit,
 )
 
-private object ComposeEpisodeMetaCache {
+internal object ComposeEpisodeMetaCache {
     private val map = ConcurrentHashMap<String, TvEpisodeMetadata>()
 
     fun get(key: String): TvEpisodeMetadata? = map[key]
+
+    fun findByPrefix(prefix: String): TvEpisodeMetadata? {
+        if (prefix.isEmpty()) return null
+        for ((k, v) in map) {
+            if (k.startsWith(prefix)) return v
+        }
+        return null
+    }
 
     fun put(key: String, meta: TvEpisodeMetadata) {
         if (map.size > 240) {
@@ -705,6 +714,15 @@ internal fun KinoComposeDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            if (state.sources.size > 4) {
+                                TvComposeFilterChip(
+                                    label = "片源拉篮 ▾",
+                                    countText = "共${state.sources.size}",
+                                    selected = showSourceBasket,
+                                    onFocused = { inBelowHeroZone = true },
+                                    onClick = { showSourceBasket = true },
+                                )
+                            }
                             inlineSources.forEach { src ->
                                 val displayLabel = if (src.isPrimary) "★ ${src.label}" else src.label
                                 TvComposeFilterChip(
@@ -713,15 +731,6 @@ internal fun KinoComposeDetailScreen(
                                     selected = src.selected,
                                     onFocused = { inBelowHeroZone = true },
                                     onClick = { actions.onSelectSource(src.index) },
-                                )
-                            }
-                            if (state.sources.size > 4) {
-                                TvComposeFilterChip(
-                                    label = "片源拉篮 ▾",
-                                    countText = "共${state.sources.size}",
-                                    selected = showSourceBasket,
-                                    onFocused = { inBelowHeroZone = true },
-                                    onClick = { showSourceBasket = true },
                                 )
                             }
                         }
@@ -1059,7 +1068,7 @@ private fun CinemaEpisodeStillCard(
                         ComposeEpisodeMetaCache.put(metaKey, resolved)
                     }
                     activity.uiHandler.post {
-                        if (!cancelled) {
+                        if (!cancelled && activity.isHostAlive()) {
                             episodeMeta = resolved
                         }
                     }
@@ -1368,11 +1377,12 @@ private fun DetailSourceBasketOverlay(
 
     LaunchedEffect(sources.size, activeIdx) {
         gridState.kinoSnapToItem((activeIdx - 2).coerceAtLeast(0))
-        if (!activeFocusRequester.requestFocusFrameSynced(maxFrames = 5)) {
-            closeFocusRequester.requestFocusFrameSynced(maxFrames = 3)
+        if (!activeFocusRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })) {
+            closeFocusRequester.requestFocusFrameSynced(maxFrames = 4, isFocused = { anyChildFocused })
         }
     }
 
+    val basketMaxHeight = (LocalConfiguration.current.screenHeightDp * 0.84f).coerceAtLeast(320f).dp
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1384,7 +1394,7 @@ private fun DetailSourceBasketOverlay(
             }
             .onPreviewKeyEvent { ev ->
                 if (ev.key == Key.Back || ev.key == Key.Escape) {
-                    if (ev.type == KeyEventType.KeyDown) {
+                    if (ev.type == KeyEventType.KeyUp) {
                         onDismiss()
                     }
                     true
@@ -1397,7 +1407,7 @@ private fun DetailSourceBasketOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 420.dp)
+                .heightIn(max = basketMaxHeight)
                 .padding(horizontal = 48.dp, vertical = 28.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(KinoComposeTokens.OverlayPanelSurface)

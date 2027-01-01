@@ -34,11 +34,14 @@ import kotlin.math.min
 internal object TvNativeDialogKit {
 
     const val PANEL_BG: Int = 0xF2101216.toInt()
-    const val PANEL_STROKE: Int = 0x2EFFFFFF
-    const val SCRIM_COLOR: Int = 0x9905070A.toInt()
+    const val PANEL_BG_TOP: Int = 0xF2151821.toInt()
+    const val PANEL_BG_BOTTOM: Int = 0xF20D0F15.toInt()
+    const val PANEL_STROKE: Int = 0x30FFFFFF
+    const val SCRIM_COLOR: Int = 0xC205070C.toInt()
     const val ROW_BG_REST: Int = 0x0DFFFFFF
-    const val ROW_BG_SELECTED: Int = 0x1EFFFFFF
-    const val ROW_STROKE_REST: Int = 0x00000000
+    const val ROW_BG_SELECTED: Int = 0x24F5C451
+    const val ROW_STROKE_SELECTED: Int = 0x55F5C451
+    const val ROW_STROKE_REST: Int = 0x14FFFFFF
     const val FOCUS_BG: Int = 0xFFF5F7FA.toInt()
     const val FOCUS_TEXT: Int = 0xFF0A0B0F.toInt()
     const val REST_TEXT: Int = 0xFFF2F5FA.toInt()
@@ -46,8 +49,10 @@ internal object TvNativeDialogKit {
     private const val TAG_ROW_CHECKED: String = "kino_row_checked"
 
     fun createPanelDrawable(a: KinoAppHost, radiusDp: Float = 20f): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(PANEL_BG)
+        GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(PANEL_BG_TOP, PANEL_BG_BOTTOM),
+        ).apply {
             cornerRadius = a.dpPx(radiusDp).toFloat()
             setStroke(max(1, a.dpPx(1.2f)), PANEL_STROKE)
         }
@@ -57,6 +62,7 @@ internal object TvNativeDialogKit {
         radiusDp: Float,
         selected: Boolean = false,
         primary: Boolean = false,
+        selectedAsFocus: Boolean = true,
     ): StateListDrawable {
         val r = a.dpPx(radiusDp).toFloat()
         val focused = GradientDrawable().apply {
@@ -73,29 +79,43 @@ internal object TvNativeDialogKit {
                 },
             )
             val strokeColor = when {
+                selected -> ROW_STROKE_SELECTED
                 radiusDp >= 50f -> 0x24FFFFFF
-                selected -> 0x24FFFFFF
                 else -> ROW_STROKE_REST
             }
-            if (strokeColor != 0) setStroke(max(1, a.dpPx(1f)), strokeColor)
+            if (strokeColor != 0) setStroke(max(1, a.dpPx(if (selected) 1.2f else 1f)), strokeColor)
         }
         return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_selected), focused)
+            if (selectedAsFocus) {
+                addState(intArrayOf(android.R.attr.state_selected), focused)
+            }
             addState(intArrayOf(android.R.attr.state_focused), focused)
             addState(intArrayOf(android.R.attr.state_pressed), focused)
             addState(intArrayOf(), rest)
         }
     }
 
-    fun createFocusTextColors(): ColorStateList = ColorStateList(
-        arrayOf(
-            intArrayOf(android.R.attr.state_selected),
-            intArrayOf(android.R.attr.state_focused),
-            intArrayOf(android.R.attr.state_pressed),
-            intArrayOf(),
-        ),
-        intArrayOf(FOCUS_TEXT, FOCUS_TEXT, FOCUS_TEXT, REST_TEXT),
-    )
+    fun createFocusTextColors(selectedAsFocus: Boolean = true): ColorStateList =
+        if (selectedAsFocus) {
+            ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_selected),
+                    intArrayOf(android.R.attr.state_focused),
+                    intArrayOf(android.R.attr.state_pressed),
+                    intArrayOf(),
+                ),
+                intArrayOf(FOCUS_TEXT, FOCUS_TEXT, FOCUS_TEXT, REST_TEXT),
+            )
+        } else {
+            ColorStateList(
+                arrayOf(
+                    intArrayOf(android.R.attr.state_focused),
+                    intArrayOf(android.R.attr.state_pressed),
+                    intArrayOf(),
+                ),
+                intArrayOf(FOCUS_TEXT, FOCUS_TEXT, REST_TEXT),
+            )
+        }
 
     private fun collectFocusGrid(vararg containers: ViewGroup): List<List<Button>> {
         val grid = ArrayList<List<Button>>()

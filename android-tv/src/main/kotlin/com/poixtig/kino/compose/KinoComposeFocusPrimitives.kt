@@ -22,17 +22,23 @@ import androidx.compose.ui.platform.LocalWindowInfo
  * Waits for Compose layout/attachment via [withFrameNanos] and stops as soon
  * as focus is granted.
  */
-internal suspend fun FocusRequester.requestFocusFrameSynced(maxFrames: Int = 5): Boolean {
+internal suspend fun FocusRequester.requestFocusFrameSynced(
+    maxFrames: Int = 6,
+    isFocused: (() -> Boolean)? = null,
+): Boolean {
     val limit = maxFrames.coerceAtLeast(1)
     for (attempt in 0 until limit) {
         withFrameNanos { }
-        val granted = runCatching {
+        val invoked = runCatching {
             requestFocus()
             true
         }.getOrDefault(false)
-        if (granted) return true
+        if (invoked) {
+            withFrameNanos { }
+            if (isFocused == null || isFocused()) return true
+        }
     }
-    return false
+    return isFocused?.invoke() ?: false
 }
 
 /**

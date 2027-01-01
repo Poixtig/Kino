@@ -115,6 +115,9 @@ internal class TvHlsFramePreview private constructor(
                     MAX_PREVIEW_EDGE,
                 )
             }
+            val srcW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.trim()?.toIntOrNull() ?: 0
+            val srcH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.trim()?.toIntOrNull() ?: 0
+            if (srcW.toLong() * srcH > 1920L * 1080L) return null
             val first = retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
             return first ?: retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC)
         }

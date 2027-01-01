@@ -206,7 +206,7 @@ internal object KinoComposeDeviceHealthModal {
         LaunchedEffect(windowFocused, profile != null) {
             if (!windowFocused || anyChildFocused) return@LaunchedEffect
             val target = if (profile != null) applyRequester else closeRequester
-            target.requestFocusFrameSynced(maxFrames = 6)
+            target.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
         }
 
         Box(

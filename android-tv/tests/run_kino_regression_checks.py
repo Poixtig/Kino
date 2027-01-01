@@ -1461,6 +1461,96 @@ def main() -> int:
     assert "Prefs.PRIMARY_SOURCES" in _cache_src, "KinoSourcePickerSnapshotCache must key snapshot invalidation on Prefs.PRIMARY_SOURCES"
     passed += 1
     print("PASS v0.2.58 SourcePicker UI primary-source management mode, batch promote & snapshot cache sync")
+    # v0.2.59: zero-stall TV dialog focus, real focus-land verification & unified L2/L3 Obsidian Glass modals
+    _trd_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvRemoteDialog.kt").read_text(encoding="utf-8")
+    assert "ensureDialogViewHasFocus()" in _trd_src, "TvRemoteDialog must recover focus on window-focus and press-1 D-pad"
+    _br_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHostBridge.kt").read_text(encoding="utf-8")
+    assert "isFocusable = true" in _br_src and "isFocusableInTouchMode = false" in _br_src, "KinoComposeHostBridge ComposeView must enforce TV focusability"
+    _fp_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeFocusPrimitives.kt").read_text(encoding="utf-8")
+    assert "isFocused: (() -> Boolean)? = null" in _fp_src, "requestFocusFrameSynced must support real focus-land verification"
+    _ad_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/AppDialog.kt").read_text(encoding="utf-8")
+    assert "selectedAsFocus = false" in _ad_src, "AppDialog must not paint unfocused checked items solid white"
+    assert "TvNativeDialogKit.createPanelDrawable(a, 20f)" in _ad_src, "AppDialog must share unified Obsidian Glass panel chrome"
+    passed += 1
+    print("PASS v0.2.59 zero-stall TV dialog focus, real focus-land verification & unified L2/L3 Obsidian Glass modals")
+    # v0.2.59 batch 2: top-right conflict-free cloud-skip notice, countdown preview & undo pills
+    _pc_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/PlaybackControls.kt").read_text(encoding="utf-8")
+    assert "computeTopRightSkipMarginPx()" in _pc_src, "PlaybackControls must dynamically clear top-right HUD for skip pills"
+    assert "showCloudSkipNoticePill(" in _pc_src and "cloudSkipNoticePill" in _pc_src, "PlaybackControls must render top-right cloudSkipNoticePill"
+    assert "val skipLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)" in _pc_src, "skipCountdownPill must anchor to top-right"
+    assert "val undoLp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.RIGHT)" in _pc_src, "introSkipUndoPill must anchor to top-right"
+    _psc_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/PlaybackSkipCoordinator.kt").read_text(encoding="utf-8")
+    assert "c.showCloudSkipNoticePill(notice)" in _psc_src, "PlaybackSkipCoordinator must route cloud-skip ready notice to top-right pill"
+    passed += 1
+    print("PASS v0.2.59 top-right conflict-free cloud-skip notice, countdown preview & undo pills")
+
+    # v0.2.59 batch 3: adaptive playback episode drawer (still vs title-only cards) & verified focus landing
+    _pbd_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
+    assert "DrawerEpisodeAdaptiveCard" in _pbd_src, "Playback drawer must use dual-mode adaptive episode cards"
+    assert "val useStillCard = showRichCards && resolvedStillUrl.isNotBlank() && !imageLoadFailed" in _pbd_src, "Playback drawer must distinguish still-image vs title-only styles"
+    assert "onLoadResult = {" in _pbd_src and "imageLoadFailed = true" in _pbd_src, "Playback drawer must fall back to title-only style on failed image load"
+    assert "ComposeEpisodeMetaCache.findByPrefix" in _pbd_src, "Playback drawer must share ComposeEpisodeMetaCache with detail screen"
+    assert "activeItemRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })" in _pbd_src, "Playback drawer must verify real focus landing"
+    _pbm_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEpisodeAndLineMenus.kt").read_text(encoding="utf-8")
+    assert "showRichCards = useEpisodeCards" in _pbm_src and "TvEpisodeMetadata.fromSource(ep)" in _pbm_src, "KinoPlaybackEpisodeAndLineMenus must pass rich episode metadata & TV_EPISODE_CARDS flag"
+    for _mod in [
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLiveChannelDrawer.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDeviceHealthModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourceToolsModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeOpsToolModals.kt",
+    ]:
+        _ms = (ROOT / _mod).read_text(encoding="utf-8")
+        assert "isFocused = { anyChildFocused }" in _ms, f"{_mod} must verify real focus landing in requestFocusFrameSynced"
+    passed += 1
+    print("PASS v0.2.59 adaptive playback episode drawer (still vs title-only cards) & verified modal focus landing")
+
+    # v0.2.59 batch 4: API 23-26 32-bit 4K unscaled frame OOM guard & 100% verified modal focus landing
+    _lms_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/LocalMediaScraper.kt").read_text(encoding="utf-8")
+    assert "srcW.toLong() * srcH > 1920L * 1080L" in _lms_src, "LocalMediaScraper must guard unscaled 4K getFrameAtTime on API 23-26"
+    _hls_prev_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvHlsFramePreview.kt").read_text(encoding="utf-8")
+    assert "srcW.toLong() * srcH > 1920L * 1080L" in _hls_prev_src, "TvHlsFramePreview must guard unscaled 4K getFrameAtTime on API 23-26"
+    for _mod in [
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDialogInputs.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeAllSourceSearchModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeScrapeModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt",
+    ]:
+        _ms = (ROOT / _mod).read_text(encoding="utf-8")
+        assert "isFocused = { anyChildFocused }" in _ms, f"{_mod} must verify real focus landing in requestFocusFrameSynced"
+    passed += 1
+    print("PASS v0.2.59 API 23-26 32-bit 4K frame OOM guard & 100% verified Compose modal focus landing")
+
+    # v0.2.59 batch 5: 4-layer 4K TV physical resolution probe (1080p UI aware) & Settings L2/L3 viewport-safe scroll
+    _prof_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoDeviceProfiler.kt").read_text(encoding="utf-8")
+    assert "probeSystemDisplaySize()" in _prof_src and "sys.display-size" in _prof_src and "vendor.display-size" in _prof_src, "KinoDeviceProfiler must probe sys.display-size & vendor.display-size for 4K TVs with 1080p UI"
+    assert "videoPlane4kInferred" in _prof_src, "KinoDeviceProfiler must distinguish 1080p UI from 4K video plane output"
+    for _mod in [
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDialogInputs.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeOpsToolModals.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSystemToolModals.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeCloudSyncModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeNetdiskHealthModal.kt",
+        "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeUtilityModals.kt",
+    ]:
+        _ms = (ROOT / _mod).read_text(encoding="utf-8")
+        assert "LocalConfiguration.current.screenHeightDp" in _ms, f"{_mod} must cap modal height to TV viewport height"
+        assert "verticalScroll(" in _ms or "weight(1f, fill = false)" in _ms, f"{_mod} must support overflow scrolling without clipping buttons"
+    passed += 1
+    print("PASS v0.2.59 4-layer 4K TV display probe & Settings L2/L3 viewport-safe modal scrolling")
+
+    # v0.2.59 batch 6: Detail source basket chip on far-left, basket KeyUp/focus/height hardening, Alert & QR viewport cap
+    _det_c = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeDetailScreen.kt").read_text(encoding="utf-8")
+    _idx_basket_chip = _det_c.find('label = "片源拉篮 ▾"')
+    _idx_inline_for = _det_c.find("inlineSources.forEach { src ->")
+    assert 0 < _idx_basket_chip < _idx_inline_for, "Detail source basket chip must appear on the far left before inline sources"
+    assert "val basketMaxHeight = (LocalConfiguration.current.screenHeightDp * 0.84f)" in _det_c, "DetailSourceBasketOverlay must use viewport-adaptive max height"
+    assert "activeFocusRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })" in _det_c, "DetailSourceBasketOverlay must verify focus landing"
+    _app_root = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeAppRoot.kt").read_text(encoding="utf-8")
+    assert "LocalConfiguration.current.screenHeightDp" in _app_root and "verticalScroll(rememberScrollState())" in _app_root, "ComposeAlertModalContent must cap height and scroll long messages"
+    _qr_mod = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeQrModal.kt").read_text(encoding="utf-8")
+    assert "LocalConfiguration.current.screenHeightDp" in _qr_mod, "KinoComposeQrModal must cap height to TV viewport"
+    passed += 1
+    print("PASS v0.2.59 Detail far-left source basket chip, basket KeyUp/focus/height hardening & Alert/QR viewport cap")
 
     print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
     return 0

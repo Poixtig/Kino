@@ -60,7 +60,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
 
     fun style(button: Button) {
         button.isFocusable = true
-        button.isFocusableInTouchMode = a.isTvMode()
+        button.isFocusableInTouchMode = false
         button.elevation = 0f
         button.stateListAnimator = null
         button.scaleX = 1.0f
@@ -73,8 +73,9 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
                 a = a,
                 radiusDp = if (isListRow) 14f else 99f,
                 selected = selected,
+                selectedAsFocus = false,
             )
-            button.setTextColor(TvNativeDialogKit.createFocusTextColors())
+            button.setTextColor(TvNativeDialogKit.createFocusTextColors(selectedAsFocus = false))
             button.setTypeface(null, if (button.isFocused || selected) Typeface.BOLD else Typeface.NORMAL)
             button.setOnFocusChangeListener { _, focused ->
                 button.setTypeface(null, if (focused || button.isSelected) Typeface.BOLD else Typeface.NORMAL)
@@ -190,11 +191,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         val padTop = a.dpPx(20f)
         val padBottom = a.dpPx(16f)
         panel.setPadding(padH, padTop, padH, padBottom)
-        panel.background = GradientDrawable().apply {
-            setColor(0xF2101216.toInt())
-            cornerRadius = a.dpPx(20f).toFloat()
-            setStroke(max(1, a.dpPx(1.2f)), 0x30FFFFFF)
-        }
+        panel.background = TvNativeDialogKit.createPanelDrawable(a, 20f)
 
         var titleView: TextView? = null
         if (spec.title != null) {
@@ -672,7 +669,7 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
             TvGlassTier.frostWindow(a, w)
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             val attrs = w.attributes
-            attrs.dimAmount = if (a.isTvMode()) 0.5f else 0.62f
+            attrs.dimAmount = if (a.isTvMode()) 0.78f else 0.68f
             w.attributes = attrs
             w.decorView.systemUiVisibility = 5894
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -718,6 +715,11 @@ internal class AppDialog(b: Builder) : TvRemoteDialog(b.a) {
         if (first != null) {
             first.requestFocus()
             val initialTarget = first
+            onWindowFocusGained = {
+                if (isShowing && currentFocus == null) {
+                    initialTarget.requestFocus()
+                }
+            }
             TvDialogFocusCoordinator.ensureDialogInitialFocus(this, initialTarget)
             initialTarget.post {
                 if (isShowing && currentFocus == null) {

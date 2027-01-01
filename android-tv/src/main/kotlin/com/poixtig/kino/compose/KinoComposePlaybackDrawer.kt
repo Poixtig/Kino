@@ -190,7 +190,7 @@ internal object KinoComposePlaybackDrawer {
             }
             onDismiss()
         }
-        focusToken = TvDialogFocusCoordinator.acquire(host.asActivity(), dlg)
+        focusToken = TvDialogFocusCoordinator.acquire(host, dlg)
         activeDialogRef = WeakReference(dlg)
         TvDialogFocusCoordinator.safeShow(dlg)
         return dlg

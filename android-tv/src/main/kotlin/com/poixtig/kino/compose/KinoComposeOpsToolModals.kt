@@ -999,14 +999,14 @@ internal object KinoComposeOpsToolModals {
                         var focused by remember { mutableStateOf(false) }
                         val rowBg = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow
                         val rowBorder = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderSubtle
-                        val titleColor = if (focused) KinoComposeTokens.FocusInkDark else KinoComposeTokens.TextPrimary
+                        val titleColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
                         val badgeBg = when {
                             focused -> Color(0x1F000000)
                             row.highlighted -> Color(0x33FFFFFF)
                             else -> KinoComposeTokens.SurfaceChipSubtle
                         }
                         val badgeColor = when {
-                            focused -> KinoComposeTokens.FocusInkDark
+                            focused -> KinoComposeTokens.TextOnFocus
                             row.highlighted -> KinoComposeTokens.TextPrimary
                             else -> KinoComposeTokens.TextSecondary
                         }
@@ -1097,7 +1097,7 @@ internal object KinoComposeOpsToolModals {
                         BasicText(
                             text = negativeLabel,
                             style = TextStyle(
-                                color = if (closeFocused) KinoComposeTokens.FocusInkDark else KinoComposeTokens.TextPrimary,
+                                color = if (closeFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),

@@ -494,7 +494,7 @@ internal object KinoComposeDialogInputs {
                     var toggleFocused by remember { mutableStateOf(false) }
                     val tBg = if (toggleFocused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow
                     val tBorder = if (toggleFocused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderSubtle
-                    val tInk = if (toggleFocused) KinoComposeTokens.FocusInkDark else KinoComposeTokens.TextPrimary
+                    val tInk = if (toggleFocused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -518,7 +518,7 @@ internal object KinoComposeDialogInputs {
                         BasicText(
                             text = if (toggleChecked) "✓" else "○",
                             style = TextStyle(
-                                color = if (toggleFocused) KinoComposeTokens.FocusInkDark else if (toggleChecked) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextSecondary,
+                                color = if (toggleFocused) KinoComposeTokens.TextOnFocus else if (toggleChecked) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -1103,7 +1103,7 @@ internal object KinoComposeDialogInputs {
         var focused by remember { mutableStateOf(false) }
         val bg = if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow
         val border = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderSubtle
-        val textColor = if (focused) KinoComposeTokens.FocusInkDark else KinoComposeTokens.TextPrimary
+        val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1134,7 +1134,7 @@ internal object KinoComposeDialogInputs {
             BasicText(
                 text = "›",
                 style = TextStyle(
-                    color = if (focused) KinoComposeTokens.FocusInkDark else KinoComposeTokens.TextSecondary,
+                    color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextSecondary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),

@@ -69,7 +69,7 @@ internal class PlaybackDanmuController(private val host: PlaybackControls) {
         val boundAnimeId = ov?.danmuAnimeId ?: ""
         val boundOrigin = ov?.danmuOrigin ?: ""
         val activePlayer = a.player
-        val durMs = if (activePlayer != null && a.prepared) activePlayer.getDuration() else 0L
+        val durMs: Long = if (activePlayer != null && a.prepared) activePlayer.getDuration().toLong() else 0L
         val durSec = if (durMs > 0L) durMs / 1000L else 0L
         return DanmuProvider.MatchQuery(
             effectiveTitle,

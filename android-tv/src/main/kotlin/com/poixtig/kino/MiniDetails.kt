@@ -209,7 +209,7 @@ internal class MiniDetails(host: MainActivity) {
         hero.setPadding(a.dp((side).toFloat()), a.dp(4f), a.dp((side).toFloat()), a.dp(28f))
         content.addView(hero, LinearLayout.LayoutParams(-1, -2))
 
-        val currentEpName = controls.resolved?.name ?: a.activeEpisode?.name ?: 
+        val currentEpName = controls.resolved?.name ?: a.activeEpisode?.name ?: ""
         if (currentEpName.isNotEmpty()) {
             val liveBadge =
                 a.text((if (a.playing) "正在播放 · " else "已暂停 · ") + currentEpName, 12f, 0xfff5f5f7.toInt())

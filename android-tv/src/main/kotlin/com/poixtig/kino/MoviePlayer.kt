@@ -1703,7 +1703,7 @@ public open class MoviePlayer private constructor(
             subtitleDataSourceFactory = data
             val forceHighest =
                 options.optBoolean("live", false) && options.optBoolean("livePreferHighQuality", true)
-            val player = exo ?: return@Callable null
+            val player = exo ?: return
             player.trackSelectionParameters =
                 player.trackSelectionParameters
                     .buildUpon()

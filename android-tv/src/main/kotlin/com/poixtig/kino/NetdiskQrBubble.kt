@@ -735,7 +735,7 @@ internal object NetdiskQrBubble {
 
         session.composeModal?.let { modal ->
             session.composeModal = null
-            TvDialogFocusCoordinator.safeDismiss(modal)
+            try { modal.dismiss() } catch (_: Throwable) {}
         }
 
         val popup = session.popupWindow ?: return
@@ -1002,7 +1002,7 @@ internal object NetdiskQrBubble {
     ) {
         val statusHint = initialStatus?.trim()?.takeIf { it.isNotEmpty() } ?: "${session.driveLabel} · 扫码登录"
         if (a.isTvDevice()) {
-            TvDialogFocusCoordinator.safeDismiss(session.composeModal)
+            try { session.composeModal?.dismiss() } catch (_: Throwable) {}
             session.composeModal = KinoComposeQrModal.show(
                 a = a,
                 initialState = ComposeQrModalState(

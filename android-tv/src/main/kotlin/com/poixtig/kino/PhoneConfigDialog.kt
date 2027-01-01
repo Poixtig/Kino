@@ -244,10 +244,7 @@ internal class PhoneConfigDialog(host: MainActivity) {
                 if (KinoCompanionServer.isRunning()) KinoCompanionServer.currentRouteUrl("sync") else ""
             val address = if (companionUrl.isNotEmpty()) companionUrl else srv.address(ip)
             val qrPayload = if (companionUrl.isNotEmpty()) companionUrl else srv.bindQrAddress(ip)
-                minOf(a.dp(156f), maxOf(a.dp(118f), (a.windowHeight() * 0.27f).roundToInt()))
-            } else {
-                minOf(a.dp(172f), maxOf(a.dp(132f), (a.windowHeight() * 0.29f).roundToInt()))
-            }
+            val qrSize = minOf(a.dp(156f), maxOf(a.dp(118f), (a.windowHeight() * 0.27f).roundToInt()))
             val qrBitmap = KinoPhoneConfigLanAndQrSupport.renderQrBitmap(qrPayload, qrSize)
                 val dlg = com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
                     a = a,

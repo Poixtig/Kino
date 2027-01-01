@@ -228,7 +228,7 @@ internal object TvNativeEpisodeSheet {
 
             val officialTotal = maxOf(
                 scrapeOverride?.totalEpisodes ?: 0,
-                ImmersivePoster.peekResolvedArtwork(a, siteKey, video)?.seasonEpisodeCount ?: 0,
+                ImmersiveMetadataScraper.peekOfficialEpisodeCount(video),
             )
             subtitleTv.text = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(
                 officialTotal,

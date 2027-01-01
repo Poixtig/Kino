@@ -332,6 +332,18 @@ internal object TvDialogFocusCoordinator {
     }
 
     @JvmStatic
+    fun safeDismiss(dialog: android.content.DialogInterface?) {
+        if (dialog is Dialog) {
+            safeDismiss(dialog)
+        } else {
+            try {
+                dialog?.dismiss()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JvmStatic
     fun safeDismiss(dialog: Dialog?) {
         if (dialog == null) return
         try {

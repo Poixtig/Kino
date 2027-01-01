@@ -1205,6 +1205,35 @@ internal object ImmersiveMetadataScraper {
         KinoImmersiveFactAndCastSupport.formatOfficialFactLine(v, official)
 
     @JvmStatic
+    @JvmStatic
+    fun peekOfficialEpisodeCount(v: Cms.Video?): Int {
+        if (v == null) return 0
+        val rawCleanTitle = normalizeTitleForBackdrop(v.title)
+        val inferredSeason = TvSeriesScraper.inferVideoSeasonNumber(v)
+        val parsedTitle = TvSeriesScraper.parseScrapeQuery(rawCleanTitle)
+        val cleanTitle =
+            if (inferredSeason >= 2 &&
+                parsedTitle.seasonNumber <= 0 &&
+                parsedTitle.baseTitle.isNotEmpty()
+            ) {
+                "${parsedTitle.baseTitle} 第${TvSeriesScraper.toChineseNumeral(inferredSeason)}季"
+            } else {
+                rawCleanTitle
+            }
+        val normTarget = normalizeForStrictCompare(cleanTitle)
+        if (normTarget.isEmpty()) return 0
+        val cleanYear = extractFourDigitYear(v.year)
+        val likelyTvSeries =
+            inferredSeason > 0 ||
+                (v.lines != null &&
+                    v.lines.isNotEmpty() &&
+                    v.lines[0] != null &&
+                    v.lines[0].episodes != null &&
+                    v.lines[0].episodes.size > 1)
+        val cacheKey = "$normTarget#s$inferredSeason#$cleanYear#${if (likelyTvSeries) "tv" else "mv"}"
+        return SUBJECT_DETAILS_CACHE.get(cacheKey)?.episodesCount ?: 0
+    }
+
     fun resolveSubjectDetails(
         a: KinoAppHost?,
         v: Cms.Video?,

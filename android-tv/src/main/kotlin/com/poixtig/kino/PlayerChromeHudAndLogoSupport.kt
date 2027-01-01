@@ -132,7 +132,7 @@ internal object PlayerChromeHudAndLogoSupport {
         if (multi) {
             val officialTotal = maxOf(
                 boundRec?.totalEpisodes ?: 0,
-                ImmersivePoster.peekResolvedArtwork(c.a, c.artworkSiteKey, video)?.seasonEpisodeCount ?: 0,
+                ImmersiveMetadataScraper.peekOfficialEpisodeCount(video),
             )
             val countSuffix = com.poixtig.kino.core.KinoEpisodeCountFormatter.format(officialTotal, totalEps)
             val numPrefix = if (lookupKey > 0) "第 ${lookupKey} 集" else ""

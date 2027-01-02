@@ -75,6 +75,23 @@ class HttpT4Engine(private val site: Cms.Site) : SourceEngine {
     @Throws(Exception::class)
     override fun player(flag: String?, id: String?): String = call("play", id ?: "", "flag", flag ?: "")
 
+    @Throws(Exception::class)
+    override fun action(action: String?): String {
+        val raw = action?.trim().orEmpty()
+        if (raw.isEmpty()) return ""
+        if (raw.startsWith("{")) {
+            try {
+                val obj = JSONObject(raw)
+                val aid = obj.optString("actionId", "").trim()
+                if (aid.isNotEmpty()) {
+                    return call("ac", "action", "action", aid, "value", raw)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return call("ac", "action", "action", raw)
+    }
+
     override fun requiresExternalRuntime(): Boolean = false
 
     companion object {

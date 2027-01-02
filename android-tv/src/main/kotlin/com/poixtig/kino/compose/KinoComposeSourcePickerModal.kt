@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -136,6 +137,7 @@ internal object KinoComposeSourcePickerModal {
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
+        val windowFocusEpochState = mutableIntStateOf(0)
         val cv = KinoComposeHostBridge.createComposeView(a) {
             val snap = snapState.value
             val activeGroup = selectedGroupState.value
@@ -427,6 +429,7 @@ internal object KinoComposeSourcePickerModal {
                     trashBatchModeState.value = false
                     selectedTrashIdsState.value = emptySet()
                 },
+                windowFocusEpoch = windowFocusEpochState.intValue,
                 onDismiss = { TvDialogFocusCoordinator.safeDismiss(dlg) },
             )
         }
@@ -434,6 +437,9 @@ internal object KinoComposeSourcePickerModal {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        dlg.onWindowFocusGained = {
+            windowFocusEpochState.intValue = windowFocusEpochState.intValue + 1
+        }
         KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveSourceDialog(dlg)
@@ -511,6 +517,7 @@ private fun SourceWorkbenchContent(
     onRestoreSite: (String, String) -> Unit,
     onRestoreAll: () -> Unit,
     onExitTrashMode: () -> Unit,
+    windowFocusEpoch: Int = 0,
     onDismiss: () -> Unit,
 ) {
     val activeIdx = remember(rows) { rows.indexOfFirst { it.current }.coerceAtLeast(0) }
@@ -530,9 +537,9 @@ private fun SourceWorkbenchContent(
 
     // Force TV keyboard input mode and land focus strictly on the active source card leaf
     // (never settling for unhighlighted container focus) so Press 0 shows a clear focus pill.
-    LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady, trashMode) {
-        if (!windowFocused) return@LaunchedEffect
+    LaunchedEffect(rows.isNotEmpty(), activeIdx, windowFocused, gridReady, trashMode, windowFocusEpoch) {
         inputModeManager.ensureTvKeyboardMode()
+        withFrameNanos { }
         if (trashMode) {
             if (removedSites.isNotEmpty()) {
                 firstTrashRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })
@@ -545,15 +552,17 @@ private fun SourceWorkbenchContent(
             if (rows.isNotEmpty()) {
                 if (!focusedOnce) {
                     gridState.kinoSnapToItem((activeIdx - 3).coerceAtLeast(0))
+                    withFrameNanos { }
                 }
                 var landed = initialRequester.requestFocusFrameSynced(
-                    maxFrames = 8,
+                    maxFrames = 10,
                     isFocused = { initialCardFocused },
                 )
                 if (!landed && !initialCardFocused) {
                     gridState.kinoSnapToItem(activeIdx.coerceAtLeast(0))
+                    withFrameNanos { }
                     landed = initialRequester.requestFocusFrameSynced(
-                        maxFrames = 6,
+                        maxFrames = 8,
                         isFocused = { initialCardFocused },
                     )
                 }
@@ -561,7 +570,7 @@ private fun SourceWorkbenchContent(
                     focusedOnce = true
                 }
             }
-            if (!focusedOnce && !initialCardFocused) {
+            if (!focusedOnce && !initialCardFocused && !anyChildFocused) {
                 val grpLanded = firstGroupRequester.requestFocusFrameSynced(
                     maxFrames = 6,
                     isFocused = { anyChildFocused },
@@ -1023,7 +1032,6 @@ private fun SourceWorkbenchContent(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxSize()
-                                .focusRestorer()
                                 .onPlaced { if (!gridReady) gridReady = true },
                         ) {
                             itemsIndexed(rows, key = { _, r -> r.key }, contentType = { _, _ -> "source-picker-row" }) { idx, row ->

@@ -62,19 +62,41 @@ internal object KinoSourceFormatAndActionSupport {
     }
 
     @JvmStatic
+    fun isReservedJumpActionId(actionId: String?): Boolean {
+        val id = actionId?.trim().orEmpty()
+        return id == "__refresh__" ||
+            id == "__copy__" ||
+            id == "__self_search__" ||
+            id == "__detail__" ||
+            id == "__keep__"
+    }
+
+    @JvmStatic
     fun isStructuredActionJson(result: JSONObject?): Boolean {
         if (result == null) return false
+        val actionId = result.optString("actionId", "").trim()
+        if (isReservedJumpActionId(actionId)) return true
         val type = result.optString("type", "").trim().lowercase(Locale.ROOT)
         if (type == "input" ||
             type == "edit" ||
             type == "multiinput" ||
             type == "multiinputx" ||
             type == "menu" ||
+            type == "select" ||
             type == "msg" ||
+            type == "msgbox" ||
             type == "help" ||
+            type == "toast" ||
             type == "qrcode" ||
             type == "webview" ||
+            type == "browser" ||
             type == "url"
+        ) {
+            return true
+        }
+        if (result.optString("toast", "").trim().isNotEmpty() ||
+            result.optString("htmlMsg", "").trim().isNotEmpty() ||
+            result.optString("selectData", "").trim().isNotEmpty()
         ) {
             return true
         }
@@ -89,7 +111,66 @@ internal object KinoSourceFormatAndActionSupport {
             return true
         }
         return result.has("actionId") &&
-            (result.has("option") || result.has("initValue") || result.has("imageUrl"))
+            (result.has("option") || result.has("input") || result.has("initValue") || result.has("imageUrl") || result.has("selectData"))
+    }
+
+    /**
+     * True when a JSON action payload is already a client-side UI prompt schema (as emitted in
+     * OK/FongMi/drpy3 catalog cards) rather than a user-submitted callback payload.
+     */
+    @JvmStatic
+    fun isClientPromptActionJson(result: JSONObject?): Boolean {
+        if (result == null) return false
+        val type = result.optString("type", "").trim().lowercase(Locale.ROOT)
+        if (type == "input" ||
+            type == "edit" ||
+            type == "multiinput" ||
+            type == "multiinputx" ||
+            type == "menu" ||
+            type == "select" ||
+            type == "msg" ||
+            type == "msgbox" ||
+            type == "help" ||
+            type == "qrcode" ||
+            type == "webview" ||
+            type == "browser" ||
+            type == "url"
+        ) {
+            return true
+        }
+        return result.has("option") ||
+            result.has("input") ||
+            result.has("selectData") ||
+            result.optString("qrcode", "").trim().isNotEmpty() ||
+            result.optString("imageUrl", "").trim().isNotEmpty()
+    }
+
+    @JvmStatic
+    fun parseSelectDataOptions(raw: String?): List<Pair<String, String>> {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        val sep = if (text.contains("#") && text.contains("$")) "#" else ","
+        val parts = text.split(sep)
+        for (part in parts) {
+            val item = part.trim()
+            if (item.isEmpty()) continue
+            val pair = when {
+                item.contains(":=") -> {
+                    val idx = item.indexOf(":=")
+                    item.substring(0, idx).trim() to item.substring(idx + 2).trim()
+                }
+                item.contains("$") -> {
+                    val idx = item.indexOf("$")
+                    item.substring(0, idx).trim() to item.substring(idx + 1).trim()
+                }
+                else -> item to item
+            }
+            if (pair.first.isNotEmpty() || pair.second.isNotEmpty()) {
+                out.add(pair.first.ifEmpty { pair.second } to pair.second.ifEmpty { pair.first })
+            }
+        }
+        return out
     }
 
     @JvmStatic

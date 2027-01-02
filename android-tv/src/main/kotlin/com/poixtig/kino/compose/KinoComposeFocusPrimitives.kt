@@ -71,7 +71,10 @@ internal fun Modifier.kinoModalFocusRecovery(
         (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown ||
             ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight)
     ) {
-        runCatching { onRecover() }
+        val recovered = runCatching { onRecover() }.isSuccess
+        if (recovered && isAnyChildFocused()) {
+            return@onPreviewKeyEvent true
+        }
     }
     false
 }

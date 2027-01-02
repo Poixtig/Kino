@@ -1490,7 +1490,7 @@ def main() -> int:
     assert "val useStillCard = showRichCards && resolvedStillUrl.isNotBlank() && !imageLoadFailed" in _pbd_src, "Playback drawer must distinguish still-image vs title-only styles"
     assert "onLoadResult = {" in _pbd_src and "imageLoadFailed = true" in _pbd_src, "Playback drawer must fall back to title-only style on failed image load"
     assert "ComposeEpisodeMetaCache.findByPrefix" in _pbd_src, "Playback drawer must share ComposeEpisodeMetaCache with detail screen"
-    assert "activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })" in _pbd_src, "Playback drawer must verify real focus landing"
+    assert "activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { activeItemFocused })" in _pbd_src, "Playback drawer must verify real active episode/line leaf focus landing"
     _pbm_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEpisodeAndLineMenus.kt").read_text(encoding="utf-8")
     assert "showRichCards = useEpisodeCards" in _pbm_src and "TvEpisodeMetadata.fromSource(ep)" in _pbm_src, "KinoPlaybackEpisodeAndLineMenus must pass rich episode metadata & TV_EPISODE_CARDS flag"
     for _mod in [
@@ -1721,10 +1721,10 @@ def main() -> int:
         _lines61 = _cf61.read_text(encoding="utf-8").splitlines()
         for _i61, _l61 in enumerate(_lines61):
             if ".focusable(" in _l61:
-                _win61 = "\n".join(_lines61[max(0, _i61-2):min(len(_lines61), _i61+6)])
+                _win61 = "\n".join(_lines61[max(0, _i61-10):min(len(_lines61), _i61+10)])
                 assert ".clickable(" not in _win61, f"{_cf61.name}:{_i61+1} must not stack .focusable() with .clickable() (causes nested duplicate FocusTargetNode)"
     _pd61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
-    assert "detectTapGestures" in _pd61 and "st.isFocused" not in _pd61 and "width(104.dp)" in _pd61, "PlaybackDrawer must use pointerInput scrim, st.hasFocus, and compact 104x58 still cards"
+    assert "detectTapGestures" in _pd61 and "st.isFocused" not in _pd61 and "width(92.dp)" in _pd61, "PlaybackDrawer must use pointerInput scrim, st.hasFocus, and compact 92x52 still cards"
     _ld61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLiveChannelDrawer.kt").read_text(encoding="utf-8")
     assert "detectTapGestures" in _ld61 and "st.isFocused" not in _ld61, "LiveChannelDrawer must use pointerInput scrim and st.hasFocus"
     _hs61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHomeScreen.kt").read_text(encoding="utf-8")
@@ -1735,6 +1735,34 @@ def main() -> int:
     assert "!inner.hasFocus()" in _hb61, "KinoComposeHostBridge.bindDialogFocus must not clobber already-focused child"
     passed += 1
     print("PASS v0.2.61: Single-FocusTargetNode discipline, unfrozen Playback/Live drawers, split catalog filter rows & subtle fading dialog scrollbar")
+
+
+    # v0.2.62: Deterministic Dialog Press-0 focus (windowFocusEpoch + non-blocking LaunchedEffect + no grid/list focusRestorer)
+    # and PlaybackDrawer initialFirstVisibleItemIndex + activeItemFocused leaf verification
+    _pd62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
+    assert "windowFocusEpochState" in _pd62 and "initialFirstVisibleItemIndex = (initialLocalEpIdx - 2).coerceAtLeast(0)" in _pd62, "PlaybackDrawer must pre-scroll active episode on frame 0 and hook windowFocusEpoch"
+    assert "isFocused = { activeItemFocused }" in _pd62 and "if (!isWindowFocused) return@LaunchedEffect" not in _pd62, "PlaybackDrawer must verify leaf activeItemFocused without blocking on LocalWindowInfo lag"
+    _sp62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt").read_text(encoding="utf-8")
+    assert "windowFocusEpochState" in _sp62 and "if (!windowFocused) return@LaunchedEffect" not in _sp62, "SourcePickerModal must hook windowFocusEpoch and not block Press-0 focus on LocalWindowInfo lag"
+    _fp62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeFocusPrimitives.kt").read_text(encoding="utf-8")
+    assert "return@onPreviewKeyEvent true" in _fp62, "kinoModalFocusRecovery must consume wake-up key when recovering from dead no-focus state"
+    _sh62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvSourceHealthTools.kt").read_text(encoding="utf-8")
+    assert 'STATUS_TIMEOUT: String = "timeout"' in _sh62 and "fun recheckAbnormal(" in _sh62, "TvSourceHealthTools must separate STATUS_TIMEOUT and support recheckAbnormal"
+    assert "SITE_RECHECK_TIMEOUT_MS: Long = 9000L" in _sh62 and "conciseErrorReason(" in _sh62 and "site.searchable" in _sh62, "TvSourceHealthTools must support 9s recheck timeout, conciseErrorReason, and Stage-2 search rescue"
+    _ops62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeOpsToolModals.kt").read_text(encoding="utf-8")
+    assert "onRecheckAbnormal:" in _ops62 and "VerifyFilterChip(" in _ops62 and "VerifyKpiMetric(" in _ops62, "SourceVerifyModalContent must provide Recheck Abnormal button, filter chips, and KPI strip"
+    assert "KinoComposeTokens.LiquidGlassPanelBrush" in _ops62 and "StatusEmeraldSoft" not in _ops62 and "StatusEmeraldSurface" not in _ops62, "OpsToolModals must use unified Monochrome Liquid Glass + FocusFillPearl (no neon cyan/emerald pills)"
+    passed += 1
+    _act_fmt = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/source/KinoSourceFormatAndActionSupport.kt").read_text(encoding="utf-8")
+    assert "fun isClientPromptActionJson(" in _act_fmt and "fun parseSelectDataOptions(" in _act_fmt and "fun isReservedJumpActionId(" in _act_fmt, "KinoSourceFormatAndActionSupport must support client-prompt detection, selectData parsing, and reserved jump actionIds"
+    _act_auto = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoSourceActionAndAutoUpdater.kt").read_text(encoding="utf-8")
+    assert 'json.optJSONArray("input") ?: json.optJSONArray("option")' in _act_auto and '"__refresh__"' in _act_auto and '"select" == type' in _act_auto and "parseSelectDataOptions(" in _act_auto, "KinoSourceActionAndAutoUpdater must support input/option multiInput, select multi-choice, selectData picker, and __refresh__"
+    for _eng_name in ("HttpT4Engine.kt", "DrpyEngine.kt", "JsEngine.kt", "CatPawEngine.kt"):
+        _eng_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino" / _eng_name).read_text(encoding="utf-8")
+        assert "override fun action(" in _eng_src, f"{_eng_name} must implement SourceEngine.action()"
+    _sc62 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/SourceController.kt").read_text(encoding="utf-8")
+    assert "isClientPromptActionJson(" in _sc62 and "isEmptyActionResponse(" in _sc62, "SourceController must pre-dispatch client prompt schemas and bidirectionally fall back between detailAction and action"
+    print("PASS v0.2.62: Press-0 focus, PlaybackDrawer visibility, Source Verification Stage-2/Recheck + Liquid Glass UI, and Universal ConfigCenter/Action Engine")
 
     print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
     return 0

@@ -6,11 +6,17 @@ import android.content.Context
 import com.poixtig.kino.core.KinoExecutors
 import com.poixtig.kino.source.KinoSourceHealthPolicySupport
 import java.util.Collections
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeoutException
+import javax.net.ssl.SSLException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import org.json.JSONArray
@@ -23,12 +29,16 @@ import org.json.JSONObject
 internal object TvSourceHealthTools {
     const val STATUS_PENDING: String = "pending"
     const val STATUS_OK: String = "ok"
+    const val STATUS_TIMEOUT: String = "timeout"
     const val STATUS_EMPTY: String = "empty"
     const val STATUS_FAIL: String = "fail"
     const val STATUS_UNSUPPORTED: String = "unsupported"
 
-    const val SITE_VERIFY_TIMEOUT_MS: Long = 5000L
+    const val SITE_VERIFY_TIMEOUT_MS: Long = 6000L
+    const val SITE_RECHECK_TIMEOUT_MS: Long = 9000L
     private const val VERIFY_CONCURRENCY: Int = 4
+    private const val RECHECK_CONCURRENCY: Int = 2
+    private val HTTP_STATUS_REGEX = Regex("\\b(403|404|410|500|502|503|504)\\b")
 
     class VerifyItem(
         key: String?,
@@ -77,6 +87,11 @@ internal object TvSourceHealthTools {
         @JvmField val startedAt: Long,
         @JvmField val finishedAt: Long,
         items: List<VerifyItem>,
+        @JvmField val timeoutCount: Int = 0,
+        @JvmField val recheckMode: Boolean = false,
+        @JvmField val recheckTotal: Int = 0,
+        @JvmField val recheckChecked: Int = 0,
+        @JvmField val recheckRound: Int = 0,
     ) {
         @JvmField val items: List<VerifyItem> = Collections.unmodifiableList(items)
 
@@ -88,9 +103,12 @@ internal object TvSourceHealthTools {
                 put("total", total)
                 put("checked", checked)
                 put("okCount", okCount)
+                put("timeoutCount", timeoutCount)
                 put("emptyCount", emptyCount)
                 put("failCount", failCount)
                 put("unsupportedCount", unsupportedCount)
+                put("recheckMode", recheckMode)
+                put("recheckRound", recheckRound)
                 put("startedAt", startedAt)
                 put("finishedAt", finishedAt)
                 val arr = JSONArray()
@@ -143,6 +161,10 @@ internal object TvSourceHealthTools {
     @Volatile private var verifyCancelled = false
     @Volatile private var verifyStartedAt = 0L
     @Volatile private var verifyFinishedAt = 0L
+    @Volatile private var verifyRecheckMode = false
+    @Volatile private var verifyRecheckTotal = 0
+    @Volatile private var verifyRecheckChecked = 0
+    @Volatile private var verifyRecheckRound = 0
     private val VERIFY_ITEMS = ArrayList<VerifyItem>()
     private val LAST_BY_KEY = ConcurrentHashMap<String, VerifyItem>()
 
@@ -156,6 +178,7 @@ internal object TvSourceHealthTools {
     @JvmStatic
     fun snapshot(): VerifySnapshot = synchronized(STATE_LOCK) {
         var ok = 0
+        var timeout = 0
         var empty = 0
         var fail = 0
         var unsupported = 0
@@ -167,6 +190,7 @@ internal object TvSourceHealthTools {
             if (snap.status != STATUS_PENDING) checked++
             when (snap.status) {
                 STATUS_OK -> ok++
+                STATUS_TIMEOUT -> timeout++
                 STATUS_EMPTY -> empty++
                 STATUS_FAIL -> fail++
                 STATUS_UNSUPPORTED -> unsupported++
@@ -185,6 +209,11 @@ internal object TvSourceHealthTools {
             verifyStartedAt,
             verifyFinishedAt,
             copied,
+            timeoutCount = timeout,
+            recheckMode = verifyRecheckMode,
+            recheckTotal = verifyRecheckTotal,
+            recheckChecked = verifyRecheckChecked,
+            recheckRound = verifyRecheckRound,
         )
     }
 
@@ -215,6 +244,10 @@ internal object TvSourceHealthTools {
             verifyCancelled = false
             verifyStartedAt = System.currentTimeMillis()
             verifyFinishedAt = if (verifyRunning) 0L else verifyStartedAt
+            verifyRecheckMode = false
+            verifyRecheckTotal = 0
+            verifyRecheckChecked = 0
+            verifyRecheckRound = 0
             VERIFY_ITEMS.clear()
             VERIFY_ITEMS.addAll(items)
             LAST_BY_KEY.clear()
@@ -234,7 +267,7 @@ internal object TvSourceHealthTools {
                 futures.add(
                     WORKER_POOL.submit {
                         if (activeRunId != runId) return@submit
-                        runSiteProbe(a, cfg, searchCtx, site, item, runId)
+                        runSiteProbe(a, cfg, searchCtx, site, item, runId, SITE_VERIFY_TIMEOUT_MS, false)
                         if (activeRunId == runId) {
                             LAST_BY_KEY[item.key] = item.copy()
                             notifyProgressSafe(onProgress)
@@ -268,6 +301,122 @@ internal object TvSourceHealthTools {
         }
     }
 
+    /**
+     * Re-verifies only abnormal sources (TIMEOUT / FAIL / EMPTY) using reduced concurrency (2)
+     * and a relaxed 9s timeout so transient network congestion does not cause false positives.
+     */
+    @JvmStatic
+    fun recheckAbnormal(a: MainActivity?, onProgress: Runnable?): VerifySnapshot {
+        val cfg = a?.config ?: return snapshot()
+        val sites = cfg.sites ?: return snapshot()
+        val siteByKey = HashMap<String, Cms.Site>(sites.size)
+        for (s in sites) {
+            if (s != null) siteByKey[s.key] = s
+        }
+        val targets = ArrayList<Pair<Cms.Site, VerifyItem>>()
+        val runId = RUN_COUNTER.incrementAndGet()
+        synchronized(STATE_LOCK) {
+            for (entry in VERIFY_ITEMS) {
+                if (entry.status == STATUS_TIMEOUT || entry.status == STATUS_FAIL || entry.status == STATUS_EMPTY) {
+                    val site = siteByKey[entry.key] ?: continue
+                    targets.add(site to entry)
+                }
+            }
+            if (targets.isEmpty()) {
+                return snapshot()
+            }
+            activeRunId = runId
+            verifyRunning = true
+            verifyCancelled = false
+            verifyStartedAt = System.currentTimeMillis()
+            verifyFinishedAt = 0L
+            verifyRecheckMode = true
+            verifyRecheckTotal = targets.size
+            verifyRecheckChecked = 0
+            verifyRecheckRound += 1
+            for ((_, item) in targets) {
+                item.status = STATUS_PENDING
+                item.detail = "复核中…"
+            }
+        }
+        notifyProgressSafe(onProgress)
+        val searchCtx = TvSearchContext(cfg, a.privateMode, a.engineEpoch)
+        val recheckDone = AtomicInteger(0)
+        COORDINATOR_POOL.execute {
+            val sem = java.util.concurrent.Semaphore(RECHECK_CONCURRENCY)
+            val futures = ArrayList<Future<*>>(targets.size)
+            for ((site, item) in targets) {
+                futures.add(
+                    WORKER_POOL.submit {
+                        if (activeRunId != runId) return@submit
+                        sem.acquire()
+                        try {
+                            if (activeRunId != runId) return@submit
+                            runSiteProbe(a, cfg, searchCtx, site, item, runId, SITE_RECHECK_TIMEOUT_MS, true)
+                            if (activeRunId == runId) {
+                                verifyRecheckChecked = recheckDone.incrementAndGet()
+                                LAST_BY_KEY[item.key] = item.copy()
+                                notifyProgressSafe(onProgress)
+                            }
+                        } finally {
+                            sem.release()
+                        }
+                    },
+                )
+            }
+            for (f in futures) {
+                try {
+                    f.get(SITE_RECHECK_TIMEOUT_MS + 3500L, TimeUnit.MILLISECONDS)
+                } catch (_: Throwable) {
+                    f.cancel(true)
+                }
+            }
+            synchronized(STATE_LOCK) {
+                if (activeRunId == runId) {
+                    verifyRunning = false
+                    verifyFinishedAt = System.currentTimeMillis()
+                }
+            }
+            notifyProgressSafe(onProgress)
+        }
+        return snapshot()
+    }
+
+    private fun isTimeoutError(err: Throwable?): Boolean {
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is TimeoutException || cur is SocketTimeoutException || cur is InterruptedIOException) {
+                return true
+            }
+            val msg = cur.message.orEmpty().lowercase(Locale.ROOT)
+            if (msg.contains("timed out") || msg.contains("timeout") || msg.contains("超时")) {
+                return true
+            }
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
+    private fun conciseErrorReason(err: Throwable?): String {
+        val root = err?.cause ?: err
+        val raw = SourceController.message(root).orEmpty().ifBlank { root?.message.orEmpty() }
+        val lower = raw.lowercase(Locale.ROOT)
+        return when {
+            root is UnknownHostException || lower.contains("unable to resolve host") || lower.contains("nodename") -> "域名解析失败"
+            root is ConnectException || lower.contains("failed to connect") || lower.contains("connection refused") -> "连接被拒"
+            root is SSLException || lower.contains("ssl") || lower.contains("certificate") -> "证书/TLS 异常"
+            HTTP_STATUS_REGEX.containsMatchIn(raw) -> {
+                val code = HTTP_STATUS_REGEX.find(raw)?.value ?: "异常"
+                "HTTP $code"
+            }
+            lower.contains("json") || lower.contains("syntax") || lower.contains("parse") -> "返回解析失败"
+            raw.isNotBlank() -> if (raw.length > 28) "${raw.substring(0, 28)}…" else raw
+            else -> "连接或解析失败"
+        }
+    }
+
     private fun runSiteProbe(
         a: MainActivity,
         cfg: Cms.Config,
@@ -275,6 +424,8 @@ internal object TvSourceHealthTools {
         site: Cms.Site,
         item: VerifyItem,
         runId: Int,
+        timeoutMs: Long,
+        isRecheck: Boolean,
     ) {
         if (activeRunId != runId) return
         if (!SourceController.available(a, cfg, site)) {
@@ -285,31 +436,46 @@ internal object TvSourceHealthTools {
         }
         val t0 = System.nanoTime()
         val probe = PROBE_POOL.submit<Array<String>> {
-            val raw = SourceController.engine(a, site, ctx).home()
-            if (raw.isNullOrBlank()) return@submit arrayOf(STATUS_EMPTY, "返回为空")
-            val cats = try { Cms.categories(raw)?.size ?: 0 } catch (_: Throwable) { 0 }
-            val vods = try { Cms.listing(raw)?.videos?.size ?: 0 } catch (_: Throwable) { 0 }
-            if (cats > 0 || vods > 0) arrayOf(STATUS_OK, "分类 $cats · 影片 $vods")
+            val eng = SourceController.engine(a, site, ctx)
+            val raw = eng.home()
+            if (!raw.isNullOrBlank()) {
+                val cats = try { Cms.categories(raw)?.size ?: 0 } catch (_: Throwable) { 0 }
+                val vods = try { Cms.listing(raw)?.videos?.size ?: 0 } catch (_: Throwable) { 0 }
+                if (cats > 0 || vods > 0) {
+                    return@submit arrayOf(STATUS_OK, "分类 $cats · 影片 $vods")
+                }
+            }
+            // Stage 2: Search-only spider rescue (netdisk/magnet/PanSou sites often have empty home())
+            if (site.searchable) {
+                val searchRaw = try { eng.search("庆余年", 1) } catch (_: Throwable) { "" }
+                if (!searchRaw.isNullOrBlank()) {
+                    val hits = try { Cms.listing(searchRaw)?.videos?.size ?: 0 } catch (_: Throwable) { 0 }
+                    if (hits > 0) {
+                        return@submit arrayOf(STATUS_OK, "搜索可用 · 命中 $hits")
+                    }
+                }
+            }
+            if (raw.isNullOrBlank()) arrayOf(STATUS_EMPTY, "接口返回为空")
             else arrayOf(STATUS_EMPTY, "无分类与片单")
         }
         try {
-            val res = probe.get(SITE_VERIFY_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            val res = probe.get(timeoutMs, TimeUnit.MILLISECONDS)
             item.status = res[0]
             item.latencyMs = max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0))
             item.detail = res[1]
-        } catch (_: TimeoutException) {
-            probe.cancel(true)
-            item.status = STATUS_FAIL
-            item.latencyMs = SITE_VERIFY_TIMEOUT_MS
-            item.detail = "请求超时 (>${SITE_VERIFY_TIMEOUT_MS / 1000L}s)"
         } catch (err: Throwable) {
             probe.cancel(true)
-            val root = err.cause ?: err
-            var msg = SourceController.message(root).orEmpty().ifBlank { "连接或解析失败" }
-            if (msg.length > 64) msg = "${msg.substring(0, 64)}…"
-            item.status = STATUS_FAIL
-            item.latencyMs = max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0))
-            item.detail = msg
+            val elapsed = max(1L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0))
+            if (isTimeoutError(err)) {
+                item.status = STATUS_TIMEOUT
+                item.latencyMs = timeoutMs
+                val sec = timeoutMs / 1000L
+                item.detail = if (isRecheck) "复核仍超时 (>${sec}s)" else "响应超时 (>${sec}s)"
+            } else {
+                item.status = STATUS_FAIL
+                item.latencyMs = elapsed
+                item.detail = conciseErrorReason(err)
+            }
         }
     }
 
@@ -368,14 +534,16 @@ internal object TvSourceHealthTools {
                 if (it.status == STATUS_PENDING) continue
                 val (badge, tone) = when (it.status) {
                     STATUS_OK -> "${it.latencyMs}ms" to 0
-                    STATUS_EMPTY -> "空内容" to 1
-                    STATUS_UNSUPPORTED -> "暂不支持" to 2
+                    STATUS_TIMEOUT -> "超时" to 4
+                    STATUS_EMPTY -> "空数据" to 1
+                    STATUS_UNSUPPORTED -> "不支持" to 2
                     else -> "失效" to 3
                 }
                 rows.add(
                     com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyRowUi(
                         key = it.key,
                         name = it.name,
+                        detail = it.detail.orEmpty(),
                         badge = badge,
                         tone = tone,
                     ),
@@ -383,9 +551,13 @@ internal object TvSourceHealthTools {
             }
             return com.poixtig.kino.compose.KinoComposeOpsToolModals.VerifyUiSnapshot(
                 running = s.running,
-                total = s.total,
-                checked = s.checked,
+                recheckMode = s.recheckMode,
+                recheckRound = s.recheckRound,
+                total = if (s.recheckMode && s.recheckTotal > 0) s.recheckTotal else s.total,
+                checked = if (s.recheckMode && s.recheckTotal > 0) s.recheckChecked else s.checked,
+                totalSites = s.total,
                 okCount = s.okCount,
+                timeoutCount = s.timeoutCount,
                 emptyCount = s.emptyCount,
                 failCount = s.failCount,
                 unsupportedCount = s.unsupportedCount,
@@ -394,9 +566,29 @@ internal object TvSourceHealthTools {
         }
 
         val uiState = androidx.compose.runtime.mutableStateOf(toUiSnapshot())
+        var dlgRef: android.app.Dialog? = null
+        val pushProgress = Runnable {
+            a.ui?.post {
+                val d = dlgRef
+                if (!a.isFinishing && !a.isDestroyed && d != null && d.isShowing) {
+                    uiState.value = toUiSnapshot()
+                }
+            }
+        }
         val dlg = com.poixtig.kino.compose.KinoComposeOpsToolModals.showSourceVerifyModal(
             a = a,
             state = uiState,
+            onRecheckAbnormal = {
+                val cur = snapshot()
+                if (cur.running) {
+                    a.toast("正在核验中，请稍候")
+                } else if (cur.timeoutCount + cur.failCount + cur.emptyCount <= 0) {
+                    a.toast("当前没有需要复核的异常线路")
+                } else {
+                    recheckAbnormal(a, pushProgress)
+                    uiState.value = toUiSnapshot()
+                }
+            },
             onCleanFailed = {
                 cancelVerify()
                 a.toast(cleanFailedSites(a, false, true).message)
@@ -412,13 +604,8 @@ internal object TvSourceHealthTools {
                 }
             },
         )
-        startVerify(a) {
-            a.ui?.post {
-                if (!a.isFinishing && !a.isDestroyed && dlg.isShowing) {
-                    uiState.value = toUiSnapshot()
-                }
-            }
-        }
+        dlgRef = dlg
+        startVerify(a, pushProgress)
     }
 
     @JvmStatic

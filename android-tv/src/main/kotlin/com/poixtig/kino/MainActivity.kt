@@ -660,6 +660,11 @@ public class MainActivity : Activity(), KinoAppHost, KinoNavRouter, KinoPlayback
             sourceAction(s, v.id)
             return
         }
+        val rawId = v.id?.trim().orEmpty()
+        if (rawId.startsWith("{") && rawId.contains("\"actionId\"")) {
+            sourceAction(s, rawId)
+            return
+        }
         if (v.id != null && v.id.startsWith("msearch:")) {
             crossSearch(Cms.searchTitle(v))
             return

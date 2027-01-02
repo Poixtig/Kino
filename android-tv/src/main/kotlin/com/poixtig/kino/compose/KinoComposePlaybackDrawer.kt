@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -165,6 +166,7 @@ internal object KinoComposePlaybackDrawer {
         dlg.setCanceledOnTouchOutside(true)
 
         var focusToken: TvDialogFocusCoordinator.Token? = null
+        val windowFocusEpochState = mutableIntStateOf(0)
 
         val cv = KinoComposeHostBridge.createComposeView(host.asActivity()) {
             PlaybackSideDrawerContent(
@@ -177,6 +179,7 @@ internal object KinoComposePlaybackDrawer {
                 site = site,
                 video = video,
                 showRichCards = showRichCards,
+                windowFocusEpoch = windowFocusEpochState.intValue,
                 onSelectEpisode = { epIdx ->
                     TvDialogFocusCoordinator.safeDismiss(dlg)
                     onSelectEpisode(epIdx)
@@ -196,6 +199,9 @@ internal object KinoComposePlaybackDrawer {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        dlg.onWindowFocusGained = {
+            windowFocusEpochState.intValue = windowFocusEpochState.intValue + 1
+        }
         KinoComposeHostBridge.bindDialogFocus(host.asActivity(), dlg, cv)
         dlg.window?.let { w ->
             w.decorView.tag = "tv-playback-side-drawer"
@@ -231,6 +237,7 @@ private fun PlaybackSideDrawerContent(
     site: Cms.Site?,
     video: Cms.Video?,
     showRichCards: Boolean,
+    windowFocusEpoch: Int = 0,
     onSelectEpisode: (Int) -> Unit,
     onSelectLine: (Int) -> Unit,
     onClose: () -> Unit,
@@ -268,28 +275,50 @@ private fun PlaybackSideDrawerContent(
         }
     }
 
-    val epListState = rememberLazyListState()
-    val lineListState = rememberLazyListState()
+    val initialLocalEpIdx = remember(visibleEpisodes) {
+        visibleEpisodes.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+    }
+    val epListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (initialLocalEpIdx - 2).coerceAtLeast(0),
+    )
+    val lineListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (currentLinePos - 2).coerceAtLeast(0),
+    )
     val activeItemRequester = remember { FocusRequester() }
     val tabEpisodeRequester = remember { FocusRequester() }
     val tabLineRequester = remember { FocusRequester() }
     var anyChildFocused by remember { mutableStateOf(false) }
+    var activeItemFocused by remember(activeTab, activeGroup) { mutableStateOf(false) }
     val isWindowFocused = LocalWindowInfo.current.isWindowFocused
     val inputModeManager = LocalInputModeManager.current
 
-    LaunchedEffect(isWindowFocused, activeTab, activeGroup) {
-        if (!isWindowFocused) return@LaunchedEffect
+    LaunchedEffect(isWindowFocused, activeTab, activeGroup, windowFocusEpoch) {
         inputModeManager.ensureTvKeyboardMode()
+        withFrameNanos { }
         if (activeTab == 0) {
             val localIdx = visibleEpisodes.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
             if (visibleEpisodes.isNotEmpty()) {
-                epListState.kinoSnapToItem((localIdx - 1).coerceAtLeast(0))
+                val targetScroll = (localIdx - 2).coerceAtLeast(0)
+                epListState.kinoSnapToItem(targetScroll)
+                withFrameNanos { }
+                val isVisible = epListState.layoutInfo.visibleItemsInfo.any { it.index == localIdx }
+                if (!isVisible) {
+                    epListState.kinoSnapToItem(localIdx)
+                    withFrameNanos { }
+                }
             }
         } else if (lines.isNotEmpty()) {
-            lineListState.kinoSnapToItem((currentLinePos - 1).coerceAtLeast(0))
+            val targetScroll = (currentLinePos - 2).coerceAtLeast(0)
+            lineListState.kinoSnapToItem(targetScroll)
+            withFrameNanos { }
+            val isVisible = lineListState.layoutInfo.visibleItemsInfo.any { it.index == currentLinePos }
+            if (!isVisible) {
+                lineListState.kinoSnapToItem(currentLinePos)
+                withFrameNanos { }
+            }
         }
-        val landed = activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })
-        if (!landed && !anyChildFocused && hasMultipleLines) {
+        val landed = activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { activeItemFocused })
+        if (!landed && !activeItemFocused && !anyChildFocused && hasMultipleLines) {
             val fallbackTab = if (activeTab == 0) tabEpisodeRequester else tabLineRequester
             fallbackTab.requestFocusFrameSynced(maxFrames = 4, isFocused = { anyChildFocused })
         }
@@ -407,9 +436,8 @@ private fun PlaybackSideDrawerContent(
                     state = epListState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .focusRestorer(),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     itemsIndexed(
@@ -426,6 +454,7 @@ private fun PlaybackSideDrawerContent(
                             activeLineName = activeLineName,
                             showRichCards = showRichCards,
                             requester = if (localIdx == targetFocusLocal) activeItemRequester else null,
+                            onFocused = { if (localIdx == targetFocusLocal) activeItemFocused = true },
                             host = host,
                             onClick = { onSelectEpisode(item.index) },
                         )
@@ -436,8 +465,7 @@ private fun PlaybackSideDrawerContent(
                     state = lineListState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .focusRestorer(),
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
@@ -451,6 +479,7 @@ private fun PlaybackSideDrawerContent(
                             badge = if (item.isCurrent) "当前线路" else "${item.episodeCount} 集",
                             isCurrent = item.isCurrent,
                             requester = if (localIdx == currentLinePos) activeItemRequester else null,
+                            onFocused = { if (localIdx == currentLinePos) activeItemFocused = true },
                             host = host,
                             onClick = { onSelectLine(item.index) },
                         )
@@ -478,6 +507,7 @@ private fun DrawerEpisodeAdaptiveCard(
     activeLineName: String,
     showRichCards: Boolean,
     requester: FocusRequester?,
+    onFocused: () -> Unit = {},
     host: KinoAppHost,
     onClick: () -> Unit,
 ) {
@@ -594,6 +624,7 @@ private fun DrawerEpisodeAdaptiveCard(
                 val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
+                if (now) onFocused()
             }
             .tvConfirmKey {
                 TvFocusSound.onConfirmKey(host)
@@ -609,7 +640,7 @@ private fun DrawerEpisodeAdaptiveCard(
             )
             .padding(
                 horizontal = if (useStillCard) 10.dp else 12.dp,
-                vertical = if (useStillCard) 8.dp else 10.dp,
+                vertical = if (useStillCard) 7.dp else 9.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -618,8 +649,8 @@ private fun DrawerEpisodeAdaptiveCard(
             val thumbShape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
-                    .width(104.dp)
-                    .height(58.dp)
+                    .width(92.dp)
+                    .height(52.dp)
                     .clip(thumbShape)
                     .background(KinoComposeTokens.BgElevated),
             ) {
@@ -930,6 +961,7 @@ private fun DrawerRowItem(
     badge: String?,
     isCurrent: Boolean,
     requester: FocusRequester?,
+    onFocused: () -> Unit = {},
     host: KinoAppHost,
     onClick: () -> Unit,
 ) {
@@ -979,6 +1011,7 @@ private fun DrawerRowItem(
                 val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
+                if (now) onFocused()
             }
             .tvConfirmKey {
                 TvFocusSound.onConfirmKey(host)

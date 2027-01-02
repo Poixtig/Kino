@@ -279,6 +279,9 @@ internal class DrpyEngine @Throws(Exception::class) constructor(
     override fun player(flag: String?, id: String?): String =
         playback(call("play", flag ?: "", id ?: "", JSONArray()), description)
 
+    @Throws(Exception::class)
+    override fun action(action: String?): String = call("action", action ?: "")
+
     override fun requiresExternalRuntime(): Boolean = true
 
     override fun close() {

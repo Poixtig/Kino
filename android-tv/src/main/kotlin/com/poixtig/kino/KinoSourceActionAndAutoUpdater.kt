@@ -3,6 +3,11 @@ package com.poixtig.kino
 
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import com.poixtig.kino.source.KinoSourceFormatAndActionSupport
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -12,6 +17,10 @@ import org.json.JSONObject
 internal object KinoSourceActionAndAutoUpdater {
 
     private val AUTO_UPDATE_RUNNING = AtomicBoolean(false)
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+
+    private fun stripHtmlTags(raw: String): String =
+        HTML_TAG_REGEX.replace(raw, " ").replace("&nbsp;", " ").replace("\s+".toRegex(), " ").trim()
 
     @JvmStatic
     fun handleStructuredActionJson(
@@ -31,79 +40,105 @@ internal object KinoSourceActionAndAutoUpdater {
             site != null -> site.name
             else -> "配置中心"
         }
-        val msg = json.optString("msg", json.optString("tip", "")).trim()
-
-        if ("msg" == type || "help" == type) {
-            AppDialog.Builder(a)
-                .setTitle(title)
-                .setMessage(if (msg.isEmpty()) "操作已完成" else msg)
-                .setPositiveButton("知道了", null)
-                .show()
-            return true
+        val rawHtmlMsg = json.optString("htmlMsg", "").trim()
+        val msg = json.optString("msg", json.optString("tip", "")).trim().ifEmpty {
+            if (rawHtmlMsg.isNotEmpty()) stripHtmlTags(rawHtmlMsg) else ""
         }
+        val toastText = json.optString("toast", "").trim()
 
-        val rawUrl = json.optString("url", "").trim()
-        val rawQrText = json.optString("qrcode", "").trim()
-        val rawQrImg = json.optString("imageUrl", json.optString("image", "")).trim()
-        if (rawUrl.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(rawUrl)) {
-            a.showLanProxyConfigQr(rawUrl, title)
-            return true
-        }
-
-        if ("qrcode" == type ||
-            "webview" == type ||
-            "url" == type ||
-            rawQrImg.isNotEmpty() ||
-            rawQrText.isNotEmpty() ||
-            (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))
-        ) {
-            val qrImgUrl = rawQrImg
-            val qrText = if (rawQrText.isNotEmpty()) rawQrText else rawUrl
-            if (qrText.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(qrText)) {
-                a.showLanProxyConfigQr(qrText, title)
+        // 1. Reserved jump / utility actionIds (OK / FongMi / drpy3 protocol)
+        when (actionId) {
+            "__refresh__" -> {
+                if (msg.isNotEmpty()) a.toast(msg) else if (toastText.isNotEmpty()) a.toast(toastText)
+                SourceController.refreshCurrentConfigCategory(a, site, forceAnySite = true)
                 return true
             }
-            if (NetdiskQrBubble.tryShowForStructuredAction(a, site, title, msg, qrImgUrl, qrText)) {
-                return true
-            }
-            val sz = a.dp(if (a.isTvDevice()) 188f else 212f)
-            val qrBmp = if (qrText.isNotEmpty()) {
-                try {
-                    TvQrInputHelper.renderQrBitmap(qrText, sz)
-                } catch (_: Exception) {
-                    null
+            "__copy__" -> {
+                val copyText = json.optString("text", json.optString("value", msg)).trim()
+                if (copyText.isNotEmpty()) {
+                    try {
+                        val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText(title, copyText))
+                        a.toast(if (msg.isNotEmpty() && msg != copyText) msg else "已复制到剪贴板")
+                    } catch (_: Throwable) {
+                        a.toast("复制失败")
+                    }
                 }
-            } else {
-                null
+                return true
             }
-            com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
-                a = a,
-                title = title,
-                subtitle = msg,
-                qrBitmap = qrBmp,
-                urlDisplay = if (qrText.startsWith("http://") || qrText.startsWith("https://")) qrText else "",
-                qrImageUrl = if (qrBmp == null) qrImgUrl.ifEmpty { null } else null,
-                footerTip = if (qrBmp != null || qrImgUrl.isNotEmpty()) "手机扫码查看" else "",
-                negativeLabel = "关闭",
-            )
+            "__self_search__" -> {
+                val kw = json.optString("tid", json.optString("keyword", json.optString("wd", ""))).trim()
+                if (kw.isNotEmpty()) a.crossSearch(kw)
+                return true
+            }
+            "__detail__" -> {
+                val ids = json.optString("ids", json.optString("vod_id", "")).trim()
+                if (ids.isNotEmpty() && site != null) {
+                    val v = Cms.Video().apply {
+                        id = ids
+                        this.title = rawTitle.ifEmpty { ids }
+                    }
+                    a.openListing(site, v)
+                }
+                return true
+            }
+            "__keep__" -> {
+                val notice = msg.ifEmpty { toastText }
+                if (notice.isNotEmpty()) a.toast(notice)
+                return true
+            }
+        }
+
+        // 2. Simple toast-only response
+        if ("toast" == type || (toastText.isNotEmpty() && type.isEmpty() && !json.has("option") && !json.has("input"))) {
+            val out = toastText.ifEmpty { msg }
+            if (out.isNotEmpty()) a.toast(out)
             return true
         }
 
+        // 3. Message / Help / MsgBox dialogs
+        if ("msg" == type || "help" == type || "msgbox" == type) {
+            val body = if (msg.isEmpty()) "操作已完成" else msg
+            val builder = AppDialog.Builder(a)
+                .setTitle(title)
+                .setMessage(body)
+            if ("msgbox" == type && actionId.isNotEmpty() && !KinoSourceFormatAndActionSupport.isReservedJumpActionId(actionId)) {
+                builder.setPositiveButton("确定") { _, _ ->
+                    try {
+                        val payload = JSONObject().put("actionId", actionId)
+                        SourceController.sourceAction(a, site, payload.toString())
+                    } catch (_: Exception) {
+                    }
+                }
+                builder.setNegativeButton("取消", null)
+            } else {
+                builder.setPositiveButton("知道了", null)
+            }
+            builder.show()
+            return true
+        }
+
+        // 4. Single-select menu dialog (checked BEFORE QR/URL so menu with imageUrl isn't hijacked)
         if ("menu" == type) {
             val opts = json.optJSONArray("option")
             if (opts == null || opts.length() == 0) return false
             val labels = arrayOfNulls<String>(opts.length())
             val values = arrayOfNulls<String>(opts.length())
+            val explicitActions = BooleanArray(opts.length())
             for (i in 0 until opts.length()) {
                 val o = opts.optJSONObject(i)
                 if (o != null) {
-                    val lbl = o.optString("name", o.optString("title", o.optString("value", "")))
-                    labels[i] = lbl
-                    values[i] = o.optString("action", o.optString("value", lbl))
+                    val rawLbl = o.optString("name", o.optString("title", o.optString("value", "")))
+                    val selected = o.optBoolean("selected", false)
+                    labels[i] = if (selected && !rawLbl.startsWith("✓")) "✓ $rawLbl" else rawLbl
+                    val hasExplicitAction = o.has("action") && !o.optString("action", "").isNullOrEmpty()
+                    explicitActions[i] = hasExplicitAction
+                    values[i] = if (hasExplicitAction) o.optString("action", "") else o.optString("value", rawLbl)
                 } else {
                     val lbl = opts.optString(i, "")
                     labels[i] = lbl
                     values[i] = lbl
+                    explicitActions[i] = false
                 }
             }
             AppDialog.Builder(a)
@@ -113,6 +148,8 @@ internal object KinoSourceActionAndAutoUpdater {
                     if (idx < 0 || idx >= values.size) return@setItems
                     val picked = values[idx]
                     if (picked != null && picked.trim().startsWith("{")) {
+                        SourceController.sourceAction(a, site, picked)
+                    } else if (explicitActions[idx] && !picked.isNullOrEmpty()) {
                         SourceController.sourceAction(a, site, picked)
                     } else if (actionId.isNotEmpty()) {
                         try {
@@ -131,16 +168,69 @@ internal object KinoSourceActionAndAutoUpdater {
             return true
         }
 
-        if ("multiinput" == type || "multiinputx" == type) {
+        // 5. Multi-select checklist dialog (type == "select")
+        if ("select" == type) {
             val opts = json.optJSONArray("option")
+            if (opts == null || opts.length() == 0) return false
+            val labels = ArrayList<String>(opts.length())
+            val values = ArrayList<String>(opts.length())
+            val initialChecked = BooleanArray(opts.length())
+            for (i in 0 until opts.length()) {
+                val o = opts.optJSONObject(i)
+                if (o != null) {
+                    val lbl = o.optString("name", o.optString("title", o.optString("value", "")))
+                    labels.add(lbl)
+                    values.add(o.optString("action", o.optString("value", lbl)))
+                    initialChecked[i] = o.optBoolean("selected", false)
+                } else {
+                    val lbl = opts.optString(i, "")
+                    labels.add(lbl)
+                    values.add(lbl)
+                    initialChecked[i] = false
+                }
+            }
+            com.poixtig.kino.compose.KinoComposeSourceToolsModal.showMultiSelectModal(
+                a = a,
+                title = title,
+                subtitle = msg.ifEmpty { "按确认键勾选或取消，完成后点击确定提交" },
+                labels = labels,
+                initialChecked = initialChecked,
+                positiveLabel = "确定",
+                negativeLabel = "取消",
+                onConfirm = { picked ->
+                    try {
+                        val selectedArr = JSONArray()
+                        val selectedList = ArrayList<String>()
+                        for (i in picked.indices) {
+                            if (picked[i] && i < values.size) {
+                                selectedArr.put(values[i])
+                                selectedList.add(values[i])
+                            }
+                        }
+                        val payload = JSONObject()
+                        if (actionId.isNotEmpty()) payload.put("actionId", actionId)
+                        payload.put("selected", selectedArr)
+                        payload.put("value", selectedList.joinToString(","))
+                        SourceController.sourceAction(a, site, payload.toString())
+                    } catch (_: Exception) {
+                    }
+                },
+                onCancel = {},
+            )
+            return true
+        }
+
+        // 6. Multi-field form dialog (supports BOTH "input" and "option" arrays)
+        if ("multiinput" == type || "multiinputx" == type) {
+            val opts = json.optJSONArray("input") ?: json.optJSONArray("option")
             if (opts == null || opts.length() == 0) return false
             val fields = ArrayList<com.poixtig.kino.compose.KinoComposeDialogInputs.FormFieldSpec>()
             for (i in 0 until opts.length()) {
                 val o = opts.optJSONObject(i) ?: continue
                 val k = o.optString("id", o.optString("key", "field$i"))
-                val lbl = o.optString("name", k)
+                val lbl = o.optString("name", o.optString("title", k))
                 val value = o.optString("value", o.optString("initValue", ""))
-                val hint = o.optString("tip", lbl)
+                val hint = o.optString("tip", o.optString("hint", lbl))
                 fields.add(
                     com.poixtig.kino.compose.KinoComposeDialogInputs.FormFieldSpec(
                         key = k,
@@ -174,32 +264,141 @@ internal object KinoSourceActionAndAutoUpdater {
             return true
         }
 
+        val rawUrl = json.optString("url", "").trim()
+        val rawQrText = json.optString("qrcode", "").trim()
+        val rawQrImg = json.optString("imageUrl", json.optString("image", "")).trim()
+        val selectDataRaw = json.optString("selectData", "").trim()
+
+        // 7. Standalone QR / WebView / Browser / Local Proxy config page (ONLY when NOT an explicit input/edit form)
+        val isExplicitInput = "input" == type || "edit" == type || selectDataRaw.isNotEmpty()
+        if (!isExplicitInput) {
+            if (rawUrl.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(rawUrl)) {
+                a.showLanProxyConfigQr(rawUrl, title)
+                return true
+            }
+            if ("qrcode" == type ||
+                "webview" == type ||
+                "browser" == type ||
+                "url" == type ||
+                rawQrImg.isNotEmpty() ||
+                rawQrText.isNotEmpty() ||
+                (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))
+            ) {
+                showQrOrWebAction(a, site, title, msg, rawQrImg, rawQrText, rawUrl)
+                return true
+            }
+        }
+
+        // 8. Input / Edit dialog (with TV-friendly selectData option picker + optional QR helper)
         val idKey = json.optString("id", "value")
         val initVal = json.optString("initValue", json.optString("value", ""))
         val tip = json.optString("tip", if (msg.isEmpty()) "请输入内容" else msg)
-        com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+        val submitInput: (String) -> Unit = { value ->
+            try {
+                val payload = JSONObject()
+                if (actionId.isNotEmpty()) payload.put("actionId", actionId)
+                payload.put(idKey, value)
+                if ("value" != idKey) payload.put("value", value)
+                SourceController.sourceAction(a, site, payload.toString())
+            } catch (_: Exception) {
+            }
+        }
+        val openManualInput = {
+            com.poixtig.kino.compose.KinoComposeDialogInputs.showTextInputModal(
+                a = a,
+                title = title,
+                subtitle = msg,
+                fieldLabel = title,
+                initialValue = initVal,
+                placeholder = tip,
+                singleLine = false,
+                positiveLabel = "确定",
+                negativeLabel = "取消",
+                onConfirm = { value ->
+                    submitInput(value)
+                    true
+                },
+            )
+        }
+
+        val presets = KinoSourceFormatAndActionSupport.parseSelectDataOptions(selectDataRaw)
+        val hasAttachedQr = rawQrImg.isNotEmpty() || rawQrText.isNotEmpty() || rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
+        if (presets.isNotEmpty()) {
+            val itemLabels = ArrayList<String>(presets.size + 2)
+            for ((lbl, v) in presets) {
+                val active = initVal.isNotEmpty() && (initVal == v || initVal == lbl)
+                itemLabels.add(if (active) "✓ $lbl" else lbl)
+            }
+            val manualIdx = itemLabels.size
+            itemLabels.add("手动输入其他值…")
+            val qrIdx = if (hasAttachedQr) {
+                itemLabels.add("扫码查看 / 辅助登录")
+                itemLabels.size - 1
+            } else {
+                -1
+            }
+            AppDialog.Builder(a)
+                .setTitle(title)
+                .setMessage(if (msg.isEmpty()) null else msg)
+                .setItems(itemLabels.toTypedArray()) { _, idx ->
+                    when {
+                        idx in presets.indices -> submitInput(presets[idx].second)
+                        idx == manualIdx -> openManualInput()
+                        idx == qrIdx && qrIdx >= 0 -> showQrOrWebAction(a, site, title, msg, rawQrImg, rawQrText, rawUrl)
+                    }
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return true
+        }
+
+        // If input dialog also attaches a QR/URL (e.g. scan-to-login OR paste cookie), let user choose cleanly
+        if (hasAttachedQr && actionId.isEmpty() && initVal.isEmpty()) {
+            showQrOrWebAction(a, site, title, msg, rawQrImg, rawQrText, rawUrl)
+            return true
+        }
+
+        openManualInput()
+        return true
+    }
+
+    private fun showQrOrWebAction(
+        a: MainActivity,
+        site: Cms.Site?,
+        title: String,
+        msg: String,
+        rawQrImg: String,
+        rawQrText: String,
+        rawUrl: String,
+    ) {
+        val qrText = if (rawQrText.isNotEmpty()) rawQrText else rawUrl
+        if (qrText.isNotEmpty() && TvLanConfigBridge.isLocalProxyConfigUrl(qrText)) {
+            a.showLanProxyConfigQr(qrText, title)
+            return
+        }
+        if (NetdiskQrBubble.tryShowForStructuredAction(a, site, title, msg, rawQrImg, qrText)) {
+            return
+        }
+        val sz = a.dp(if (a.isTvDevice()) 188f else 212f)
+        val qrBmp = if (qrText.isNotEmpty()) {
+            try {
+                TvQrInputHelper.renderQrBitmap(qrText, sz)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        com.poixtig.kino.compose.KinoComposeUtilityModals.showQrCard(
             a = a,
             title = title,
             subtitle = msg,
-            fieldLabel = title,
-            initialValue = initVal,
-            placeholder = tip,
-            singleLine = false,
-            positiveLabel = "确定",
-            negativeLabel = "取消",
-            onConfirm = { value ->
-                try {
-                    val payload = JSONObject()
-                    if (actionId.isNotEmpty()) payload.put("actionId", actionId)
-                    payload.put(idKey, value)
-                    if ("value" != idKey) payload.put("value", value)
-                    SourceController.sourceAction(a, site, payload.toString())
-                } catch (_: Exception) {
-                }
-                true
-            },
+            qrBitmap = qrBmp,
+            urlDisplay = if (qrText.startsWith("http://") || qrText.startsWith("https://")) qrText else "",
+            qrImageUrl = if (qrBmp == null) rawQrImg.ifEmpty { null } else null,
+            footerTip = if (qrBmp != null || rawQrImg.isNotEmpty()) "手机扫码查看" else "",
+            negativeLabel = "关闭",
         )
-        return true
     }
 
     @JvmStatic

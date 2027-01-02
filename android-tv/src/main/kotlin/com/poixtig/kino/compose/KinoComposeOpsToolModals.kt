@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -100,16 +102,21 @@ internal object KinoComposeOpsToolModals {
     data class VerifyRowUi(
         val key: String,
         val name: String,
+        val detail: String = "",
         val badge: String,
-        val tone: Int, // 0=ok, 1=empty, 2=unsupported, 3=fail
+        val tone: Int, // 0=ok, 1=empty, 2=unsupported, 3=fail, 4=timeout
     )
 
     @Immutable
     data class VerifyUiSnapshot(
         val running: Boolean = true,
+        val recheckMode: Boolean = false,
+        val recheckRound: Int = 0,
         val total: Int = 0,
         val checked: Int = 0,
+        val totalSites: Int = 0,
         val okCount: Int = 0,
+        val timeoutCount: Int = 0,
         val emptyCount: Int = 0,
         val failCount: Int = 0,
         val unsupportedCount: Int = 0,
@@ -256,6 +263,7 @@ internal object KinoComposeOpsToolModals {
     fun showSourceVerifyModal(
         a: KinoAppHost,
         state: MutableState<VerifyUiSnapshot>,
+        onRecheckAbnormal: () -> Unit = {},
         onCleanFailed: () -> Unit,
         onOpenRemoteHealth: () -> Unit,
         onDismissed: (handedOff: Boolean) -> Unit,
@@ -271,12 +279,15 @@ internal object KinoComposeOpsToolModals {
         var handedOff = false
         var focusToken: TvDialogFocusCoordinator.Token? = null
         val reducedTransparency = a.hostPrefs.getBoolean(Prefs.REDUCED_TRANSPARENCY, false)
+        val windowFocusEpochState = mutableIntStateOf(0)
 
         val cv = KinoComposeHostBridge.createComposeView(a) {
             SourceVerifyModalContent(
                 snapshot = state.value,
                 reducedTransparency = reducedTransparency,
+                windowFocusEpoch = windowFocusEpochState.intValue,
                 onSoundConfirm = { TvFocusSound.onConfirmKey(a) },
+                onRecheckAbnormal = onRecheckAbnormal,
                 onCleanFailed = {
                     TvDialogFocusCoordinator.safeDismiss(dlg)
                     onCleanFailed()
@@ -294,6 +305,9 @@ internal object KinoComposeOpsToolModals {
             cv,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        dlg.onWindowFocusGained = {
+            windowFocusEpochState.intValue += 1
+        }
         KinoComposeHostBridge.bindDialogFocus(a.asActivity(), dlg, cv)
         dlg.setOnDismissListener {
             a.clearActiveAppDialog(dlg)
@@ -598,31 +612,84 @@ internal object KinoComposeOpsToolModals {
     private fun SourceVerifyModalContent(
         snapshot: VerifyUiSnapshot,
         reducedTransparency: Boolean,
+        windowFocusEpoch: Int,
         onSoundConfirm: () -> Unit,
+        onRecheckAbnormal: () -> Unit,
         onCleanFailed: () -> Unit,
         onOpenRemoteHealth: () -> Unit,
         onClose: () -> Unit,
     ) {
         val primaryRequester = remember { FocusRequester() }
         var anyChildFocused by remember { mutableStateOf(false) }
+        var activeFilter by remember { mutableIntStateOf(0) } // 0=all, 1=abnormal, 2=timeout, 3=fail, 4=empty, 5=ok
         val isWindowFocused = LocalWindowInfo.current.isWindowFocused
 
-        LaunchedEffect(isWindowFocused) {
-            if (isWindowFocused) {
-                primaryRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
-            }
+        LaunchedEffect(windowFocusEpoch, isWindowFocused) {
+            primaryRequester.requestFocusFrameSynced(maxFrames = 12, isFocused = { anyChildFocused })
         }
 
         val progress = remember(snapshot.checked, snapshot.total) {
             if (snapshot.total <= 0) 0f else (snapshot.checked.toFloat() / snapshot.total.toFloat()).coerceIn(0f, 1f)
         }
-        val surfaceBg = if (reducedTransparency) KinoComposeTokens.ContentSurfaceRest else KinoComposeTokens.OverlayPanelSurface
+        val progressPct = remember(progress) { (progress * 100f).roundToInt().coerceIn(0, 100) }
+        val abnormalCount = snapshot.timeoutCount + snapshot.failCount + snapshot.emptyCount
+        val totalSites = if (snapshot.totalSites > 0) snapshot.totalSites else snapshot.total
+
+        val filteredRows = remember(snapshot.rows, activeFilter) {
+            when (activeFilter) {
+                1 -> snapshot.rows.filter { it.tone == 4 || it.tone == 3 || it.tone == 1 }
+                2 -> snapshot.rows.filter { it.tone == 4 }
+                3 -> snapshot.rows.filter { it.tone == 3 }
+                4 -> snapshot.rows.filter { it.tone == 1 }
+                5 -> snapshot.rows.filter { it.tone == 0 }
+                else -> snapshot.rows
+            }
+        }
+
+        val headerTitle = when {
+            snapshot.running && snapshot.recheckMode ->
+                "复核异常线路（第 ${max(1, snapshot.recheckRound)} 轮）· ${snapshot.checked} / ${snapshot.total}"
+            snapshot.running ->
+                "一键核验线路 · ${snapshot.checked} / ${snapshot.total}"
+            snapshot.recheckRound > 0 ->
+                "核验与复核完成 · 共 $totalSites 条线路"
+            else ->
+                "核验完成 · 共 $totalSites 条线路"
+        }
+        val statusPillLabel = when {
+            snapshot.running && snapshot.recheckMode -> "复核中 $progressPct%"
+            snapshot.running -> "探测中 $progressPct%"
+            abnormalCount == 0 && totalSites > 0 -> "全部健康"
+            else -> "已完成"
+        }
+        val recheckLabel = when {
+            snapshot.running && snapshot.recheckMode -> "复核中…"
+            abnormalCount > 0 -> "复核异常 ($abnormalCount)"
+            else -> "复核异常"
+        }
+
+        val panelModifier = Modifier
+            .widthIn(min = 720.dp, max = 880.dp)
+            .fillMaxHeight(0.86f)
+            .clip(ModalShape)
+            .then(
+                if (reducedTransparency) {
+                    Modifier
+                        .background(KinoComposeTokens.ContentSurfaceRest)
+                        .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
+                } else {
+                    Modifier
+                        .background(KinoComposeTokens.LiquidGlassPanelBrush)
+                        .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, ModalShape)
+                },
+            )
+            .padding(horizontal = 26.dp, vertical = 22.dp)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(KinoComposeTokens.LiquidGlassScrim)
-                .padding(horizontal = 36.dp, vertical = 24.dp)
+                .padding(horizontal = 32.dp, vertical = 22.dp)
                 .onFocusChanged { anyChildFocused = it.hasFocus }
                 .kinoModalFocusRecovery(isAnyChildFocused = { anyChildFocused }) {
                     primaryRequester.requestFocus()
@@ -638,89 +705,70 @@ internal object KinoComposeOpsToolModals {
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                modifier = Modifier
-                    .widthIn(min = 680.dp, max = 840.dp)
-                    .fillMaxHeight(0.84f)
-                    .clip(ModalShape)
-                    .background(surfaceBg)
-                    .border(1.dp, KinoComposeTokens.BorderElevated, ModalShape)
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                modifier = panelModifier,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
+                // Header: Title + Status Pill
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    BasicText(
+                        text = headerTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                        style = TextStyle(
+                            color = KinoComposeTokens.TextPrimary,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(PillShape)
+                            .background(KinoComposeTokens.SurfaceChipRest)
+                            .border(1.dp, KinoComposeTokens.BorderSubtle, PillShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         BasicText(
-                            text = if (snapshot.running) {
-                                "一键核验线路 · ${snapshot.checked} / ${snapshot.total}"
-                            } else {
-                                "核验完成（共 ${snapshot.total} 条线路）"
-                            },
+                            text = statusPillLabel,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                             style = TextStyle(
-                                color = KinoComposeTokens.TextPrimary,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
+                                color = if (snapshot.running) KinoComposeTokens.TextPrimary else KinoComposeTokens.StatusEmerald,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",
                             ),
-                        )
-                        BasicText(
-                            text = "正常 ${snapshot.okCount}  ·  空数据 ${snapshot.emptyCount}  ·  失效/超时 ${snapshot.failCount}  ·  不可用 ${snapshot.unsupportedCount}",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                color = KinoComposeTokens.TextSecondary,
-                                fontSize = 12.5.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OpsPillButton(
-                            label = "一键清理失效源",
-                            accent = true,
-                            focusRequester = primaryRequester,
-                            onClick = {
-                                onSoundConfirm()
-                                onCleanFailed()
-                            },
-                        )
-                        OpsPillButton(
-                            label = "手机扫码明细",
-                            accent = false,
-                            onClick = {
-                                onSoundConfirm()
-                                onOpenRemoteHealth()
-                            },
-                        )
-                        OpsPillButton(
-                            label = "关闭",
-                            accent = false,
-                            onClick = {
-                                onSoundConfirm()
-                                onClose()
-                            },
                         )
                     }
                 }
 
-                // Zero-recomposition progress bar
+                // KPI Metrics Strip (semantic status dots, calm monochrome glass)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VerifyKpiMetric("正常", snapshot.okCount, KinoComposeTokens.StatusEmerald)
+                    VerifyKpiMetric("超时", snapshot.timeoutCount, KinoComposeTokens.StatusWarningAmber)
+                    VerifyKpiMetric("空数据", snapshot.emptyCount, KinoComposeTokens.TextSlateSecondary)
+                    VerifyKpiMetric("失效", snapshot.failCount, KinoComposeTokens.StatusDangerLight)
+                    if (snapshot.unsupportedCount > 0) {
+                        VerifyKpiMetric("不支持", snapshot.unsupportedCount, KinoComposeTokens.TextMuted)
+                    }
+                }
+
+                // Sleek zero-recomposition progress bar
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(6.dp)
+                        .height(4.dp)
                         .clip(PillShape)
-                        .background(KinoComposeTokens.BorderSubtle),
+                        .background(KinoComposeTokens.SurfaceChipRest),
                 ) {
                     Box(
                         modifier = Modifier
@@ -731,72 +779,292 @@ internal object KinoComposeOpsToolModals {
                             }
                             .clip(PillShape)
                             .background(
-                                if (snapshot.running) KinoComposeTokens.StatusInfoBlue else KinoComposeTokens.StatusEmerald,
+                                if (snapshot.running) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.StatusEmerald,
                             ),
                     )
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .focusRestorer(),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                // Primary Action Bar (Monochrome Liquid Glass + Pearl White focus)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OpsPillButton(
+                        label = recheckLabel,
+                        accent = !snapshot.running && abnormalCount > 0,
+                        focusRequester = primaryRequester,
+                        onClick = {
+                            onSoundConfirm()
+                            onRecheckAbnormal()
+                        },
+                    )
+                    OpsPillButton(
+                        label = "清理失效源",
+                        accent = false,
+                        onClick = {
+                            onSoundConfirm()
+                            onCleanFailed()
+                        },
+                    )
+                    OpsPillButton(
+                        label = "手机扫码明细",
+                        accent = false,
+                        onClick = {
+                            onSoundConfirm()
+                            onOpenRemoteHealth()
+                        },
+                    )
+                    OpsPillButton(
+                        label = "关闭",
+                        accent = false,
+                        onClick = {
+                            onSoundConfirm()
+                            onClose()
+                        },
+                    )
+                }
+
+                // Filter Strip for instant inspection of timeouts/failures/empty/healthy sources
+                val filters = remember(snapshot.rows.size, abnormalCount, snapshot.timeoutCount, snapshot.failCount, snapshot.emptyCount, snapshot.okCount) {
+                    listOf(
+                        0 to "全部 (${snapshot.rows.size})",
+                        1 to "异常 ($abnormalCount)",
+                        2 to "超时 (${snapshot.timeoutCount})",
+                        3 to "失效 (${snapshot.failCount})",
+                        4 to "空数据 (${snapshot.emptyCount})",
+                        5 to "正常 (${snapshot.okCount})",
+                    )
+                }
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     itemsIndexed(
-                        items = snapshot.rows,
-                        key = { idx, r -> "${r.key}-$idx" },
-                        contentType = { _, _ -> "source-verify-row" },
-                    ) { _, row ->
-                        var focused by remember { mutableStateOf(false) }
-                        val badgeColor = when (row.tone) {
-                            0 -> KinoComposeTokens.StatusEmerald
-                            1 -> KinoComposeTokens.StatusWarningAmber
-                            2 -> KinoComposeTokens.TextSecondary
-                            else -> KinoComposeTokens.StatusDangerLight
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RowShape)
-                                .background(if (focused) KinoComposeTokens.SurfaceChipHover else KinoComposeTokens.GlassLow)
-                                .border(
-                                    width = if (focused) 1.5.dp else 1.dp,
-                                    color = if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline,
-                                    shape = RowShape,
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .focusable()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BasicText(
-                                text = row.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(end = 12.dp),
-                                style = TextStyle(
-                                    color = KinoComposeTokens.TextPrimary,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                            )
-                            BasicText(
-                                text = row.badge,
-                                maxLines = 1,
-                                style = TextStyle(
-                                    color = badgeColor,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                            )
+                        items = filters,
+                        key = { _, item -> item.first },
+                    ) { _, (filterId, label) ->
+                        VerifyFilterChip(
+                            label = label,
+                            selected = activeFilter == filterId,
+                            onClick = {
+                                onSoundConfirm()
+                                activeFilter = filterId
+                            },
+                        )
+                    }
+                }
+
+                // Results List (borderless at rest, Pearl White inverted highlight on D-pad focus)
+                if (filteredRows.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BasicText(
+                            text = if (snapshot.running) {
+                                "正在探测线路可用性，请稍候…"
+                            } else {
+                                "当前筛选条件下暂无对应线路"
+                            },
+                            style = TextStyle(
+                                color = KinoComposeTokens.TextMuted,
+                                fontSize = 13.5.sp,
+                            ),
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        itemsIndexed(
+                            items = filteredRows,
+                            key = { idx, r -> "${r.key}-$idx" },
+                            contentType = { _, _ -> "source-verify-row" },
+                        ) { _, row ->
+                            var focused by remember { mutableStateOf(false) }
+                            val dotColor = when (row.tone) {
+                                0 -> KinoComposeTokens.StatusEmerald
+                                4 -> KinoComposeTokens.StatusWarningAmber
+                                1 -> KinoComposeTokens.TextSlateSecondary
+                                2 -> KinoComposeTokens.TextMuted
+                                else -> KinoComposeTokens.StatusDangerLight
+                            }
+                            val badgeTextColor = if (focused) {
+                                KinoComposeTokens.TextOnFocus
+                            } else {
+                                dotColor
+                            }
+                            val badgeBgColor = if (focused) {
+                                Color(0x180A0C10)
+                            } else {
+                                Color(0x14FFFFFF)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RowShape)
+                                    .background(
+                                        if (focused) KinoComposeTokens.FocusFillPearl else KinoComposeTokens.GlassLow,
+                                    )
+                                    .border(
+                                        width = if (focused) 1.5.dp else 0.dp,
+                                        color = if (focused) KinoComposeTokens.FocusRimWhite else Color.Transparent,
+                                        shape = RowShape,
+                                    )
+                                    .onFocusChanged { focused = it.hasFocus }
+                                    .focusable()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor),
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        BasicText(
+                                            text = row.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = TextStyle(
+                                                color = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                                            ),
+                                        )
+                                        if (row.detail.isNotEmpty() && (row.tone != 0 || row.detail.contains("搜索"))) {
+                                            BasicText(
+                                                text = row.detail,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = TextStyle(
+                                                    color = if (focused) KinoComposeTokens.TextSecondaryOnFocus else KinoComposeTokens.TextMuted,
+                                                    fontSize = 12.sp,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(badgeBgColor)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BasicText(
+                                        text = row.badge,
+                                        maxLines = 1,
+                                        style = TextStyle(
+                                            color = badgeTextColor,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun VerifyKpiMetric(
+        label: String,
+        count: Int,
+        dotColor: Color,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            BasicText(
+                text = "$label $count",
+                maxLines = 1,
+                style = TextStyle(
+                    color = KinoComposeTokens.TextSecondary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
+    }
+
+    @Composable
+    private fun VerifyFilterChip(
+        label: String,
+        selected: Boolean,
+        onClick: () -> Unit,
+    ) {
+        var focused by remember { mutableStateOf(false) }
+        val bg = when {
+            focused -> KinoComposeTokens.FocusFillPearl
+            selected -> KinoComposeTokens.SurfaceChipSelected
+            else -> KinoComposeTokens.SurfaceChipRest
+        }
+        val border = when {
+            focused -> KinoComposeTokens.FocusRimWhite
+            selected -> KinoComposeTokens.BorderElevated
+            else -> Color.Transparent
+        }
+        val textColor = when {
+            focused -> KinoComposeTokens.TextOnFocus
+            selected -> KinoComposeTokens.TextPrimary
+            else -> KinoComposeTokens.TextSecondary
+        }
+        Box(
+            modifier = Modifier
+                .clip(PillShape)
+                .background(bg)
+                .border(if (focused || selected) 1.dp else 0.dp, border, PillShape)
+                .onFocusChanged { focused = it.hasFocus }
+                .tvConfirmKey(onClick = onClick)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                text = label,
+                maxLines = 1,
+                style = TextStyle(
+                    color = textColor,
+                    fontSize = 12.sp,
+                    fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
         }
     }
 
@@ -811,33 +1079,32 @@ internal object KinoComposeOpsToolModals {
     ) {
         var focused by remember { mutableStateOf(false) }
         val bg = when {
-            focused && accent -> KinoComposeTokens.StatusEmeraldSoft
-            focused -> KinoComposeTokens.BorderBright
-            accent -> KinoComposeTokens.StatusEmeraldSurface
-            else -> KinoComposeTokens.GlassLow
+            focused -> KinoComposeTokens.FocusFillPearl
+            accent -> KinoComposeTokens.LiquidGlassButtonPrimary
+            else -> KinoComposeTokens.SurfaceChipRest
         }
         val border = when {
             focused -> KinoComposeTokens.FocusRimWhite
-            accent -> KinoComposeTokens.StatusEmerald
+            accent -> KinoComposeTokens.BorderElevated
             else -> KinoComposeTokens.BorderSubtle
         }
+        val textColor = if (focused) KinoComposeTokens.TextOnFocus else KinoComposeTokens.TextPrimary
         Box(
             modifier = modifier
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .clip(PillShape)
                 .background(bg)
                 .border(if (focused) 1.5.dp else 1.dp, border, PillShape)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(onClick = onClick)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick,
                 )
-                .focusable()
                 .padding(
-                    horizontal = if (compact) 12.dp else 14.dp,
-                    vertical = if (compact) 7.dp else 10.dp,
+                    horizontal = if (compact) 12.dp else 15.dp,
+                    vertical = if (compact) 7.dp else 9.dp,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -846,9 +1113,10 @@ internal object KinoComposeOpsToolModals {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    color = KinoComposeTokens.TextPrimary,
+                    color = textColor,
                     fontSize = if (compact) 12.sp else 13.sp,
                     fontWeight = if (focused || accent) FontWeight.SemiBold else FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
                 ),
             )
         }
@@ -1044,7 +1312,7 @@ internal object KinoComposeOpsToolModals {
                                 .clip(rowShape)
                                 .background(rowBg)
                                 .border(if (focused) 1.5.dp else 1.dp, rowBorder, rowShape)
-                                .onFocusChanged { focused = it.isFocused }
+                                .onFocusChanged { focused = it.hasFocus }
                                 .tvConfirmKey {
                                         onSoundConfirm()
                                         onRowClick(index)
@@ -1057,7 +1325,6 @@ internal object KinoComposeOpsToolModals {
                                         onRowClick(index)
                                     },
                                 )
-                                .focusable()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -1109,7 +1376,7 @@ internal object KinoComposeOpsToolModals {
                                 color = if (closeFocused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.BorderSubtle,
                                 shape = pillShape,
                             )
-                            .onFocusChanged { closeFocused = it.isFocused }
+                            .onFocusChanged { closeFocused = it.hasFocus }
                             .tvConfirmKey {
                                     onSoundConfirm()
                                     onClose()
@@ -1122,7 +1389,6 @@ internal object KinoComposeOpsToolModals {
                                     onClose()
                                 },
                             )
-                            .focusable()
                             .padding(horizontal = 18.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {

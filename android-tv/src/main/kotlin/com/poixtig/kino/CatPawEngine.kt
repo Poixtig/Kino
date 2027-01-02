@@ -195,6 +195,9 @@ internal class CatPawEngine(
         return value
     }
 
+    @Throws(Exception::class)
+    override fun action(action: String?): String = query("ac", "action", "action", action ?: "")
+
     override fun requiresExternalRuntime(): Boolean = false
 
     companion object {

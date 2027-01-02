@@ -371,12 +371,18 @@ object KinoCmsVideoParser {
             .ifEmpty { Cms.optSafeString(j, "vod_pic_thumb", "") }
             .ifEmpty { Cms.optSafeString(j, "pic", "") }
         v.remarks = Cms.optSafeString(j, "vod_remarks", "")
-        val action = j.opt("action")
-        v.action =
-            if (action == null || action === JSONObject.NULL) "" else Cms.optSafeString(j, "action", "")
+        val rawActionObj = j.opt("action").takeIf { it != null && it !== JSONObject.NULL }
+            ?: j.opt("vod_action").takeIf { it != null && it !== JSONObject.NULL }
+        v.action = when (rawActionObj) {
+            null -> ""
+            is JSONObject -> rawActionObj.toString()
+            else -> rawActionObj.toString().trim()
+        }
         v.tag = Cms.optSafeString(j, "vod_tag", "")
         if (v.action.isEmpty() && "action".equals(v.tag, ignoreCase = true) && !v.id.isNullOrEmpty()) {
             v.action = v.id
+        } else if (v.action.isEmpty() && v.id != null && v.id.trim().startsWith("{") && v.id.contains("\"actionId\"")) {
+            v.action = v.id.trim()
         }
         v.year = Cms.optSafeString(j, "vod_year", "")
         v.area = Cms.optSafeString(j, "vod_area", "")

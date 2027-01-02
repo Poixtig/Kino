@@ -1023,6 +1023,9 @@ class JsEngine @JvmOverloads constructor(
     override fun player(flag: String?, id: String?): String =
         normalizePlayerResult(call("play", flag ?: "", id ?: "", JSONArray()))
 
+    @Throws(Exception::class)
+    override fun action(action: String?): String = call("action", action ?: "")
+
     override fun requiresExternalRuntime(): Boolean = true
 
     @Throws(Exception::class)

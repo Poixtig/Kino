@@ -766,7 +766,8 @@ internal object SourceController {
     }
 
     @JvmStatic
-    fun refreshCurrentConfigCategory(a: MainActivity?, targetSite: Cms.Site?) {
+    @JvmOverloads
+    fun refreshCurrentConfigCategory(a: MainActivity?, targetSite: Cms.Site?, forceAnySite: Boolean = false) {
         val screen = a?.current
         val cfg = a?.config
         if (a == null || a.isFinishing || a.isDestroyed || screen == null || !screen.home || cfg == null) {
@@ -780,7 +781,7 @@ internal object SourceController {
                 break
             }
         }
-        if (currentSite == null || !isConfigOrNetdiskSite(currentSite)) return
+        if (currentSite == null || (!forceAnySite && !isConfigOrNetdiskSite(currentSite))) return
         if (targetSite != null && targetSite.key != null && targetSite.key != currentSite.key) {
             return
         }
@@ -867,6 +868,16 @@ internal object SourceController {
         preferDetail: Boolean = false
     ) {
         if (site == null) return
+        val trimmedAction = action.trim()
+        if (trimmedAction.startsWith("{")) {
+            try {
+                val directJson = JSONObject(trimmedAction)
+                if (KinoSourceFormatAndActionSupport.isClientPromptActionJson(directJson)) {
+                    if (handleStructuredActionJson(a, site, directJson)) return
+                }
+            } catch (_: Throwable) {
+            }
+        }
         a.detailCache.clear()
         lastConfigActionAt = SystemClock.elapsedRealtime()
         pendingConfigRefreshOnFocus = false
@@ -891,21 +902,51 @@ internal object SourceController {
                     }
                 }
                 CspEngine.syncAllPluginActivities(a)
-                var actResp: String?
+                var actResp: String? = null
                 var detailFallback = false
+                var primaryErr: Throwable? = null
                 if (preferDetail) {
-                    actResp = eng.detailAction(action)
-                    detailFallback = true
-                    if (actResp.isNullOrBlank() && eng.supportsCustomAction()) {
-                        actResp = eng.action(action)
-                        detailFallback = false
+                    try {
+                        actResp = eng.detailAction(action)
+                        detailFallback = true
+                    } catch (e: Throwable) {
+                        primaryErr = e
+                    }
+                    if (isEmptyActionResponse(actResp) && eng.supportsCustomAction()) {
+                        try {
+                            val alt = eng.action(action)
+                            if (!isEmptyActionResponse(alt)) {
+                                actResp = alt
+                                detailFallback = false
+                                primaryErr = null
+                            }
+                        } catch (e: Throwable) {
+                            if (primaryErr == null) primaryErr = e
+                        }
                     }
                 } else if (eng.supportsCustomAction()) {
-                    actResp = eng.action(action)
+                    try {
+                        actResp = eng.action(action)
+                    } catch (e: Throwable) {
+                        primaryErr = e
+                    }
+                    if (isEmptyActionResponse(actResp)) {
+                        try {
+                            val alt = eng.detailAction(action)
+                            if (!isEmptyActionResponse(alt)) {
+                                actResp = alt
+                                detailFallback = true
+                                primaryErr = null
+                            }
+                        } catch (e: Throwable) {
+                            if (primaryErr == null) primaryErr = e
+                        }
+                    }
                 } else {
                     actResp = eng.detailAction(action)
                     detailFallback = true
                 }
+                if (actResp == null && primaryErr != null) throw primaryErr
                 val response = actResp
                 val usedDetailFallback = detailFallback
                 a.ui.post {
@@ -971,7 +1012,7 @@ internal object SourceController {
                         } else if (handleStructuredActionJson(a, site, result)) {
                             return@post
                         } else {
-                            val msg = result.optString("msg", result.optString("message", ""))
+                            val msg = result.optString("msg", result.optString("message", result.optString("toast", "")))
                             if (msg.isNotEmpty() && !isInternalActionCode(msg, action)) {
                                 a.notice(msg)
                             } else if (!usedDetailFallback && !isInternalActionCode(response, action)) {
@@ -996,6 +1037,26 @@ internal object SourceController {
      * Renders TVBox / FongMi / OK structured JSON action responses inside a strictly bounded
      * native [AppDialog] instead of dumping raw JSON text.
      */
+    private fun isEmptyActionResponse(raw: String?): Boolean {
+        val t = raw?.trim().orEmpty()
+        if (t.isEmpty() || t == "{}" || t == "[]" || t.equals("null", ignoreCase = true)) return true
+        if (!t.startsWith("{")) return false
+        return try {
+            val j = JSONObject(t)
+            if (isStructuredActionJson(j)) return false
+            if (j.optString("msg", "").isNotBlank() ||
+                j.optString("message", "").isNotBlank() ||
+                j.optString("toast", "").isNotBlank()
+            ) {
+                return false
+            }
+            val list = j.optJSONArray("list")
+            list != null && list.length() == 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     @JvmStatic
     fun isStructuredActionJson(result: JSONObject?): Boolean =
         KinoSourceFormatAndActionSupport.isStructuredActionJson(result)

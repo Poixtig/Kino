@@ -825,7 +825,6 @@ internal object KinoComposeDialogInputs {
                 ) {
                     onStep(1)
                 }
-                .focusable()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -1132,14 +1131,13 @@ internal object KinoComposeDialogInputs {
                 .clip(RowShape)
                 .background(bg)
                 .border(if (focused) 1.5.dp else 1.dp, border, RowShape)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(onClick = onClick)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick,
                 )
-                .focusable()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -1192,7 +1190,7 @@ internal object KinoComposeDialogInputs {
                 .clip(PillShape)
                 .background(bg)
                 .border(if (focused && enabled) 1.5.dp else 1.dp, border, PillShape)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(enabled = enabled, onClick = onClick)
                 .clickable(
                     enabled = enabled,
@@ -1200,7 +1198,6 @@ internal object KinoComposeDialogInputs {
                     indication = null,
                     onClick = onClick,
                 )
-                .focusable(enabled = enabled)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center,
         ) {

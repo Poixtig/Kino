@@ -527,7 +527,6 @@ internal object KinoComposeSourceToolsModal {
                                     onSoundConfirm()
                                     grabbedIndex = if (isGrabbed) -1 else index
                                 }
-                                .focusable()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
@@ -967,7 +966,6 @@ internal object KinoComposeSourceToolsModal {
                                         checkedState[index] = !checkedState[index]
                                     }
                                 }
-                                .focusable()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1108,14 +1106,13 @@ internal object KinoComposeSourceToolsModal {
                 .clip(PillShape)
                 .background(bg)
                 .border(if (focused) 1.5.dp else 1.dp, border, PillShape)
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(onClick = onClick)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClick,
                 )
-                .focusable()
                 .padding(
                     horizontal = if (compact) 12.dp else 16.dp,
                     vertical = if (compact) 6.dp else 9.dp,

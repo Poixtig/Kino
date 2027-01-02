@@ -162,13 +162,13 @@ internal object KinoDetailMetadataEnricher {
                     val primaryType = if (mdbIsTv) "tv" else "movie"
                     val fallbackType = if (mdbIsTv) "movie" else "tv"
                     val backfilled =
-                        TvTmdbArtworkClient.fetchArtworkByTmdbId(
+                        TvTmdbArtworkClient.resolveArtworkById(
                             host,
                             primaryType,
                             effectiveOv.subjectId,
                             mdbTitle,
                             targetSeason
-                        ) ?: TvTmdbArtworkClient.fetchArtworkByTmdbId(
+                        ) ?: TvTmdbArtworkClient.resolveArtworkById(
                             host,
                             fallbackType,
                             effectiveOv.subjectId,

@@ -1490,7 +1490,7 @@ def main() -> int:
     assert "val useStillCard = showRichCards && resolvedStillUrl.isNotBlank() && !imageLoadFailed" in _pbd_src, "Playback drawer must distinguish still-image vs title-only styles"
     assert "onLoadResult = {" in _pbd_src and "imageLoadFailed = true" in _pbd_src, "Playback drawer must fall back to title-only style on failed image load"
     assert "ComposeEpisodeMetaCache.findByPrefix" in _pbd_src, "Playback drawer must share ComposeEpisodeMetaCache with detail screen"
-    assert "activeItemRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })" in _pbd_src, "Playback drawer must verify real focus landing"
+    assert "activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })" in _pbd_src, "Playback drawer must verify real focus landing"
     _pbm_src = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/KinoPlaybackEpisodeAndLineMenus.kt").read_text(encoding="utf-8")
     assert "showRichCards = useEpisodeCards" in _pbm_src and "TvEpisodeMetadata.fromSource(ep)" in _pbm_src, "KinoPlaybackEpisodeAndLineMenus must pass rich episode metadata & TV_EPISODE_CARDS flag"
     for _mod in [
@@ -1634,7 +1634,7 @@ def main() -> int:
     _fp = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeFocusPrimitives.kt").read_text(encoding="utf-8")
     assert "fun InputModeManager.ensureTvKeyboardMode()" in _fp and "InputMode.Keyboard" in _fp, "KinoComposeFocusPrimitives must enforce InputMode.Keyboard on window focus"
     _sp4 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeSourcePickerModal.kt").read_text(encoding="utf-8")
-    assert "ensureTvKeyboardMode()" in _sp4 and _sp4.count(".focusable(") >= 5, "SourcePickerModal must enforce Keyboard mode and explicit .focusable() on all 5 interactive components"
+    assert "ensureTvKeyboardMode()" in _sp4 and ".clickable(" in _sp4, "SourcePickerModal must enforce Keyboard mode and single-node .clickable() focus"
     assert _sp4.index("dlg.setContentView(") < _sp4.index("KinoComposeHostBridge.bindDialogFocus("), "SourcePickerModal must bindDialogFocus after setContentView"
     assert "isFocused = { initialCardFocused }" in _sp4, "SourcePickerModal initial focus must verify leaf card focus strictly"
     for _sib in (
@@ -1652,7 +1652,7 @@ def main() -> int:
         "KinoComposeTopNavBar.kt",
     ):
         _st = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _sib).read_text(encoding="utf-8")
-        assert ".focusable(" in _st or ".focusable()" in _st, f"{_sib} must declare explicit .focusable() on TV interactive items"
+        assert ".clickable(" in _st or ".focusable(" in _st or ".focusable()" in _st, f"{_sib} must declare interactive focus target"
         assert "asActivity(," not in _st, f"{_sib} must not have malformed asActivity(, call"
     passed += 1
     _pd = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
@@ -1690,7 +1690,7 @@ def main() -> int:
                 assert "setContentView(" not in _next5, f"{_cf.name}:{_ci+1} must call bindDialogFocus AFTER setContentView"
     for _l23 in ("KinoComposeDialogInputs.kt", "KinoComposeOpsToolModals.kt", "KinoComposePlaybackToolModals.kt", "KinoComposeSourceToolsModal.kt", "KinoComposeAccountModal.kt"):
         _lt = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose" / _l23).read_text(encoding="utf-8")
-        assert ".focusable(" in _lt or ".focusable()" in _lt, f"{_l23} must declare explicit .focusable() on L2/L3/L4 interactive controls"
+        assert ".clickable(" in _lt or ".focusable(" in _lt or ".focusable()" in _lt, f"{_l23} must declare interactive focus target on L2/L3/L4 controls"
     passed += 1
     print("PASS v0.2.60 batch 6: Full L2/L3/L4 modal hardening (HostBridge global KeyboardMode, 100% post-setContentView bindDialogFocus & explicit .focusable())")
 
@@ -1713,6 +1713,28 @@ def main() -> int:
     assert "state.preSearchCaption" in _dcs7 and "src.loading" in _dcs7, "DetailScreen must render live preSearchCaption and per-source loading state"
     passed += 1
     print("PASS v0.2.60 batch 7: Search 3-layout keyboard & background ranking + Detail bounded loadDetail timeout, coalesced sync & auto-fallback")
+
+
+    # v0.2.61: Eliminate double FocusTargetNode (.focusable()+.clickable()), unfreeze Playback/Live drawers
+    # (pointerInput scrims + hasFocus + compact 104x58 still cards), split Home filter rows & subtle dialog scrollbar
+    for _cf61 in sorted((ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose").glob("*.kt")):
+        _lines61 = _cf61.read_text(encoding="utf-8").splitlines()
+        for _i61, _l61 in enumerate(_lines61):
+            if ".focusable(" in _l61:
+                _win61 = "\n".join(_lines61[max(0, _i61-2):min(len(_lines61), _i61+6)])
+                assert ".clickable(" not in _win61, f"{_cf61.name}:{_i61+1} must not stack .focusable() with .clickable() (causes nested duplicate FocusTargetNode)"
+    _pd61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposePlaybackDrawer.kt").read_text(encoding="utf-8")
+    assert "detectTapGestures" in _pd61 and "st.isFocused" not in _pd61 and "width(104.dp)" in _pd61, "PlaybackDrawer must use pointerInput scrim, st.hasFocus, and compact 104x58 still cards"
+    _ld61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeLiveChannelDrawer.kt").read_text(encoding="utf-8")
+    assert "detectTapGestures" in _ld61 and "st.isFocused" not in _ld61, "LiveChannelDrawer must use pointerInput scrim and st.hasFocus"
+    _hs61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHomeScreen.kt").read_text(encoding="utf-8")
+    assert "home-library-filter-" in _hs61 and "heightIn(min = if (state.loading) 380.dp" in _hs61, "HomeScreen must split filter groups into independent LazyColumn rows and preserve loading height"
+    _nd61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/TvNativeDialogKit.kt").read_text(encoding="utf-8")
+    assert "configureSubtleDialogScrollbar(" in _nd61 and "isScrollbarFadingEnabled = false" not in _nd61, "TvNativeDialogKit must use subtle auto-fading overlay scrollbar"
+    _hb61 = (ROOT / "android-tv/src/main/kotlin/com/poixtig/kino/compose/KinoComposeHostBridge.kt").read_text(encoding="utf-8")
+    assert "!inner.hasFocus()" in _hb61, "KinoComposeHostBridge.bindDialogFocus must not clobber already-focused child"
+    passed += 1
+    print("PASS v0.2.61: Single-FocusTargetNode discipline, unfrozen Playback/Live drawers, split catalog filter rows & subtle fading dialog scrollbar")
 
     print(f"ALL KINO REGRESSION CHECKS PASSED ({passed}/{passed})")
     return 0

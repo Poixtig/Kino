@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -621,7 +620,6 @@ private fun SettingsSidebarItem(
                 TvFocusSound.onConfirmKey(activity)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -677,7 +675,6 @@ private fun SettingsActionRowCard(
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
             .tvConfirmKey(onClick = onClick)
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -754,7 +751,6 @@ private fun SettingsToggleRowCard(
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusCard),
             )
             .tvConfirmKey(onClick = onToggle)
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -710,10 +710,7 @@ internal object TvNativeDialogKit {
             min(scrollMaxH, screenCeilingH)
         }
         val scrollable = listCol.measuredHeight > effectiveMaxScrollH
-        scroll.isVerticalScrollBarEnabled = scrollable
-        if (scrollable) {
-            scroll.isScrollbarFadingEnabled = false
-        }
+        configureSubtleDialogScrollbar(a, scroll, listCol, scrollable)
         val desiredScrollH = min(listCol.measuredHeight + a.dpPx(6f), effectiveMaxScrollH)
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 
@@ -744,6 +741,34 @@ internal object TvNativeDialogKit {
         prepareFullscreenWindow(a, dlg)
         TvDialogFocusCoordinator.safeShow(dlg)
         return dlg
+    }
+
+    private fun configureSubtleDialogScrollbar(a: KinoAppHost, scroll: ScrollView, content: LinearLayout, scrollable: Boolean) {
+        scroll.isVerticalScrollBarEnabled = scrollable
+        scroll.isScrollbarFadingEnabled = true
+        scroll.scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+        scroll.scrollBarSize = a.dpPx(3f).coerceAtLeast(2)
+        if (scrollable) {
+            scroll.scrollBarFadeDuration = 600
+            scroll.scrollBarDefaultDelayBeforeFade = 900
+            if (Build.VERSION.SDK_INT >= 29) {
+                val thumbW = a.dpPx(3f).coerceAtLeast(2)
+                val thumb = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = thumbW / 2f
+                    setColor(0x3DFFFFFF)
+                    setSize(thumbW, a.dpPx(28f))
+                }
+                scroll.verticalScrollbarThumbDrawable = thumb
+                scroll.verticalScrollbarTrackDrawable = ColorDrawable(Color.TRANSPARENT)
+            }
+            content.setPadding(
+                content.paddingLeft,
+                content.paddingTop,
+                max(content.paddingRight, a.dpPx(8f)),
+                content.paddingBottom,
+            )
+        }
     }
 
     fun showCenteredModal(
@@ -829,10 +854,7 @@ internal object TvNativeDialogKit {
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         val scrollable = bodyCol.measuredHeight > scrollMaxH
-        scroll.isVerticalScrollBarEnabled = scrollable
-        if (scrollable) {
-            scroll.isScrollbarFadingEnabled = false
-        }
+        configureSubtleDialogScrollbar(a, scroll, bodyCol, scrollable)
         val desiredScrollH = min(bodyCol.measuredHeight + a.dpPx(6f), scrollMaxH)
         panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, desiredScrollH))
 

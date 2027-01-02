@@ -518,7 +518,6 @@ internal object KinoComposeDialogInputs {
                                 onSoundConfirm()
                                 toggleChecked = !toggleChecked
                             }
-                            .focusable()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -1135,7 +1134,6 @@ internal object KinoComposeDialogInputs {
                 .border(if (focused) 1.5.dp else 1.dp, border, RowShape)
                 .onFocusChanged { focused = it.isFocused }
                 .tvConfirmKey(onClick = onClick)
-                .focusable()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1196,7 +1194,6 @@ internal object KinoComposeDialogInputs {
                 .border(if (focused && enabled) 1.5.dp else 1.dp, border, PillShape)
                 .onFocusChanged { focused = it.isFocused }
                 .tvConfirmKey(enabled = enabled, onClick = onClick)
-                .focusable(enabled = enabled)
                 .clickable(
                     enabled = enabled,
                     interactionSource = remember { MutableInteractionSource() },

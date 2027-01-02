@@ -13,7 +13,6 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -824,7 +823,6 @@ internal object KinoComposePlaybackToolModals {
                                 focused = now
                             }
                             .tvConfirmKey(onClick = onClickWithSound)
-                            .focusable()
                     } else {
                         Modifier
                     },
@@ -895,7 +893,6 @@ internal object KinoComposePlaybackToolModals {
                                 if (now) onFocused?.invoke()
                             }
                             .tvConfirmKey(onClick = onClickWithSound)
-                            .focusable()
                     } else {
                         Modifier
                     },

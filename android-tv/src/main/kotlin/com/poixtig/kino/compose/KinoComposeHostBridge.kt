@@ -205,7 +205,10 @@ internal object KinoComposeHostBridge {
             if (!dialog.isShowing) return
             composeView.post {
                 if (dialog.isShowing) {
-                    composeView.getChildAt(0)?.requestFocus()
+                    val inner = composeView.getChildAt(0)
+                    if (inner != null && !inner.hasFocus()) {
+                        inner.requestFocus()
+                    }
                 }
             }
         }

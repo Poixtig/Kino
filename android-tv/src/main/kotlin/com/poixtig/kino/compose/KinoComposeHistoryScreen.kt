@@ -13,7 +13,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -655,7 +654,6 @@ internal object KinoComposeHistoryScreen {
                     }
                 }
                 .tvConfirmKey(onClick = onClickWithSound)
-                .focusable()
                 .clickable(onClick = onClickWithSound)
                 .padding(6.dp),
         ) {
@@ -758,7 +756,6 @@ internal object KinoComposeHistoryScreen {
                     focused = now
                 }
                 .tvConfirmKey(onClick = onClickWithSound)
-                .focusable()
                 .clickable(onClick = onClickWithSound)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             contentAlignment = Alignment.Center,

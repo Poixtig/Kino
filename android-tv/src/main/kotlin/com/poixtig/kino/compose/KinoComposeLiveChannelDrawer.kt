@@ -15,7 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +57,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -262,11 +263,9 @@ private fun LiveChannelDrawerContent(
                 runCatching { initialChannelFocus.requestFocus(); true }.getOrDefault(false)
             }
             .background(LIVE_DRAWER_SCRIM)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClose,
-            )
+            .pointerInput(onClose) {
+                detectTapGestures(onTap = { onClose() })
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp &&
                     (ev.key == Key.Back || ev.key == Key.Escape)
@@ -287,11 +286,9 @@ private fun LiveChannelDrawerContent(
                 .clip(LIVE_DRAWER_PANEL_SHAPE)
                 .background(LIVE_DRAWER_PANEL_BRUSH)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, LIVE_DRAWER_PANEL_SHAPE)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {})
+                }
                 .padding(horizontal = 18.dp, vertical = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -427,7 +424,6 @@ private fun LiveGroupPill(
                 TvFocusSound.onConfirmKey(activity)
                 onSelect()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -508,7 +504,6 @@ private fun LiveChannelRow(
                 TvFocusSound.onConfirmKey(activity)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

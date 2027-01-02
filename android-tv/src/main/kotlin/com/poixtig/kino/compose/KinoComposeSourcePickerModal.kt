@@ -16,7 +16,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1085,7 +1084,6 @@ private fun SidebarNavItem(
                 if (it.hasFocus) onFocused()
             }
             .tvConfirmKey(enabled = true, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1130,7 +1128,6 @@ private fun SidebarMiniAction(
             .border(1.dp, if (focused) KinoComposeTokens.FocusRimWhite else KinoComposeTokens.StrokeHairline, SidebarItemShape)
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(vertical = 7.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1176,7 +1173,6 @@ private fun CompactModePill(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -1250,7 +1246,6 @@ private fun SourceWorkbenchCard(
                 if (it.hasFocus) onFocused()
             }
             .tvConfirmKey(enabled = true, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -1407,7 +1402,6 @@ private fun TrashSourceCard(
             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
             .onFocusChanged { focused = it.hasFocus }
             .tvConfirmKey(enabled = true, onClick = onClick)
-            .focusable(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),

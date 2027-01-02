@@ -677,7 +677,6 @@ internal object KinoComposeDeviceHealthModal {
                 .let { mod -> if (focused) mod.border(2.dp, KinoComposeTokens.FocusRimWhite, RowShape) else mod }
                 .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(enabled = true, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -736,7 +735,6 @@ internal object KinoComposeDeviceHealthModal {
                 .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
                 .onFocusChanged { focused = it.hasFocus }
                 .tvConfirmKey(enabled = enabled, onClick = onClick)
-                .focusable(enabled = enabled, interactionSource = interactionSource)
                 .clickable(enabled = enabled, interactionSource = interactionSource, indication = null, onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,

@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.layout
@@ -1114,71 +1115,96 @@ internal fun KinoComposeHomeScreen(
                         }
                     }
 
-                    // Inline instant-apply filter drawer directly below the category strip:
-                    // pressing OK on any chip applies immediately with zero modal or confirm button.
-                    if (state.subCategoriesExpanded && state.filterGroups.isNotEmpty()) {
-                        LaunchedEffect(state.subCategoriesExpanded, state.activeCategoryId) {
+                    // Track expand transition (collapsed -> expanded) so focus lands on row 1
+                    // only when opening the filter panel, never yanking focus on later filter clicks.
+                    var prevSubExpanded by remember { mutableStateOf(state.subCategoriesExpanded) }
+                    LaunchedEffect(state.subCategoriesExpanded, state.activeCategoryId) {
+                        val justExpanded = state.subCategoriesExpanded && !prevSubExpanded
+                        prevSubExpanded = state.subCategoriesExpanded
+                        if (justExpanded && state.filterGroups.isNotEmpty()) {
                             val firstGroup = state.filterGroups.firstOrNull() ?: return@LaunchedEffect
                             val targetChoice = firstGroup.choices.firstOrNull { it.value == firstGroup.selectedValue }
                                 ?: firstGroup.choices.firstOrNull()
                                 ?: return@LaunchedEffect
                             val targetKey = "flt-${firstGroup.key}-${targetChoice.value}"
-                            focusRegistry[targetKey]?.requestFocusFrameSynced(maxFrames = 4)
+                            focusRegistry[targetKey]?.requestFocusFrameSynced(maxFrames = 6)
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = leftPad, end = rightPad, top = 4.dp, bottom = 2.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(KinoComposeTokens.GlassLow)
-                                .border(1.dp, KinoComposeTokens.StrokeHairline, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    }
+                }
+            }
+
+            // 4b. Split each filter group into its own LazyColumn row item so D-pad Up/Down traverses
+            // row-by-row between the poster wall and every filter row without skipping or jumping.
+            if (state.subCategoriesExpanded && state.filterGroups.isNotEmpty()) {
+                val lastGroupIdx = state.filterGroups.lastIndex
+                itemsIndexed(
+                    items = state.filterGroups,
+                    key = { _, g -> "home-library-filter-${g.key}" },
+                    contentType = { _, _ -> "home_library_filter_row" },
+                ) { groupIdx, group ->
+                    val currentVal = group.selectedValue
+                    val topCorner = if (groupIdx == 0) 14.dp else 0.dp
+                    val bottomCorner = if (groupIdx == lastGroupIdx) 14.dp else 0.dp
+                    val rowShape = RoundedCornerShape(
+                        topStart = topCorner,
+                        topEnd = topCorner,
+                        bottomStart = bottomCorner,
+                        bottomEnd = bottomCorner,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = leftPad,
+                                end = rightPad,
+                                top = if (groupIdx == 0) 4.dp else 0.dp,
+                                bottom = if (groupIdx == lastGroupIdx) 4.dp else 0.dp,
+                            )
+                            .clip(rowShape)
+                            .background(KinoComposeTokens.GlassLow)
+                            .padding(
+                                start = 14.dp,
+                                end = 14.dp,
+                                top = if (groupIdx == 0) 10.dp else 4.dp,
+                                bottom = if (groupIdx == lastGroupIdx) 10.dp else 4.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        BasicText(
+                            text = group.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (currentVal.isNotBlank()) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextMuted,
+                            ),
+                            modifier = Modifier.width(52.dp),
+                        )
+                        LazyRow(
+                            modifier = Modifier.weight(1f).focusRestorer(),
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            state.filterGroups.forEach { group ->
-                                val currentVal = group.selectedValue
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    BasicText(
-                                        text = group.label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = TextStyle(
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (currentVal.isNotBlank()) KinoComposeTokens.CinemaGold else KinoComposeTokens.TextMuted,
-                                        ),
-                                        modifier = Modifier.width(52.dp),
-                                    )
-                                    LazyRow(
-                                        modifier = Modifier.weight(1f).focusRestorer(),
-                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        itemsIndexed(
-                                            items = group.choices,
-                                            key = { idx, ch -> "inline-flt-${group.key}-${ch.value}-$idx" },
-                                            contentType = { _, _ -> "inline_filter_chip" },
-                                        ) { _, ch ->
-                                            val fKey = "flt-${group.key}-${ch.value}"
-                                            val isSel = currentVal == ch.value
-                                            TvComposeFilterChip(
-                                                label = ch.label,
-                                                selected = isSel,
-                                                focusRequester = requesterFor(fKey),
-                                                onFocused = { notifyFocus(fKey) },
-                                                onClick = {
-                                                    val nextVal = if (isSel && ch.value.isNotBlank()) "" else ch.value
-                                                    actions.onSelectFilterChoice(group.key, nextVal)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                            itemsIndexed(
+                                items = group.choices,
+                                key = { idx, ch -> "inline-flt-${group.key}-${ch.value}-$idx" },
+                                contentType = { _, _ -> "inline_filter_chip" },
+                            ) { _, ch ->
+                                val fKey = "flt-${group.key}-${ch.value}"
+                                val isSel = currentVal == ch.value
+                                TvComposeFilterChip(
+                                    label = ch.label,
+                                    selected = isSel,
+                                    focusRequester = requesterFor(fKey),
+                                    onFocused = { notifyFocus(fKey) },
+                                    onClick = {
+                                        val nextVal = if (isSel && ch.value.isNotBlank()) "" else ch.value
+                                        actions.onSelectFilterChoice(group.key, nextVal)
+                                    },
+                                )
                             }
                         }
                     }
@@ -1254,16 +1280,17 @@ internal fun KinoComposeHomeScreen(
                 }
             }
 
-            // 6. Library Status Hint
-            if (state.statusText.isNotBlank() && state.libraryVideos.isEmpty() && state.errorDetail.isBlank()) {
+            // 6. Library Status Hint (preserve viewport height while loading so filter selection never shifts upward)
+            if ((state.statusText.isNotBlank() || state.loading) && state.libraryVideos.isEmpty() && state.errorDetail.isBlank()) {
                 item(key = "home-library-status") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = if (state.loading) 380.dp else 0.dp)
                             .padding(start = leftPad, end = rightPad, top = 12.dp, bottom = 12.dp),
                     ) {
                         BasicText(
-                            text = state.statusText,
+                            text = state.statusText.ifBlank { "正在加载片库…" },
                             style = TextStyle(
                                 fontSize = 14.sp,
                                 color = KinoComposeTokens.TextSecondary,

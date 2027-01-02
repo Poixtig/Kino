@@ -958,7 +958,6 @@ internal object KinoComposeSourceToolsModal {
                                         checkedState[index] = !checkedState[index]
                                     }
                                 }
-                                .focusable()
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -1111,7 +1110,6 @@ internal object KinoComposeSourceToolsModal {
                 .border(if (focused) 1.5.dp else 1.dp, border, PillShape)
                 .onFocusChanged { focused = it.isFocused }
                 .tvConfirmKey(onClick = onClick)
-                .focusable()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

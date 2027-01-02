@@ -15,7 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +60,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
@@ -282,12 +283,16 @@ private fun PlaybackSideDrawerContent(
         if (activeTab == 0) {
             val localIdx = visibleEpisodes.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
             if (visibleEpisodes.isNotEmpty()) {
-                epListState.kinoSnapToItem(localIdx)
+                epListState.kinoSnapToItem((localIdx - 1).coerceAtLeast(0))
             }
         } else if (lines.isNotEmpty()) {
-            lineListState.kinoSnapToItem(currentLinePos)
+            lineListState.kinoSnapToItem((currentLinePos - 1).coerceAtLeast(0))
         }
-        activeItemRequester.requestFocusFrameSynced(maxFrames = 6, isFocused = { anyChildFocused })
+        val landed = activeItemRequester.requestFocusFrameSynced(maxFrames = 8, isFocused = { anyChildFocused })
+        if (!landed && !anyChildFocused && hasMultipleLines) {
+            val fallbackTab = if (activeTab == 0) tabEpisodeRequester else tabLineRequester
+            fallbackTab.requestFocusFrameSynced(maxFrames = 4, isFocused = { anyChildFocused })
+        }
     }
 
     Box(
@@ -298,11 +303,9 @@ private fun PlaybackSideDrawerContent(
                 activeItemRequester.requestFocus()
             }
             .background(PLAYBACK_DRAWER_SCRIM)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClose,
-            )
+            .pointerInput(onClose) {
+                detectTapGestures(onTap = { onClose() })
+            }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyUp && (ev.key == Key.Back || ev.key == Key.Escape)) {
                     onClose()
@@ -321,11 +324,9 @@ private fun PlaybackSideDrawerContent(
                 .clip(PLAYBACK_DRAWER_PANEL_SHAPE)
                 .background(PLAYBACK_DRAWER_PANEL_BRUSH)
                 .border(1.dp, KinoComposeTokens.LiquidGlassBorderBrush, PLAYBACK_DRAWER_PANEL_SHAPE)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {})
+                }
                 .padding(horizontal = 22.dp, vertical = 22.dp),
         ) {
             // Header
@@ -408,7 +409,7 @@ private fun PlaybackSideDrawerContent(
                         .weight(1f)
                         .fillMaxWidth()
                         .focusRestorer(),
-                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     itemsIndexed(
@@ -590,7 +591,7 @@ private fun DrawerEpisodeAdaptiveCard(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, borderColor, cardShape)
             .onFocusChanged { st ->
-                val now = st.isFocused
+                val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
@@ -598,7 +599,6 @@ private fun DrawerEpisodeAdaptiveCard(
                 TvFocusSound.onConfirmKey(host)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -609,7 +609,7 @@ private fun DrawerEpisodeAdaptiveCard(
             )
             .padding(
                 horizontal = if (useStillCard) 10.dp else 12.dp,
-                vertical = if (useStillCard) 10.dp else 11.dp,
+                vertical = if (useStillCard) 8.dp else 10.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -618,8 +618,8 @@ private fun DrawerEpisodeAdaptiveCard(
             val thumbShape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
-                    .width(136.dp)
-                    .height(76.dp)
+                    .width(104.dp)
+                    .height(58.dp)
                     .clip(thumbShape)
                     .background(KinoComposeTokens.BgElevated),
             ) {
@@ -832,7 +832,7 @@ private fun DrawerTabPill(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(14.dp))
             .onFocusChanged { st ->
-                val now = st.isFocused
+                val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
@@ -840,7 +840,6 @@ private fun DrawerTabPill(
                 TvFocusSound.onConfirmKey(host)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -893,7 +892,7 @@ private fun DrawerGroupChip(
                 shape = RoundedCornerShape(KinoComposeTokens.RadiusPill),
             )
             .onFocusChanged { st ->
-                val now = st.isFocused
+                val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
@@ -901,7 +900,6 @@ private fun DrawerGroupChip(
                 TvFocusSound.onConfirmKey(host)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -978,7 +976,7 @@ private fun DrawerRowItem(
             .background(bg)
             .border(if (focused) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
             .onFocusChanged { st ->
-                val now = st.isFocused
+                val now = st.hasFocus
                 if (now && !focused) TvFocusSound.onComposeFocusMoved(host)
                 focused = now
             }
@@ -986,7 +984,6 @@ private fun DrawerRowItem(
                 TvFocusSound.onConfirmKey(host)
                 onClick()
             }
-            .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

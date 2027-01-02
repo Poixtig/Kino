@@ -1158,7 +1158,6 @@ private fun CinemaEpisodeStillCard(
                 focused = now
             }
             .tvConfirmKey(enabled = true, onClick = onClickWithSound)
-            .focusable(interactionSource = interactionSource)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

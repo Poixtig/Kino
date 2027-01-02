@@ -18,9 +18,10 @@ internal object KinoSourceActionAndAutoUpdater {
 
     private val AUTO_UPDATE_RUNNING = AtomicBoolean(false)
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     private fun stripHtmlTags(raw: String): String =
-        HTML_TAG_REGEX.replace(raw, " ").replace("&nbsp;", " ").replace("\s+".toRegex(), " ").trim()
+        WHITESPACE_REGEX.replace(HTML_TAG_REGEX.replace(raw, " ").replace("&nbsp;", " "), " ").trim()
 
     @JvmStatic
     fun handleStructuredActionJson(
